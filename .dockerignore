@@ -1,0 +1,32 @@
+# The Docker build context is always the repository root for both images.
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/coverage
+*.tsbuildinfo
+
+# Never ship local secrets or runtime data in an image
+.env
+.env.*
+!.env.example
+uploads
+**/uploads
+data
+**/data
+storage
+**/storage
+logs
+**/*.log
+
+# Local tooling
+.vscode
+.idea
+.DS_Store
+README.md
+AGENTS.md
+docker-compose.yml

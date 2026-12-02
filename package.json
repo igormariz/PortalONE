@@ -1,0 +1,22 @@
+{
+  "name": "portalone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PortalONE - sistema web de gestão empresarial (monorepo)",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "build": "pnpm build:shared && pnpm --filter @portalone/api build && pnpm --filter @portalone/web build",
+    "build:shared": "pnpm --filter @portalone/shared build",
+    "build:api": "pnpm build:shared && pnpm --filter @portalone/api build",
+    "build:web": "pnpm build:shared && pnpm --filter @portalone/web build",
+    "dev": "pnpm build:shared && pnpm --parallel --filter @portalone/shared --filter @portalone/api --filter @portalone/web dev",
+    "typecheck": "pnpm build:shared && pnpm -r typecheck",
+    "db:generate": "pnpm --filter @portalone/api db:generate",
+    "db:migrate": "pnpm --filter @portalone/api db:migrate:dev",
+    "db:studio": "pnpm --filter @portalone/api db:studio"
+  }
+}
