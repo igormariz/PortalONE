@@ -2,20 +2,28 @@ import type { FastifyPluginAsync } from 'fastify';
 import { authenticate } from '../../auth/authenticate.js';
 import { auditRoutes } from './audit-logs/index.js';
 import { privateAuthRoutes } from './auth/index.js';
+import { locationRoutes } from './locations/index.js';
+import { peopleRoutes } from './people/index.js';
 import { permissionRoutes } from './permissions/index.js';
 import { roleRoutes } from './roles/index.js';
+import { settingsRoutes } from './settings/index.js';
 import { userRoutes } from './users/index.js';
+import { venueRoutes } from './venues/index.js';
 
 /**
  * Every route registered below inherits the authentication hook. Permission
- * checks remain explicit per route via requirePermission().
+ * checks remain explicit per route via requirePermission()/requireAnyPermission().
  */
 export const privateRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('onRequest', authenticate);
 
   await app.register(privateAuthRoutes, { prefix: '/auth' });
+  await app.register(locationRoutes, { prefix: '/locations' });
   await app.register(userRoutes, { prefix: '/users' });
   await app.register(roleRoutes, { prefix: '/roles' });
   await app.register(permissionRoutes, { prefix: '/permissions' });
+  await app.register(settingsRoutes, { prefix: '/settings' });
+  await app.register(peopleRoutes, { prefix: '/people' });
+  await app.register(venueRoutes, { prefix: '/venues' });
   await app.register(auditRoutes, { prefix: '/audit-logs' });
 };

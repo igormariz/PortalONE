@@ -6,8 +6,11 @@ import { AppLayout } from '@/components/layout/app-layout';
 import { AuditPage } from '@/pages/audit-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { LoginPage } from '@/pages/login-page';
+import { PeoplePage } from '@/pages/people-page';
 import { RolesPage } from '@/pages/roles-page';
+import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
+import { VenuesPage } from '@/pages/venues-page';
 
 export function App() {
   return (
@@ -22,6 +25,22 @@ export function App() {
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
               <Route
+                path="pessoas"
+                element={
+                  <RequirePermission permission="people:read">
+                    <PeoplePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="locais"
+                element={
+                  <RequirePermission permission="venues:read">
+                    <VenuesPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
                 path="usuarios"
                 element={
                   <RequirePermission permission="users:read">
@@ -34,6 +53,14 @@ export function App() {
                 element={
                   <RequirePermission permission="roles:read">
                     <RolesPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="configuracoes"
+                element={
+                  <RequirePermission permission="settings:read">
+                    <SettingsPage />
                   </RequirePermission>
                 }
               />

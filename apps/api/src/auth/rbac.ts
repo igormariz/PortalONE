@@ -12,6 +12,10 @@ export function getAuthContext(request: FastifyRequest): AuthContext {
 }
 
 export function requirePermission(permissionCode: string): preHandlerHookHandler {
+  return requireAnyPermission([permissionCode]);
+}
+
+export function requireAnyPermission(permissionCodes: string[]): preHandlerHookHandler {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const auth = request.auth;
 
@@ -23,7 +27,7 @@ export function requirePermission(permissionCode: string): preHandlerHookHandler
       );
     }
 
-    if (!auth.permissions.includes(permissionCode)) {
+    if (!permissionCodes.some((code) => auth.permissions.includes(code))) {
       return reply.code(403).send(
         apiErrorSchema.parse({
           error: {

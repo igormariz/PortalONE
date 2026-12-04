@@ -99,6 +99,46 @@ export function AuditPage() {
               {loading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
             </div>
 
+            <div className="space-y-3 p-3 md:hidden">
+              {data.items.map((log: AuditLog) => (
+                <article
+                  key={log.id}
+                  className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDateTime(log.createdAt)}
+                      </p>
+                      <p className="mt-1 text-sm font-medium">
+                        {log.actor?.name ?? 'Sistema'}
+                      </p>
+                      {log.actor ? (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {log.actor.email}
+                        </p>
+                      ) : null}
+                    </div>
+                    <Badge variant={actionVariant(log.action)}>{log.action}</Badge>
+                  </div>
+                  <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 border-t border-border/60 pt-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-mono">{log.resource}</p>
+                      {log.resourceId ? (
+                        <p className="truncate font-mono text-[10px] text-muted-foreground">
+                          {log.resourceId}
+                        </p>
+                      ) : null}
+                    </div>
+                    <span className="font-mono text-muted-foreground">
+                      {log.ipAddress ?? '—'}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -159,6 +199,7 @@ export function AuditPage() {
                 ))}
               </TableBody>
             </Table>
+            </div>
 
             <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
               <Button

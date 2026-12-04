@@ -86,6 +86,11 @@
     color-scheme: light;
   }
 
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     min-width: 320px;

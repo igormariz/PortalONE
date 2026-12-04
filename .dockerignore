@@ -10,17 +10,17 @@ coverage
 **/coverage
 *.tsbuildinfo
 
-# Never ship local secrets or runtime data in an image
+# Never ship local secrets or runtime data in an image. Keep source datasets
+# such as apps/api/src/db/data/brazil-locations.json in the build context.
 .env
 .env.*
 !.env.example
-uploads
-**/uploads
-data
-**/data
-storage
-**/storage
-logs
+/uploads
+/uploads/**
+/data
+/data/**
+/storage
+/storage/**
 **/*.log
 
 # Local tooling

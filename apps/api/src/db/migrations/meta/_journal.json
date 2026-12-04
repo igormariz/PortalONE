@@ -15,6 +15,13 @@
       "when": 1796266575004,
       "tag": "0001_auth_rbac_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796352610950,
+      "tag": "0002_locations_people_venues",
+      "breakpoints": true
     }
   ]
 }

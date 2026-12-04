@@ -49,6 +49,30 @@ requisitos de arquitetura, segurança e operação.
 - Use nomes de tabelas/colunas em `snake_case` (o cliente Drizzle já está configurado
   assim).
 
+### 2.1 Cadastros, localidades e pessoas
+
+- A base oficial de estados e municípios é estática em
+  `apps/api/src/db/data/brazil-locations.json`. Nunca consulte o IBGE em runtime nem no
+  boot; atualize o arquivo de forma versionada e copie-o para `dist/db/data` no build.
+- Endereços usam sempre FKs de estado/cidade. Nunca armazene cidade/estado como texto
+  livre. O backend deve validar que `address_city_id` pertence a `address_state_id`.
+- Pessoas podem ser PF, PJ ou híbridas (`is_pf` e `is_pj`). A constraint
+  `CHECK (is_pf = true OR is_pj = true)` é obrigatória. Regras:
+  - PF exige `name`;
+  - PJ exige `trade_name` ou `legal_name`;
+  - híbrido mantém os dois conjuntos de dados no mesmo registro;
+  - `displayName` e `profileMode` são calculados na API, nunca persistidos.
+- CPF/CNPJ são armazenados somente com dígitos, validados por dígitos verificadores e
+  protegidos por índices únicos parciais (`WHERE cpf/cnpj IS NOT NULL`). O mesmo vale
+  para CPF de representante legal quando aplicável.
+- Seed idempotente deve manter catálogo de permissões, perfis, classificações de pessoas,
+  tipos de locais e localidades sem duplicar registros. Perfis padrão podem receber novas
+  permissões em boots futuros sem sobrescrever dados de negócio.
+- Configurações padrão (`is_system`/itens de seed) não podem ser excluídas; configurações
+  vinculadas a pessoas/locais também não.
+- Criação, edição e alteração de status de Pessoas, Locais e Configurações devem gerar
+  `audit_logs`.
+
 ## 3. Segurança — deny by default
 
 - **O frontend nunca acessa o banco diretamente.** Não coloque `DATABASE_URL`, credenciais
@@ -128,20 +152,24 @@ apps/api/src/
   auth/                  # scrypt, JWT, cookies, auth context e RBAC
   db/client.ts           # Pool pg + Drizzle
   db/migrate.ts          # runner de migrations (boot)
-  db/seed.ts             # catálogo de permissões/perfis + primeiro admin
+  db/seed.ts             # permissões, perfis, IBGE e configurações iniciais
+  db/data/               # JSON estático do IBGE (copiado para dist)
   db/schema/             # tabelas Drizzle
   db/migrations/         # SQL versionado gerado pelo drizzle-kit
-  modules/               # serviços de auth, usuários, perfis e auditoria
+  modules/               # auth, usuários, perfis, pessoas, locais, settings, auditoria
   routes/public/         # /api/public/* (health e auth público)
-  routes/private/        # /api/private/* (auth, usuários, perfis, auditoria)
+  routes/private/        # /api/private/* (auth, usuários, perfis, pessoas, locais, settings, auditoria)
 
 apps/web/src/
   auth/                  # AuthProvider, usePermission
   components/ui/         # componentes shadcn/ui
-  components/            # layout, guards, formulários e health
-  hooks/                 # hooks de dados/UI
-  lib/                   # API client, env, format, utils
-  pages/                 # login, dashboard, usuários, perfis, auditoria
+  components/locations/  # AddressFields e seletores IBGE
+  components/people/     # PersonFormModal reutilizável
+  components/venues/     # VenueFormModal reutilizável
+  components/layout/     # sidebar desktop, drawer mobile, troca de senha
+  hooks/                 # dados/UI, localidades, debounce
+  lib/                   # API client, env, format, máscaras, localidades
+  pages/                 # login, dashboard, pessoas, locais, usuários, perfis, settings, auditoria
 
 packages/shared/src/     # schemas Zod + tipos compartilhados
 ```
@@ -156,6 +184,12 @@ packages/shared/src/     # schemas Zod + tipos compartilhados
   O perfil `admin` deve manter todas as permissões do catálogo.
 - O primeiro admin só é criado pelo seed quando não existe nenhum usuário e as variáveis
   `BOOTSTRAP_ADMIN_*` estão definidas. Nunca inclua senha de bootstrap no código.
+- Ao adicionar permissões ao catálogo, atualize também os perfis padrão no seed de forma
+  idempotente (`admin` sempre recebe todas) e restrinja as rotas com
+  `requirePermission`/`requireAnyPermission`.
+- UI é **mobile-first**: use drawer abaixo de `lg`, cards em vez de tabelas abaixo de `md`,
+  alvos de toque mínimos de 44px, `overflow-x-hidden` e modais longos com cabeçalho/rodapé
+  fixos e corpo rolável. Teste em 390x844 e 1440x900 antes de concluir.
 
 ## 7. Deploy (EasyPanel / Docker)
 
@@ -181,7 +215,9 @@ Uma tarefa só está concluída quando:
 1. Os contratos compartilhados em Zod foram atualizados.
 2. A migration (se houver) foi gerada, revisada e commitada.
 3. Rotas privadas têm autenticação/autorização e validam entrada/saída.
-4. Testes críticos passam, incluindo 401/403, imediata revogação de sessão e conflito de
+4. Regras de endereço/CPF/CNPJ/híbrido e de exclusão de configurações estão cobertas.
+5. Testes críticos passam, incluindo 401/403, imediata revogação de sessão e conflito de
    reserva quando aplicáveis.
-5. `pnpm typecheck` e `pnpm build` passam sem erros.
-6. Nenhum segredo, upload ou artefato de build foi commitado.
+6. `pnpm typecheck` e `pnpm build` passam sem erros.
+7. Layout validado em 390x844 e 1440x900 sem overflow horizontal.
+8. Nenhum segredo, upload ou artefato de build foi commitado.

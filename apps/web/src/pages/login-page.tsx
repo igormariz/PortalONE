@@ -175,7 +175,7 @@ export function LoginPage() {
                     type="email"
                     placeholder="voce@empresa.com"
                     autoComplete="email"
-                    className="h-10 pl-9"
+                    className="h-11 pl-9"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     required
@@ -193,7 +193,7 @@ export function LoginPage() {
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Sua senha"
                     autoComplete="current-password"
-                    className="h-10 px-9"
+                    className="h-11 px-9"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                     required
@@ -212,7 +212,7 @@ export function LoginPage() {
 
               <Button
                 type="submit"
-                className="h-10 w-full"
+                className="h-11 w-full"
                 disabled={submitting || !apiConfig.ok}
               >
                 {submitting ? 'Entrando...' : 'Entrar'}

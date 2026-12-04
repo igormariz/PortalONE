@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import type { Venue, VenueCreateRequest, VenueType } from '@portalone/shared';
+import { ExternalLink, Loader2, MapPin, MapPinned } from 'lucide-react';
+import { AddressFields, type AddressValue } from '@/components/locations/address-fields';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { ApiError } from '@/lib/api';
+import { getErrorMessage } from '@/lib/format';
+import { createVenue, updateVenue } from '@/lib/resources';
+
+const EMPTY_ADDRESS: AddressValue = {
+  zipCode: '',
+  street: '',
+  number: '',
+  complement: '',
+  neighborhood: '',
+  stateId: null,
+  cityId: null,
+};
+
+type VenueFormState = {
+  name: string;
+  venueTypeId: string;
+  isActive: boolean;
+  address: AddressValue;
+  googleMapsUrl: string;
+};
+
+type VenueFormModalProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  venue: Venue | null;
+  venueTypes: VenueType[];
+  onSaved: (message: string) => void;
+};
+
+function buildInitialState(venue: Venue | null): VenueFormState {
+  if (!venue) {
+    return {
+      name: '',
+      venueTypeId: '',
+      isActive: true,
+      address: { ...EMPTY_ADDRESS },
+      googleMapsUrl: '',
+    };
+  }
+
+  return {
+    name: venue.name,
+    venueTypeId: venue.venueTypeId,
+    isActive: venue.isActive,
+    address: {
+      zipCode: venue.addressZipCode ?? '',
+      street: venue.addressStreet,
+      number: venue.addressNumber ?? '',
+      complement: venue.addressComplement ?? '',
+      neighborhood: venue.addressNeighborhood,
+      stateId: venue.addressStateId,
+      cityId: venue.addressCityId,
+    },
+    googleMapsUrl: venue.googleMapsUrl ?? '',
+  };
+}
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\/[^\s]+$/i.test(value.trim());
+}
+
+export function VenueFormModal({
+  open,
+  onOpenChange,
+  venue,
+  venueTypes,
+  onSaved,
+}: VenueFormModalProps) {
+  const [form, setForm] = useState<VenueFormState>(() => buildInitialState(venue));
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    setForm(buildInitialState(venue));
+    setError(null);
+    setSubmitting(false);
+  }, [open, venue]);
+
+  const selectableTypes = useMemo(
+    () =>
+      venueTypes
+        .filter((type) => type.isActive || type.id === form.venueTypeId)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR')),
+    [venueTypes, form.venueTypeId],
+  );
+
+  function patch(patchValue: Partial<VenueFormState>) {
+    setForm((current) => ({ ...current, ...patchValue }));
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (!form.venueTypeId) {
+      setError('Selecione o tipo do local.');
+      return;
+    }
+
+    if (!form.address.stateId || !form.address.cityId) {
+      setError('Selecione o estado e a cidade.');
+      return;
+    }
+
+    if (!form.address.street.trim() || !form.address.neighborhood.trim()) {
+      setError('Informe a rua e o bairro.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const payload: VenueCreateRequest = {
+        name: form.name.trim(),
+        venueTypeId: form.venueTypeId,
+        isActive: form.isActive,
+        addressZipCode: form.address.zipCode.trim() || null,
+        addressStateId: form.address.stateId,
+        addressCityId: form.address.cityId,
+        addressStreet: form.address.street.trim(),
+        addressNumber: form.address.number.trim() || null,
+        addressNeighborhood: form.address.neighborhood.trim(),
+        addressComplement: form.address.complement.trim() || null,
+        googleMapsUrl: form.googleMapsUrl.trim() || null,
+      };
+
+      if (venue) {
+        await updateVenue(venue.id, payload);
+        onSaved('Local atualizado com sucesso.');
+      } else {
+        await createVenue(payload);
+        onSaved('Local cadastrado com sucesso.');
+      }
+
+      onOpenChange(false);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof ApiError
+          ? caughtError.message
+          : getErrorMessage(caughtError),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const mapsUrlValid = isHttpUrl(form.googleMapsUrl);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="h-[92dvh] max-w-2xl gap-0 p-0 sm:h-auto">
+        <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
+          <DialogTitle>{venue ? 'Editar local' : 'Novo local'}</DialogTitle>
+          <DialogDescription>
+            Cadastre o espaço, a localização oficial e o link do Google Maps.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="space-y-6 px-5 py-5 sm:px-6">
+              {error ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                </div>
+              ) : null}
+
+              <section className="space-y-4">
+                <div className="flex items-start gap-3 border-b border-border/70 pb-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                    <MapPin className="size-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold">Dados do local</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Informações principais para uso em eventos e reservas.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="venue-name">
+                      Nome do local <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="venue-name"
+                      value={form.name}
+                      onChange={(event) => patch({ name: event.target.value })}
+                      minLength={2}
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="venue-type">
+                      Tipo <span className="text-destructive">*</span>
+                    </Label>
+                    <Select
+                      id="venue-type"
+                      value={form.venueTypeId}
+                      onChange={(event) => patch({ venueTypeId: event.target.value })}
+                      required
+                    >
+                      <option value="">Selecione o tipo</option>
+                      {selectableTypes.map((type) => (
+                        <option key={type.id} value={type.id}>
+                          {type.name}
+                          {!type.isActive ? ' (inativo)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-border/70 p-3">
+                    <div>
+                      <p className="text-sm font-medium">Local ativo</p>
+                      <p className="text-xs text-muted-foreground">
+                        Locais inativos não entram em novos eventos.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={form.isActive}
+                      onCheckedChange={(checked) => patch({ isActive: checked })}
+                      aria-label="Local ativo"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section>
+                <AddressFields
+                  value={form.address}
+                  onChange={(addressPatch) =>
+                    patch({ address: { ...form.address, ...addressPatch } })
+                  }
+                  required
+                  legend="Endereço do local"
+                />
+              </section>
+
+              <section className="space-y-4">
+                <div className="flex items-start gap-3 border-b border-border/70 pb-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                    <MapPinned className="size-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold">Google Maps</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Link opcional para abrir a localização exata.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="venue-maps">Link do Google Maps</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="venue-maps"
+                      value={form.googleMapsUrl}
+                      onChange={(event) => patch({ googleMapsUrl: event.target.value })}
+                      placeholder="https://maps.google.com/..."
+                      inputMode="url"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={!mapsUrlValid}
+                      onClick={() =>
+                        window.open(form.googleMapsUrl.trim(), '_blank', 'noopener,noreferrer')
+                      }
+                    >
+                      <ExternalLink className="size-4" />
+                      <span className="hidden sm:inline">Abrir</span>
+                    </Button>
+                  </div>
+                  {form.googleMapsUrl && !mapsUrlValid ? (
+                    <p className="text-xs text-amber-700">
+                      Informe uma URL começando com http:// ou https://.
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <DialogFooter className="mx-0 mb-0 border-t px-5 py-4 sm:px-6">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? 'Salvando...' : venue ? 'Salvar alterações' : 'Cadastrar local'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

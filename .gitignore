@@ -15,9 +15,8 @@ coverage/
 
 # Local uploads / persistent runtime data
 uploads/
-data/
 storage/
-/var/data/
+/data/
 
 # Logs
 logs/

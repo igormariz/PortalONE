@@ -8,7 +8,10 @@ segura, RBAC granular e auditoria, pronta para evoluir e para deploy em containe
 
 - **API** — Node.js 22+, Fastify 5, Zod 4, Drizzle ORM + `pg`, PostgreSQL 18, JWT
   (`jose`), scrypt nativo e rate limiting.
-- **Web** — React 19, Vite 7, TypeScript, Tailwind CSS 4, shadcn/ui e React Router.
+- **Web** — React 19, Vite 7, TypeScript, Tailwind CSS 4, shadcn/ui e React Router,
+  com layout mobile-first.
+- **Comercial/Cadastros** — base IBGE de estados/cidades, pessoas PF/PJ/híbridas, locais
+  de eventos e configurações de cadastros.
 - **Compartilhado** — schemas Zod e tipos em `packages/shared`.
 - **Infra** — pnpm workspaces, Docker multi-stage e Nginx.
 
@@ -146,6 +149,27 @@ Principais rotas privadas: `/auth/me`, `/auth/change-password`, `/users`, `/role
 `/permissions` e `/audit-logs`. Todas validam entrada e saída com Zod e exigem a
 permissão granular correspondente.
 
+## Comercial / Cadastros — Fase 1
+
+- **Localidades IBGE**: estados e municípios são seedados a partir de
+  `apps/api/src/db/data/brazil-locations.json`, copiado para `dist/db/data/` no build.
+  A API não consulta o IBGE em runtime. O snapshot atual tem 27 UFs e 5.571 municípios
+  oficiais — a API do IBGE passou a incluir Boa Esperança do Norte/MT depois do total
+  histórico de 5.570.
+- **Pessoas**: cadastro único PF, PJ e híbrido (PF + PJ / MEI), com validação de dígitos
+  de CPF/CNPJ, índices únicos parciais, representante legal, telefones, PIX, contatos
+  adicionais e endereço por FK de estado/cidade.
+- **Locais de eventos**: tipo configurável, endereço por FK, link do Google Maps e status.
+- **Configurações**: classificações de pessoas e tipos de locais, com bloqueio de exclusão
+  de itens padrão ou já vinculados.
+- **Mobile-first**: drawer de navegação abaixo de `lg`, cards em vez de tabelas abaixo de
+  `md`, alvos de toque de 44px, formulários com cabeçalho/rodapé fixos e corpo rolável.
+- **Endereço**: o frontend busca CEP no ViaCEP, mas estado e cidade são sempre escolhidos
+  em comboboxes alimentados pela base local; o backend valida que a cidade pertence ao
+  estado.
+- Permissões desta fase: `people:*`, `venues:*`, `settings:*`, além de `crm:*` e
+  `contracts:*` já preparadas para as próximas fases.
+
 ## Deploy no EasyPanel
 
 Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
@@ -162,7 +186,8 @@ Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
   `BOOTSTRAP_ADMIN_PASSWORD` (forte, mínimo 8 caracteres). Depois remova-as.
 - **Volume persistente:** `/data/uploads` (garanta escrita para o usuário `node`, uid 1000).
 - O container executa `node dist/db/migrate.js` e, em seguida, `node dist/server.js`.
-  As migrations são versionadas e o seed idempotente roda antes do servidor escutar.
+  As migrations são versionadas e o seed idempotente roda antes do servidor escutar,
+  incluindo o catálogo de permissões, configurações e a base IBGE.
 - Health check: `GET /api/public/health`.
 
 ### Web
@@ -193,6 +218,8 @@ As regras permanentes do projeto estão em [`AGENTS.md`](./AGENTS.md). Em resumo
 - senhas com scrypt nativo e tokens de sessão sem armazenamento local no browser;
 - respostas sempre validadas por Zod, sem `SELECT *`;
 - cookies `HttpOnly`, `Secure`, `SameSite` e rotação de refresh token;
+- endereços sempre por FK de estado/cidade, com validação no backend;
+- CPF/CNPJ normalizados e validados por dígitos verificadores;
 - reservas protegidas por `tstzrange` + índice GiST + `EXCLUDE USING GIST`;
 - toda mudança de banco vira migration versionada;
 - branch de trabalho: **`develop`**.

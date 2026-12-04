@@ -203,6 +203,94 @@ export function UsersPage() {
             </p>
           </div>
         ) : (
+          <>
+            <div className="space-y-3 p-3 md:hidden">
+              {filteredUsers.map((user) => {
+                const self = user.id === currentUser.id;
+                const busy = busyUserId === user.id;
+
+                return (
+                  <article
+                    key={user.id}
+                    className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                          {initials(user.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">
+                            {user.name}
+                            {self ? (
+                              <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                                (você)
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {user.email}
+                          </p>
+                        </div>
+                      </div>
+                      {!canUpdate ? (
+                        <Badge variant={user.isActive ? 'success' : 'muted'}>
+                          {user.isActive ? 'Ativo' : 'Inativo'}
+                        </Badge>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {user.roles.length > 0 ? (
+                        user.roles.map((role) => (
+                          <Badge key={role.id} variant="secondary">
+                            {role.name}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sem perfil</span>
+                      )}
+                    </div>
+
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Último login: {formatDateTime(user.lastLoginAt)}
+                    </p>
+
+                    <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
+                      {canUpdate ? (
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={user.isActive}
+                            onCheckedChange={() => void handleToggleActive(user)}
+                            disabled={self || busy}
+                            aria-label={`Alternar status de ${user.name}`}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            {busy ? 'Salvando...' : user.isActive ? 'Ativo' : 'Inativo'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+
+                      {canUpdate ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => openEditDialog(user)}
+                          aria-label={`Editar ${user.name}`}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -300,6 +388,8 @@ export function UsersPage() {
               })}
             </TableBody>
           </Table>
+            </div>
+          </>
         )}
       </Card>
 

@@ -2,18 +2,34 @@ import {
   ArrowUpRight,
   CheckCircle2,
   KeyRound,
+  MapPin,
   ScrollText,
+  Settings2,
   ShieldCheck,
   Users,
+  UsersRound,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { usePermission } from '@/auth/use-permission';
 import { HealthCard } from '@/components/dashboard/health-card';
 import { Badge } from '@/components/ui/badge';
 import { formatDateTime, initials } from '@/lib/format';
 
 const QUICK_LINKS = [
+  {
+    permission: 'people:read',
+    to: '/pessoas',
+    title: 'Pessoas',
+    description: 'Clientes, assessorias, fornecedores e MEIs em um só cadastro.',
+    icon: UsersRound,
+  },
+  {
+    permission: 'venues:read',
+    to: '/locais',
+    title: 'Locais',
+    description: 'Espaços e endereços oficiais usados nos eventos.',
+    icon: MapPin,
+  },
   {
     permission: 'users:read',
     to: '/usuarios',
@@ -29,6 +45,13 @@ const QUICK_LINKS = [
     icon: ShieldCheck,
   },
   {
+    permission: 'settings:read',
+    to: '/configuracoes',
+    title: 'Configurações',
+    description: 'Classificações de pessoas e tipos de locais.',
+    icon: Settings2,
+  },
+  {
     permission: 'audit:read',
     to: '/auditoria',
     title: 'Auditoria',
@@ -38,16 +61,10 @@ const QUICK_LINKS = [
 ];
 
 export function DashboardPage() {
-  const { user, roles, permissions } = useAuth();
-  const canUsers = usePermission('users:read');
-  const canRoles = usePermission('roles:read');
-  const canAudit = usePermission('audit:read');
-  const allowedQuickLinks = QUICK_LINKS.filter(({ permission }) => {
-    if (permission === 'users:read') return canUsers;
-    if (permission === 'roles:read') return canRoles;
-    if (permission === 'audit:read') return canAudit;
-    return false;
-  });
+  const { user, roles, permissions, hasPermission } = useAuth();
+  const allowedQuickLinks = QUICK_LINKS.filter(({ permission }) =>
+    hasPermission(permission),
+  );
 
   if (!user) {
     return null;
