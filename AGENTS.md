@@ -66,6 +66,12 @@ requisitos de arquitetura, segurança e operação.
   Retorne `403` para permissão ausente e `401` para ausência/expiração de autenticação.
 - Autenticação por cookies **`HttpOnly`**, **`Secure`** e **`SameSite`**. Não guarde tokens
   de sessão em `localStorage`/`sessionStorage`. Considere proteção CSRF para mutações.
+- Access token JWT fica **somente em memória** no frontend. O refresh token é opaco,
+  armazenado apenas como hash no banco e rotacionado a cada uso.
+- Senhas usam `scrypt` nativo do Node (nunca bcrypt/argon2 nativos) com salt aleatório e
+  comparação em tempo constante. Nunca adicione credenciais fixas ao repositório.
+- Rotas privadas revalidam sessão, usuário ativo e permissões efetivas no banco em toda
+  requisição; não use cache de autorização que atrase revogações.
 - CORS deve usar allowlist explícita de `CORS_ORIGIN`; não use `*` com credenciais.
 - Erros HTTP não podem vazar stack, SQL, detalhes de conexão ou nomes internos. Use o
   envelope `{ error: { code, message } }`.
@@ -98,6 +104,8 @@ requisitos de arquitetura, segurança e operação.
   commite a migration e o snapshot. Nunca edite o banco de produção manualmente.
 - Crie testes automatizados para regras críticas antes de considerar a tarefa concluída:
   - tentativa de acesso sem permissão retorna **403** (e sem autenticação retorna 401);
+  - login inválido não revela existência de e-mail; refresh token é de uso único;
+  - usuário desativado perde acesso imediatamente, mesmo com JWT ainda válido;
   - conflito de reserva é rejeitado pela constraint e mapeado para **409**;
   - fronteiras de intervalo (`[)`) e reservas adjacentes não conflitam.
 - Testes de banco devem usar PostgreSQL real ou instância isolada com as migrations
@@ -114,20 +122,26 @@ requisitos de arquitetura, segurança e operação.
 
 ```
 apps/api/src/
-  app.ts                 # composição do Fastify (CORS, rotas, erros)
-  server.ts              # listen + shutdown
+  app.ts                 # composição do Fastify (CORS, cookies, rate limit, erros)
+  server.ts              # seed + listen + shutdown
   env.ts                 # validação das variáveis de ambiente
+  auth/                  # scrypt, JWT, cookies, auth context e RBAC
   db/client.ts           # Pool pg + Drizzle
   db/migrate.ts          # runner de migrations (boot)
+  db/seed.ts             # catálogo de permissões/perfis + primeiro admin
   db/schema/             # tabelas Drizzle
   db/migrations/         # SQL versionado gerado pelo drizzle-kit
-  routes/public/         # /api/public/*
-  routes/private/        # /api/private/*
+  modules/               # serviços de auth, usuários, perfis e auditoria
+  routes/public/         # /api/public/* (health e auth público)
+  routes/private/        # /api/private/* (auth, usuários, perfis, auditoria)
 
 apps/web/src/
+  auth/                  # AuthProvider, usePermission
   components/ui/         # componentes shadcn/ui
+  components/            # layout, guards, formulários e health
   hooks/                 # hooks de dados/UI
-  lib/                   # API client, env, utils
+  lib/                   # API client, env, format, utils
+  pages/                 # login, dashboard, usuários, perfis, auditoria
 
 packages/shared/src/     # schemas Zod + tipos compartilhados
 ```
@@ -135,8 +149,13 @@ packages/shared/src/     # schemas Zod + tipos compartilhados
 - Use os aliases `@/` no web e importe contratos de `@portalone/shared`.
 - Ao criar um endpoint, defina o schema de resposta em `packages/shared` e reutilize-o no
   backend e no frontend.
-- O placeholder `GET /api/private/session` retorna 401 de propósito até a implementação
-  de autenticação/RBAC. Não transforme esse endpoint em bypass.
+- Toda rota registrada em `routes/private` herda o hook global de autenticação. Use
+  `requirePermission('<modulo:acao>')` em cada rota e adicione o código ao catálogo/seed
+  antes de utilizá-lo.
+- Roles/perfis e permissões efetivas são consultados no banco a cada requisição privada.
+  O perfil `admin` deve manter todas as permissões do catálogo.
+- O primeiro admin só é criado pelo seed quando não existe nenhum usuário e as variáveis
+  `BOOTSTRAP_ADMIN_*` estão definidas. Nunca inclua senha de bootstrap no código.
 
 ## 7. Deploy (EasyPanel / Docker)
 
@@ -144,8 +163,11 @@ packages/shared/src/     # schemas Zod + tipos compartilhados
   - API: Dockerfile `apps/api/Dockerfile`.
   - Web: Dockerfile `apps/web/Dockerfile`.
 - A imagem da API roda migrations pendentes e inicia o servidor compilado no `CMD`.
-  Não dependa de comandos interativos no boot.
-- Variáveis obrigatórias da API: `DATABASE_URL`, `CORS_ORIGIN`, `PORT`, `UPLOAD_DIR`.
+  Não dependa de comandos interativos no boot. O seed idempotente roda no startup.
+- Variáveis obrigatórias da API: `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `PORT`,
+  `UPLOAD_DIR`. Em produção use `COOKIE_SECURE=true` e configure `COOKIE_SAME_SITE`.
+- Primeiro boot: defina `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD` fortes apenas
+  enquanto não houver usuários; remova-as depois.
 - A imagem web recebe `VITE_API_URL` como **build ARG** (valor embutido no bundle).
 - Monte um volume persistente em `/data/uploads` e garanta permissão de escrita para o
   usuário `node` (uid 1000). Sem volume, fotos são perdidas no redeploy.
@@ -159,6 +181,7 @@ Uma tarefa só está concluída quando:
 1. Os contratos compartilhados em Zod foram atualizados.
 2. A migration (se houver) foi gerada, revisada e commitada.
 3. Rotas privadas têm autenticação/autorização e validam entrada/saída.
-4. Testes críticos passam, incluindo 403 e conflito de reserva quando aplicáveis.
+4. Testes críticos passam, incluindo 401/403, imediata revogação de sessão e conflito de
+   reserva quando aplicáveis.
 5. `pnpm typecheck` e `pnpm build` passam sem erros.
 6. Nenhum segredo, upload ou artefato de build foi commitado.

@@ -1,12 +1,14 @@
 # PortalONE
 
-Fundação de um sistema web de gestão empresarial em monorepo TypeScript, pronta para
-evoluir e para deploy em containers (EasyPanel).
+Fundação de um sistema web de gestão empresarial em monorepo TypeScript, com autenticação
+segura, RBAC granular e auditoria, pronta para evoluir e para deploy em containers
+(EasyPanel).
 
 ## Stack
 
-- **API** — Node.js 22+, Fastify 5, Zod 4, Drizzle ORM + `pg`, PostgreSQL 18.
-- **Web** — React 19, Vite 7, TypeScript, Tailwind CSS 4 e base para shadcn/ui.
+- **API** — Node.js 22+, Fastify 5, Zod 4, Drizzle ORM + `pg`, PostgreSQL 18, JWT
+  (`jose`), scrypt nativo e rate limiting.
+- **Web** — React 19, Vite 7, TypeScript, Tailwind CSS 4, shadcn/ui e React Router.
 - **Compartilhado** — schemas Zod e tipos em `packages/shared`.
 - **Infra** — pnpm workspaces, Docker multi-stage e Nginx.
 
@@ -51,13 +53,22 @@ pnpm install
 # 4. Aplica as migrations pendentes
 pnpm db:migrate
 
-# 5. Sobe API + Web em modo watch
+# 5. (Primeiro boot) defina BOOTSTRAP_ADMIN_* no .env ou deixe o seed apenas
+#    preparar o catálogo de permissões/perfis.
+
+# 6. Sobe API + Web em modo watch. O seed idempotente roda no boot da API.
 pnpm dev
 ```
 
 - Web: http://localhost:5173
 - API health: http://localhost:3000/api/public/health
-- Rota privada placeholder (retorna 401 de propósito): http://localhost:3000/api/private/session
+- Login: http://localhost:5173/login
+
+O catálogo de permissões e os perfis padrão são criados/atualizados automaticamente
+sempre que a API sobe. Se a tabela `users` estiver vazia e `BOOTSTRAP_ADMIN_EMAIL` +
+`BOOTSTRAP_ADMIN_PASSWORD` estiverem definidos, o primeiro administrador é criado. Depois
+do primeiro boot, remova ou esvazie essas variáveis: o seed nunca sobrescreve usuários
+existentes. Também é possível rodar o seed manualmente com `pnpm db:seed`.
 
 Resposta esperada do health com o banco disponível:
 
@@ -81,6 +92,14 @@ do web diferencia API offline, banco desconectado e tudo operacional.
 | `PORT` | API | `3000` | A API escuta em `0.0.0.0` |
 | `LOG_LEVEL` | API | `info` | Níveis do Pino |
 | `DATABASE_URL` | API | — | **Obrigatória**; conexão PostgreSQL |
+| `JWT_SECRET` | API | — | **Obrigatória**; mínimo de 32 caracteres |
+| `ACCESS_TOKEN_TTL_MINUTES` | API | `15` | Validade do JWT de acesso |
+| `REFRESH_TOKEN_TTL_DAYS` | API | `7` | Validade da sessão/refresh token |
+| `COOKIE_SECURE` | API | `true` em produção, `false` em dev | Use `true` com HTTPS |
+| `COOKIE_SAME_SITE` | API | `lax` | `lax`, `none` ou `strict`; `none` exige `COOKIE_SECURE=true` |
+| `BOOTSTRAP_ADMIN_NAME` | API | `Administrador` | Opcional; usado só no primeiro boot |
+| `BOOTSTRAP_ADMIN_EMAIL` | API | — | Opcional; primeiro admin quando não há usuários |
+| `BOOTSTRAP_ADMIN_PASSWORD` | API | — | Opcional; mínimo 8 caracteres, nunca commitar |
 | `CORS_ORIGIN` | API | `http://localhost:5173` | Lista separada por vírgula; não aceita `*` |
 | `UPLOAD_DIR` | API | `/data/uploads` | Volume local para fotos de equipamentos |
 | `VITE_API_URL` | Web | — | **Obrigatória** no build; URL pública da API |
@@ -103,8 +122,29 @@ React seja gerado em `vite build`.
 | `pnpm typecheck` | Checagem TypeScript em todos os workspaces |
 | `pnpm db:generate` | Gera migration Drizzle a partir do schema |
 | `pnpm db:migrate` | Aplica migrations no banco local (via `tsx`) |
+| `pnpm db:seed` | Executa o seed idempotente de permissões/perfis/admin |
 | `pnpm db:studio` | Abre o Drizzle Studio |
 | `pnpm build:api` / `pnpm build:web` | Build isolado de cada app |
+
+## Autenticação, sessões e RBAC
+
+- **Access token JWT HS256** (15 min) fica apenas em memória no React e é enviado em
+  `Authorization: Bearer <token>`. Nunca é gravado em `localStorage`.
+- **Refresh token opaco** (48 bytes) fica em cookie `HttpOnly`, com hash SHA-256 em
+  `user_sessions`. Cada `/refresh` rotaciona o token; o anterior deixa de valer.
+- Logout revoga a sessão no banco e limpa o cookie. Como todas as rotas privadas
+  revalidam sessão, usuário ativo e permissões no PostgreSQL a cada requisição,
+  desativações e mudanças de perfil têm efeito imediato.
+- Senhas usam `scrypt` nativo (`N=16384, r=8, p=1`, keylen 64), sem dependências nativas.
+- O perfil `admin` mantém todas as permissões; os perfis `operacoes`, `comercial` e
+  `tecnico` são criados pelo seed. Perfis padrão não podem ser excluídos.
+- Login tem rate limit de 10 tentativas por 15 minutos por IP e mensagem genérica de erro.
+- Endpoints públicos: `POST /api/public/auth/login`, `/refresh`, `/logout` e
+  `GET /api/public/health`. Todo o resto vive em `/api/private/*`.
+
+Principais rotas privadas: `/auth/me`, `/auth/change-password`, `/users`, `/roles`,
+`/permissions` e `/audit-logs`. Todas validam entrada e saída com Zod e exigem a
+permissão granular correspondente.
 
 ## Deploy no EasyPanel
 
@@ -115,11 +155,14 @@ Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
 - **Build context:** `.` (raiz do repositório).
 - **Dockerfile:** `apps/api/Dockerfile`.
 - **Porta:** `3000`.
-- **Variáveis:** `DATABASE_URL`, `CORS_ORIGIN`, `PORT=3000`, `UPLOAD_DIR=/data/uploads`,
-  `NODE_ENV=production`.
+- **Variáveis:** `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `PORT=3000`,
+  `UPLOAD_DIR=/data/uploads`, `NODE_ENV=production`, `COOKIE_SECURE=true`,
+  `COOKIE_SAME_SITE=lax`.
+- **Primeiro boot:** defina `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` e
+  `BOOTSTRAP_ADMIN_PASSWORD` (forte, mínimo 8 caracteres). Depois remova-as.
 - **Volume persistente:** `/data/uploads` (garanta escrita para o usuário `node`, uid 1000).
 - O container executa `node dist/db/migrate.js` e, em seguida, `node dist/server.js`.
-  As migrations são versionadas e rodam automaticamente no boot, sem interação.
+  As migrations são versionadas e o seed idempotente roda antes do servidor escutar.
 - Health check: `GET /api/public/health`.
 
 ### Web
@@ -134,6 +177,9 @@ Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
 > `VITE_API_URL` é embutida no bundle durante o build. Ao alterá-la, refaça o build da
 > imagem web.
 >
+> `COOKIE_SAME_SITE=lax` funciona para web e API em subdomínios do mesmo site. Se forem
+> sites realmente distintos, use `none` **somente** com `COOKIE_SECURE=true` e HTTPS.
+>
 > A migration inicial cria a extensão `btree_gist` (necessária para constraints
 > `EXCLUDE USING GIST` com `tstzrange`). O usuário do banco precisa ter permissão para
 > instalar extensões confiáveis.
@@ -144,8 +190,9 @@ As regras permanentes do projeto estão em [`AGENTS.md`](./AGENTS.md). Em resumo
 
 - deny by default; toda rota de negócio vive em `/api/private/*` com RBAC;
 - o web nunca acessa o banco;
+- senhas com scrypt nativo e tokens de sessão sem armazenamento local no browser;
 - respostas sempre validadas por Zod, sem `SELECT *`;
-- cookies `HttpOnly`, `Secure`, `SameSite`;
+- cookies `HttpOnly`, `Secure`, `SameSite` e rotação de refresh token;
 - reservas protegidas por `tstzrange` + índice GiST + `EXCLUDE USING GIST`;
 - toda mudança de banco vira migration versionada;
 - branch de trabalho: **`develop`**.

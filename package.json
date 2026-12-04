@@ -17,6 +17,7 @@
     "typecheck": "pnpm build:shared && pnpm -r typecheck",
     "db:generate": "pnpm --filter @portalone/api db:generate",
     "db:migrate": "pnpm --filter @portalone/api db:migrate:dev",
+    "db:seed": "pnpm --filter @portalone/api db:seed",
     "db:studio": "pnpm --filter @portalone/api db:studio"
   }
 }

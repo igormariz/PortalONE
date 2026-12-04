@@ -1,0 +1,132 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { AuthSession, AuthUser, LoginRequest, RoleSummary } from '@portalone/shared';
+import {
+  loginRequest,
+  logoutRequest,
+  refreshSession,
+  setSessionListener,
+} from '@/lib/api';
+
+type AuthState =
+  | { status: 'loading'; user: null; roles: []; permissions: [] }
+  | { status: 'anonymous'; user: null; roles: []; permissions: [] }
+  | {
+      status: 'authenticated';
+      user: AuthUser;
+      roles: RoleSummary[];
+      permissions: string[];
+    };
+
+type AuthContextValue = {
+  status: AuthState['status'];
+  user: AuthUser | null;
+  roles: RoleSummary[];
+  permissions: string[];
+  login: (input: LoginRequest) => Promise<void>;
+  logout: () => Promise<void>;
+  hasPermission: (permissionCode: string) => boolean;
+};
+
+const initialState: AuthState = {
+  status: 'loading',
+  user: null,
+  roles: [],
+  permissions: [],
+};
+
+const anonymousState: AuthState = {
+  status: 'anonymous',
+  user: null,
+  roles: [],
+  permissions: [],
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function fromSession(session: AuthSession): AuthState {
+  return {
+    status: 'authenticated',
+    user: session.user,
+    roles: session.roles,
+    permissions: session.permissions,
+  };
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>(initialState);
+
+  useEffect(() => {
+    let active = true;
+
+    const unsubscribe = setSessionListener((session) => {
+      if (!active) {
+        return;
+      }
+
+      setState(session ? fromSession(session) : anonymousState);
+    });
+
+    void refreshSession().catch(() => {
+      if (active) {
+        setState(anonymousState);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const login = useCallback(async (input: LoginRequest) => {
+    const session = await loginRequest(input);
+    setState(fromSession(session));
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutRequest();
+    } finally {
+      setState(anonymousState);
+    }
+  }, []);
+
+  const hasPermission = useCallback(
+    (permissionCode: string) =>
+      state.status === 'authenticated' && state.permissions.includes(permissionCode),
+    [state],
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      status: state.status,
+      user: state.user,
+      roles: state.roles,
+      permissions: state.permissions,
+      login,
+      logout,
+      hasPermission,
+    }),
+    [state, login, logout, hasPermission],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+
+  return context;
+}

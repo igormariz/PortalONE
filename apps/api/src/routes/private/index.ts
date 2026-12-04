@@ -1,20 +1,21 @@
-import { apiErrorSchema } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
+import { authenticate } from '../../auth/authenticate.js';
+import { auditRoutes } from './audit-logs/index.js';
+import { privateAuthRoutes } from './auth/index.js';
+import { permissionRoutes } from './permissions/index.js';
+import { roleRoutes } from './roles/index.js';
+import { userRoutes } from './users/index.js';
 
 /**
- * Routes under /api/private are deny-by-default. Authentication/RBAC will be
- * implemented in a dedicated security task; until then the only endpoint is an
- * explicit 401 placeholder that proves the prefix is separated.
+ * Every route registered below inherits the authentication hook. Permission
+ * checks remain explicit per route via requirePermission().
  */
 export const privateRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/session', async (_request, reply) => {
-    return reply.code(401).send(
-      apiErrorSchema.parse({
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Authentication is not implemented yet.',
-        },
-      }),
-    );
-  });
+  app.addHook('onRequest', authenticate);
+
+  await app.register(privateAuthRoutes, { prefix: '/auth' });
+  await app.register(userRoutes, { prefix: '/users' });
+  await app.register(roleRoutes, { prefix: '/roles' });
+  await app.register(permissionRoutes, { prefix: '/permissions' });
+  await app.register(auditRoutes, { prefix: '/audit-logs' });
 };

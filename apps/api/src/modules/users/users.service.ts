@@ -1,0 +1,310 @@
+import type { AdminUser, RoleSummary, UserCreateRequest, UserUpdateRequest } from '@portalone/shared';
+import { and, asc, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { ROLE_ADMIN_SLUG } from '../../auth/catalog.js';
+import { hashPassword } from '../../auth/password.js';
+import { db } from '../../db/client.js';
+import {
+  roles,
+  userRoles,
+  users,
+  userSessions,
+  type NewUser,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
+
+const USER_COLUMNS = {
+  id: users.id,
+  name: users.name,
+  email: users.email,
+  isActive: users.isActive,
+  lastLoginAt: users.lastLoginAt,
+  createdAt: users.createdAt,
+  updatedAt: users.updatedAt,
+} as const;
+
+type UserRow = {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toAdminUser(row: UserRow, userRolesList: RoleSummary[]): AdminUser {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    isActive: row.isActive,
+    lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    roles: userRolesList,
+  };
+}
+
+async function getRolesByUserIds(userIds: string[]): Promise<Map<string, RoleSummary[]>> {
+  const result = new Map<string, RoleSummary[]>();
+
+  if (userIds.length === 0) {
+    return result;
+  }
+
+  const rows = await db
+    .select({
+      userId: userRoles.userId,
+      id: roles.id,
+      slug: roles.slug,
+      name: roles.name,
+    })
+    .from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(inArray(userRoles.userId, userIds))
+    .orderBy(asc(roles.name));
+
+  for (const row of rows) {
+    const list = result.get(row.userId) ?? [];
+    list.push({ id: row.id, slug: row.slug, name: row.name });
+    result.set(row.userId, list);
+  }
+
+  return result;
+}
+
+async function assertRolesExist(roleIds: string[]): Promise<void> {
+  if (roleIds.length === 0) {
+    return;
+  }
+
+  const existing = await db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(inArray(roles.id, roleIds));
+
+  if (existing.length !== roleIds.length) {
+    throw new HttpError(400, 'INVALID_ROLES', 'Um ou mais perfis informados não existem.');
+  }
+}
+
+async function countOtherActiveAdmins(excludingUserId: string): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(
+      and(
+        eq(roles.slug, ROLE_ADMIN_SLUG),
+        eq(users.isActive, true),
+        ne(users.id, excludingUserId),
+      ),
+    );
+
+  return row?.value ?? 0;
+}
+
+export async function listUsers(): Promise<AdminUser[]> {
+  const rows = await db.select(USER_COLUMNS).from(users).orderBy(asc(users.name));
+  const rolesByUser = await getRolesByUserIds(rows.map((row) => row.id));
+
+  return rows.map((row) => toAdminUser(row, rolesByUser.get(row.id) ?? []));
+}
+
+export async function getUserById(userId: string): Promise<AdminUser | null> {
+  const [row] = await db
+    .select(USER_COLUMNS)
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!row) {
+    return null;
+  }
+
+  const rolesByUser = await getRolesByUserIds([row.id]);
+  return toAdminUser(row, rolesByUser.get(row.id) ?? []);
+}
+
+export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, input.email))
+    .limit(1);
+
+  if (existing) {
+    throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
+  }
+
+  await assertRolesExist(input.roleIds);
+
+  const passwordHash = await hashPassword(input.password);
+  let createdId: string | undefined;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(users)
+        .values({
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          isActive: input.isActive,
+        })
+        .returning({ id: users.id });
+
+      if (!created) {
+        throw new Error('Unable to create user');
+      }
+
+      createdId = created.id;
+
+      if (input.roleIds.length > 0) {
+        await tx.insert(userRoles).values(
+          input.roleIds.map((roleId) => ({
+            userId: created.id,
+            roleId,
+          })),
+        );
+      }
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
+    }
+
+    throw error;
+  }
+
+  if (!createdId) {
+    throw new Error('User was not created');
+  }
+
+  const createdUser = await getUserById(createdId);
+
+  if (!createdUser) {
+    throw new Error('Created user could not be loaded');
+  }
+
+  return createdUser;
+}
+
+export async function updateUser(
+  userId: string,
+  actorUserId: string,
+  input: UserUpdateRequest,
+): Promise<AdminUser> {
+  const target = await getUserById(userId);
+
+  if (!target) {
+    throw new HttpError(404, 'USER_NOT_FOUND', 'Usuário não encontrado.');
+  }
+
+  if (input.isActive === false && userId === actorUserId) {
+    throw new HttpError(
+      409,
+      'CANNOT_DEACTIVATE_SELF',
+      'Você não pode desativar a própria conta.',
+    );
+  }
+
+  if (input.roleIds) {
+    await assertRolesExist(input.roleIds);
+  }
+
+  const resultingRoleIds = input.roleIds ?? target.roles.map((role) => role.id);
+  const targetWasActiveAdmin =
+    target.isActive && target.roles.some((role) => role.slug === ROLE_ADMIN_SLUG);
+  const resultingIsActiveAdmin =
+    (input.isActive ?? target.isActive) &&
+    target.roles.some((role) => role.slug === ROLE_ADMIN_SLUG && resultingRoleIds.includes(role.id));
+
+  if (targetWasActiveAdmin && !resultingIsActiveAdmin) {
+    const otherAdmins = await countOtherActiveAdmins(userId);
+
+    if (otherAdmins === 0) {
+      throw new HttpError(
+        409,
+        'LAST_ACTIVE_ADMIN',
+        'O sistema precisa de pelo menos um administrador ativo.',
+      );
+    }
+  }
+
+  if (input.email && input.email !== target.email) {
+    const [owner] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, input.email), ne(users.id, userId)))
+      .limit(1);
+
+    if (owner) {
+      throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
+    }
+  }
+
+  const passwordHash = input.password ? await hashPassword(input.password) : undefined;
+  const now = new Date();
+  const updates: Partial<NewUser> = { updatedAt: now };
+
+  if (input.name !== undefined) {
+    updates.name = input.name;
+  }
+
+  if (input.email !== undefined) {
+    updates.email = input.email;
+  }
+
+  if (input.isActive !== undefined) {
+    updates.isActive = input.isActive;
+  }
+
+  if (passwordHash !== undefined) {
+    updates.passwordHash = passwordHash;
+  }
+
+  const mustRevokeSessions = input.isActive === false || passwordHash !== undefined;
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(users).set(updates).where(eq(users.id, userId));
+
+      if (input.roleIds !== undefined) {
+        await tx.delete(userRoles).where(eq(userRoles.userId, userId));
+
+        if (input.roleIds.length > 0) {
+          await tx.insert(userRoles).values(
+            input.roleIds.map((roleId) => ({
+              userId,
+              roleId,
+            })),
+          );
+        }
+      }
+
+      if (mustRevokeSessions) {
+        await tx
+          .update(userSessions)
+          .set({ revokedAt: now })
+          .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+      }
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
+    }
+
+    throw error;
+  }
+
+  const updated = await getUserById(userId);
+
+  if (!updated) {
+    throw new Error('Updated user could not be loaded');
+  }
+
+  return updated;
+}

@@ -1,8 +1,12 @@
+import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import { apiErrorSchema } from '@portalone/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
 import { closeDb } from './db/client.js';
 import { env } from './env.js';
+import { HttpError } from './lib/http-error.js';
 import { privateRoutes } from './routes/private/index.js';
 import { publicRoutes } from './routes/public/index.js';
 
@@ -90,8 +94,18 @@ export async function buildApp(): Promise<FastifyInstance> {
     maxAge: 86_400,
   });
 
-  await app.register(publicRoutes, { prefix: '/api/public' });
-  await app.register(privateRoutes, { prefix: '/api/private' });
+  await app.register(cookie);
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: () =>
+      new HttpError(
+        429,
+        'RATE_LIMITED',
+        'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+      ),
+  });
+
+  app.decorateRequest('auth', null);
 
   app.setNotFoundHandler((_request, reply) => {
     return reply.code(404).send(
@@ -102,6 +116,18 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ZodError) {
+      const message = error.issues
+        .map((issue) => issue.message)
+        .join('; ') || 'Dados inválidos.';
+
+      return reply.code(400).send(
+        apiErrorSchema.parse({
+          error: { code: 'VALIDATION_ERROR', message },
+        }),
+      );
+    }
+
     const statusCode = getStatusCode(error);
 
     if (statusCode >= 500) {
@@ -117,6 +143,9 @@ export async function buildApp(): Promise<FastifyInstance> {
       }),
     );
   });
+
+  await app.register(publicRoutes, { prefix: '/api/public' });
+  await app.register(privateRoutes, { prefix: '/api/private' });
 
   app.addHook('onClose', async () => {
     await closeDb();

@@ -1,10 +1,238 @@
 import {
+  apiErrorSchema,
+  authSessionSchema,
   healthErrorResponseSchema,
   healthResponseSchema,
+  type AuthSession,
   type HealthStatus,
+  type LoginRequest,
 } from '@portalone/shared';
+import type { z } from 'zod';
+import { apiConfig } from '@/lib/env';
 
-/** Calls the public health endpoint and validates its JSON with the shared Zod schema. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type SessionListener = (session: AuthSession | null) => void;
+
+let accessToken: string | null = null;
+let sessionListener: SessionListener | null = null;
+let refreshPromise: Promise<AuthSession | null> | null = null;
+
+export function setSessionListener(listener: SessionListener): () => void {
+  sessionListener = listener;
+
+  return () => {
+    if (sessionListener === listener) {
+      sessionListener = null;
+    }
+  };
+}
+
+function notifySession(session: AuthSession | null): void {
+  sessionListener?.(session);
+}
+
+function clearLocalSession(): void {
+  accessToken = null;
+  notifySession(null);
+}
+
+function getBaseUrl(): string {
+  if (!apiConfig.ok) {
+    throw new ApiError(0, 'CONFIG_ERROR', apiConfig.message);
+  }
+
+  return apiConfig.baseUrl;
+}
+
+type SendInit = Omit<RequestInit, 'body'> & {
+  body?: unknown;
+};
+
+async function send(
+  path: string,
+  init: SendInit,
+  token: string | null = null,
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let body = init.body;
+
+  if (body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    body = JSON.stringify(body);
+  }
+
+  try {
+    const requestInit: RequestInit = {
+      ...init,
+      headers,
+      body: body as BodyInit | null | undefined,
+      credentials: 'include',
+    };
+
+    return await fetch(`${getBaseUrl()}${path}`, requestInit);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Não foi possível conectar à API. Verifique sua conexão e tente novamente.',
+    );
+  }
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  let payload: unknown;
+
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  const parsed = apiErrorSchema.safeParse(payload);
+
+  if (parsed.success) {
+    return new ApiError(response.status, parsed.data.error.code, parsed.data.error.message);
+  }
+
+  return new ApiError(
+    response.status,
+    'HTTP_ERROR',
+    `A API respondeu com HTTP ${response.status}.`,
+  );
+}
+
+async function parseResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  let payload: unknown;
+
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'A API retornou uma resposta inválida.');
+  }
+
+  const parsed = schema.safeParse(payload);
+
+  if (!parsed.success) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'A API retornou um formato inesperado.');
+  }
+
+  return parsed.data;
+}
+
+export async function loginRequest(input: LoginRequest): Promise<AuthSession> {
+  const response = await send('/api/public/auth/login', {
+    method: 'POST',
+    body: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  const session = await parseResponse(response, authSessionSchema);
+  accessToken = session.accessToken;
+  return session;
+}
+
+async function performRefresh(): Promise<AuthSession | null> {
+  const response = await send('/api/public/auth/refresh', {
+    method: 'POST',
+  });
+
+  if (response.status === 401) {
+    clearLocalSession();
+    return null;
+  }
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  const session = await parseResponse(response, authSessionSchema);
+  accessToken = session.accessToken;
+  notifySession(session);
+  return session;
+}
+
+export function refreshSession(): Promise<AuthSession | null> {
+  refreshPromise ??= performRefresh().finally(() => {
+    refreshPromise = null;
+  });
+
+  return refreshPromise;
+}
+
+export async function logoutRequest(): Promise<void> {
+  try {
+    await send('/api/public/auth/logout', {
+      method: 'POST',
+    });
+  } finally {
+    clearLocalSession();
+  }
+}
+
+type ApiRequestOptions<T> = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  schema: z.ZodType<T>;
+};
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions<T>,
+): Promise<T> {
+  const init: SendInit = {
+    method: options.method ?? 'GET',
+    body: options.body,
+  };
+
+  let response = await send(path, init, accessToken);
+
+  if (response.status === 401) {
+    const refreshed = await refreshSession();
+
+    if (refreshed) {
+      response = await send(path, init, accessToken);
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearLocalSession();
+    }
+
+    throw await toApiError(response);
+  }
+
+  return parseResponse(response, options.schema);
+}
+
+/**
+ * Public health probe used by the dashboard. Kept separate from apiRequest so
+ * it can be aborted and show a 503 database state instead of throwing.
+ */
 export async function fetchHealth(
   baseUrl: string,
   signal: AbortSignal,

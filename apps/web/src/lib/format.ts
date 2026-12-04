@@ -1,0 +1,78 @@
+import { ApiError } from '@/lib/api';
+
+const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+export const MODULE_LABELS: Record<string, string> = {
+  dashboard: 'Dashboard',
+  users: 'Usuários',
+  roles: 'Perfis e permissões',
+  audit: 'Auditoria',
+  equipment: 'Equipamentos',
+  events: 'Eventos',
+  reservations: 'Reservas',
+};
+
+export function formatDateTime(value: string | Date | null): string {
+  if (!value) {
+    return '—';
+  }
+
+  return dateTimeFormatter.format(typeof value === 'string' ? new Date(value) : value);
+}
+
+export function formatTime(value: string | Date | null): string {
+  if (!value) {
+    return '—';
+  }
+
+  return timeFormatter.format(typeof value === 'string' ? new Date(value) : value);
+}
+
+export function initials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+
+  return parts.map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
+}
+
+export function moduleLabel(module: string): string {
+  return MODULE_LABELS[module] ?? module;
+}
+
+export function getErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return 'Ocorreu um erro inesperado. Tente novamente.';
+}
+
+export function slugify(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}

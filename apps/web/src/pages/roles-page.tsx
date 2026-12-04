@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { PermissionGroupsResponse, Role } from '@portalone/shared';
+import {
+  Loader2,
+  LockKeyhole,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import { usePermission } from '@/auth/use-permission';
+import { PageHeader } from '@/components/page-header';
+import { RoleFormDialog } from '@/components/roles/role-form-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { getErrorMessage, moduleLabel } from '@/lib/format';
+import { deleteRole, listPermissionGroups, listRoles } from '@/lib/resources';
+import { ApiError } from '@/lib/api';
+
+export function RolesPage() {
+  const canManage = usePermission('roles:manage');
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [permissionGroups, setPermissionGroups] = useState<
+    PermissionGroupsResponse['groups']
+  >([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<Role | null>(null);
+  const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const roleList = await listRoles();
+      const permissionData = await listPermissionGroups();
+      setRoles(roleList);
+      setPermissionGroups(permissionData.groups);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function openCreateDialog() {
+    setEditingRole(null);
+    setDialogOpen(true);
+  }
+
+  function openEditDialog(role: Role) {
+    setEditingRole(role);
+    setDialogOpen(true);
+  }
+
+  function handleSaved(message: string) {
+    setNotice(message);
+    setError(null);
+    void load();
+  }
+
+  async function handleDelete() {
+    if (!roleToDelete) {
+      return;
+    }
+
+    setDeleting(true);
+    setDeleteError(null);
+
+    try {
+      await deleteRole(roleToDelete.id);
+      setNotice(`Perfil ${roleToDelete.name} excluído.`);
+      setRoleToDelete(null);
+      await load();
+    } catch (caughtError) {
+      setDeleteError(
+        caughtError instanceof ApiError
+          ? caughtError.message
+          : getErrorMessage(caughtError),
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-7">
+      <PageHeader
+        title="Perfis e permissões"
+        description="Combine permissões granulares em perfis. Alterações valem imediatamente para todas as sessões vinculadas."
+        actions={
+          canManage ? (
+            <Button onClick={openCreateDialog}>
+              <Plus className="size-4" />
+              Novo perfil
+            </Button>
+          ) : null
+        }
+      />
+
+      {error ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+            className="border-red-200 bg-white/60"
+          >
+            <RefreshCw className="size-3.5" />
+            Tentar novamente
+          </Button>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {notice}
+        </div>
+      ) : null}
+
+      {loading && roles.length === 0 ? (
+        <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Carregando perfis...
+        </div>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-2">
+          {roles.map((role) => (
+            <Card
+              key={role.id}
+              className={
+                role.slug === 'admin'
+                  ? 'gap-0 border-primary/20 bg-primary/[0.015] py-0 shadow-sm'
+                  : 'gap-0 py-0 shadow-sm'
+              }
+            >
+              <div className="flex items-start justify-between gap-4 p-5">
+                <div className="flex min-w-0 gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/50 text-muted-foreground">
+                    {role.slug === 'admin' ? (
+                      <LockKeyhole className="size-4" />
+                    ) : (
+                      <ShieldCheck className="size-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-semibold">{role.name}</h2>
+                      <Badge variant={role.isSystem ? 'outline' : 'secondary'}>
+                        {role.isSystem ? 'Padrão' : 'Customizado'}
+                      </Badge>
+                    </div>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                      {role.slug}
+                    </p>
+                    <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                      {role.description || 'Sem descrição.'}
+                    </p>
+                  </div>
+                </div>
+
+                {canManage ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => openEditDialog(role)}
+                      aria-label={`Editar ${role.name}`}
+                      title="Editar perfil"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    {!role.isSystem ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setRoleToDelete(role);
+                        }}
+                        aria-label={`Excluir ${role.name}`}
+                        title="Excluir perfil"
+                        className="text-muted-foreground hover:text-red-600"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="border-t border-border/70 px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {role.permissions.length} permiss{role.permissions.length === 1 ? 'ão' : 'ões'}
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {role.permissions.slice(0, 4).map((permission) => (
+                      <Badge key={permission.id} variant="muted">
+                        {permission.code}
+                      </Badge>
+                    ))}
+                    {role.permissions.length > 4 ? (
+                      <Badge variant="outline">+{role.permissions.length - 4}</Badge>
+                    ) : null}
+                    {role.permissions.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        Nenhuma permissão
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <section>
+        <div className="mb-3">
+          <h2 className="text-sm font-semibold">Catálogo de permissões</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Permissões disponíveis, agrupadas por módulo. Novos módulos serão adicionados a
+            este catálogo via seed versionado.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {permissionGroups.map((group) => (
+            <div
+              key={group.module}
+              className="rounded-xl border border-border/70 bg-card p-4 shadow-sm"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {moduleLabel(group.module)}
+                </p>
+                <span className="text-[11px] text-muted-foreground">
+                  {group.permissions.length}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1">
+                {group.permissions.map((permission) => (
+                  <Badge key={permission.id} variant="outline" title={permission.name}>
+                    {permission.code}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <RoleFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        role={editingRole}
+        permissionGroups={permissionGroups}
+        onSaved={handleSaved}
+      />
+
+      <Dialog
+        open={Boolean(roleToDelete)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRoleToDelete(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir perfil</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir o perfil{' '}
+              <strong className="text-foreground">{roleToDelete?.name}</strong>? Esta ação
+              não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+
+          {deleteError ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {deleteError}
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRoleToDelete(null)}
+              disabled={deleting}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void handleDelete()}
+              disabled={deleting}
+            >
+              {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+              {deleting ? 'Excluindo...' : 'Excluir perfil'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

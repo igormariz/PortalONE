@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { AuditLog, AuditLogsResponse } from '@portalone/shared';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  RefreshCw,
+  ScrollText,
+} from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { formatDateTime, getErrorMessage, initials } from '@/lib/format';
+import { listAuditLogs } from '@/lib/resources';
+
+const PAGE_SIZE = 25;
+
+function actionVariant(action: string): 'success' | 'warning' | 'destructive' | 'muted' {
+  if (action === 'auth.login') return 'success';
+  if (action === 'auth.login_failed') return 'destructive';
+  if (action.startsWith('role.') || action.startsWith('user.')) return 'warning';
+  return 'muted';
+}
+
+export function AuditPage() {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<AuditLogsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      setData(await listAuditLogs(page, PAGE_SIZE));
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setLoading(false);
+    }
+  }, [page]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Auditoria"
+        description="Registro das ações relevantes de autenticação e administração do sistema."
+        actions={
+          <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-4" />
+            Atualizar
+          </Button>
+        }
+      />
+
+      {error ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      <Card className="gap-0 overflow-hidden py-0">
+        {loading && !data ? (
+          <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Carregando auditoria...
+          </div>
+        ) : !data || data.items.length === 0 ? (
+          <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
+            <div className="flex size-11 items-center justify-center rounded-full border border-border bg-muted/40 text-muted-foreground">
+              <ScrollText className="size-5" />
+            </div>
+            <p className="mt-3 text-sm font-medium">Nenhum registro encontrado</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+              As ações de login e administração aparecerão aqui conforme forem realizadas.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
+              <p className="text-xs text-muted-foreground">
+                {data.total} registro{data.total === 1 ? '' : 's'} · página {data.page} de{' '}
+                {Math.max(data.totalPages, 1)}
+              </p>
+              {loading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
+            </div>
+
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Data / hora</TableHead>
+                  <TableHead>Ator</TableHead>
+                  <TableHead>Ação</TableHead>
+                  <TableHead>Recurso</TableHead>
+                  <TableHead className="pr-4">IP</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.items.map((log: AuditLog) => (
+                  <TableRow key={log.id}>
+                    <TableCell className="pl-4 text-xs whitespace-nowrap text-muted-foreground">
+                      {formatDateTime(log.createdAt)}
+                    </TableCell>
+
+                    <TableCell>
+                      {log.actor ? (
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                            {initials(log.actor.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{log.actor.name}</p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {log.actor.email}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sistema</span>
+                      )}
+                    </TableCell>
+
+                    <TableCell>
+                      <Badge variant={actionVariant(log.action)}>{log.action}</Badge>
+                    </TableCell>
+
+                    <TableCell>
+                      <div className="max-w-52">
+                        <p className="font-mono text-xs">{log.resource}</p>
+                        {log.resourceId ? (
+                          <p
+                            className="truncate font-mono text-[10px] text-muted-foreground"
+                            title={log.resourceId}
+                          >
+                            {log.resourceId}
+                          </p>
+                        ) : null}
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="pr-4 font-mono text-xs text-muted-foreground">
+                      {log.ipAddress ?? '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+
+            <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={page <= 1 || loading}
+              >
+                <ChevronLeft className="size-4" />
+                Anterior
+              </Button>
+
+              <span className="text-xs text-muted-foreground">
+                Página {data.page} de {Math.max(data.totalPages, 1)}
+              </span>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((current) => current + 1)}
+                disabled={page >= data.totalPages || loading}
+              >
+                Próxima
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}

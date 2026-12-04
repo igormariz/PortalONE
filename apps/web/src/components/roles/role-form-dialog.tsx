@@ -1,0 +1,300 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type { PermissionGroupsResponse, Role } from '@portalone/shared';
+import { Loader2, LockKeyhole } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ApiError } from '@/lib/api';
+import { getErrorMessage, moduleLabel, slugify } from '@/lib/format';
+import { createRole, updateRole } from '@/lib/resources';
+
+type RoleFormDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  role: Role | null;
+  permissionGroups: PermissionGroupsResponse['groups'];
+  onSaved: (message: string) => void;
+};
+
+export function RoleFormDialog({
+  open,
+  onOpenChange,
+  role,
+  permissionGroups,
+  onSaved,
+}: RoleFormDialogProps) {
+  const isEditing = Boolean(role);
+  const isAdminRole = role?.slug === 'admin';
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [description, setDescription] = useState('');
+  const [selectedPermissionIds, setSelectedPermissionIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    setName(role?.name ?? '');
+    setSlug(role?.slug ?? '');
+    setDescription(role?.description ?? '');
+    setSelectedPermissionIds(
+      new Set(role?.permissions.map((permission) => permission.id) ?? []),
+    );
+    setSlugTouched(Boolean(role));
+    setError(null);
+    setSubmitting(false);
+  }, [open, role]);
+
+  const allPermissions = permissionGroups.flatMap((group) => group.permissions);
+  const effectiveSelectedIds = isAdminRole
+    ? new Set(allPermissions.map((permission) => permission.id))
+    : selectedPermissionIds;
+
+  function handleNameChange(value: string) {
+    setName(value);
+    if (!isEditing && !slugTouched) {
+      setSlug(slugify(value));
+    }
+  }
+
+  function togglePermission(permissionId: string, checked: boolean) {
+    setSelectedPermissionIds((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.add(permissionId);
+      } else {
+        next.delete(permissionId);
+      }
+      return next;
+    });
+  }
+
+  function toggleModule(permissionIds: string[], checked: boolean) {
+    setSelectedPermissionIds((current) => {
+      const next = new Set(current);
+      for (const permissionId of permissionIds) {
+        if (checked) {
+          next.add(permissionId);
+        } else {
+          next.delete(permissionId);
+        }
+      }
+      return next;
+    });
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (!isEditing && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      setError('O identificador deve conter apenas letras minúsculas, números e hífens.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      if (role) {
+        await updateRole(role.id, {
+          name,
+          description,
+          ...(isAdminRole ? {} : { permissionIds: [...selectedPermissionIds] }),
+        });
+        onSaved('Perfil atualizado com sucesso.');
+      } else {
+        await createRole({
+          name,
+          slug,
+          description,
+          permissionIds: [...selectedPermissionIds],
+        });
+        onSaved('Perfil criado com sucesso.');
+      }
+
+      onOpenChange(false);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof ApiError
+          ? caughtError.message
+          : getErrorMessage(caughtError),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{isEditing ? 'Editar perfil' : 'Novo perfil'}</DialogTitle>
+          <DialogDescription>
+            {isEditing
+              ? 'Ajuste o nome, a descrição e as permissões deste perfil.'
+              : 'Crie um perfil customizado e escolha as permissões que ele concede.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        {error ? (
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        ) : null}
+
+        <form className="space-y-5" onSubmit={handleSubmit}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="role-name">Nome do perfil</Label>
+              <Input
+                id="role-name"
+                value={name}
+                onChange={(event) => handleNameChange(event.target.value)}
+                minLength={2}
+                maxLength={120}
+                required
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="role-slug">Identificador</Label>
+              <Input
+                id="role-slug"
+                value={slug}
+                onChange={(event) => {
+                  setSlug(event.target.value);
+                  setSlugTouched(true);
+                }}
+                placeholder="ex.: financeiro"
+                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                disabled={isEditing}
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                {isEditing
+                  ? 'O identificador não pode ser alterado.'
+                  : 'Gerado a partir do nome. Use minúsculas, números e hífens.'}
+              </p>
+            </div>
+
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="role-description">Descrição</Label>
+              <Input
+                id="role-description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                maxLength={500}
+                placeholder="Objetivo deste perfil (opcional)"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label>Permissões</Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {isAdminRole
+                    ? 'O perfil Administrador mantém todas as permissões do sistema.'
+                    : `${selectedPermissionIds.size} de ${allPermissions.length} selecionadas`}
+                </p>
+              </div>
+
+              {isAdminRole ? (
+                <Badge variant="warning" className="gap-1">
+                  <LockKeyhole className="size-3" />
+                  Protegido
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="max-h-80 space-y-4 overflow-y-auto rounded-lg border border-border/70 p-4">
+              {permissionGroups.map((group) => {
+                const groupIds = group.permissions.map((permission) => permission.id);
+                const allSelected = groupIds.every((id) => effectiveSelectedIds.has(id));
+
+                return (
+                  <div key={group.module}>
+                    <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {moduleLabel(group.module)}
+                      </p>
+                      {isAdminRole ? null : (
+                        <button
+                          type="button"
+                          onClick={() => toggleModule(groupIds, !allSelected)}
+                          className="text-[11px] font-medium text-primary hover:underline"
+                        >
+                          {allSelected ? 'Desmarcar módulo' : 'Marcar módulo'}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {group.permissions.map((permission) => (
+                        <label
+                          key={permission.id}
+                          htmlFor={`permission-${permission.id}`}
+                          className="flex cursor-pointer items-start gap-2.5 rounded-md p-1.5 hover:bg-muted/50"
+                        >
+                          <Checkbox
+                            id={`permission-${permission.id}`}
+                            checked={effectiveSelectedIds.has(permission.id)}
+                            onCheckedChange={(checked) =>
+                              togglePermission(permission.id, checked === true)
+                            }
+                            disabled={isAdminRole}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <span className="block text-sm font-medium">
+                              {permission.name}
+                            </span>
+                            <span className="block font-mono text-[10px] text-muted-foreground">
+                              {permission.code}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? 'Salvando...' : isEditing ? 'Salvar alterações' : 'Criar perfil'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
