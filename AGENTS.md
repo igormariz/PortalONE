@@ -101,6 +101,19 @@ requisitos de arquitetura, segurança e operação.
   e deve considerar PF/PJ combináveis, escolha explícita de tipo de contrato, dados do
   evento, orçamento aprovado e projeto anexado.
 
+### 2.3 Contratos e modelos
+
+- `contract_templates` guarda modelos públicos/privados. Toda leitura/escrita deve aplicar
+  a regra de visibilidade: `PRIVATE` de terceiros é invisível para quem não tem
+  `settings:manage`; acesso direto retorna `404` para não vazar existência.
+- `body_html`, `header_html` e `footer_html` sempre passam pela allowlist de
+  `sanitizeContractHtml`; nunca salve HTML bruto do editor.
+- PDFs são renderizados no servidor com Chromium (`playwright-core`), margens A4,
+  sanitização, substituição de variáveis e injeção de assets locais como `data:` URI.
+  Intercepte e bloqueie qualquer requisição externa do navegador headless (proteção SSRF).
+- Imagens do editor ficam em `contract_assets` e `UPLOAD_DIR/contracts/assets`, com
+  validação de MIME + extensão + magic bytes e download exclusivamente autenticado.
+
 ## 3. Segurança — deny by default
 
 - **O frontend nunca acessa o banco diretamente.** Não coloque `DATABASE_URL`, credenciais
@@ -188,9 +201,9 @@ apps/api/src/
   db/data/               # JSON estático do IBGE (copiado para dist)
   db/schema/             # tabelas Drizzle
   db/migrations/         # SQL versionado gerado pelo drizzle-kit
-  modules/               # auth, usuários, perfis, pessoas, locais, settings, auditoria, crm
+  modules/               # auth, usuários, perfis, pessoas, locais, settings, auditoria, crm, contracts
   routes/public/         # /api/public/* (health e auth público)
-  routes/private/        # /api/private/* (auth, usuários, perfis, pessoas, locais, settings, crm, auditoria)
+  routes/private/        # /api/private/* (auth, usuários, perfis, pessoas, locais, settings, crm, contracts, auditoria)
 
 apps/web/src/
   auth/                  # AuthProvider, usePermission
@@ -199,10 +212,11 @@ apps/web/src/
   components/people/     # PersonFormModal reutilizável
   components/venues/     # VenueFormModal reutilizável
   components/crm/        # Kanban, detalhe do lead, pickers e documentos versionados
+  components/contracts/  # editor Word-like, assets autenticados, QR Code e painel A4
   components/layout/     # sidebar desktop, drawer mobile, troca de senha
   hooks/                 # dados/UI, localidades, debounce
   lib/                   # API client, env, format, máscaras, localidades
-  pages/                 # login, dashboard, crm, pessoas, locais, usuários, perfis, settings, auditoria
+  pages/                 # login, dashboard, crm, modelos-contrato, pessoas, locais, usuários, perfis, settings, auditoria
 
 packages/shared/src/     # schemas Zod + tipos compartilhados
 ```

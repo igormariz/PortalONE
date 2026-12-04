@@ -109,3 +109,128 @@
   background-size: 56px 56px;
   mask-image: linear-gradient(to bottom, black 0%, transparent 85%);
 }
+
+/* Contract document editor */
+.contract-editor-prose {
+  color: #111827;
+  word-break: break-word;
+}
+
+.contract-editor-prose p {
+  margin: 0 0 0.65em;
+}
+
+.contract-editor-prose h1 {
+  margin: 0 0 0.6em;
+  font-size: 1.8em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.contract-editor-prose h2 {
+  margin: 1.1em 0 0.5em;
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.contract-editor-prose h3 {
+  margin: 1em 0 0.4em;
+  font-size: 1.15em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.contract-editor-prose ul,
+.contract-editor-prose ol {
+  margin: 0.4em 0 0.8em 1.4em;
+  padding: 0;
+}
+
+.contract-editor-prose li {
+  margin: 0.2em 0;
+}
+
+.contract-editor-prose table {
+  width: 100%;
+  margin: 0.8em 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.contract-editor-prose th,
+.contract-editor-prose td {
+  min-width: 2rem;
+  padding: 5px 7px;
+  border: 1px solid #cbd5e1;
+  vertical-align: top;
+}
+
+.contract-editor-prose th {
+  background: #f1f5f9;
+  font-weight: 700;
+  text-align: left;
+}
+
+.contract-editor-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.contract-editor-prose hr[data-page-break] {
+  position: relative;
+  height: 2px;
+  margin: 2.5rem 0;
+  border: 0;
+  background: repeating-linear-gradient(
+    to right,
+    #94a3b8 0,
+    #94a3b8 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+.contract-editor-prose hr[data-page-break]::after {
+  content: "--- Quebra de página ---";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 0 0.6rem;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+}
+
+.contract-editor-prose .ProseMirror-selectednode {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.contract-editor-prose p.is-editor-empty:first-child::before {
+  content: "Comece a escrever o contrato...";
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+.contract-mini-prose {
+  color: inherit;
+  word-break: break-word;
+}
+
+.contract-mini-prose p {
+  margin: 0;
+}
+
+.contract-mini-prose:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}

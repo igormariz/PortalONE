@@ -212,6 +212,17 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - Permissões: `crm:read` para consulta/download e `crm:manage` para mutações; as
   configurações usam `settings:read` / `settings:manage`.
 
+## Contratos — Fase 3A
+
+- **Biblioteca de modelos** em `/modelos-contrato`, com busca, filtros por visibilidade, PF/PJ/Ambos, linha do evento, tipo de evento e status.
+- **Visibilidade e propriedade**: modelos `PUBLIC` e `PRIVATE`. Produtores gerenciam seus próprios modelos; `settings:manage` administra todos. Modelos privados de terceiros nunca aparecem para não-admins; admins os veem com destaque âmbar e o nome do proprietário antes do nome do contrato.
+- **Editor de contrato** reutilizável com TipTap em `apps/web/src/components/contracts/document-editor`: toolbar estilo Word, variáveis `{{...}}`, tabelas, quebra de página, fotos redimensionáveis/alinháveis/flutuantes, QR Code, margens A4, papel timbrado de fundo, cabeçalho/rodapé e numeração de páginas.
+- **Assets autenticados**: `contract_assets` guarda JPEG/PNG até 10 MB validados por MIME, extensão e assinatura mágica. Arquivos ficam em `UPLOAD_DIR/contracts/assets/<uuid>.<ext>` e são servidos apenas por rota privada. O editor usa `data-asset-id` no HTML e carrega blobs autenticados via `useAuthenticatedAssetUrl`.
+- **Sanitização**: `body_html`, `header_html` e `footer_html` passam por allowlist de tags/estilos no backend; scripts, iframes, objetos, `javascript:` e atributos `on*` são removidos.
+- **PDF A4 fiel**: `POST /api/private/contract-templates/:id/preview-pdf` renderiza via Chromium/Playwright com margens configuradas, fundo em todas as páginas, fotos, QR Code e variáveis de exemplo. O Chromium bloqueia qualquer requisição externa; imagens são injetadas como `data:` a partir do disco.
+- **Migration**: `0005_contract_templates_and_editor.sql`. O seed cria os modelos padrão PF e PJ quando a biblioteca está vazia.
+- **Docker**: o estágio `runner` instala Chromium e fontes (`ttf-dejavu`, `font-noto`) e define `CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser`. Em desenvolvimento, o caminho é detectado automaticamente ou pode ser definido por `CHROMIUM_EXECUTABLE_PATH`.
+
 ## Deploy no EasyPanel
 
 Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
@@ -223,7 +234,8 @@ Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).
 - **Porta:** `3000`.
 - **Variáveis:** `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `PORT=3000`,
   `UPLOAD_DIR=/data/uploads`, `NODE_ENV=production`, `COOKIE_SECURE=true`,
-  `COOKIE_SAME_SITE=lax`.
+  `COOKIE_SAME_SITE=lax` e, opcionalmente, `CHROMIUM_EXECUTABLE_PATH` (a imagem já
+  define `/usr/bin/chromium-browser`).
 - **Primeiro boot:** defina `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL` e
   `BOOTSTRAP_ADMIN_PASSWORD` (forte, mínimo 8 caracteres). Depois remova-as.
 - **Volume persistente:** `/data/uploads` (garanta escrita para o usuário `node`, uid 1000).

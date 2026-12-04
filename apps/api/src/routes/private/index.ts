@@ -2,6 +2,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import { authenticate } from '../../auth/authenticate.js';
 import { auditRoutes } from './audit-logs/index.js';
 import { privateAuthRoutes } from './auth/index.js';
+import { contractAssetRoutes } from './contracts/assets.js';
+import { contractTemplateRoutes } from './contracts/templates.js';
 import { crmRoutes } from './crm/index.js';
 import { locationRoutes } from './locations/index.js';
 import { peopleRoutes } from './people/index.js';
@@ -27,5 +29,7 @@ export const privateRoutes: FastifyPluginAsync = async (app) => {
   await app.register(peopleRoutes, { prefix: '/people' });
   await app.register(venueRoutes, { prefix: '/venues' });
   await app.register(crmRoutes, { prefix: '/crm' });
+  await app.register(contractAssetRoutes, { prefix: '/contract-assets' });
+  await app.register(contractTemplateRoutes, { prefix: '/contract-templates' });
   await app.register(auditRoutes, { prefix: '/audit-logs' });
 };

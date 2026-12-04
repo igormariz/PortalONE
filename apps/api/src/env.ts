@@ -32,6 +32,10 @@ const envSchema = z.object({
     ),
   CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
   UPLOAD_DIR: z.string().min(1).default('/data/uploads'),
+  CHROMIUM_EXECUTABLE_PATH: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).optional(),
+  ),
 
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must have at least 32 characters'),
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),

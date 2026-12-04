@@ -283,10 +283,14 @@ export async function apiUploadFormData<T>(
   return parseResponse(response, schema);
 }
 
-export async function apiFetchBlob(path: string): Promise<Blob> {
+export async function apiFetchBlob(
+  path: string,
+  options: { method?: 'GET' | 'POST' } = {},
+): Promise<Blob> {
+  const method = options.method ?? 'GET';
   const request = () =>
     fetch(`${getBaseUrl()}${path}`, {
-      method: 'GET',
+      method,
       headers: accessToken
         ? { Authorization: `Bearer ${accessToken}` }
         : undefined,

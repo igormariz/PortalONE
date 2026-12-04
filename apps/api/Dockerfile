@@ -30,7 +30,19 @@ FROM node:22-alpine AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV UPLOAD_DIR=/data/uploads
+ENV CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 WORKDIR /app
+
+# Chromium is required by the server-side PDF renderer. Fonts are installed so
+# contract previews match the editor instead of falling back to bitmap fonts.
+RUN apk add --no-cache \
+  chromium \
+  nss \
+  freetype \
+  harfbuzz \
+  ca-certificates \
+  ttf-dejavu \
+  font-noto
 
 COPY --from=production /prod/api/package.json ./
 COPY --from=production /prod/api/dist ./dist

@@ -12,6 +12,7 @@ import { db } from './client.js';
 import {
   auditLogs,
   cities,
+  contractTemplates,
   crmEventLines,
   crmEventTypes,
   crmLeadSources,
@@ -28,6 +29,7 @@ import {
   users,
   venueTypes,
 } from './schema/index.js';
+import { CONTRACT_TEMPLATE_SEED } from '../modules/contracts/contract-template-seed.js';
 
 const SEED_ADVISORY_LOCK_KEY = 7_821_420;
 
@@ -200,6 +202,7 @@ export type SeedResult = {
   crmEventLineCount: number;
   crmEventTypeCount: number;
   crmLossReasonCount: number;
+  contractTemplateCount: number;
   locationsSeeded: boolean;
   bootstrapAdminCreated: boolean;
 };
@@ -382,6 +385,32 @@ export async function seedDatabase(): Promise<SeedResult> {
       }
     }
 
+    const [contractTemplateCountRow] = await tx
+      .select({ value: count() })
+      .from(contractTemplates);
+
+    if ((contractTemplateCountRow?.value ?? 0) === 0) {
+      for (const template of CONTRACT_TEMPLATE_SEED) {
+        await tx
+          .insert(contractTemplates)
+          .values({
+            name: template.name,
+            slug: template.slug,
+            description: template.description,
+            visibility: template.visibility,
+            partyType: template.partyType,
+            isDefault: template.isDefault,
+            isActive: true,
+            bodyHtml: template.bodyHtml,
+            headerHtml: template.headerHtml,
+            footerHtml: template.footerHtml,
+            pageSettings: template.pageSettings,
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      }
+    }
+
     const [stateCountRow] = await tx.select({ value: count() }).from(states);
     let locationsSeeded = false;
     const totalCities = brazilLocations.states.reduce(
@@ -506,6 +535,7 @@ export async function seedDatabase(): Promise<SeedResult> {
       crmEventLineCount: CRM_EVENT_LINE_SEED.length,
       crmEventTypeCount: CRM_EVENT_TYPE_SEED.length,
       crmLossReasonCount: CRM_LOSS_REASON_SEED.length,
+      contractTemplateCount: CONTRACT_TEMPLATE_SEED.length,
       locationsSeeded,
       bootstrapAdminCreated,
     };

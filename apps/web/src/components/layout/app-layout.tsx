@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Users,
   UsersRound,
+  FileText,
   X,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -45,6 +46,12 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
       { label: 'CRM / Pipeline', to: '/crm', icon: Kanban, permission: 'crm:read' },
+      {
+        label: 'Modelos de Contrato',
+        to: '/modelos-contrato',
+        icon: FileText,
+        permission: 'contracts:read',
+      },
       { label: 'Pessoas', to: '/pessoas', icon: UsersRound, permission: 'people:read' },
       { label: 'Locais', to: '/locais', icon: MapPin, permission: 'venues:read' },
     ],
@@ -73,6 +80,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/crm': 'CRM / Pipeline',
+  '/modelos-contrato': 'Modelos de Contrato',
   '/pessoas': 'Pessoas',
   '/locais': 'Locais de eventos',
   '/usuarios': 'Usuários',
@@ -206,7 +214,9 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const pageTitle = PAGE_TITLES[location.pathname] ?? 'PortalONE';
+  const pageTitle = location.pathname.startsWith('/modelos-contrato')
+    ? 'Modelos de Contrato'
+    : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);

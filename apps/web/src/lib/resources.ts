@@ -1,6 +1,10 @@
 import {
   auditLogsResponseSchema,
   citiesResponseSchema,
+  contractAssetResponseSchema,
+  contractTemplateMetaResponseSchema,
+  contractTemplateResponseSchema,
+  contractTemplatesResponseSchema,
   crmBoardResponseSchema,
   crmDocumentResponseSchema,
   crmEventLineResponseSchema,
@@ -33,6 +37,15 @@ import {
   type AdminUser,
   type AuditLogsResponse,
   type CityItem,
+  type ContractAsset,
+  type ContractAssetKind,
+  type ContractTemplate,
+  type ContractTemplateCreateRequest,
+  type ContractTemplateDuplicateRequest,
+  type ContractTemplateListItem,
+  type ContractTemplateMetaResponse,
+  type ContractTemplateUpdateRequest,
+  type ContractTemplatesQuery,
   type CrmActivityCreateRequest,
   type CrmBoardQuery,
   type CrmBoardResponse,
@@ -773,4 +786,114 @@ export async function fetchCrmLeadDocumentBlob(
   return apiFetchBlob(
     `/api/private/crm/leads/${leadId}/documents/${documentId}/file`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Contract templates and assets
+// ---------------------------------------------------------------------------
+
+export async function uploadContractAsset(
+  kind: ContractAssetKind,
+  file: File,
+): Promise<ContractAsset> {
+  const formData = new FormData();
+  formData.set('kind', kind);
+  formData.set('file', file);
+
+  const response = await apiUploadFormData(
+    '/api/private/contract-assets',
+    formData,
+    contractAssetResponseSchema,
+  );
+
+  return response.asset;
+}
+
+export async function fetchContractAssetBlob(assetId: string): Promise<Blob> {
+  return apiFetchBlob(`/api/private/contract-assets/${assetId}/file`);
+}
+
+export async function getContractTemplateMeta(): Promise<ContractTemplateMetaResponse> {
+  return apiRequest('/api/private/contract-templates/meta', {
+    schema: contractTemplateMetaResponseSchema,
+  });
+}
+
+export async function listContractTemplates(
+  query: ContractTemplatesQuery,
+): Promise<ContractTemplateListItem[]> {
+  const params = new URLSearchParams();
+
+  if (query.q) params.set('q', query.q);
+  if (query.visibility) params.set('visibility', query.visibility);
+  if (query.partyType) params.set('partyType', query.partyType);
+  if (query.eventLineId) params.set('eventLineId', query.eventLineId);
+  if (query.eventTypeId) params.set('eventTypeId', query.eventTypeId);
+  if (query.isActive !== undefined) params.set('isActive', String(query.isActive));
+
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(`/api/private/contract-templates${suffix}`, {
+    schema: contractTemplatesResponseSchema,
+  });
+
+  return response.templates;
+}
+
+export async function getContractTemplate(id: string): Promise<ContractTemplate> {
+  const response = await apiRequest(`/api/private/contract-templates/${id}`, {
+    schema: contractTemplateResponseSchema,
+  });
+
+  return response.template;
+}
+
+export async function createContractTemplate(
+  input: ContractTemplateCreateRequest,
+): Promise<ContractTemplate> {
+  const response = await apiRequest('/api/private/contract-templates', {
+    method: 'POST',
+    body: input,
+    schema: contractTemplateResponseSchema,
+  });
+
+  return response.template;
+}
+
+export async function updateContractTemplate(
+  id: string,
+  input: ContractTemplateUpdateRequest,
+): Promise<ContractTemplate> {
+  const response = await apiRequest(`/api/private/contract-templates/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: contractTemplateResponseSchema,
+  });
+
+  return response.template;
+}
+
+export async function duplicateContractTemplate(
+  id: string,
+  input: ContractTemplateDuplicateRequest = { visibility: 'PRIVATE' },
+): Promise<ContractTemplate> {
+  const response = await apiRequest(`/api/private/contract-templates/${id}/duplicate`, {
+    method: 'POST',
+    body: input,
+    schema: contractTemplateResponseSchema,
+  });
+
+  return response.template;
+}
+
+export async function deleteContractTemplate(id: string): Promise<void> {
+  await apiRequest(`/api/private/contract-templates/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function fetchContractTemplatePreviewBlob(id: string): Promise<Blob> {
+  return apiFetchBlob(`/api/private/contract-templates/${id}/preview-pdf`, {
+    method: 'POST',
+  });
 }
