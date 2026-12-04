@@ -1,9 +1,17 @@
-import type { AdminUser, RoleSummary, UserCreateRequest, UserUpdateRequest } from '@portalone/shared';
-import { and, asc, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import {
+  getPersonDisplayName,
+  type AdminUser,
+  type PersonPhone,
+  type RoleSummary,
+  type UserCreateRequest,
+  type UserUpdateRequest,
+} from '@portalone/shared';
+import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { ROLE_ADMIN_SLUG } from '../../auth/catalog.js';
 import { hashPassword } from '../../auth/password.js';
 import { db } from '../../db/client.js';
 import {
+  people,
   roles,
   userRoles,
   users,
@@ -15,33 +23,71 @@ import { getPostgresErrorCode } from '../../lib/postgres.js';
 
 const USER_COLUMNS = {
   id: users.id,
-  name: users.name,
+  personId: users.personId,
   email: users.email,
   isActive: users.isActive,
   lastLoginAt: users.lastLoginAt,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
+  personName: people.name,
+  personTradeName: people.tradeName,
+  personLegalName: people.legalName,
+  personIsPf: people.isPf,
+  personIsPj: people.isPj,
+  personCpf: people.cpf,
+  personCnpj: people.cnpj,
+  personEmail: people.email,
+  personPhones: people.phones,
 } as const;
 
 type UserRow = {
   id: string;
-  name: string;
+  personId: string;
   email: string;
   isActive: boolean;
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  personName: string | null;
+  personTradeName: string | null;
+  personLegalName: string | null;
+  personIsPf: boolean;
+  personIsPj: boolean;
+  personCpf: string | null;
+  personCnpj: string | null;
+  personEmail: string | null;
+  personPhones: PersonPhone[];
 };
 
 function toAdminUser(row: UserRow, userRolesList: RoleSummary[]): AdminUser {
+  const displayName = getPersonDisplayName({
+    isPf: row.personIsPf,
+    isPj: row.personIsPj,
+    name: row.personName,
+    tradeName: row.personTradeName,
+    legalName: row.personLegalName,
+  });
+
   return {
     id: row.id,
-    name: row.name,
+    personId: row.personId,
+    name: displayName,
     email: row.email,
     isActive: row.isActive,
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    person: {
+      id: row.personId,
+      displayName,
+      name: row.personName,
+      isPf: row.personIsPf,
+      isPj: row.personIsPj,
+      cpf: row.personCpf,
+      cnpj: row.personCnpj,
+      email: row.personEmail,
+      phones: row.personPhones,
+    },
     roles: userRolesList,
   };
 }
@@ -107,7 +153,13 @@ async function countOtherActiveAdmins(excludingUserId: string): Promise<number> 
 }
 
 export async function listUsers(): Promise<AdminUser[]> {
-  const rows = await db.select(USER_COLUMNS).from(users).orderBy(asc(users.name));
+  const rows = await db
+    .select(USER_COLUMNS)
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .orderBy(
+      sql`coalesce(${people.tradeName}, ${people.name}, ${people.legalName}, '') asc`,
+    );
   const rolesByUser = await getRolesByUserIds(rows.map((row) => row.id));
 
   return rows.map((row) => toAdminUser(row, rolesByUser.get(row.id) ?? []));
@@ -117,6 +169,7 @@ export async function getUserById(userId: string): Promise<AdminUser | null> {
   const [row] = await db
     .select(USER_COLUMNS)
     .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
     .where(eq(users.id, userId))
     .limit(1);
 
@@ -129,13 +182,37 @@ export async function getUserById(userId: string): Promise<AdminUser | null> {
 }
 
 export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
-  const [existing] = await db
+  const [person] = await db
+    .select({ id: people.id })
+    .from(people)
+    .where(eq(people.id, input.personId))
+    .limit(1);
+
+  if (!person) {
+    throw new HttpError(404, 'PERSON_NOT_FOUND', 'Pessoa vinculada não encontrada.');
+  }
+
+  const [linkedUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.personId, input.personId))
+    .limit(1);
+
+  if (linkedUser) {
+    throw new HttpError(
+      409,
+      'PERSON_ALREADY_LINKED',
+      'Esta pessoa já possui um usuário vinculado.',
+    );
+  }
+
+  const [existingEmail] = await db
     .select({ id: users.id })
     .from(users)
     .where(eq(users.email, input.email))
     .limit(1);
 
-  if (existing) {
+  if (existingEmail) {
     throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
   }
 
@@ -149,7 +226,7 @@ export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
       const [created] = await tx
         .insert(users)
         .values({
-          name: input.name,
+          personId: input.personId,
           email: input.email,
           passwordHash,
           isActive: input.isActive,
@@ -173,7 +250,11 @@ export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
     });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23505') {
-      throw new HttpError(409, 'EMAIL_IN_USE', 'Já existe um usuário com este e-mail.');
+      throw new HttpError(
+        409,
+        'USER_CONFLICT',
+        'E-mail de acesso ou pessoa já vinculada a outro usuário.',
+      );
     }
 
     throw error;
@@ -220,7 +301,9 @@ export async function updateUser(
     target.isActive && target.roles.some((role) => role.slug === ROLE_ADMIN_SLUG);
   const resultingIsActiveAdmin =
     (input.isActive ?? target.isActive) &&
-    target.roles.some((role) => role.slug === ROLE_ADMIN_SLUG && resultingRoleIds.includes(role.id));
+    target.roles.some(
+      (role) => role.slug === ROLE_ADMIN_SLUG && resultingRoleIds.includes(role.id),
+    );
 
   if (targetWasActiveAdmin && !resultingIsActiveAdmin) {
     const otherAdmins = await countOtherActiveAdmins(userId);
@@ -249,10 +332,6 @@ export async function updateUser(
   const passwordHash = input.password ? await hashPassword(input.password) : undefined;
   const now = new Date();
   const updates: Partial<NewUser> = { updatedAt: now };
-
-  if (input.name !== undefined) {
-    updates.name = input.name;
-  }
 
   if (input.email !== undefined) {
     updates.email = input.email;

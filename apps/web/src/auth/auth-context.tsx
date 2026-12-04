@@ -14,7 +14,6 @@ import {
   refreshSession,
   setSessionListener,
 } from '@/lib/api';
-
 type AuthState =
   | { status: 'loading'; user: null; roles: []; permissions: [] }
   | { status: 'anonymous'; user: null; roles: []; permissions: [] }
@@ -32,6 +31,7 @@ type AuthContextValue = {
   permissions: string[];
   login: (input: LoginRequest) => Promise<void>;
   logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
   hasPermission: (permissionCode: string) => boolean;
 };
 
@@ -99,6 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshProfile = useCallback(async () => {
+    await refreshSession();
+  }, []);
+
   const hasPermission = useCallback(
     (permissionCode: string) =>
       state.status === 'authenticated' && state.permissions.includes(permissionCode),
@@ -113,9 +117,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       permissions: state.permissions,
       login,
       logout,
+      refreshProfile,
       hasPermission,
     }),
-    [state, login, logout, hasPermission],
+    [state, login, logout, refreshProfile, hasPermission],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

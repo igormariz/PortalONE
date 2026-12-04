@@ -1,15 +1,30 @@
 import { z } from 'zod';
 import { roleSummarySchema } from './auth.js';
 import { emailSchema, passwordSchema } from './common.js';
+import { personPhoneSchema } from './people.js';
+
+export const userPersonSummarySchema = z.object({
+  id: z.uuid(),
+  displayName: z.string().min(1),
+  name: z.string().nullable(),
+  isPf: z.boolean(),
+  isPj: z.boolean(),
+  cpf: z.string().nullable(),
+  cnpj: z.string().nullable(),
+  email: z.string().nullable(),
+  phones: z.array(personPhoneSchema),
+});
 
 export const adminUserSchema = z.object({
   id: z.uuid(),
+  personId: z.uuid(),
   name: z.string().min(1),
   email: z.string().min(1),
   isActive: z.boolean(),
   lastLoginAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  person: userPersonSummarySchema,
   roles: z.array(roleSummarySchema),
 });
 
@@ -22,7 +37,7 @@ export const userResponseSchema = z.object({
 });
 
 export const userCreateRequestSchema = z.object({
-  name: z.string().trim().min(2, 'Informe o nome.').max(120),
+  personId: z.uuid(),
   email: emailSchema,
   password: passwordSchema,
   roleIds: z
@@ -34,7 +49,6 @@ export const userCreateRequestSchema = z.object({
 
 export const userUpdateRequestSchema = z
   .object({
-    name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
     email: emailSchema.optional(),
     password: passwordSchema.optional(),
     roleIds: z
@@ -45,7 +59,6 @@ export const userUpdateRequestSchema = z
   })
   .refine(
     (value) =>
-      value.name !== undefined ||
       value.email !== undefined ||
       value.password !== undefined ||
       value.roleIds !== undefined ||
@@ -53,6 +66,7 @@ export const userUpdateRequestSchema = z
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 
+export type UserPersonSummary = z.infer<typeof userPersonSummarySchema>;
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export type UserListResponse = z.infer<typeof userListResponseSchema>;
 export type UserResponse = z.infer<typeof userResponseSchema>;

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AdminUser, Role } from '@portalone/shared';
+import type { AdminUser, Person, PersonCategory, Role } from '@portalone/shared';
 import {
   Loader2,
   Pencil,
   RefreshCw,
   Search,
   UserPlus,
+  UserRound,
   UsersRound,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
+import { PersonFormModal } from '@/components/people/person-form-modal';
+import { ProfileBadges } from '@/components/people/profile-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -27,16 +30,24 @@ import {
 } from '@/components/ui/table';
 import { UserFormDialog } from '@/components/users/user-form-dialog';
 import { getErrorMessage, formatDateTime, initials } from '@/lib/format';
-import { listRoles, listUsers, updateUser } from '@/lib/resources';
+import {
+  getPerson,
+  listPersonCategories,
+  listRoles,
+  listUsers,
+  updateUser,
+} from '@/lib/resources';
 
 export function UsersPage() {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, refreshProfile } = useAuth();
   const canCreate = usePermission('users:create');
   const canUpdate = usePermission('users:update');
   const canReadRoles = usePermission('roles:read');
+  const canManagePeople = usePermission('people:manage');
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [personCategories, setPersonCategories] = useState<PersonCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -44,6 +55,9 @@ export function UsersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [quickPerson, setQuickPerson] = useState<Person | null>(null);
+  const [quickPersonOpen, setQuickPersonOpen] = useState(false);
+  const [loadingPersonId, setLoadingPersonId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,14 +66,16 @@ export function UsersPage() {
     try {
       const userList = await listUsers();
       const roleList = canReadRoles ? await listRoles() : [];
+      const categoryList = canManagePeople ? await listPersonCategories() : [];
       setUsers(userList);
       setRoles(roleList);
+      setPersonCategories(categoryList);
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     } finally {
       setLoading(false);
     }
-  }, [canReadRoles]);
+  }, [canReadRoles, canManagePeople]);
 
   useEffect(() => {
     void load();
@@ -79,6 +95,27 @@ export function UsersPage() {
     setNotice(message);
     setError(null);
     void load();
+  }
+
+  function handlePersonUpdated() {
+    setNotice('Dados pessoais atualizados com sucesso.');
+    setError(null);
+    void load();
+    void refreshProfile();
+  }
+
+  async function openPersonQuick(user: AdminUser) {
+    setLoadingPersonId(user.id);
+    setError(null);
+
+    try {
+      setQuickPerson(await getPerson(user.personId));
+      setQuickPersonOpen(true);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setLoadingPersonId(null);
+    }
   }
 
   async function handleToggleActive(user: AdminUser) {
@@ -231,6 +268,11 @@ export function UsersPage() {
                           <p className="truncate text-xs text-muted-foreground">
                             {user.email}
                           </p>
+                          <ProfileBadges
+                            isPf={user.person.isPf}
+                            isPj={user.person.isPj}
+                            className="mt-1"
+                          />
                         </div>
                       </div>
                       {!canUpdate ? (
@@ -274,14 +316,44 @@ export function UsersPage() {
                       )}
 
                       {canUpdate ? (
+                        <div className="flex items-center gap-1">
+                          {canManagePeople ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => void openPersonQuick(user)}
+                              disabled={loadingPersonId === user.id}
+                              aria-label={`Editar dados pessoais de ${user.name}`}
+                              title="Editar dados pessoais"
+                            >
+                              {loadingPersonId === user.id ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : (
+                                <UserRound className="size-4" />
+                              )}
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEditDialog(user)}
+                            aria-label={`Editar ${user.name}`}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                        </div>
+                      ) : canManagePeople ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => openEditDialog(user)}
-                          aria-label={`Editar ${user.name}`}
+                          onClick={() => void openPersonQuick(user)}
+                          disabled={loadingPersonId === user.id}
+                          aria-label={`Editar dados pessoais de ${user.name}`}
                         >
-                          <Pencil className="size-4" />
+                          <UserRound className="size-4" />
                         </Button>
                       ) : null}
                     </div>
@@ -325,6 +397,11 @@ export function UsersPage() {
                           <p className="truncate text-xs text-muted-foreground">
                             {user.email}
                           </p>
+                          <ProfileBadges
+                            isPf={user.person.isPf}
+                            isPj={user.person.isPj}
+                            className="mt-1"
+                          />
                         </div>
                       </div>
                     </TableCell>
@@ -368,20 +445,39 @@ export function UsersPage() {
                     </TableCell>
 
                     <TableCell className="pr-4 text-right">
-                      {canUpdate ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => openEditDialog(user)}
-                          aria-label={`Editar ${user.name}`}
-                          title="Editar usuário"
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
+                      <div className="flex justify-end gap-1">
+                        {canManagePeople ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => void openPersonQuick(user)}
+                            disabled={loadingPersonId === user.id}
+                            aria-label={`Editar dados pessoais de ${user.name}`}
+                            title="Editar dados pessoais"
+                          >
+                            {loadingPersonId === user.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <UserRound className="size-4" />
+                            )}
+                          </Button>
+                        ) : null}
+                        {canUpdate ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEditDialog(user)}
+                            aria-label={`Editar ${user.name}`}
+                            title="Editar usuário"
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -398,9 +494,24 @@ export function UsersPage() {
         onOpenChange={setDialogOpen}
         user={editingUser}
         roles={roles}
+        personCategories={personCategories}
         canAssignRoles={canReadRoles}
+        canManagePeople={canManagePeople}
         currentUserId={currentUser.id}
         onSaved={handleSaved}
+        onPersonUpdated={handlePersonUpdated}
+      />
+
+      <PersonFormModal
+        open={quickPersonOpen}
+        onOpenChange={setQuickPersonOpen}
+        person={quickPerson}
+        categories={personCategories}
+        onSaved={(_message, savedPerson) => {
+          setQuickPerson(savedPerson);
+          setQuickPersonOpen(false);
+          handlePersonUpdated();
+        }}
       />
     </div>
   );

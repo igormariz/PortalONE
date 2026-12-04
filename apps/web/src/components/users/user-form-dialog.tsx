@@ -1,6 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AdminUser, Role } from '@portalone/shared';
-import { Loader2 } from 'lucide-react';
+import type {
+  AdminUser,
+  Person,
+  PersonCategory,
+  Role,
+} from '@portalone/shared';
+import { Loader2, Pencil, Phone, UserRound } from 'lucide-react';
+import { useAuth } from '@/auth/auth-context';
+import { PersonFormModal } from '@/components/people/person-form-modal';
+import { ProfileBadges } from '@/components/people/profile-badge';
+import { PersonPicker, type PersonPickerValue } from '@/components/users/person-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -16,50 +25,75 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
 import { getErrorMessage } from '@/lib/format';
-import { createUser, updateUser } from '@/lib/resources';
+import { formatCnpj, formatCpf, formatPhone } from '@/lib/masks';
+import { createUser, getPerson, updateUser } from '@/lib/resources';
 
 type UserFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   user: AdminUser | null;
   roles: Role[];
+  personCategories: PersonCategory[];
   canAssignRoles: boolean;
+  canManagePeople: boolean;
   currentUserId: string;
   onSaved: (message: string) => void;
+  onPersonUpdated?: (person: Person) => void;
 };
+
+function personDocument(person: PersonPickerValue): string {
+  if (person.cpf) return `CPF ${formatCpf(person.cpf)}`;
+  if (person.cnpj) return `CNPJ ${formatCnpj(person.cnpj)}`;
+  return 'Documento não informado';
+}
 
 export function UserFormDialog({
   open,
   onOpenChange,
   user,
   roles,
+  personCategories,
   canAssignRoles,
+  canManagePeople,
   currentUserId,
   onSaved,
+  onPersonUpdated,
 }: UserFormDialogProps) {
+  const { refreshProfile } = useAuth();
   const isEditing = Boolean(user);
-  const [name, setName] = useState('');
+  const [linkedPerson, setLinkedPerson] = useState<PersonPickerValue | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [personEditorOpen, setPersonEditorOpen] = useState(false);
+  const [editingPerson, setEditingPerson] = useState<Person | null>(null);
+  const [loadingPerson, setLoadingPerson] = useState(false);
 
   const selfEditing = isEditing && user?.id === currentUserId;
+  const collaboratorCategoryId = personCategories.find(
+    (category) => category.slug === 'colaborador',
+  )?.id;
+  const personEditorCreating = !editingPerson;
+  const primaryPhone = linkedPerson?.phones[0]?.number;
 
   useEffect(() => {
     if (!open) {
       return;
     }
 
-    setName(user?.name ?? '');
+    setLinkedPerson(user?.person ?? null);
     setEmail(user?.email ?? '');
     setPassword('');
     setRoleIds(user?.roles.map((role) => role.id) ?? []);
     setIsActive(user?.isActive ?? true);
     setError(null);
     setSubmitting(false);
+    setPersonEditorOpen(false);
+    setEditingPerson(null);
+    setLoadingPerson(false);
   }, [open, user]);
 
   function toggleRole(roleId: string, checked: boolean) {
@@ -68,15 +102,60 @@ export function UserFormDialog({
     );
   }
 
+  function selectPerson(person: PersonPickerValue | null) {
+    setLinkedPerson(person);
+
+    if (!isEditing) {
+      setEmail((current) => (current.trim() ? current : (person?.email ?? '')));
+    }
+  }
+
+  function openNewPerson() {
+    setEditingPerson(null);
+    setPersonEditorOpen(true);
+  }
+
+  async function openPersonEditor() {
+    if (!linkedPerson) {
+      return;
+    }
+
+    setLoadingPerson(true);
+    setError(null);
+
+    try {
+      setEditingPerson(await getPerson(linkedPerson.id));
+      setPersonEditorOpen(true);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setLoadingPerson(false);
+    }
+  }
+
+  function handlePersonSaved(_message: string, savedPerson: Person) {
+    setLinkedPerson(savedPerson);
+    setEditingPerson(savedPerson);
+    setEmail((current) => (current.trim() ? current : (savedPerson.email ?? '')));
+    setPersonEditorOpen(false);
+    onPersonUpdated?.(savedPerson);
+    void refreshProfile();
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+
+    if (!isEditing && !linkedPerson) {
+      setError('Selecione a pessoa vinculada a este usuário.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       if (user) {
         await updateUser(user.id, {
-          name,
           email,
           isActive,
           ...(canAssignRoles ? { roleIds } : {}),
@@ -85,7 +164,7 @@ export function UserFormDialog({
         onSaved('Usuário atualizado com sucesso.');
       } else {
         await createUser({
-          name,
+          personId: linkedPerson!.id,
           email,
           password,
           roleIds: canAssignRoles ? roleIds : [],
@@ -107,153 +186,253 @@ export function UserFormDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{isEditing ? 'Editar usuário' : 'Novo usuário'}</DialogTitle>
-          <DialogDescription>
-            {isEditing
-              ? 'Atualize os dados, o status e os perfis deste usuário.'
-              : 'Cadastre um usuário e defina os perfis de acesso iniciais.'}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="h-[92dvh] max-w-2xl gap-0 p-0 sm:h-auto">
+          <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
+            <DialogTitle>{isEditing ? 'Editar usuário' : 'Novo usuário'}</DialogTitle>
+            <DialogDescription>
+              {isEditing
+                ? 'Os dados pessoais pertencem à Pessoa vinculada. Aqui você gerencia apenas o acesso ao sistema.'
+                : 'Vincule uma Pessoa existente e defina os dados de acesso ao sistema.'}
+            </DialogDescription>
+          </DialogHeader>
 
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        ) : null}
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className="space-y-6 px-5 py-5 sm:px-6">
+                {error ? (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </div>
+                ) : null}
 
-        <form className="space-y-5" onSubmit={handleSubmit}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="user-name">Nome completo</Label>
-              <Input
-                id="user-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                minLength={2}
-                maxLength={120}
-                required
-              />
-            </div>
+                <section className="space-y-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">
+                      Pessoa vinculada <span className="text-destructive">*</span>
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Nome, documentos, contatos e endereço ficam no cadastro da Pessoa.
+                    </p>
+                  </div>
 
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="user-email">E-mail</Label>
-              <Input
-                id="user-email"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="off"
-                required
-              />
-            </div>
+                  {isEditing ? (
+                    linkedPerson ? (
+                      <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 gap-3">
+                            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                              <UserRound className="size-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold">
+                                {linkedPerson.displayName}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {personDocument(linkedPerson)}
+                              </p>
+                              <ProfileBadges
+                                isPf={linkedPerson.isPf}
+                                isPj={linkedPerson.isPj}
+                                className="mt-1.5"
+                              />
+                              {primaryPhone ? (
+                                <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  <Phone className="size-3.5" />
+                                  {formatPhone(primaryPhone)}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
 
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="user-password">
-                {isEditing ? 'Redefinir senha (opcional)' : 'Senha inicial'}
-              </Label>
-              <Input
-                id="user-password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="new-password"
-                minLength={8}
-                required={!isEditing}
-                placeholder={isEditing ? 'Deixe em branco para manter a senha atual' : 'Mínimo de 8 caracteres'}
-              />
-              {isEditing ? (
-                <p className="text-xs text-muted-foreground">
-                  Ao redefinir a senha, todas as sessões deste usuário serão encerradas.
-                </p>
-              ) : null}
-            </div>
+                          {canManagePeople ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void openPersonEditor()}
+                              disabled={loadingPerson}
+                            >
+                              {loadingPerson ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : (
+                                <Pencil className="size-4" />
+                              )}
+                              <span className="hidden sm:inline">Editar dados pessoais</span>
+                              <span className="sm:hidden">Editar</span>
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Pessoa vinculada não encontrada.
+                      </p>
+                    )
+                  ) : (
+                    <PersonPicker
+                      selected={linkedPerson}
+                      onSelect={(person) => selectPerson(person)}
+                      onCreatePerson={canManagePeople ? openNewPerson : undefined}
+                      disabled={submitting}
+                    />
+                  )}
+                </section>
 
-            <div className="flex items-center justify-between rounded-lg border border-border/70 p-3 sm:col-span-2">
-              <div>
-                <p className="text-sm font-medium">Usuário ativo</p>
-                <p className="text-xs text-muted-foreground">
-                  Usuários inativos não conseguem autenticar nem manter sessões.
-                </p>
-              </div>
-              <Switch
-                checked={isActive}
-                onCheckedChange={setIsActive}
-                disabled={selfEditing}
-                aria-label="Usuário ativo"
-              />
-            </div>
+                <section className="space-y-4 border-t border-border/70 pt-5">
+                  <div>
+                    <h3 className="text-sm font-semibold">Acesso ao sistema</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Dados exclusivos de autenticação e autorização.
+                    </p>
+                  </div>
 
-            {selfEditing ? (
-              <p className="-mt-2 text-xs text-amber-700 sm:col-span-2">
-                Você não pode desativar a própria conta.
-              </p>
-            ) : null}
-          </div>
-
-          {canAssignRoles ? (
-            <div className="space-y-3">
-              <div>
-                <Label>Perfis de acesso</Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  As permissões efetivas são a união dos perfis selecionados.
-                </p>
-              </div>
-
-              <div className="grid gap-2 rounded-lg border border-border/70 p-3 sm:grid-cols-2">
-                {roles.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Nenhum perfil disponível.</p>
-                ) : (
-                  roles.map((role) => (
-                    <label
-                      key={role.id}
-                      htmlFor={`user-role-${role.id}`}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-md p-1.5 hover:bg-muted/50"
-                    >
-                      <Checkbox
-                        id={`user-role-${role.id}`}
-                        checked={roleIds.includes(role.id)}
-                        onCheckedChange={(checked) =>
-                          toggleRole(role.id, checked === true)
-                        }
-                        className="mt-0.5"
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2 sm:col-span-2">
+                      <Label htmlFor="user-email">E-mail de acesso (login)</Label>
+                      <Input
+                        id="user-email"
+                        type="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        autoComplete="off"
+                        required
                       />
-                      <span>
-                        <span className="block text-sm font-medium">{role.name}</span>
-                        <span className="block font-mono text-[11px] text-muted-foreground">
-                          {role.slug}
-                        </span>
-                      </span>
-                    </label>
-                  ))
+                      <p className="text-xs text-muted-foreground">
+                        Pode ser diferente do e-mail de contato da Pessoa.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 sm:col-span-2">
+                      <Label htmlFor="user-password">
+                        {isEditing ? 'Redefinir senha (opcional)' : 'Senha inicial'}
+                      </Label>
+                      <Input
+                        id="user-password"
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="new-password"
+                        minLength={8}
+                        required={!isEditing}
+                        placeholder={
+                          isEditing
+                            ? 'Deixe em branco para manter a senha atual'
+                            : 'Mínimo de 8 caracteres'
+                        }
+                      />
+                      {isEditing ? (
+                        <p className="text-xs text-muted-foreground">
+                          Ao redefinir a senha, todas as sessões deste usuário serão encerradas.
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center justify-between rounded-lg border border-border/70 p-3 sm:col-span-2">
+                      <div>
+                        <p className="text-sm font-medium">Usuário ativo</p>
+                        <p className="text-xs text-muted-foreground">
+                          Usuários inativos não autenticam nem mantêm sessões.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={isActive}
+                        onCheckedChange={setIsActive}
+                        disabled={selfEditing}
+                        aria-label="Usuário ativo"
+                      />
+                    </div>
+
+                    {selfEditing ? (
+                      <p className="-mt-2 text-xs text-amber-700 sm:col-span-2">
+                        Você não pode desativar a própria conta.
+                      </p>
+                    ) : null}
+                  </div>
+                </section>
+
+                {canAssignRoles ? (
+                  <section className="space-y-3 border-t border-border/70 pt-5">
+                    <div>
+                      <h3 className="text-sm font-semibold">Perfis de acesso</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        As permissões efetivas são a união dos perfis selecionados.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-2 rounded-lg border border-border/70 p-3 sm:grid-cols-2">
+                      {roles.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          Nenhum perfil disponível.
+                        </p>
+                      ) : (
+                        roles.map((role) => (
+                          <label
+                            key={role.id}
+                            htmlFor={`user-role-${role.id}`}
+                            className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md p-1.5 hover:bg-muted/50"
+                          >
+                            <Checkbox
+                              id={`user-role-${role.id}`}
+                              checked={roleIds.includes(role.id)}
+                              onCheckedChange={(checked) =>
+                                toggleRole(role.id, checked === true)
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>
+                              <span className="block text-sm font-medium">{role.name}</span>
+                              <span className="block font-mono text-[11px] text-muted-foreground">
+                                {role.slug}
+                              </span>
+                            </span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </section>
+                ) : (
+                  <div className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
+                    Seu perfil não possui <code>roles:read</code>; os perfis atuais serão
+                    preservados.
+                  </div>
                 )}
               </div>
             </div>
-          ) : (
-            <div className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
-              Seu perfil não possui <code>roles:read</code>; os perfis atuais serão
-              preservados.
-            </div>
-          )}
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
-              {submitting ? 'Salvando...' : isEditing ? 'Salvar alterações' : 'Criar usuário'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <DialogFooter className="mx-0 mb-0 border-t px-5 py-4 sm:px-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={submitting}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={submitting || (!isEditing && !linkedPerson)}>
+                {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+                {submitting
+                  ? 'Salvando...'
+                  : isEditing
+                    ? 'Salvar alterações'
+                    : 'Criar usuário'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <PersonFormModal
+        open={personEditorOpen}
+        onOpenChange={setPersonEditorOpen}
+        person={editingPerson}
+        categories={personCategories}
+        suggestedCategoryId={
+          personEditorCreating ? collaboratorCategoryId : undefined
+        }
+        onSaved={handlePersonSaved}
+      />
+    </>
   );
 }

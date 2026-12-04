@@ -12,8 +12,10 @@ import { db } from './client.js';
 import {
   auditLogs,
   cities,
+  people,
   permissions,
   personCategories,
+  personCategoryLinks,
   rolePermissions,
   roles,
   states,
@@ -50,6 +52,7 @@ const PERSON_CATEGORY_SEED = [
   { slug: 'cliente', name: 'Cliente', isSystem: true, sortOrder: 10 },
   { slug: 'assessoria', name: 'Assessoria', isSystem: true, sortOrder: 20 },
   { slug: 'fornecedor', name: 'Fornecedor', isSystem: false, sortOrder: 30 },
+  { slug: 'colaborador', name: 'Colaborador', isSystem: true, sortOrder: 5 },
 ] as const;
 
 const VENUE_TYPE_SEED = [
@@ -158,6 +161,13 @@ export async function seedDatabase(): Promise<SeedResult> {
         .onConflictDoNothing();
     }
 
+    const categoryRows = await tx
+      .select({ id: personCategories.id, slug: personCategories.slug })
+      .from(personCategories);
+    const categoryIdBySlug = new Map(
+      categoryRows.map((category) => [category.slug, category.id]),
+    );
+
     for (const venueType of VENUE_TYPE_SEED) {
       await tx
         .insert(venueTypes)
@@ -218,11 +228,36 @@ export async function seedDatabase(): Promise<SeedResult> {
 
       if (env.BOOTSTRAP_ADMIN_EMAIL && env.BOOTSTRAP_ADMIN_PASSWORD) {
         const passwordHash = await hashPassword(env.BOOTSTRAP_ADMIN_PASSWORD);
+        const adminName = env.BOOTSTRAP_ADMIN_NAME ?? 'Administrador';
+
+        const [adminPerson] = await tx
+          .insert(people)
+          .values({
+            isPf: true,
+            isPj: false,
+            name: adminName,
+            email: env.BOOTSTRAP_ADMIN_EMAIL,
+            isActive: true,
+          })
+          .returning({ id: people.id });
+
+        if (!adminPerson) {
+          throw new Error('Unable to create bootstrap admin person');
+        }
+
+        const collaboratorCategoryId = categoryIdBySlug.get('colaborador');
+
+        if (collaboratorCategoryId) {
+          await tx.insert(personCategoryLinks).values({
+            personId: adminPerson.id,
+            categoryId: collaboratorCategoryId,
+          });
+        }
 
         const [admin] = await tx
           .insert(users)
           .values({
-            name: env.BOOTSTRAP_ADMIN_NAME ?? 'Administrador',
+            personId: adminPerson.id,
             email: env.BOOTSTRAP_ADMIN_EMAIL,
             passwordHash,
             isActive: true,
@@ -239,11 +274,11 @@ export async function seedDatabase(): Promise<SeedResult> {
         });
 
         await tx.insert(auditLogs).values({
-          actorUserId: null,
+          actorUserId: admin.id,
           action: 'user.create',
           resource: 'users',
           resourceId: admin.id,
-          metadata: { source: 'bootstrap' },
+          metadata: { source: 'bootstrap', personId: adminPerson.id },
           ipAddress: null,
         });
 

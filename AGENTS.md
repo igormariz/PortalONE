@@ -56,12 +56,24 @@ requisitos de arquitetura, segurança e operação.
   boot; atualize o arquivo de forma versionada e copie-o para `dist/db/data` no build.
 - Endereços usam sempre FKs de estado/cidade. Nunca armazene cidade/estado como texto
   livre. O backend deve validar que `address_city_id` pertence a `address_state_id`.
-- Pessoas podem ser PF, PJ ou híbridas (`is_pf` e `is_pj`). A constraint
-  `CHECK (is_pf = true OR is_pj = true)` é obrigatória. Regras:
+- Pessoas podem ser PF, PJ ou as duas coisas no mesmo registro (`is_pf` e
+  `is_pj`). Não existe um tipo combinado separado; a UI exibe badges PF e PJ
+  independentes. A constraint `CHECK (is_pf = true OR is_pj = true)` é obrigatória.
+  Regras:
   - PF exige `name`;
   - PJ exige `trade_name` ou `legal_name`;
-  - híbrido mantém os dois conjuntos de dados no mesmo registro;
-  - `displayName` e `profileMode` são calculados na API, nunca persistidos.
+  - quando ambos estão ativos, os dois conjuntos de dados coexistem no registro;
+  - `displayName` é calculado na API, nunca persistido.
+- **Toda conta em `users` deve ter vínculo 1:1 obrigatório com `people` via
+  `person_id` (unique + `ON DELETE RESTRICT`)**. `users` guarda apenas dados de acesso
+  (e-mail de login, senha, status, sessões, perfis). Nome, documentos, contatos e endereço
+  vêm exclusivamente de `people`; nunca recrie `users.name` nem duplique dados pessoais.
+- A API resolve o nome do usuário autenticado/ator de auditoria por `people.name`, com
+  fallback para `trade_name`/`legal_name`. Listagens de usuários retornam o resumo da
+  pessoa vinculada.
+- Ao criar usuário, a pessoa deve existir e ainda não possuir conta. Use o filtro
+  `withoutUser=true` de `/people` para o seletor. O e-mail de login pode diferir do e-mail
+  de contato da pessoa.
 - CPF/CNPJ são armazenados somente com dígitos, validados por dígitos verificadores e
   protegidos por índices únicos parciais (`WHERE cpf/cnpj IS NOT NULL`). O mesmo vale
   para CPF de representante legal quando aplicável.
@@ -215,7 +227,8 @@ Uma tarefa só está concluída quando:
 1. Os contratos compartilhados em Zod foram atualizados.
 2. A migration (se houver) foi gerada, revisada e commitada.
 3. Rotas privadas têm autenticação/autorização e validam entrada/saída.
-4. Regras de endereço/CPF/CNPJ/híbrido e de exclusão de configurações estão cobertas.
+4. Regras de endereço/CPF/CNPJ/PF-PJ combináveis, vínculo users↔people e exclusão de
+   configurações estão cobertas.
 5. Testes críticos passam, incluindo 401/403, imediata revogação de sessão e conflito de
    reserva quando aplicáveis.
 6. `pnpm typecheck` e `pnpm build` passam sem erros.

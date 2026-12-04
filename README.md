@@ -149,6 +149,11 @@ Principais rotas privadas: `/auth/me`, `/auth/change-password`, `/users`, `/role
 `/permissions` e `/audit-logs`. Todas validam entrada e saída com Zod e exigem a
 permissão granular correspondente.
 
+Todo usuário do sistema possui vínculo **1:1 obrigatório** com uma Pessoa (`users.person_id`
+único). `users` guarda apenas e-mail de login, senha, status, sessões e perfis; nome,
+documentos, contatos e endereço são resolvidos pela Pessoa vinculada. O nome exibido no
+login, cabeçalho, listagem de usuários e auditoria vem de `people`.
+
 ## Comercial / Cadastros — Fase 1
 
 - **Localidades IBGE**: estados e municípios são seedados a partir de
@@ -156,9 +161,13 @@ permissão granular correspondente.
   A API não consulta o IBGE em runtime. O snapshot atual tem 27 UFs e 5.571 municípios
   oficiais — a API do IBGE passou a incluir Boa Esperança do Norte/MT depois do total
   histórico de 5.570.
-- **Pessoas**: cadastro único PF, PJ e híbrido (PF + PJ / MEI), com validação de dígitos
-  de CPF/CNPJ, índices únicos parciais, representante legal, telefones, PIX, contatos
-  adicionais e endereço por FK de estado/cidade.
+- **Pessoas**: cadastro unificado com PF e PJ selecionáveis de forma independente no
+  mesmo registro (sem tipo combinado separado), com validação de dígitos de CPF/CNPJ,
+  índices únicos parciais, representante legal, telefones, PIX, contatos adicionais e
+  endereço por FK de estado/cidade.
+- **Usuários**: vínculo obrigatório 1:1 com Pessoas. `users` guarda apenas dados de
+  acesso, enquanto nome, documentos, contatos e endereço vêm de `people`. O nome exibido
+  no cabeçalho, listagem de usuários e auditoria é resolvido pela Pessoa vinculada.
 - **Locais de eventos**: tipo configurável, endereço por FK, link do Google Maps e status.
 - **Configurações**: classificações de pessoas e tipos de locais, com bloqueio de exclusão
   de itens padrão ou já vinculados.

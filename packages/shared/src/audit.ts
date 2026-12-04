@@ -3,6 +3,7 @@ import { paginationQuerySchema } from './common.js';
 
 export const auditActorSchema = z.object({
   id: z.uuid(),
+  personId: z.uuid(),
   name: z.string().min(1),
   email: z.string().min(1),
 });

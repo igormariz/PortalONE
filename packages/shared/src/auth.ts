@@ -9,6 +9,7 @@ export const roleSummarySchema = z.object({
 
 export const authUserSchema = z.object({
   id: z.uuid(),
+  personId: z.uuid(),
   name: z.string().min(1),
   email: z.string().min(1),
   isActive: z.boolean(),

@@ -41,6 +41,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
           resource: 'users',
           resourceId: user.id,
           metadata: {
+            personId: user.personId,
             email: user.email,
             roleIds: input.roleIds,
             isActive: user.isActive,
@@ -72,6 +73,7 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
           resourceId: user.id,
           metadata: {
             fields: Object.keys(input),
+            personId: user.personId,
             isActive: input.isActive,
             roleIds: input.roleIds,
             passwordReset: input.password !== undefined,

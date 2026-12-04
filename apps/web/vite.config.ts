@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            react: ['react', 'react-dom'],
+            router: ['react-router-dom'],
             zod: ['zod'],
           },
         },

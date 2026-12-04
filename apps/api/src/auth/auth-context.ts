@@ -1,7 +1,8 @@
-import type { RoleSummary } from '@portalone/shared';
+import { getPersonDisplayName, type RoleSummary } from '@portalone/shared';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
+  people,
   permissions,
   rolePermissions,
   roles,
@@ -23,7 +24,12 @@ export async function loadAuthContext(
   const rows = await db
     .select({
       userId: users.id,
-      userName: users.name,
+      personId: users.personId,
+      personIsPf: people.isPf,
+      personIsPj: people.isPj,
+      personName: people.name,
+      personTradeName: people.tradeName,
+      personLegalName: people.legalName,
       userEmail: users.email,
       userIsActive: users.isActive,
       userLastLoginAt: users.lastLoginAt,
@@ -35,6 +41,7 @@ export async function loadAuthContext(
     })
     .from(userSessions)
     .innerJoin(users, eq(users.id, userSessions.userId))
+    .innerJoin(people, eq(people.id, users.personId))
     .leftJoin(userRoles, eq(userRoles.userId, users.id))
     .leftJoin(roles, eq(roles.id, userRoles.roleId))
     .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
@@ -76,7 +83,14 @@ export async function loadAuthContext(
     sessionId,
     user: {
       id: first.userId,
-      name: first.userName,
+      personId: first.personId,
+      name: getPersonDisplayName({
+        isPf: first.personIsPf,
+        isPj: first.personIsPj,
+        name: first.personName,
+        tradeName: first.personTradeName,
+        legalName: first.personLegalName,
+      }),
       email: first.userEmail,
       isActive: first.userIsActive,
       lastLoginAt: first.userLastLoginAt?.toISOString() ?? null,

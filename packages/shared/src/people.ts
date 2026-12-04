@@ -3,7 +3,26 @@ import { isValidCnpj, isValidCpf, onlyDigits } from './brazil.js';
 import { paginationQuerySchema } from './common.js';
 import { personCategorySchema } from './settings.js';
 
-export const profileModeSchema = z.enum(['PF', 'PJ', 'HYBRID']);
+export function getPersonDisplayName(person: {
+  isPf: boolean;
+  isPj: boolean;
+  name: string | null;
+  tradeName: string | null;
+  legalName: string | null;
+}): string {
+  const personName = person.name?.trim();
+  const organizationName = person.tradeName?.trim() || person.legalName?.trim();
+
+  if (person.isPf && person.isPj) {
+    return [organizationName, personName].filter(Boolean).join(' · ') || 'Sem nome';
+  }
+
+  if (person.isPf) {
+    return personName || 'Sem nome';
+  }
+
+  return organizationName || personName || 'Sem nome';
+}
 
 const nullableText = (max: number) =>
   z
@@ -83,6 +102,12 @@ const nullableDate = z
 export const personPhoneSchema = z.object({
   number: z.string().trim().min(3, 'Informe o telefone.').max(30),
   label: z.string().trim().max(60).optional(),
+});
+
+export const linkedUserSummarySchema = z.object({
+  id: z.uuid(),
+  email: z.string().min(1),
+  isActive: z.boolean(),
 });
 
 export const personPixKeySchema = z.object({
@@ -245,8 +270,9 @@ export const personListSchema = z.object({
   email: z.string().nullable(),
   phones: z.array(personPhoneSchema),
   displayName: z.string().min(1),
-  profileMode: profileModeSchema,
   categories: z.array(personCategorySchema),
+  hasSystemUser: z.boolean(),
+  linkedUser: linkedUserSummarySchema.nullable(),
   addressStateId: z.number().int().nullable(),
   addressStateUf: z.string().nullable(),
   addressStateName: z.string().nullable(),
@@ -287,7 +313,7 @@ export const peopleQuerySchema = paginationQuerySchema.extend({
     .max(200)
     .optional()
     .transform((value) => (value ? value : undefined)),
-  profileFilter: z.enum(['ALL', 'PF', 'PJ', 'HYBRID']).default('ALL'),
+  profileFilter: z.enum(['ALL', 'PF', 'PJ']).default('ALL'),
   categorySlug: z
     .string()
     .trim()
@@ -295,6 +321,10 @@ export const peopleQuerySchema = paginationQuerySchema.extend({
     .optional()
     .transform((value) => (value ? value : undefined)),
   isActive: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  withoutUser: z
     .enum(['true', 'false'])
     .transform((value) => value === 'true')
     .optional(),
@@ -312,11 +342,11 @@ export const personResponseSchema = z.object({
   person: personSchema,
 });
 
-export type ProfileMode = z.infer<typeof profileModeSchema>;
 export type PersonPhone = z.infer<typeof personPhoneSchema>;
 export type PersonPixKey = z.infer<typeof personPixKeySchema>;
 export type PersonExtraContact = z.infer<typeof personExtraContactSchema>;
 export type PersonListItem = z.infer<typeof personListSchema>;
+export type LinkedUserSummary = z.infer<typeof linkedUserSummarySchema>;
 export type Person = z.infer<typeof personSchema>;
 export type PeopleQuery = z.infer<typeof peopleQuerySchema>;
 export type PeopleResponse = z.infer<typeof peopleResponseSchema>;

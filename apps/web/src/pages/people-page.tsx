@@ -4,12 +4,12 @@ import type {
   Person,
   PersonCategory,
   PersonListItem,
-  ProfileMode,
 } from '@portalone/shared';
 import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  KeyRound,
   Loader2,
   Mail,
   MapPin,
@@ -24,7 +24,7 @@ import {
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { PersonFormModal } from '@/components/people/person-form-modal';
-import { ProfileBadge } from '@/components/people/profile-badge';
+import { ProfileBadges } from '@/components/people/profile-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -72,9 +72,9 @@ function documentLabel(person: PersonListItem): string {
   return 'Documento não informado';
 }
 
-function PersonIcon({ mode }: { mode: ProfileMode }) {
-  if (mode === 'PJ') return <Building2 className="size-4" />;
-  if (mode === 'HYBRID') return <UsersRound className="size-4" />;
+function PersonIcon({ isPf, isPj }: { isPf: boolean; isPj: boolean }) {
+  if (isPj && !isPf) return <Building2 className="size-4" />;
+  if (isPf && isPj) return <UsersRound className="size-4" />;
   return <UserRound className="size-4" />;
 }
 
@@ -87,9 +87,7 @@ export function PeoplePage() {
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
-  const [profileFilter, setProfileFilter] = useState<'ALL' | 'PF' | 'PJ' | 'HYBRID'>(
-    'ALL',
-  );
+  const [profileFilter, setProfileFilter] = useState<'ALL' | 'PF' | 'PJ'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [loading, setLoading] = useState(true);
@@ -199,7 +197,7 @@ export function PeoplePage() {
     <div className="space-y-6">
       <PageHeader
         title="Pessoas"
-        description="Cadastro unificado de clientes, assessorias, fornecedores e MEIs — PF, PJ ou híbrido."
+        description="Cadastro unificado de clientes, assessorias, fornecedores e MEIs - PF, PJ ou ambos."
         actions={
           canManage ? (
             <Button onClick={openCreate}>
@@ -250,7 +248,6 @@ export function PeoplePage() {
             <option value="ALL">Todos os tipos</option>
             <option value="PF">Pessoa física</option>
             <option value="PJ">Pessoa jurídica</option>
-            <option value="HYBRID">Híbrido (PF + PJ)</option>
           </Select>
           <Select
             value={categoryFilter}
@@ -311,7 +308,7 @@ export function PeoplePage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 gap-3">
                         <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                          <PersonIcon mode={person.profileMode} />
+                          <PersonIcon isPf={person.isPf} isPj={person.isPj} />
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold">
@@ -322,7 +319,15 @@ export function PeoplePage() {
                           </p>
                         </div>
                       </div>
-                      <ProfileBadge mode={person.profileMode} />
+                      <div className="flex flex-col items-end gap-1">
+                        <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
+                        {person.hasSystemUser ? (
+                          <Badge variant="outline" className="gap-1">
+                            <KeyRound className="size-3" />
+                            Usuário
+                          </Badge>
+                        ) : null}
+                      </div>
                     </div>
 
                     {person.categories.length > 0 ? (
@@ -437,7 +442,15 @@ export function PeoplePage() {
                           </p>
                         </TableCell>
                         <TableCell>
-                          <ProfileBadge mode={person.profileMode} />
+                          <div className="space-y-1">
+                            <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
+                            {person.hasSystemUser ? (
+                              <Badge variant="outline" className="gap-1">
+                                <KeyRound className="size-3" />
+                                Usuário
+                              </Badge>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell>
                           <div className="flex max-w-52 flex-wrap gap-1">

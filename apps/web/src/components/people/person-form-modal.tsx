@@ -8,6 +8,8 @@ import type {
 import {
   BadgeCheck,
   Building2,
+  CheckCircle2,
+  Circle,
   Contact,
   FileText,
   Loader2,
@@ -91,7 +93,8 @@ type PersonFormModalProps = {
   onOpenChange: (open: boolean) => void;
   person: Person | null;
   categories: PersonCategory[];
-  onSaved: (message: string) => void;
+  suggestedCategoryId?: string;
+  onSaved: (message: string, person: Person) => void;
 };
 
 function newId(): string {
@@ -294,23 +297,30 @@ export function PersonFormModal({
   onOpenChange,
   person,
   categories,
+  suggestedCategoryId,
   onSaved,
 }: PersonFormModalProps) {
   const [form, setForm] = useState<PersonFormState>(() => buildInitialState(person));
   const [error, setError] = useState<string | null>(null);
+  const [modeFeedback, setModeFeedback] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const mode = form.isPf && form.isPj ? 'HYBRID' : form.isPj ? 'PJ' : 'PF';
 
   useEffect(() => {
     if (!open) {
       return;
     }
 
-    setForm(buildInitialState(person));
+    const initial = buildInitialState(person);
+
+    if (!person && suggestedCategoryId) {
+      initial.categoryIds = [...new Set([...initial.categoryIds, suggestedCategoryId])];
+    }
+
+    setForm(initial);
     setError(null);
+    setModeFeedback(null);
     setSubmitting(false);
-  }, [open, person]);
+  }, [open, person, suggestedCategoryId]);
 
   const visibleCategories = useMemo(
     () =>
@@ -327,13 +337,18 @@ export function PersonFormModal({
     setForm((current) => ({ ...current, ...patchValue }));
   }
 
-  function setMode(nextMode: 'PF' | 'PJ' | 'HYBRID') {
-    patch({
-      isPf: nextMode !== 'PJ',
-      isPj: nextMode !== 'PF',
-    });
-  }
+  function toggleProfile(profile: 'PF' | 'PJ') {
+    const isActive = profile === 'PF' ? form.isPf : form.isPj;
+    const otherActive = profile === 'PF' ? form.isPj : form.isPf;
 
+    if (isActive && !otherActive) {
+      setModeFeedback('Mantenha pelo menos Pessoa Física ou Pessoa Jurídica selecionada.');
+      return;
+    }
+
+    setModeFeedback(null);
+    patch(profile === 'PF' ? { isPf: !form.isPf } : { isPj: !form.isPj });
+  }
   function toggleCategory(categoryId: string) {
     patch({
       categoryIds: form.categoryIds.includes(categoryId)
@@ -442,11 +457,11 @@ export function PersonFormModal({
       };
 
       if (person) {
-        await updatePerson(person.id, payload);
-        onSaved('Pessoa atualizada com sucesso.');
+        const saved = await updatePerson(person.id, payload);
+        onSaved('Pessoa atualizada com sucesso.', saved);
       } else {
-        await createPerson(payload);
-        onSaved('Pessoa cadastrada com sucesso.');
+        const saved = await createPerson(payload);
+        onSaved('Pessoa cadastrada com sucesso.', saved);
       }
 
       onOpenChange(false);
@@ -467,7 +482,7 @@ export function PersonFormModal({
         <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
           <DialogTitle>{person ? 'Editar pessoa' : 'Nova pessoa'}</DialogTitle>
           <DialogDescription>
-            Cadastro unificado para pessoa física, jurídica ou híbrida (PF + PJ / MEI).
+            Cadastro unificado de pessoa física e/ou jurídica.
           </DialogDescription>
         </DialogHeader>
 
@@ -484,30 +499,74 @@ export function PersonFormModal({
                 <SectionHeading
                   icon={BadgeCheck}
                   title="Perfil do cadastro"
-                  description="Escolha como esta pessoa será tratada no sistema."
+                  description="Selecione Pessoa Física, Pessoa Jurídica ou ambas as opções."
                 />
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {[
-                    { value: 'PF', label: 'Pessoa Física', icon: UserRound },
-                    { value: 'PJ', label: 'Pessoa Jurídica', icon: Building2 },
-                    { value: 'HYBRID', label: 'Híbrido', icon: UserRoundPlus },
+                    {
+                      key: 'PF' as const,
+                      label: 'Pessoa Física',
+                      code: 'PF',
+                      helper: 'Dados pessoais, CPF e contato.',
+                      icon: UserRound,
+                      active: form.isPf,
+                    },
+                    {
+                      key: 'PJ' as const,
+                      label: 'Pessoa Jurídica',
+                      code: 'PJ',
+                      helper: 'Empresa, CNPJ e representante legal.',
+                      icon: Building2,
+                      active: form.isPj,
+                    },
                   ].map((option) => (
                     <button
-                      key={option.value}
+                      key={option.key}
                       type="button"
-                      onClick={() => setMode(option.value as 'PF' | 'PJ' | 'HYBRID')}
-                      className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border p-2 text-center text-xs font-medium transition-colors sm:flex-row sm:gap-2 sm:text-sm ${
-                        mode === option.value
-                          ? 'border-primary bg-primary text-primary-foreground'
+                      aria-pressed={option.active}
+                      onClick={() => toggleProfile(option.key)}
+                      className={`flex min-h-24 items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
+                        option.active
+                          ? 'border-primary bg-primary/5 shadow-xs'
                           : 'border-border bg-background hover:bg-muted'
                       }`}
                     >
-                      <option.icon className="size-4" />
-                      <span>{option.label}</span>
+                      <div
+                        className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
+                          option.active
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        <option.icon className="size-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold">{option.label}</p>
+                        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                          {option.helper}
+                        </p>
+                        <span className="mt-1 block font-mono text-[10px] text-muted-foreground">
+                          {option.code}
+                        </span>
+                      </div>
+                      {option.active ? (
+                        <CheckCircle2 className="size-4 shrink-0 text-primary" />
+                      ) : (
+                        <Circle className="size-4 shrink-0 text-muted-foreground" />
+                      )}
                     </button>
                   ))}
                 </div>
+
+                {modeFeedback ? (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800"
+                  >
+                    {modeFeedback}
+                  </p>
+                ) : null}
 
                 <div className="flex items-center justify-between rounded-lg border border-border/70 p-3">
                   <div>

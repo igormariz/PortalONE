@@ -8,7 +8,11 @@ import {
 } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
-import { getAuthContext, requirePermission } from '../../../auth/rbac.js';
+import {
+  getAuthContext,
+  requireAnyPermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
 import {
   createPerson,
   getPersonById,
@@ -22,19 +26,31 @@ import { HttpError } from '../../../lib/http-error.js';
 export const peopleRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/',
-    { preHandler: requirePermission('people:read') },
+    {
+      preHandler: requireAnyPermission(['people:read', 'users:create', 'users:update']),
+    },
     async (request) => {
+      const auth = getAuthContext(request);
       const query = parseInput(peopleQuerySchema, request.query);
-      return peopleResponseSchema.parse(await listPeople(query));
+      return peopleResponseSchema.parse(
+        await listPeople(query, {
+          includeLinkedUser: auth.permissions.includes('users:read'),
+        }),
+      );
     },
   );
 
   app.get(
     '/:id',
-    { preHandler: requirePermission('people:read') },
+    {
+      preHandler: requireAnyPermission(['people:read', 'users:create', 'users:update']),
+    },
     async (request) => {
+      const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
-      const person = await getPersonById(id);
+      const person = await getPersonById(id, {
+        includeLinkedUser: auth.permissions.includes('users:read'),
+      });
 
       if (!person) {
         throw new HttpError(404, 'PERSON_NOT_FOUND', 'Pessoa não encontrada.');
@@ -60,7 +76,8 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
           resource: 'people',
           resourceId: person.id,
           metadata: {
-            profileMode: person.profileMode,
+            isPf: person.isPf,
+            isPj: person.isPj,
             displayName: person.displayName,
             categoryIds: input.categoryIds,
             isActive: person.isActive,
@@ -92,7 +109,8 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
           resourceId: person.id,
           metadata: {
             fields: Object.keys(input),
-            profileMode: person.profileMode,
+            isPf: person.isPf,
+            isPj: person.isPj,
             isActive: input.isActive,
             categoryIds: input.categoryIds,
           },

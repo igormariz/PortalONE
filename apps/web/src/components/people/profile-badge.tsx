@@ -1,18 +1,19 @@
-import type { ProfileMode } from '@portalone/shared';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
-const LABELS: Record<ProfileMode, string> = {
-  PF: 'PF',
-  PJ: 'PJ',
-  HYBRID: 'PF + PJ',
-};
-
-const VARIANTS: Record<ProfileMode, 'outline' | 'secondary' | 'warning'> = {
-  PF: 'outline',
-  PJ: 'secondary',
-  HYBRID: 'warning',
-};
-
-export function ProfileBadge({ mode }: { mode: ProfileMode }) {
-  return <Badge variant={VARIANTS[mode]}>{LABELS[mode]}</Badge>;
+export function ProfileBadges({
+  isPf,
+  isPj,
+  className,
+}: {
+  isPf: boolean;
+  isPj: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex flex-wrap items-center gap-1', className)}>
+      {isPf ? <Badge variant="outline">PF</Badge> : null}
+      {isPj ? <Badge variant="secondary">PJ</Badge> : null}
+    </div>
+  );
 }

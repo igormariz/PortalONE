@@ -244,6 +244,7 @@ export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
   if (query.q) params.set('q', query.q);
   if (query.categorySlug) params.set('categorySlug', query.categorySlug);
   if (query.isActive !== undefined) params.set('isActive', String(query.isActive));
+  if (query.withoutUser) params.set('withoutUser', 'true');
 
   return apiRequest(`/api/private/people?${params}`, {
     schema: peopleResponseSchema,

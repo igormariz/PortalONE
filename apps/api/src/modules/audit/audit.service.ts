@@ -1,7 +1,7 @@
-import type { AuditLogsResponse } from '@portalone/shared';
+import { getPersonDisplayName, type AuditLogsResponse } from '@portalone/shared';
 import { count, desc, eq } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { auditLogs, users } from '../../db/schema/index.js';
+import { auditLogs, people, users } from '../../db/schema/index.js';
 
 export async function listAuditLogs(
   page: number,
@@ -20,11 +20,17 @@ export async function listAuditLogs(
       ipAddress: auditLogs.ipAddress,
       createdAt: auditLogs.createdAt,
       actorId: users.id,
-      actorName: users.name,
+      actorPersonId: people.id,
+      actorIsPf: people.isPf,
+      actorIsPj: people.isPj,
+      actorPersonName: people.name,
+      actorTradeName: people.tradeName,
+      actorLegalName: people.legalName,
       actorEmail: users.email,
     })
     .from(auditLogs)
     .leftJoin(users, eq(users.id, auditLogs.actorUserId))
+    .leftJoin(people, eq(people.id, users.personId))
     .orderBy(desc(auditLogs.createdAt))
     .limit(pageSize)
     .offset(offset);
@@ -41,10 +47,17 @@ export async function listAuditLogs(
       ipAddress: row.ipAddress,
       createdAt: row.createdAt.toISOString(),
       actor:
-        row.actorId && row.actorName && row.actorEmail
+        row.actorId && row.actorPersonId && row.actorEmail
           ? {
               id: row.actorId,
-              name: row.actorName,
+              personId: row.actorPersonId,
+              name: getPersonDisplayName({
+                isPf: row.actorIsPf ?? false,
+                isPj: row.actorIsPj ?? false,
+                name: row.actorPersonName,
+                tradeName: row.actorTradeName,
+                legalName: row.actorLegalName,
+              }),
               email: row.actorEmail,
             }
           : null,

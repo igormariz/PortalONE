@@ -1,5 +1,7 @@
 import {
+  getPersonDisplayName,
   onlyDigits,
+  type LinkedUserSummary,
   type PeopleQuery,
   type PeopleResponse,
   type Person,
@@ -7,7 +9,6 @@ import {
   type PersonCreateRequest,
   type PersonListItem,
   type PersonUpdateRequest,
-  type ProfileMode,
 } from '@portalone/shared';
 import {
   and,
@@ -19,6 +20,7 @@ import {
   ilike,
   inArray,
   ne,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -29,6 +31,7 @@ import {
   personCategories,
   personCategoryLinks,
   states,
+  users,
   type NewPerson,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -48,35 +51,6 @@ type PersonRow = typeof people.$inferSelect & {
   cityName: string | null;
 };
 
-function getProfileMode(isPf: boolean, isPj: boolean): ProfileMode {
-  if (isPf && isPj) {
-    return 'HYBRID';
-  }
-
-  return isPf ? 'PF' : 'PJ';
-}
-
-function getDisplayName(row: {
-  isPf: boolean;
-  isPj: boolean;
-  name: string | null;
-  tradeName: string | null;
-  legalName: string | null;
-}): string {
-  const personName = row.name?.trim();
-  const organizationName = row.tradeName?.trim() || row.legalName?.trim();
-
-  if (row.isPf && row.isPj) {
-    return [organizationName, personName].filter(Boolean).join(' · ') || 'Sem nome';
-  }
-
-  if (row.isPf) {
-    return personName || 'Sem nome';
-  }
-
-  return organizationName || personName || 'Sem nome';
-}
-
 function toCategory(row: typeof personCategories.$inferSelect): PersonCategory {
   return {
     id: row.id,
@@ -88,6 +62,36 @@ function toCategory(row: typeof personCategories.$inferSelect): PersonCategory {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+async function getLinkedUsersByPersonIds(
+  personIds: string[],
+): Promise<Map<string, LinkedUserSummary>> {
+  const result = new Map<string, LinkedUserSummary>();
+
+  if (personIds.length === 0) {
+    return result;
+  }
+
+  const rows = await db
+    .select({
+      personId: users.personId,
+      id: users.id,
+      email: users.email,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(inArray(users.personId, personIds));
+
+  for (const row of rows) {
+    result.set(row.personId, {
+      id: row.id,
+      email: row.email,
+      isActive: row.isActive,
+    });
+  }
+
+  return result;
 }
 
 async function getCategoriesByPersonIds(
@@ -121,7 +125,12 @@ async function getCategoriesByPersonIds(
   return result;
 }
 
-function toPersonListItem(row: PersonRow, categories: PersonCategory[]): PersonListItem {
+function toPersonListItem(
+  row: PersonRow,
+  categories: PersonCategory[],
+  linkedUser: LinkedUserSummary | undefined,
+  includeLinkedUser: boolean,
+): PersonListItem {
   return {
     id: row.id,
     isPf: row.isPf,
@@ -134,9 +143,10 @@ function toPersonListItem(row: PersonRow, categories: PersonCategory[]): PersonL
     cnpj: row.cnpj,
     email: row.email,
     phones: row.phones,
-    displayName: getDisplayName(row),
-    profileMode: getProfileMode(row.isPf, row.isPj),
+    displayName: getPersonDisplayName(row),
     categories,
+    hasSystemUser: Boolean(linkedUser),
+    linkedUser: includeLinkedUser ? (linkedUser ?? null) : null,
     addressStateId: row.addressStateId,
     addressStateUf: row.stateUf,
     addressStateName: row.stateName,
@@ -147,9 +157,14 @@ function toPersonListItem(row: PersonRow, categories: PersonCategory[]): PersonL
   };
 }
 
-function toPerson(row: PersonRow, categories: PersonCategory[]): Person {
+function toPerson(
+  row: PersonRow,
+  categories: PersonCategory[],
+  linkedUser: LinkedUserSummary | undefined,
+  includeLinkedUser: boolean,
+): Person {
   return {
-    ...toPersonListItem(row, categories),
+    ...toPersonListItem(row, categories, linkedUser, includeLinkedUser),
     birthDate: row.birthDate,
     professionRole: row.professionRole,
     stateRegistration: row.stateRegistration,
@@ -231,7 +246,14 @@ async function assertDocumentAvailable(
   }
 }
 
-export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
+export type PeopleReadOptions = {
+  includeLinkedUser?: boolean;
+};
+
+export async function listPeople(
+  query: PeopleQuery,
+  options: PeopleReadOptions = {},
+): Promise<PeopleResponse> {
   const conditions = [];
 
   if (query.q) {
@@ -251,15 +273,16 @@ export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
       searchConditions.push(ilike(people.cpf, digitPattern), ilike(people.cnpj, digitPattern));
     }
 
-    conditions.push(or(...searchConditions));
+    const search = or(...searchConditions);
+    if (search) {
+      conditions.push(search);
+    }
   }
 
   if (query.profileFilter === 'PF') {
     conditions.push(eq(people.isPf, true));
   } else if (query.profileFilter === 'PJ') {
     conditions.push(eq(people.isPj, true));
-  } else if (query.profileFilter === 'HYBRID') {
-    conditions.push(and(eq(people.isPf, true), eq(people.isPj, true)));
   }
 
   if (query.categorySlug) {
@@ -286,6 +309,17 @@ export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
     conditions.push(eq(people.isActive, query.isActive));
   }
 
+  if (query.withoutUser) {
+    conditions.push(
+      notExists(
+        db
+          .select({ one: sql`1` })
+          .from(users)
+          .where(eq(users.personId, people.id)),
+      ),
+    );
+  }
+
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.pageSize;
 
@@ -302,11 +336,19 @@ export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
     .limit(query.pageSize)
     .offset(offset);
 
-  const categoriesByPerson = await getCategoriesByPersonIds(rows.map((row) => row.id));
+  const [categoriesByPerson, linkedUsersByPerson] = await Promise.all([
+    getCategoriesByPersonIds(rows.map((row) => row.id)),
+    getLinkedUsersByPersonIds(rows.map((row) => row.id)),
+  ]);
 
   return {
     items: rows.map((row) =>
-      toPersonListItem(row, categoriesByPerson.get(row.id) ?? []),
+      toPersonListItem(
+        row,
+        categoriesByPerson.get(row.id) ?? [],
+        linkedUsersByPerson.get(row.id),
+        options.includeLinkedUser ?? false,
+      ),
     ),
     page: query.page,
     pageSize: query.pageSize,
@@ -315,7 +357,10 @@ export async function listPeople(query: PeopleQuery): Promise<PeopleResponse> {
   };
 }
 
-export async function getPersonById(personId: string): Promise<Person | null> {
+export async function getPersonById(
+  personId: string,
+  options: PeopleReadOptions = {},
+): Promise<Person | null> {
   const [row] = await db
     .select(PERSON_SELECT)
     .from(people)
@@ -328,8 +373,17 @@ export async function getPersonById(personId: string): Promise<Person | null> {
     return null;
   }
 
-  const categoriesByPerson = await getCategoriesByPersonIds([row.id]);
-  return toPerson(row, categoriesByPerson.get(row.id) ?? []);
+  const [categoriesByPerson, linkedUsersByPerson] = await Promise.all([
+    getCategoriesByPersonIds([row.id]),
+    getLinkedUsersByPersonIds([row.id]),
+  ]);
+
+  return toPerson(
+    row,
+    categoriesByPerson.get(row.id) ?? [],
+    linkedUsersByPerson.get(row.id),
+    options.includeLinkedUser ?? false,
+  );
 }
 
 export async function createPerson(
