@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -478,22 +479,24 @@ export function PersonFormModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[92dvh] max-w-4xl gap-0 p-0 sm:h-auto">
-        <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
+      <DialogContent className="h-[92dvh] max-w-4xl sm:h-auto">
+        <DialogHeader>
           <DialogTitle>{person ? 'Editar pessoa' : 'Nova pessoa'}</DialogTitle>
           <DialogDescription>
             Cadastro unificado de pessoa física e/ou jurídica.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="space-y-6 px-5 py-5 sm:px-6">
-              {error ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                  {error}
-                </div>
-              ) : null}
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="space-y-6">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
 
               <section className="space-y-4">
                 <SectionHeading
@@ -1116,10 +1119,9 @@ export function PersonFormModal({
                   placeholder="Observações internas..."
                 />
               </section>
-            </div>
-          </div>
+          </DialogBody>
 
-          <DialogFooter className="mx-0 mb-0 border-t px-5 py-4 sm:px-6">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

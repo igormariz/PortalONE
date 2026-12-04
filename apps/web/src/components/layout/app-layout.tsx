@@ -224,13 +224,13 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-svh max-w-full overflow-x-hidden bg-muted/20">
-      <aside className="sticky top-0 hidden h-svh w-64 shrink-0 border-r border-border/70 bg-card lg:flex lg:flex-col">
+    <div className="flex h-dvh max-w-full overflow-hidden bg-muted/20">
+      <aside className="hidden h-dvh w-64 shrink-0 border-r border-border/70 bg-card lg:flex lg:flex-col">
         <SidebarContent />
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur-md">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="z-20 shrink-0 border-b border-border/70 bg-background/90 backdrop-blur-md">
           <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6 lg:h-16">
             <div className="flex min-w-0 items-center gap-2">
               <Button
@@ -306,13 +306,13 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 p-3 sm:p-6 lg:p-8">
-          <div className="mx-auto w-full max-w-7xl">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="mx-auto w-full max-w-7xl p-3 sm:p-6 lg:p-8">
             <Outlet />
           </div>
         </main>
 
-        <footer className="border-t border-border/60 px-4 py-4 text-xs text-muted-foreground sm:px-6">
+        <footer className="shrink-0 border-t border-border/60 bg-background px-4 py-4 text-xs text-muted-foreground sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <span>PortalONE · monorepo TypeScript</span>
             <span className="inline-flex items-center gap-1.5">
@@ -326,31 +326,33 @@ export function AppLayout() {
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 h-svh max-h-svh w-80 max-w-[88vw] translate-x-0 translate-y-0 gap-0 rounded-none border-y-0 border-l-0 p-0"
+          className="top-0 left-0 h-svh max-h-svh w-80 max-w-[88vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0 sm:max-h-svh"
         >
           <DialogTitle className="sr-only">Navegação e conta</DialogTitle>
-          <div className="absolute top-3 right-2 z-20">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Fechar menu"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="absolute top-3 right-2 z-20">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Fechar menu"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
 
-          <SidebarContent
-            onNavigate={() => setMobileOpen(false)}
-            footer={
-              <MobileAccountActions
-                onChangePassword={openPasswordDialog}
-                onLogout={() => void handleLogout()}
-                loggingOut={loggingOut}
-              />
-            }
-          />
+            <SidebarContent
+              onNavigate={() => setMobileOpen(false)}
+              footer={
+                <MobileAccountActions
+                  onChangePassword={openPasswordDialog}
+                  onLogout={() => void handleLogout()}
+                  loggingOut={loggingOut}
+                />
+              }
+            />
+          </div>
         </DialogContent>
       </Dialog>
 

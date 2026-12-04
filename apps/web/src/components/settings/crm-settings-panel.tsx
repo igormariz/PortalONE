@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -231,16 +232,19 @@ function StageFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[92dvh] max-w-2xl gap-0 p-0 sm:h-auto">
-        <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
+      <DialogContent className="h-[92dvh] max-w-2xl sm:h-auto">
+        <DialogHeader>
           <DialogTitle>{stage ? 'Editar etapa' : 'Nova etapa'}</DialogTitle>
           <DialogDescription>
             Configure a tarefa automática e as travas de avanço desta etapa.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="space-y-5">
             {error ? (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {error}
@@ -423,9 +427,9 @@ function StageFormDialog({
                 </>
               ) : null}
             </section>
-          </div>
+          </DialogBody>
 
-          <DialogFooter className="mx-0 mb-0 border-t px-5 py-4 sm:px-6">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"
@@ -518,12 +522,16 @@ function ReferenceFormDialog({
           </DialogTitle>
           <DialogDescription>{config.title}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {error}
-            </div>
-          ) : null}
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="space-y-4">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
 
           <div className="space-y-2">
             <Label htmlFor="ref-name">Nome *</Label>
@@ -571,6 +579,7 @@ function ReferenceFormDialog({
               />
             </div>
           </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -1097,11 +1106,13 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
             </DialogDescription>
           </DialogHeader>
 
-          {deleteError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {deleteError}
-            </div>
-          ) : null}
+          <DialogBody>
+            {deleteError ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {deleteError}
+              </div>
+            ) : null}
+          </DialogBody>
 
           <DialogFooter>
             <Button

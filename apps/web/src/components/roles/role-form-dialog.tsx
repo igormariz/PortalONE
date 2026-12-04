@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -152,132 +153,137 @@ export function RoleFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        ) : null}
+        <form
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          onSubmit={handleSubmit}
+        >
+          <DialogBody className="space-y-5">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
 
-        <form className="space-y-5" onSubmit={handleSubmit}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="role-name">Nome do perfil</Label>
-              <Input
-                id="role-name"
-                value={name}
-                onChange={(event) => handleNameChange(event.target.value)}
-                minLength={2}
-                maxLength={120}
-                required
-              />
-            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="role-name">Nome do perfil</Label>
+                <Input
+                  id="role-name"
+                  value={name}
+                  onChange={(event) => handleNameChange(event.target.value)}
+                  minLength={2}
+                  maxLength={120}
+                  required
+                />
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="role-slug">Identificador</Label>
-              <Input
-                id="role-slug"
-                value={slug}
-                onChange={(event) => {
-                  setSlug(event.target.value);
-                  setSlugTouched(true);
-                }}
-                placeholder="ex.: financeiro"
-                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-                disabled={isEditing}
-                required
-              />
-              <p className="text-xs text-muted-foreground">
-                {isEditing
-                  ? 'O identificador não pode ser alterado.'
-                  : 'Gerado a partir do nome. Use minúsculas, números e hífens.'}
-              </p>
-            </div>
-
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="role-description">Descrição</Label>
-              <Input
-                id="role-description"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                maxLength={500}
-                placeholder="Objetivo deste perfil (opcional)"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <Label>Permissões</Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {isAdminRole
-                    ? 'O perfil Administrador mantém todas as permissões do sistema.'
-                    : `${selectedPermissionIds.size} de ${allPermissions.length} selecionadas`}
+              <div className="space-y-2">
+                <Label htmlFor="role-slug">Identificador</Label>
+                <Input
+                  id="role-slug"
+                  value={slug}
+                  onChange={(event) => {
+                    setSlug(event.target.value);
+                    setSlugTouched(true);
+                  }}
+                  placeholder="ex.: financeiro"
+                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  disabled={isEditing}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  {isEditing
+                    ? 'O identificador não pode ser alterado.'
+                    : 'Gerado a partir do nome. Use minúsculas, números e hífens.'}
                 </p>
               </div>
 
-              {isAdminRole ? (
-                <Badge variant="warning" className="gap-1">
-                  <LockKeyhole className="size-3" />
-                  Protegido
-                </Badge>
-              ) : null}
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="role-description">Descrição</Label>
+                <Input
+                  id="role-description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={500}
+                  placeholder="Objetivo deste perfil (opcional)"
+                />
+              </div>
             </div>
 
-            <div className="max-h-80 space-y-4 overflow-y-auto rounded-lg border border-border/70 p-4">
-              {permissionGroups.map((group) => {
-                const groupIds = group.permissions.map((permission) => permission.id);
-                const allSelected = groupIds.every((id) => effectiveSelectedIds.has(id));
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label>Permissões</Label>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {isAdminRole
+                      ? 'O perfil Administrador mantém todas as permissões do sistema.'
+                      : `${selectedPermissionIds.size} de ${allPermissions.length} selecionadas`}
+                  </p>
+                </div>
 
-                return (
-                  <div key={group.module}>
-                    <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {moduleLabel(group.module)}
-                      </p>
-                      {isAdminRole ? null : (
-                        <button
-                          type="button"
-                          onClick={() => toggleModule(groupIds, !allSelected)}
-                          className="text-[11px] font-medium text-primary hover:underline"
-                        >
-                          {allSelected ? 'Desmarcar módulo' : 'Marcar módulo'}
-                        </button>
-                      )}
-                    </div>
+                {isAdminRole ? (
+                  <Badge variant="warning" className="gap-1">
+                    <LockKeyhole className="size-3" />
+                    Protegido
+                  </Badge>
+                ) : null}
+              </div>
 
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {group.permissions.map((permission) => (
-                        <label
-                          key={permission.id}
-                          htmlFor={`permission-${permission.id}`}
-                          className="flex cursor-pointer items-start gap-2.5 rounded-md p-1.5 hover:bg-muted/50"
-                        >
-                          <Checkbox
-                            id={`permission-${permission.id}`}
-                            checked={effectiveSelectedIds.has(permission.id)}
-                            onCheckedChange={(checked) =>
-                              togglePermission(permission.id, checked === true)
-                            }
-                            disabled={isAdminRole}
-                            className="mt-0.5"
-                          />
-                          <span>
-                            <span className="block text-sm font-medium">
-                              {permission.name}
+              <div className="max-h-80 space-y-4 overflow-y-auto rounded-lg border border-border/70 p-4">
+                {permissionGroups.map((group) => {
+                  const groupIds = group.permissions.map((permission) => permission.id);
+                  const allSelected = groupIds.every((id) => effectiveSelectedIds.has(id));
+
+                  return (
+                    <div key={group.module}>
+                      <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          {moduleLabel(group.module)}
+                        </p>
+                        {isAdminRole ? null : (
+                          <button
+                            type="button"
+                            onClick={() => toggleModule(groupIds, !allSelected)}
+                            className="text-[11px] font-medium text-primary hover:underline"
+                          >
+                            {allSelected ? 'Desmarcar módulo' : 'Marcar módulo'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {group.permissions.map((permission) => (
+                          <label
+                            key={permission.id}
+                            htmlFor={`permission-${permission.id}`}
+                            className="flex cursor-pointer items-start gap-2.5 rounded-md p-1.5 hover:bg-muted/50"
+                          >
+                            <Checkbox
+                              id={`permission-${permission.id}`}
+                              checked={effectiveSelectedIds.has(permission.id)}
+                              onCheckedChange={(checked) =>
+                                togglePermission(permission.id, checked === true)
+                              }
+                              disabled={isAdminRole}
+                              className="mt-0.5"
+                            />
+                            <span>
+                              <span className="block text-sm font-medium">
+                                {permission.name}
+                              </span>
+                              <span className="block font-mono text-[10px] text-muted-foreground">
+                                {permission.code}
+                              </span>
                             </span>
-                            <span className="block font-mono text-[10px] text-muted-foreground">
-                              {permission.code}
-                            </span>
-                          </span>
-                        </label>
-                      ))}
+                          </label>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button

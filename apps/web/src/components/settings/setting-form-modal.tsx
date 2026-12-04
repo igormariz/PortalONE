@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -146,71 +147,76 @@ export function SettingFormModal({
           </DialogDescription>
         </DialogHeader>
 
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        ) : null}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="setting-name">Nome</Label>
-            <Input
-              id="setting-name"
-              value={name}
-              onChange={(event) => handleNameChange(event.target.value)}
-              minLength={2}
-              maxLength={120}
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="setting-slug">Identificador</Label>
-            <Input
-              id="setting-slug"
-              value={slug}
-              onChange={(event) => {
-                setSlug(event.target.value);
-                setSlugTouched(true);
-              }}
-              pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-              disabled={Boolean(item)}
-              required
-            />
-            <p className="text-xs text-muted-foreground">
-              {item
-                ? 'O identificador não pode ser alterado.'
-                : 'Gerado a partir do nome. Use minúsculas, números e hífens.'}
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="setting-order">Ordem</Label>
-              <Input
-                id="setting-order"
-                type="number"
-                min={0}
-                value={sortOrder}
-                onChange={(event) => setSortOrder(event.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-border/70 p-3">
-              <div>
-                <p className="text-sm font-medium">Ativo</p>
-                <p className="text-xs text-muted-foreground">
-                  Disponível em novos cadastros.
-                </p>
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="space-y-4">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
               </div>
-              <Switch
-                checked={isActive}
-                onCheckedChange={setIsActive}
-                aria-label="Configuração ativa"
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="setting-name">Nome</Label>
+              <Input
+                id="setting-name"
+                value={name}
+                onChange={(event) => handleNameChange(event.target.value)}
+                minLength={2}
+                maxLength={120}
+                required
               />
             </div>
-          </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setting-slug">Identificador</Label>
+              <Input
+                id="setting-slug"
+                value={slug}
+                onChange={(event) => {
+                  setSlug(event.target.value);
+                  setSlugTouched(true);
+                }}
+                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                disabled={Boolean(item)}
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                {item
+                  ? 'O identificador não pode ser alterado.'
+                  : 'Gerado a partir do nome. Use minúsculas, números e hífens.'}
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="setting-order">Ordem</Label>
+                <Input
+                  id="setting-order"
+                  type="number"
+                  min={0}
+                  value={sortOrder}
+                  onChange={(event) => setSortOrder(event.target.value)}
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border border-border/70 p-3">
+                <div>
+                  <p className="text-sm font-medium">Ativo</p>
+                  <p className="text-xs text-muted-foreground">
+                    Disponível em novos cadastros.
+                  </p>
+                </div>
+                <Switch
+                  checked={isActive}
+                  onCheckedChange={setIsActive}
+                  aria-label="Configuração ativa"
+                />
+              </div>
+            </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button

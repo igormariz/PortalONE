@@ -4,6 +4,7 @@ import { CalendarClock, Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -111,8 +112,8 @@ export function NewLeadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] max-w-xl gap-0 overflow-hidden p-0">
-        <DialogHeader className="mx-0 mt-0 px-5 py-4 sm:px-6">
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
           <DialogTitle>Novo Lead</DialogTitle>
           <DialogDescription>
             Crie a oportunidade e siga para o detalhe para anexar documentos e
@@ -124,7 +125,7 @@ export function NewLeadDialog({
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+          <DialogBody className="space-y-4">
             {error ? (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {error}
@@ -238,9 +239,9 @@ export function NewLeadDialog({
                 placeholder="Contexto comercial, contatos, preferências..."
               />
             </div>
-          </div>
+          </DialogBody>
 
-          <DialogFooter className="mx-0 mb-0 border-t px-5 py-4 sm:px-6">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

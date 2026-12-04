@@ -191,7 +191,7 @@ function StageColumnHeader({
   );
 
   return (
-    <div className="sticky top-0 z-10 rounded-t-xl border-b border-border/70 bg-card/95 p-3 backdrop-blur-sm">
+    <div className="shrink-0 rounded-t-xl border-b border-border/70 bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span

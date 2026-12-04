@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -301,11 +302,13 @@ export function RolesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {deleteError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {deleteError}
-            </div>
-          ) : null}
+          <DialogBody>
+            {deleteError ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {deleteError}
+              </div>
+            ) : null}
+          </DialogBody>
 
           <DialogFooter>
             <Button

@@ -47,6 +47,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -396,7 +397,7 @@ function DocumentUploadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="h-[92dvh] max-h-[92dvh] max-w-md">
         <DialogHeader>
           <DialogTitle>
             {kind === 'BUDGET' ? 'Anexar Orçamento (PDF)' : 'Anexar Projeto (PDF)'}
@@ -406,57 +407,62 @@ function DocumentUploadDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {error}
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
-            <Label htmlFor="crm-doc-file">Arquivo PDF *</Label>
-            <Input
-              id="crm-doc-file"
-              type="file"
-              accept="application/pdf,.pdf"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              required
-            />
-          </div>
-
-          {kind === 'BUDGET' ? (
-            <div className="space-y-2">
-              <Label htmlFor="crm-doc-amount">Valor do contrato (R$) *</Label>
-              <div className="relative">
-                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
-                  R$
-                </span>
-                <Input
-                  id="crm-doc-amount"
-                  value={currencyInputFromCents(amountCents)}
-                  onChange={(event) =>
-                    setAmountCents(centsFromCurrencyInput(event.target.value))
-                  }
-                  inputMode="numeric"
-                  placeholder="0,00"
-                  className="pl-10"
-                  required
-                />
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="space-y-4">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="crm-doc-notes">Observação</Label>
-            <Textarea
-              id="crm-doc-notes"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              rows={3}
-              maxLength={5000}
-              placeholder="Escopo, condições, contrapropostas..."
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="crm-doc-file">Arquivo PDF *</Label>
+              <Input
+                id="crm-doc-file"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                required
+              />
+            </div>
+
+            {kind === 'BUDGET' ? (
+              <div className="space-y-2">
+                <Label htmlFor="crm-doc-amount">Valor do contrato (R$) *</Label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                    R$
+                  </span>
+                  <Input
+                    id="crm-doc-amount"
+                    value={currencyInputFromCents(amountCents)}
+                    onChange={(event) =>
+                      setAmountCents(centsFromCurrencyInput(event.target.value))
+                    }
+                    inputMode="numeric"
+                    placeholder="0,00"
+                    className="pl-10"
+                    required
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="crm-doc-notes">Observação</Label>
+              <Textarea
+                id="crm-doc-notes"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                rows={3}
+                maxLength={5000}
+                placeholder="Escopo, condições, contrapropostas..."
+              />
+            </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button
@@ -1193,10 +1199,10 @@ export function LeadDetailModal({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          className="h-[94dvh] max-h-[94dvh] w-[calc(100%-0.5rem)] max-w-6xl gap-0 overflow-hidden p-0 lg:h-[90dvh]"
+          className="h-[92dvh] max-h-[92dvh] w-[calc(100%-0.5rem)] max-w-6xl lg:h-[90dvh] lg:max-h-[90dvh]"
           showCloseButton
         >
-          <DialogHeader className="mx-0 mt-0 shrink-0 px-4 py-3 sm:px-6">
+          <DialogHeader className="shrink-0 px-4 py-3 pr-12 sm:px-6 sm:pr-12">
             <div className="flex flex-wrap items-center gap-2 pr-6">
               <DialogTitle className="truncate text-base sm:text-lg">
                 {lead?.eventName ?? 'Lead'}
@@ -1301,7 +1307,7 @@ export function LeadDetailModal({
               </Button>
             </div>
           ) : lead && form ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:grid-rows-[minmax(0,1fr)]">
               {/* Left column */}
               <div
                 className={cn(
@@ -1744,7 +1750,7 @@ export function LeadDetailModal({
                   </section>
 
                   {canManage ? (
-                    <div className="sticky bottom-0 -mx-4 border-t border-border/70 bg-background/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6">
+                    <div className="border-t border-border/70 pt-4">
                       <Button type="submit" disabled={saving} className="w-full sm:w-auto">
                         {saving ? (
                           <Loader2 className="size-4 animate-spin" />
@@ -2032,6 +2038,7 @@ export function LeadDetailModal({
               ? O arquivo será removido do servidor.
             </DialogDescription>
           </DialogHeader>
+          <DialogBody className="py-2" />
           <DialogFooter>
             <Button
               type="button"
@@ -2066,7 +2073,7 @@ export function LeadDetailModal({
               O lead irá para a etapa de perda e poderá ser reaberto depois.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <DialogBody className="space-y-4">
             <div className="space-y-2">
               <Label>Motivo da perda</Label>
               <Select
@@ -2093,7 +2100,7 @@ export function LeadDetailModal({
                 placeholder="Detalhe o motivo da perda..."
               />
             </div>
-          </div>
+          </DialogBody>
           <DialogFooter>
             <Button
               type="button"
@@ -2129,18 +2136,20 @@ export function LeadDetailModal({
               fechamento.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-            <p className="font-medium">{lead?.eventName}</p>
-            <p className="mt-1 text-xs">
-              Cliente: {lead?.client?.displayName ?? '—'}
-              {lead?.contractReadiness.partyType
-                ? ` · Contrato ${lead.contractReadiness.partyType}`
-                : ''}
-            </p>
-            <p className="mt-2 text-xs">
-              A emissão do contrato com fotos e ficha técnica será conectada na Fase 3.
-            </p>
-          </div>
+          <DialogBody>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              <p className="font-medium">{lead?.eventName}</p>
+              <p className="mt-1 text-xs">
+                Cliente: {lead?.client?.displayName ?? '—'}
+                {lead?.contractReadiness.partyType
+                  ? ` · Contrato ${lead.contractReadiness.partyType}`
+                  : ''}
+              </p>
+              <p className="mt-2 text-xs">
+                A emissão do contrato com fotos e ficha técnica será conectada na Fase 3.
+              </p>
+            </div>
+          </DialogBody>
           <DialogFooter>
             <Button type="button" onClick={() => setContractOpen(false)}>
               Entendi
