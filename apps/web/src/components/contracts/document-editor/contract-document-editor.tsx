@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type {
   ContractPageSettings,
   ContractVariable,
@@ -25,6 +25,7 @@ import { ImagePlus, Loader2, Settings2, X } from 'lucide-react';
 import { useAuthenticatedAssetUrl } from '@/hooks/use-authenticated-asset-url';
 import { uploadContractAsset } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/format';
+import { compressImage } from '@/lib/images';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ContractImage } from './contract-image-node';
@@ -70,44 +71,6 @@ const EDITOR_EXTENSIONS = [
   PageBreak,
 ];
 
-async function compressImage(file: File, maxDimension: number): Promise<File> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Selecione uma imagem JPEG ou PNG.');
-  }
-
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
-
-  if (!context) {
-    bitmap.close();
-    throw new Error('Não foi possível processar a imagem.');
-  }
-
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, width, height);
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        if (result) resolve(result);
-        else reject(new Error('Não foi possível converter a imagem.'));
-      },
-      'image/jpeg',
-      0.86,
-    );
-  });
-
-  return new File([blob], 'contrato.jpg', { type: 'image/jpeg' });
-}
-
 function backgroundObjectFit(
   fit: ContractPageSettings['backgroundFit'],
 ): CSSProperties['objectFit'] {
@@ -151,6 +114,10 @@ export function ContractDocumentEditor({
       onChange({ ...valueRef.current, bodyHtml: current.getHTML() });
     },
   });
+
+  useEffect(() => {
+    editor?.setEditable(!readOnly);
+  }, [editor, readOnly]);
 
   function emit(next: Partial<ContractDocumentValue>) {
     onChange({ ...valueRef.current, ...next });

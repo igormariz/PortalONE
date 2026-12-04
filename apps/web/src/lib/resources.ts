@@ -2,6 +2,8 @@ import {
   auditLogsResponseSchema,
   citiesResponseSchema,
   contractAssetResponseSchema,
+  contractDetailResponseSchema,
+  contractListResponseSchema,
   contractTemplateMetaResponseSchema,
   contractTemplateResponseSchema,
   contractTemplatesResponseSchema,
@@ -39,6 +41,10 @@ import {
   type CityItem,
   type ContractAsset,
   type ContractAssetKind,
+  type ContractDetail,
+  type ContractListQuery,
+  type ContractListResponse,
+  type ContractPhotoUpdateRequest,
   type ContractTemplate,
   type ContractTemplateCreateRequest,
   type ContractTemplateDuplicateRequest,
@@ -46,6 +52,9 @@ import {
   type ContractTemplateMetaResponse,
   type ContractTemplateUpdateRequest,
   type ContractTemplatesQuery,
+  type ContractVersionCreateRequest,
+  type ContractVersionUpdateRequest,
+  type ContractCreateRequest,
   type CrmActivityCreateRequest,
   type CrmBoardQuery,
   type CrmBoardResponse,
@@ -896,4 +905,184 @@ export async function fetchContractTemplatePreviewBlob(id: string): Promise<Blob
   return apiFetchBlob(`/api/private/contract-templates/${id}/preview-pdf`, {
     method: 'POST',
   });
+}
+
+// ---------------------------------------------------------------------------
+// Lead contracts and versions
+// ---------------------------------------------------------------------------
+
+export async function listContracts(
+  query: ContractListQuery,
+): Promise<ContractListResponse> {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+    status: query.status,
+  });
+
+  if (query.q) params.set('q', query.q);
+  if (query.partyType) params.set('partyType', query.partyType);
+  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+
+  return apiRequest(`/api/private/contracts?${params.toString()}`, {
+    schema: contractListResponseSchema,
+  });
+}
+
+export async function getContract(
+  id: string,
+  versionId?: string,
+): Promise<ContractDetail> {
+  const suffix = versionId
+    ? `?versionId=${encodeURIComponent(versionId)}`
+    : '';
+  const response = await apiRequest(`/api/private/contracts/${id}${suffix}`, {
+    schema: contractDetailResponseSchema,
+  });
+
+  return response.contract;
+}
+
+export async function createContract(
+  input: ContractCreateRequest,
+): Promise<ContractDetail> {
+  const response = await apiRequest('/api/private/contracts', {
+    method: 'POST',
+    body: input,
+    schema: contractDetailResponseSchema,
+  });
+
+  return response.contract;
+}
+
+export async function createContractVersion(
+  contractId: string,
+  input: ContractVersionCreateRequest,
+): Promise<ContractDetail> {
+  const response = await apiRequest(`/api/private/contracts/${contractId}/versions`, {
+    method: 'POST',
+    body: input,
+    schema: contractDetailResponseSchema,
+  });
+
+  return response.contract;
+}
+
+export async function updateContractVersion(
+  contractId: string,
+  versionId: string,
+  input: ContractVersionUpdateRequest,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/versions/${versionId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: contractDetailResponseSchema,
+    },
+  );
+
+  return response.contract;
+}
+
+export async function finalizeContractVersion(
+  contractId: string,
+  versionId: string,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/versions/${versionId}/finalize`,
+    {
+      method: 'POST',
+      body: {},
+      schema: contractDetailResponseSchema,
+    },
+  );
+
+  return response.contract;
+}
+
+export async function uploadContractVersionPhotos(
+  contractId: string,
+  versionId: string,
+  files: File[],
+): Promise<ContractDetail> {
+  const formData = new FormData();
+
+  for (const file of files) {
+    formData.append('files', file);
+  }
+
+  const response = await apiUploadFormData(
+    `/api/private/contracts/${contractId}/versions/${versionId}/photos`,
+    formData,
+    contractDetailResponseSchema,
+  );
+
+  return response.contract;
+}
+
+export async function updateContractPhoto(
+  contractId: string,
+  versionId: string,
+  photoId: string,
+  input: ContractPhotoUpdateRequest,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/versions/${versionId}/photos/${photoId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: contractDetailResponseSchema,
+    },
+  );
+
+  return response.contract;
+}
+
+export async function deleteContractPhoto(
+  contractId: string,
+  versionId: string,
+  photoId: string,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/versions/${versionId}/photos/${photoId}`,
+    {
+      method: 'DELETE',
+      schema: contractDetailResponseSchema,
+    },
+  );
+
+  return response.contract;
+}
+
+export async function signContract(contractId: string): Promise<ContractDetail> {
+  const response = await apiRequest(`/api/private/contracts/${contractId}/sign`, {
+    method: 'POST',
+    body: {},
+    schema: contractDetailResponseSchema,
+  });
+
+  return response.contract;
+}
+
+export async function cancelContract(contractId: string): Promise<ContractDetail> {
+  const response = await apiRequest(`/api/private/contracts/${contractId}/cancel`, {
+    method: 'POST',
+    body: {},
+    schema: contractDetailResponseSchema,
+  });
+
+  return response.contract;
+}
+
+export async function fetchContractVersionPdfBlob(
+  contractId: string,
+  versionId: string,
+  download = false,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/contracts/${contractId}/versions/${versionId}/pdf${
+      download ? '?download=1' : ''
+    }`,
+  );
 }

@@ -1,0 +1,1591 @@
+import {
+  getPersonDisplayName,
+  type ContractDetail,
+  type ContractLeadSummary,
+  type ContractListQuery,
+  type ContractListResponse,
+  type ContractListItem,
+  type ContractPhoto,
+  type ContractSnapshotData,
+  type ContractStatus,
+  type ContractVersion,
+  type ContractVersionCreateRequest,
+  type ContractVersionSummary,
+  type ContractVersionUpdateRequest,
+  type ContractPhotoUpdateRequest,
+  type ContractCreateRequest,
+  type ContractPageSettings,
+
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '../../db/client.js';
+import {
+  contractAssets,
+  contractNumberSequences,
+  contractTemplates,
+  contractVersionPhotos,
+  contractVersions,
+  contracts,
+  crmLeadActivities,
+  crmLeadEventLines,
+  crmLeads,
+  people,
+  users,
+  venues,
+  type ContractPageSettingsJson,
+  type ContractSnapshotDataJson,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
+import { getContractTemplate } from './contract-templates.service.js';
+import { sanitizeContractHtml } from './contract-sanitizer.js';
+import {
+  buildContractSnapshot,
+  buildContractVariableValues,
+  renderContractTemplateHtml,
+} from './contract-context.service.js';
+import { renderContractVersionPdf } from './contract-pdf.service.js';
+import { getLeadDetail } from '../crm/crm-leads.service.js';
+
+export type ContractServiceActor = {
+  userId: string;
+  canAdmin: boolean;
+  canManage: boolean;
+};
+
+type ContractRow = typeof contracts.$inferSelect;
+type VersionRow = typeof contractVersions.$inferSelect;
+type ContractTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const YEAR_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  timeZone: 'America/Sao_Paulo',
+});
+
+function currentContractYear(): number {
+  const formatted = YEAR_FORMATTER.format(new Date());
+  const parsed = Number(formatted);
+  return Number.isFinite(parsed) ? parsed : new Date().getFullYear();
+}
+
+function assertCanManage(actor: ContractServiceActor): void {
+  if (!actor.canManage) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui permissão para gerenciar contratos.',
+    );
+  }
+}
+
+function assertContractMutable(contract: ContractRow): void {
+  if (contract.status === 'SIGNED' || contract.status === 'CANCELED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_LOCKED',
+      contract.status === 'SIGNED'
+        ? 'O contrato está assinado e bloqueado para edição.'
+        : 'O contrato está cancelado e bloqueado para edição.',
+    );
+  }
+}
+
+function assertVersionDraft(contract: ContractRow, version: VersionRow): void {
+  if (version.status === 'FINALIZED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_VERSION_FINALIZED',
+      'Esta versão está finalizada e travada para edição.',
+    );
+  }
+
+  assertContractMutable(contract);
+}
+
+async function loadContractRow(contractId: string): Promise<ContractRow> {
+  const [row] = await db
+    .select()
+    .from(contracts)
+    .where(eq(contracts.id, contractId))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(404, 'CONTRACT_NOT_FOUND', 'Contrato não encontrado.');
+  }
+
+  return row;
+}
+
+async function loadVersionRow(
+  contractId: string,
+  versionId: string,
+): Promise<VersionRow> {
+  const [row] = await db
+    .select()
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.id, versionId),
+        eq(contractVersions.contractId, contractId),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      404,
+      'CONTRACT_VERSION_NOT_FOUND',
+      'Versão de contrato não encontrada.',
+    );
+  }
+
+  return row;
+}
+
+async function getUserRefs(
+  userIds: Array<string | null>,
+): Promise<Map<string, { id: string; name: string }>> {
+  const result = new Map<string, { id: string; name: string }>();
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+
+  if (ids.length === 0) return result;
+
+  const rows = await db
+    .select({
+      id: users.id,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(inArray(users.id, ids));
+
+  for (const row of rows) {
+    result.set(row.id, { id: row.id, name: getPersonDisplayName(row) });
+  }
+
+  return result;
+}
+
+async function loadLeadSummary(leadId: string): Promise<ContractLeadSummary> {
+  const [lead] = await db
+    .select()
+    .from(crmLeads)
+    .where(eq(crmLeads.id, leadId))
+    .limit(1);
+
+  if (!lead) {
+    throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+  }
+
+  const [clientRow, ownerRow, venueRow, lineRows] = await Promise.all([
+    lead.clientPersonId
+      ? db
+          .select({
+            id: people.id,
+            name: people.name,
+            tradeName: people.tradeName,
+            legalName: people.legalName,
+            isPf: people.isPf,
+            isPj: people.isPj,
+          })
+          .from(people)
+          .where(eq(people.id, lead.clientPersonId))
+          .limit(1)
+      : Promise.resolve([]),
+    db
+      .select({
+        id: users.id,
+        name: people.name,
+        tradeName: people.tradeName,
+        legalName: people.legalName,
+        isPf: people.isPf,
+        isPj: people.isPj,
+      })
+      .from(users)
+      .innerJoin(people, eq(people.id, users.personId))
+      .where(eq(users.id, lead.ownerUserId))
+      .limit(1),
+    lead.venueId
+      ? db
+          .select({ name: venues.name })
+          .from(venues)
+          .where(eq(venues.id, lead.venueId))
+          .limit(1)
+      : Promise.resolve([]),
+    db
+      .select({ eventLineId: crmLeadEventLines.eventLineId })
+      .from(crmLeadEventLines)
+      .where(eq(crmLeadEventLines.leadId, lead.id)),
+  ]);
+
+  const client = clientRow[0] ?? null;
+  const owner = ownerRow[0] ?? null;
+
+  if (!owner) {
+    throw new HttpError(
+      409,
+      'CONTRACT_OWNER_MISSING',
+      'Produtor responsável pelo lead não encontrado.',
+    );
+  }
+
+  return {
+    id: lead.id,
+    eventName: lead.eventName,
+    partyType:
+      lead.contractPartyType === 'PF' || lead.contractPartyType === 'PJ'
+        ? lead.contractPartyType
+        : null,
+    clientName: client ? getPersonDisplayName(client) : null,
+    owner: { id: owner.id, name: getPersonDisplayName(owner) },
+    expectedEventAt: lead.expectedEventAt?.toISOString() ?? null,
+    venueName: venueRow[0]?.name ?? null,
+    eventLineIds: lineRows.map((line) => line.eventLineId),
+    eventTypeId: lead.eventTypeId,
+  };
+}
+
+async function loadPhotoCountMap(
+  versionIds: string[],
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+
+  if (versionIds.length === 0) return result;
+
+  const rows = await db
+    .select({
+      versionId: contractVersionPhotos.versionId,
+      value: count(),
+    })
+    .from(contractVersionPhotos)
+    .where(inArray(contractVersionPhotos.versionId, versionIds))
+    .groupBy(contractVersionPhotos.versionId);
+
+  for (const row of rows) {
+    result.set(row.versionId, Number(row.value));
+  }
+
+  return result;
+}
+
+function toVersionSummary(input: {
+  version: VersionRow & { sourceTemplateName: string | null };
+  contract: ContractRow;
+  actor: ContractServiceActor;
+  photoCount: number;
+  sourceVersionNumber: number | null;
+  userRefs: Map<string, { id: string; name: string }>;
+}): ContractVersionSummary {
+  const canEdit =
+    input.actor.canManage &&
+    input.version.status === 'DRAFT' &&
+    input.contract.status !== 'SIGNED' &&
+    input.contract.status !== 'CANCELED';
+  const getUser = (id: string | null) =>
+    id ? (input.userRefs.get(id) ?? null) : null;
+
+  return {
+    id: input.version.id,
+    contractId: input.version.contractId,
+    versionNumber: input.version.versionNumber,
+    status: input.version.status as ContractVersionSummary['status'],
+    isCurrent: input.version.isCurrent,
+    sourceTemplateId: input.version.sourceTemplateId,
+    sourceTemplateName: input.version.sourceTemplateName,
+    sourceVersionId: input.version.sourceVersionId,
+    sourceVersionNumber: input.sourceVersionNumber,
+    totalValueCents: input.version.totalValueCents,
+    appendTechnicalAnnex: input.version.appendTechnicalAnnex,
+    versionNotes: input.version.versionNotes,
+    photoCount: input.photoCount,
+    createdBy: getUser(input.version.createdBy),
+    updatedBy: getUser(input.version.updatedBy),
+    finalizedBy: getUser(input.version.finalizedBy),
+    finalizedAt: input.version.finalizedAt?.toISOString() ?? null,
+    createdAt: input.version.createdAt.toISOString(),
+    updatedAt: input.version.updatedAt.toISOString(),
+    canEdit,
+    canFinalize: canEdit,
+  };
+}
+
+async function loadVersionSummaries(
+  contract: ContractRow,
+  actor: ContractServiceActor,
+): Promise<ContractVersionSummary[]> {
+  const rows = await db
+    .select({
+      version: contractVersions,
+      sourceTemplateName: contractTemplates.name,
+    })
+    .from(contractVersions)
+    .leftJoin(
+      contractTemplates,
+      eq(contractTemplates.id, contractVersions.sourceTemplateId),
+    )
+    .where(eq(contractVersions.contractId, contract.id))
+    .orderBy(desc(contractVersions.versionNumber));
+
+  const [photoCounts, userRefs] = await Promise.all([
+    loadPhotoCountMap(rows.map((row) => row.version.id)),
+    getUserRefs(
+      rows.flatMap((row) => [
+        row.version.createdBy,
+        row.version.updatedBy,
+        row.version.finalizedBy,
+      ]),
+    ),
+  ]);
+
+  const versionNumberById = new Map(
+    rows.map((row) => [row.version.id, row.version.versionNumber]),
+  );
+
+  return rows.map((row) =>
+    toVersionSummary({
+      version: {
+        ...row.version,
+        sourceTemplateName: row.sourceTemplateName,
+      },
+      contract,
+      actor,
+      photoCount: photoCounts.get(row.version.id) ?? 0,
+      sourceVersionNumber: row.version.sourceVersionId
+        ? (versionNumberById.get(row.version.sourceVersionId) ?? null)
+        : null,
+      userRefs,
+    }),
+  );
+}
+
+async function loadVersionPhotos(versionId: string): Promise<ContractPhoto[]> {
+  const rows = await db
+    .select({
+      photo: contractVersionPhotos,
+      originalFilename: contractAssets.originalFilename,
+      mimeType: contractAssets.mimeType,
+      widthPx: contractAssets.widthPx,
+      heightPx: contractAssets.heightPx,
+    })
+    .from(contractVersionPhotos)
+    .innerJoin(
+      contractAssets,
+      eq(contractAssets.id, contractVersionPhotos.assetId),
+    )
+    .where(eq(contractVersionPhotos.versionId, versionId))
+    .orderBy(asc(contractVersionPhotos.sortOrder), asc(contractVersionPhotos.createdAt));
+
+  return rows.map((row) => ({
+    id: row.photo.id,
+    versionId: row.photo.versionId,
+    assetId: row.photo.assetId,
+    caption: row.photo.caption,
+    sortOrder: row.photo.sortOrder,
+    originalFilename: row.originalFilename,
+    mimeType: row.mimeType,
+    widthPx: row.widthPx,
+    heightPx: row.heightPx,
+    createdAt: row.photo.createdAt.toISOString(),
+  }));
+}
+
+function pickSelectedVersion(
+  contract: ContractRow,
+  summaries: ContractVersionSummary[],
+  requestedVersionId?: string,
+): ContractVersionSummary {
+  if (requestedVersionId) {
+    const requested = summaries.find((version) => version.id === requestedVersionId);
+    if (!requested) {
+      throw new HttpError(
+        404,
+        'CONTRACT_VERSION_NOT_FOUND',
+        'Versão de contrato não encontrada.',
+      );
+    }
+    return requested;
+  }
+
+  const draft = summaries.find((version) => version.status === 'DRAFT');
+  if (draft) return draft;
+
+  const current = contract.currentVersionId
+    ? summaries.find((version) => version.id === contract.currentVersionId)
+    : summaries.find((version) => version.isCurrent);
+  if (current) return current;
+
+  const latest = summaries[0];
+  if (!latest) {
+    throw new HttpError(
+      409,
+      'CONTRACT_WITHOUT_VERSION',
+      'Contrato sem versão registrada.',
+    );
+  }
+
+  return latest;
+}
+
+export async function getContractDetail(
+  contractId: string,
+  actor: ContractServiceActor,
+  requestedVersionId?: string,
+): Promise<ContractDetail> {
+  const contract = await loadContractRow(contractId);
+  const [lead, versions] = await Promise.all([
+    loadLeadSummary(contract.leadId),
+    loadVersionSummaries(contract, actor),
+  ]);
+  const selectedSummary = pickSelectedVersion(contract, versions, requestedVersionId);
+  const [selectedRow, photos] = await Promise.all([
+    loadVersionRow(contract.id, selectedSummary.id),
+    loadVersionPhotos(selectedSummary.id),
+  ]);
+  const hasOpenDraft = versions.some((version) => version.status === 'DRAFT');
+  const currentVersionId = contract.currentVersionId;
+  const canManage = actor.canManage;
+  const signedOrCanceled =
+    contract.status === 'SIGNED' || contract.status === 'CANCELED';
+
+  const selectedVersion: ContractVersion = {
+    ...selectedSummary,
+    bodyHtml: selectedRow.bodyHtml,
+    headerHtml: selectedRow.headerHtml,
+    footerHtml: selectedRow.footerHtml,
+    pageSettings: selectedRow.pageSettings as ContractPageSettings,
+    technicalSpecs: selectedRow.technicalSpecs,
+    snapshotData: selectedRow.snapshotData as ContractSnapshotData,
+    photos,
+  };
+
+  const createdByRefs = await getUserRefs([contract.createdBy]);
+
+  return {
+    id: contract.id,
+    contractNumber: contract.contractNumber,
+    leadId: contract.leadId,
+    partyType: contract.partyType as 'PF' | 'PJ',
+    status: contract.status as ContractStatus,
+    title: contract.title,
+    currentVersionId: contract.currentVersionId,
+    signedVersionId: contract.signedVersionId,
+    signedAt: contract.signedAt?.toISOString() ?? null,
+    canceledAt: contract.canceledAt?.toISOString() ?? null,
+    createdBy: contract.createdBy
+      ? (createdByRefs.get(contract.createdBy) ?? null)
+      : null,
+    createdAt: contract.createdAt.toISOString(),
+    updatedAt: contract.updatedAt.toISOString(),
+    canManage,
+    canSign:
+      canManage &&
+      contract.status === 'ACTIVE' &&
+      Boolean(currentVersionId) &&
+      !hasOpenDraft,
+    canCancel: canManage && contract.status !== 'CANCELED',
+    canCreateVersion:
+      canManage &&
+      !hasOpenDraft &&
+      !signedOrCanceled &&
+      versions.some((version) => version.status === 'FINALIZED'),
+    lead,
+    versions,
+    selectedVersion,
+  };
+}
+
+export async function listContracts(
+  query: ContractListQuery,
+  actor: ContractServiceActor,
+): Promise<ContractListResponse> {
+  void actor;
+  const client = alias(people, 'contract_client');
+  const ownerUser = alias(users, 'contract_owner_user');
+  const ownerPerson = alias(people, 'contract_owner_person');
+
+  const conditions = [];
+
+  if (query.status !== 'ALL') {
+    conditions.push(eq(contracts.status, query.status));
+  }
+
+  if (query.partyType) {
+    conditions.push(eq(contracts.partyType, query.partyType));
+  }
+
+  if (query.ownerUserId) {
+    conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
+  }
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    const search = or(
+      ilike(contracts.contractNumber, pattern),
+      ilike(crmLeads.eventName, pattern),
+      ilike(client.name, pattern),
+      ilike(client.tradeName, pattern),
+      ilike(client.legalName, pattern),
+    );
+    if (search) conditions.push(search);
+  }
+
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const offset = (query.page - 1) * query.pageSize;
+
+  const [rows, totalRows] = await Promise.all([
+    db
+      .select({
+        contract: contracts,
+        leadId: crmLeads.id,
+        eventName: crmLeads.eventName,
+        clientName: client.name,
+        clientTradeName: client.tradeName,
+        clientLegalName: client.legalName,
+        clientIsPf: client.isPf,
+        clientIsPj: client.isPj,
+        ownerUserId: ownerUser.id,
+        ownerName: ownerPerson.name,
+        ownerTradeName: ownerPerson.tradeName,
+        ownerLegalName: ownerPerson.legalName,
+        ownerIsPf: ownerPerson.isPf,
+        ownerIsPj: ownerPerson.isPj,
+      })
+      .from(contracts)
+      .innerJoin(crmLeads, eq(crmLeads.id, contracts.leadId))
+      .leftJoin(client, eq(client.id, crmLeads.clientPersonId))
+      .innerJoin(ownerUser, eq(ownerUser.id, crmLeads.ownerUserId))
+      .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
+      .where(where)
+      .orderBy(desc(contracts.updatedAt))
+      .limit(query.pageSize)
+      .offset(offset),
+    db
+      .select({ value: count() })
+      .from(contracts)
+      .innerJoin(crmLeads, eq(crmLeads.id, contracts.leadId))
+      .leftJoin(client, eq(client.id, crmLeads.clientPersonId))
+      .where(where),
+  ]);
+
+  const contractIds = rows.map((row) => row.contract.id);
+  const versionRows =
+    contractIds.length > 0
+      ? await db
+          .select({
+            id: contractVersions.id,
+            contractId: contractVersions.contractId,
+            versionNumber: contractVersions.versionNumber,
+            status: contractVersions.status,
+            isCurrent: contractVersions.isCurrent,
+            totalValueCents: contractVersions.totalValueCents,
+          })
+          .from(contractVersions)
+          .where(inArray(contractVersions.contractId, contractIds))
+          .orderBy(asc(contractVersions.versionNumber))
+      : [];
+
+  const versionsByContract = new Map<
+    string,
+    Array<{
+      id: string;
+      versionNumber: number;
+      status: string;
+      isCurrent: boolean;
+      totalValueCents: number;
+    }>
+  >();
+
+  for (const version of versionRows) {
+    const list = versionsByContract.get(version.contractId) ?? [];
+    list.push(version);
+    versionsByContract.set(version.contractId, list);
+  }
+
+  const contractsResult: ContractListItem[] = rows.map((row) => {
+    const versions = versionsByContract.get(row.contract.id) ?? [];
+    const current = row.contract.currentVersionId
+      ? (versions.find((version) => version.id === row.contract.currentVersionId) ??
+        null)
+      : (versions.find((version) => version.isCurrent) ?? null);
+    const latest = versions[versions.length - 1] ?? null;
+    const clientName = row.clientIsPf || row.clientIsPj
+      ? (() => {
+          if (!row.clientName && !row.clientTradeName && !row.clientLegalName) {
+            return null;
+          }
+          return getPersonDisplayName({
+            isPf: row.clientIsPf ?? false,
+            isPj: row.clientIsPj ?? false,
+            name: row.clientName,
+            tradeName: row.clientTradeName,
+            legalName: row.clientLegalName,
+          });
+        })()
+      : null;
+    const ownerName = getPersonDisplayName({
+      isPf: row.ownerIsPf,
+      isPj: row.ownerIsPj,
+      name: row.ownerName,
+      tradeName: row.ownerTradeName,
+      legalName: row.ownerLegalName,
+    });
+
+    return {
+      id: row.contract.id,
+      contractNumber: row.contract.contractNumber,
+      title: row.contract.title,
+      status: row.contract.status as ContractStatus,
+      partyType: row.contract.partyType as 'PF' | 'PJ',
+      leadId: row.leadId,
+      eventName: row.eventName,
+      clientName,
+      owner: { id: row.ownerUserId, name: ownerName },
+      valueCents: current?.totalValueCents ?? latest?.totalValueCents ?? 0,
+      currentVersionId: current?.id ?? null,
+      currentVersionNumber: current?.versionNumber ?? null,
+      latestVersionId: latest?.id ?? null,
+      latestVersionNumber: latest?.versionNumber ?? null,
+      hasOpenDraft: versions.some((version) => version.status === 'DRAFT'),
+      totalVersions: versions.length,
+      updatedAt: row.contract.updatedAt.toISOString(),
+    };
+  });
+
+  return {
+    contracts: contractsResult,
+    total: Number(totalRows[0]?.value ?? 0),
+    page: query.page,
+    pageSize: query.pageSize,
+  };
+}
+
+async function allocateContractNumber(): Promise<{
+  contractNumber: string;
+  year: number;
+  sequence: number;
+}> {
+  const year = currentContractYear();
+  const [row] = await db
+    .insert(contractNumberSequences)
+    .values({ year, lastNumber: 1 })
+    .onConflictDoUpdate({
+      target: contractNumberSequences.year,
+      set: {
+        lastNumber: sql`${contractNumberSequences.lastNumber} + 1`,
+      },
+    })
+    .returning({ lastNumber: contractNumberSequences.lastNumber });
+
+  const sequence = row?.lastNumber ?? 1;
+
+  return {
+    contractNumber: `ONE-${year}-${String(sequence).padStart(4, '0')}`,
+    year,
+    sequence,
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return getPostgresErrorCode(error) === '23505';
+}
+
+async function insertLeadNote(
+  tx: ContractTx,
+  input: {
+    leadId: string;
+    title: string;
+    description: string | null;
+    actorUserId: string;
+  },
+): Promise<void> {
+  await tx.insert(crmLeadActivities).values({
+    leadId: input.leadId,
+    activityType: 'NOTE',
+    title: input.title,
+    description: input.description,
+    dueAt: null,
+    createdBy: input.actorUserId,
+  });
+}
+
+async function insertVersionRow(
+  tx: ContractTx,
+  input: {
+    contractId: string;
+    versionNumber: number;
+    totalValueCents: number;
+    bodyHtml: string;
+    headerHtml: string;
+    footerHtml: string;
+    pageSettings: ContractPageSettings;
+    technicalSpecs: string;
+    appendTechnicalAnnex: boolean;
+    versionNotes: string | null;
+    snapshotData: ContractSnapshotDataJson;
+    sourceTemplateId: string | null;
+    sourceVersionId: string | null;
+    actorUserId: string;
+  },
+): Promise<string> {
+  const [created] = await tx
+    .insert(contractVersions)
+    .values({
+      contractId: input.contractId,
+      versionNumber: input.versionNumber,
+      status: 'DRAFT',
+      isCurrent: false,
+      sourceTemplateId: input.sourceTemplateId,
+      sourceVersionId: input.sourceVersionId,
+      totalValueCents: input.totalValueCents,
+      bodyHtml: input.bodyHtml,
+      headerHtml: input.headerHtml,
+      footerHtml: input.footerHtml,
+      pageSettings: input.pageSettings as ContractPageSettingsJson,
+      technicalSpecs: input.technicalSpecs,
+      appendTechnicalAnnex: input.appendTechnicalAnnex,
+      versionNotes: input.versionNotes,
+      snapshotData: input.snapshotData,
+      createdBy: input.actorUserId,
+      updatedBy: input.actorUserId,
+      updatedAt: new Date(),
+    })
+    .returning({ id: contractVersions.id });
+
+  if (!created) {
+    throw new Error('Unable to create contract version');
+  }
+
+  return created.id;
+}
+
+function resolveApprovedValue(
+  lead: Awaited<ReturnType<typeof getLeadDetail>>,
+): number {
+  const approvedBudget = lead.documents.budgets.find(
+    (document) => document.isApproved && document.amountCents !== null,
+  );
+
+  return (
+    approvedBudget?.amountCents ??
+    lead.documents.budgets.find((document) => document.amountCents !== null)
+      ?.amountCents ??
+    lead.estimatedValueCents ??
+    0
+  );
+}
+
+export async function createContract(
+  input: ContractCreateRequest,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const lead = await getLeadDetail(input.leadId);
+
+  if (!lead.contractReadiness.isReady) {
+    const pending = lead.contractReadiness.items
+      .filter((item) => !item.satisfied)
+      .map((item) => item.label)
+      .join('; ');
+    throw new HttpError(
+      409,
+      'CONTRACT_LEAD_NOT_READY',
+      pending
+        ? `O lead possui pendências para contrato: ${pending}.`
+        : 'O lead ainda não está apto para gerar contrato.',
+    );
+  }
+
+  const partyType = lead.contractReadiness.partyType;
+  if (partyType !== 'PF' && partyType !== 'PJ') {
+    throw new HttpError(
+      409,
+      'CONTRACT_PARTY_TYPE_REQUIRED',
+      'Defina se o contrato será emitido como PF ou PJ.',
+    );
+  }
+
+  const [existing] = await db
+    .select({ id: contracts.id })
+    .from(contracts)
+    .where(
+      and(eq(contracts.leadId, input.leadId), ne(contracts.status, 'CANCELED')),
+    )
+    .limit(1);
+
+  if (existing) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_EXISTS',
+      'Este lead já possui um contrato ativo. Abra o contrato existente para editar ou criar uma nova versão.',
+    );
+  }
+
+  const template = await getContractTemplate(input.templateId, {
+    userId: actor.userId,
+    canAdmin: actor.canAdmin,
+  });
+
+  if (!template.isActive) {
+    throw new HttpError(
+      409,
+      'CONTRACT_TEMPLATE_INACTIVE',
+      'O modelo selecionado está inativo.',
+    );
+  }
+
+  const totalValueCents = resolveApprovedValue(lead);
+  const allocated = await allocateContractNumber();
+  const snapshot = await buildContractSnapshot({
+    leadId: lead.id,
+    contractNumber: allocated.contractNumber,
+    versionNumber: 1,
+    partyType,
+  });
+  const values = buildContractVariableValues({
+    snapshot,
+    totalValueCents,
+    technicalSpecs: '',
+    contractNumber: allocated.contractNumber,
+    versionNumber: 1,
+  });
+  const rendered = renderContractTemplateHtml({
+    template,
+    values,
+    preserveFichaPlaceholder: true,
+  });
+
+  try {
+    const contractId = await db.transaction(async (tx) => {
+      const [createdContract] = await tx
+        .insert(contracts)
+        .values({
+          contractNumber: allocated.contractNumber,
+          leadId: lead.id,
+          partyType,
+          status: 'DRAFT',
+          title: lead.eventName,
+          createdBy: actor.userId,
+          updatedAt: new Date(),
+        })
+        .returning({ id: contracts.id });
+
+      if (!createdContract) {
+        throw new Error('Unable to create contract');
+      }
+
+      await insertVersionRow(tx, {
+        contractId: createdContract.id,
+        versionNumber: 1,
+        totalValueCents,
+        bodyHtml: rendered.bodyHtml,
+        headerHtml: rendered.headerHtml,
+        footerHtml: rendered.footerHtml,
+        pageSettings: template.pageSettings,
+        technicalSpecs: '',
+        appendTechnicalAnnex: true,
+        versionNotes: null,
+        snapshotData: snapshot,
+        sourceTemplateId: template.id,
+        sourceVersionId: null,
+        actorUserId: actor.userId,
+      });
+
+      await insertLeadNote(tx, {
+        leadId: lead.id,
+        title: `Contrato ${allocated.contractNumber} criado`,
+        description: `Versão 01 em rascunho criada a partir do modelo "${template.name}".`,
+        actorUserId: actor.userId,
+      });
+
+      return createdContract.id;
+    });
+
+    return getContractDetail(contractId, actor);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HttpError(
+        409,
+        'CONTRACT_ALREADY_EXISTS',
+        'Este lead já possui um contrato ativo. Recarregue a página para continuar.',
+      );
+    }
+    throw error;
+  }
+}
+
+export async function createContractVersion(
+  contractId: string,
+  input: ContractVersionCreateRequest,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const contract = await loadContractRow(contractId);
+  assertContractMutable(contract);
+
+  const [openDraft] = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.contractId, contractId),
+        eq(contractVersions.status, 'DRAFT'),
+      ),
+    )
+    .limit(1);
+
+  if (openDraft) {
+    throw new HttpError(
+      409,
+      'CONTRACT_DRAFT_OPEN',
+      'Já existe uma versão em rascunho. Finalize-a antes de criar outra versão.',
+    );
+  }
+
+  const [currentVersion] = contract.currentVersionId
+    ? await db
+        .select()
+        .from(contractVersions)
+        .where(eq(contractVersions.id, contract.currentVersionId))
+        .limit(1)
+    : [];
+
+  if (!currentVersion) {
+    throw new HttpError(
+      409,
+      'CONTRACT_CURRENT_VERSION_REQUIRED',
+      'Finalize a versão atual antes de criar uma nova versão.',
+    );
+  }
+
+  const [latestRow] = await db
+    .select({ versionNumber: contractVersions.versionNumber })
+    .from(contractVersions)
+    .where(eq(contractVersions.contractId, contractId))
+    .orderBy(desc(contractVersions.versionNumber))
+    .limit(1);
+
+  const nextVersionNumber = (latestRow?.versionNumber ?? 0) + 1;
+
+  let sourceTemplateId: string | null = null;
+  let sourceVersionId: string | null = null;
+  let bodyHtml: string;
+  let headerHtml: string;
+  let footerHtml: string;
+  let pageSettings: ContractPageSettings;
+  let technicalSpecs: string;
+  let appendTechnicalAnnex: boolean;
+  let totalValueCents: number;
+  let snapshot: ContractSnapshotDataJson;
+
+  if (input.mode === 'CLONE_CURRENT') {
+    const latestSnapshot = await buildContractSnapshot({
+      leadId: contract.leadId,
+      contractNumber: contract.contractNumber,
+      versionNumber: nextVersionNumber,
+      partyType: contract.partyType as 'PF' | 'PJ',
+    });
+    totalValueCents =
+      latestSnapshot.approvedBudget?.amountCents ??
+      currentVersion.totalValueCents;
+    snapshot = {
+      ...latestSnapshot,
+      approvedBudget: latestSnapshot.approvedBudget ?? null,
+    };
+    sourceTemplateId = currentVersion.sourceTemplateId;
+    sourceVersionId = currentVersion.id;
+    bodyHtml = currentVersion.bodyHtml;
+    headerHtml = currentVersion.headerHtml;
+    footerHtml = currentVersion.footerHtml;
+    pageSettings = currentVersion.pageSettings as ContractPageSettings;
+    technicalSpecs = currentVersion.technicalSpecs;
+    appendTechnicalAnnex = currentVersion.appendTechnicalAnnex;
+  } else {
+    if (!input.templateId) {
+      throw new HttpError(
+        400,
+        'CONTRACT_TEMPLATE_REQUIRED',
+        'Escolha o modelo de contrato.',
+      );
+    }
+
+    const template = await getContractTemplate(input.templateId, {
+      userId: actor.userId,
+      canAdmin: actor.canAdmin,
+    });
+
+    if (!template.isActive) {
+      throw new HttpError(
+        409,
+        'CONTRACT_TEMPLATE_INACTIVE',
+        'O modelo selecionado está inativo.',
+      );
+    }
+
+    snapshot = await buildContractSnapshot({
+      leadId: contract.leadId,
+      contractNumber: contract.contractNumber,
+      versionNumber: nextVersionNumber,
+      partyType: contract.partyType as 'PF' | 'PJ',
+    });
+    totalValueCents =
+      snapshot.approvedBudget?.amountCents ?? currentVersion.totalValueCents;
+    const values = buildContractVariableValues({
+      snapshot,
+      totalValueCents,
+      technicalSpecs: '',
+      contractNumber: contract.contractNumber,
+      versionNumber: nextVersionNumber,
+    });
+    const rendered = renderContractTemplateHtml({
+      template,
+      values,
+      preserveFichaPlaceholder: true,
+    });
+    sourceTemplateId = template.id;
+    bodyHtml = rendered.bodyHtml;
+    headerHtml = rendered.headerHtml;
+    footerHtml = rendered.footerHtml;
+    pageSettings = template.pageSettings;
+    technicalSpecs = '';
+    appendTechnicalAnnex = true;
+  }
+
+  try {
+    const versionId = await db.transaction(async (tx) => {
+      const createdVersionId = await insertVersionRow(tx, {
+        contractId,
+        versionNumber: nextVersionNumber,
+        totalValueCents,
+        bodyHtml,
+        headerHtml,
+        footerHtml,
+        pageSettings,
+        technicalSpecs,
+        appendTechnicalAnnex,
+        versionNotes: input.versionNotes,
+        snapshotData: snapshot,
+        sourceTemplateId,
+        sourceVersionId,
+        actorUserId: actor.userId,
+      });
+
+      if (input.mode === 'CLONE_CURRENT' && currentVersion) {
+        const photos = await tx
+          .select()
+          .from(contractVersionPhotos)
+          .where(eq(contractVersionPhotos.versionId, currentVersion.id))
+          .orderBy(
+            asc(contractVersionPhotos.sortOrder),
+            asc(contractVersionPhotos.createdAt),
+          );
+
+        if (photos.length > 0) {
+          await tx.insert(contractVersionPhotos).values(
+            photos.map((photo) => ({
+              versionId: createdVersionId,
+              assetId: photo.assetId,
+              caption: photo.caption,
+              sortOrder: photo.sortOrder,
+            })),
+          );
+        }
+      }
+
+      await tx
+        .update(contracts)
+        .set({ updatedAt: new Date() })
+        .where(eq(contracts.id, contractId));
+
+      await insertLeadNote(tx, {
+        leadId: contract.leadId,
+        title: `Contrato ${contract.contractNumber} — versão ${String(
+          nextVersionNumber,
+        ).padStart(2, '0')} criada`,
+        description:
+          input.mode === 'CLONE_CURRENT'
+            ? 'Nova versão criada a partir da versão atual.'
+            : 'Nova versão criada a partir de um modelo da biblioteca.',
+        actorUserId: actor.userId,
+      });
+
+      return createdVersionId;
+    });
+
+    return getContractDetail(contractId, actor, versionId);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new HttpError(
+        409,
+        'CONTRACT_DRAFT_OPEN',
+        'Já existe uma versão em rascunho. Recarregue a página para continuar.',
+      );
+    }
+    throw error;
+  }
+}
+
+export async function updateContractVersion(
+  contractId: string,
+  versionId: string,
+  input: ContractVersionUpdateRequest,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const [contract, version] = await Promise.all([
+    loadContractRow(contractId),
+    loadVersionRow(contractId, versionId),
+  ]);
+  assertVersionDraft(contract, version);
+
+  const updates: Partial<typeof contractVersions.$inferInsert> = {
+    updatedBy: actor.userId,
+    updatedAt: new Date(),
+  };
+
+  if (input.bodyHtml !== undefined) {
+    updates.bodyHtml = sanitizeContractHtml(input.bodyHtml);
+  }
+  if (input.headerHtml !== undefined) {
+    updates.headerHtml = sanitizeContractHtml(input.headerHtml);
+  }
+  if (input.footerHtml !== undefined) {
+    updates.footerHtml = sanitizeContractHtml(input.footerHtml);
+  }
+  if (input.pageSettings !== undefined) {
+    updates.pageSettings = {
+      ...(version.pageSettings as ContractPageSettings),
+      ...input.pageSettings,
+    } as ContractPageSettingsJson;
+  }
+  if (input.technicalSpecs !== undefined) {
+    updates.technicalSpecs = input.technicalSpecs;
+  }
+  if (input.appendTechnicalAnnex !== undefined) {
+    updates.appendTechnicalAnnex = input.appendTechnicalAnnex;
+  }
+  if (input.versionNotes !== undefined) {
+    updates.versionNotes = input.versionNotes;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contractVersions)
+      .set(updates)
+      .where(eq(contractVersions.id, versionId));
+    await tx
+      .update(contracts)
+      .set({ updatedAt: new Date() })
+      .where(eq(contracts.id, contractId));
+  });
+
+  return getContractDetail(contractId, actor, versionId);
+}
+
+export async function finalizeContractVersion(
+  contractId: string,
+  versionId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const [contract, version] = await Promise.all([
+    loadContractRow(contractId),
+    loadVersionRow(contractId, versionId),
+  ]);
+
+  if (version.status === 'FINALIZED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_VERSION_FINALIZED',
+      'Esta versão já está finalizada.',
+    );
+  }
+
+  assertContractMutable(contract);
+
+  const [photoRow] = await db
+    .select({ value: count() })
+    .from(contractVersionPhotos)
+    .where(eq(contractVersionPhotos.versionId, versionId));
+
+  if (!version.technicalSpecs.trim()) {
+    throw new HttpError(
+      400,
+      'CONTRACT_TECHNICAL_SPECS_REQUIRED',
+      'Preencha a Ficha Técnica antes de finalizar a versão.',
+    );
+  }
+
+  if (Number(photoRow?.value ?? 0) === 0) {
+    throw new HttpError(
+      400,
+      'CONTRACT_PROJECT_PHOTO_REQUIRED',
+      'Anexe pelo menos uma foto do projeto antes de finalizar a versão.',
+    );
+  }
+
+  const snapshot = await buildContractSnapshot({
+    leadId: contract.leadId,
+    contractNumber: contract.contractNumber,
+    versionNumber: version.versionNumber,
+    partyType: contract.partyType as 'PF' | 'PJ',
+  });
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contractVersions)
+      .set({ isCurrent: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(contractVersions.contractId, contractId),
+          eq(contractVersions.isCurrent, true),
+        ),
+      );
+
+    await tx
+      .update(contractVersions)
+      .set({
+        status: 'FINALIZED',
+        isCurrent: true,
+        finalizedAt: new Date(),
+        finalizedBy: actor.userId,
+        updatedBy: actor.userId,
+        updatedAt: new Date(),
+        snapshotData: snapshot as ContractSnapshotDataJson,
+      })
+      .where(eq(contractVersions.id, versionId));
+
+    await tx
+      .update(contracts)
+      .set({
+        status: 'ACTIVE',
+        currentVersionId: versionId,
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, contractId));
+
+    await insertLeadNote(tx, {
+      leadId: contract.leadId,
+      title: `Contrato ${contract.contractNumber} — versão ${String(
+        version.versionNumber,
+      ).padStart(2, '0')} finalizada`,
+      description:
+        'Versão finalizada e definida como Contrato Atual do lead.',
+      actorUserId: actor.userId,
+    });
+  });
+
+  return getContractDetail(contractId, actor, versionId);
+}
+
+export async function updateContractPhoto(
+  contractId: string,
+  versionId: string,
+  photoId: string,
+  input: ContractPhotoUpdateRequest,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const [contract, version] = await Promise.all([
+    loadContractRow(contractId),
+    loadVersionRow(contractId, versionId),
+  ]);
+  assertVersionDraft(contract, version);
+
+  const [photo] = await db
+    .select()
+    .from(contractVersionPhotos)
+    .where(
+      and(
+        eq(contractVersionPhotos.id, photoId),
+        eq(contractVersionPhotos.versionId, versionId),
+      ),
+    )
+    .limit(1);
+
+  if (!photo) {
+    throw new HttpError(404, 'CONTRACT_PHOTO_NOT_FOUND', 'Foto não encontrada.');
+  }
+
+  const updates: Partial<typeof contractVersionPhotos.$inferInsert> = {};
+
+  if (input.caption !== undefined) updates.caption = input.caption;
+  if (input.sortOrder !== undefined) updates.sortOrder = input.sortOrder;
+
+  await db
+    .update(contractVersionPhotos)
+    .set(updates)
+    .where(eq(contractVersionPhotos.id, photoId));
+  await db
+    .update(contractVersions)
+    .set({ updatedBy: actor.userId, updatedAt: new Date() })
+    .where(eq(contractVersions.id, versionId));
+  await db
+    .update(contracts)
+    .set({ updatedAt: new Date() })
+    .where(eq(contracts.id, contractId));
+
+  return getContractDetail(contractId, actor, versionId);
+}
+
+export async function deleteContractPhoto(
+  contractId: string,
+  versionId: string,
+  photoId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const [contract, version] = await Promise.all([
+    loadContractRow(contractId),
+    loadVersionRow(contractId, versionId),
+  ]);
+  assertVersionDraft(contract, version);
+
+  const [photo] = await db
+    .select({ id: contractVersionPhotos.id })
+    .from(contractVersionPhotos)
+    .where(
+      and(
+        eq(contractVersionPhotos.id, photoId),
+        eq(contractVersionPhotos.versionId, versionId),
+      ),
+    )
+    .limit(1);
+
+  if (!photo) {
+    throw new HttpError(404, 'CONTRACT_PHOTO_NOT_FOUND', 'Foto não encontrada.');
+  }
+
+  await db.delete(contractVersionPhotos).where(eq(contractVersionPhotos.id, photoId));
+  await db
+    .update(contractVersions)
+    .set({ updatedBy: actor.userId, updatedAt: new Date() })
+    .where(eq(contractVersions.id, versionId));
+  await db
+    .update(contracts)
+    .set({ updatedAt: new Date() })
+    .where(eq(contracts.id, contractId));
+
+  return getContractDetail(contractId, actor, versionId);
+}
+
+export async function linkContractVersionPhotos(
+  contractId: string,
+  versionId: string,
+  photos: Array<{ assetId: string }>,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const [contract, version] = await Promise.all([
+    loadContractRow(contractId),
+    loadVersionRow(contractId, versionId),
+  ]);
+  assertVersionDraft(contract, version);
+
+  const [maxRow] = await db
+    .select({ value: sql<number>`coalesce(max(${contractVersionPhotos.sortOrder}), -1)` })
+    .from(contractVersionPhotos)
+    .where(eq(contractVersionPhotos.versionId, versionId));
+
+  let nextOrder = Number(maxRow?.value ?? -1) + 1;
+
+  await db.transaction(async (tx) => {
+    if (photos.length > 0) {
+      await tx.insert(contractVersionPhotos).values(
+        photos.map((photo) => ({
+          versionId,
+          assetId: photo.assetId,
+          caption: null,
+          sortOrder: nextOrder++,
+        })),
+      );
+    }
+    await tx
+      .update(contractVersions)
+      .set({ updatedBy: actor.userId, updatedAt: new Date() })
+      .where(eq(contractVersions.id, versionId));
+    await tx
+      .update(contracts)
+      .set({ updatedAt: new Date() })
+      .where(eq(contracts.id, contractId));
+  });
+
+  return getContractDetail(contractId, actor, versionId);
+}
+
+export async function signContract(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const contract = await loadContractRow(contractId);
+
+  if (contract.status === 'CANCELED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_CANCELED',
+      'Não é possível assinar um contrato cancelado.',
+    );
+  }
+
+  if (contract.status === 'SIGNED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_SIGNED',
+      'Este contrato já está assinado.',
+    );
+  }
+
+  if (!contract.currentVersionId) {
+    throw new HttpError(
+      409,
+      'CONTRACT_CURRENT_VERSION_REQUIRED',
+      'Finalize uma versão antes de marcar o contrato como assinado.',
+    );
+  }
+
+  const [openDraft] = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.contractId, contractId),
+        eq(contractVersions.status, 'DRAFT'),
+      ),
+    )
+    .limit(1);
+
+  if (openDraft) {
+    throw new HttpError(
+      409,
+      'CONTRACT_DRAFT_OPEN',
+      'Existe uma versão em rascunho. Finalize-a antes de assinar o contrato.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contracts)
+      .set({
+        status: 'SIGNED',
+        signedVersionId: contract.currentVersionId,
+        signedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, contractId));
+
+    await insertLeadNote(tx, {
+      leadId: contract.leadId,
+      title: `Contrato ${contract.contractNumber} assinado`,
+      description: 'Contrato marcado como assinado pelo produtor.',
+      actorUserId: actor.userId,
+    });
+  });
+
+  return getContractDetail(contractId, actor, contract.currentVersionId ?? undefined);
+}
+
+export async function cancelContract(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  assertCanManage(actor);
+
+  const contract = await loadContractRow(contractId);
+
+  if (contract.status === 'CANCELED') {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_CANCELED',
+      'Este contrato já está cancelado.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contracts)
+      .set({
+        status: 'CANCELED',
+        canceledAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, contractId));
+
+    await insertLeadNote(tx, {
+      leadId: contract.leadId,
+      title: `Contrato ${contract.contractNumber} cancelado`,
+      description: 'Contrato cancelado. Um novo contrato pode ser criado para o lead.',
+      actorUserId: actor.userId,
+    });
+  });
+
+  return getContractDetail(contractId, actor);
+}
+
+export async function renderContractVersionPdfForContract(
+  contractId: string,
+  versionId: string,
+): Promise<Buffer> {
+  const contract = await loadContractRow(contractId);
+  const version = await loadVersionRow(contractId, versionId);
+  const photos = await loadVersionPhotos(versionId);
+  const snapshot = version.snapshotData as ContractSnapshotData;
+  const values = buildContractVariableValues({
+    snapshot,
+    totalValueCents: version.totalValueCents,
+    technicalSpecs: version.technicalSpecs,
+    contractNumber: contract.contractNumber,
+    versionNumber: version.versionNumber,
+  });
+
+  return renderContractVersionPdf({
+    pageSettings: version.pageSettings as ContractPageSettings,
+    bodyHtml: version.bodyHtml,
+    headerHtml: version.headerHtml,
+    footerHtml: version.footerHtml,
+    technicalSpecs: version.technicalSpecs,
+    appendTechnicalAnnex: version.appendTechnicalAnnex,
+    photos: photos.map((photo) => ({
+      assetId: photo.assetId,
+      caption: photo.caption,
+    })),
+    draft: version.status === 'DRAFT',
+    values,
+  });
+}
+
+export async function getContractVersionPdfFilename(
+  contractId: string,
+  versionId: string,
+): Promise<string> {
+  const contract = await loadContractRow(contractId);
+  const version = await loadVersionRow(contractId, versionId);
+  return `${contract.contractNumber}-v${String(version.versionNumber).padStart(
+    2,
+    '0',
+  )}.pdf`;
+}
+

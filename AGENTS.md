@@ -113,6 +113,18 @@ requisitos de arquitetura, segurança e operação.
   Intercepte e bloqueie qualquer requisição externa do navegador headless (proteção SSRF).
 - Imagens do editor ficam em `contract_assets` e `UPLOAD_DIR/contracts/assets`, com
   validação de MIME + extensão + magic bytes e download exclusivamente autenticado.
+- Contratos de lead são versionados: `contracts` possui no máximo um registro não cancelado
+  por lead e `contract_versions` possui no máximo um `is_current = true` e um `DRAFT` por
+  contrato (índices únicos parciais). Nunca remova essas constraints.
+- `PATCH` de versão salva apenas rascunho e nunca altera `is_current`. Apenas
+  `POST .../finalize` valida foto + ficha técnica, trava a versão (`FINALIZED`) e a torna o
+  Contrato Atual. Versão finalizada retorna `409` em qualquer tentativa de edição.
+- O número `ONE-AAAA-0001` é alocado pelo contador atômico `contract_number_sequences`.
+  Não gere números com `MAX()` + insert fora de transação.
+- O PDF de versão inclui o Anexo Técnico (fotos + ficha) quando `append_technical_annex`
+  e adiciona o selo de rascunho enquanto a versão não for finalizada.
+- Excluir modelo usado por versões de contrato deve retornar `409` para preservar o
+  histórico; `source_template_id` usa `ON DELETE SET NULL` como defesa adicional.
 
 ## 3. Segurança — deny by default
 

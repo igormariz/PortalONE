@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { ContractPageSettings, ContractTemplate } from '@portalone/shared';
 import { chromium, type Browser } from 'playwright-core';
 import QRCode from 'qrcode';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { contractAssets } from '../../db/schema/index.js';
 import { env } from '../../env.js';
@@ -173,6 +173,89 @@ async function injectAssets(html: string): Promise<string> {
   return result;
 }
 
+export type ContractPdfPhotoInput = {
+  assetId: string;
+  caption: string | null;
+};
+
+async function buildTechnicalAnnexHtml(input: {
+  photos: ContractPdfPhotoInput[];
+  technicalSpecs: string;
+}): Promise<string> {
+  const photos = input.photos;
+  const specs = input.technicalSpecs.trim();
+
+  if (photos.length === 0 && !specs) {
+    return '';
+  }
+
+  const assetIds = [...new Set(photos.map((photo) => photo.assetId))];
+  const assetMap = new Map<
+    string,
+    { mimeType: string; base64: string }
+  >();
+
+  if (assetIds.length > 0) {
+    const rows = await db
+      .select({
+        id: contractAssets.id,
+        mimeType: contractAssets.mimeType,
+        storagePath: contractAssets.storagePath,
+      })
+      .from(contractAssets)
+      .where(inArray(contractAssets.id, assetIds));
+
+    for (const row of rows) {
+      try {
+        const buffer = await readFile(contractAssetAbsolutePath(row.storagePath));
+        assetMap.set(row.id, {
+          mimeType: row.mimeType,
+          base64: buffer.toString('base64'),
+        });
+      } catch {
+        // Missing project photos are skipped. The annex still renders the
+        // technical sheet and never triggers an external request.
+      }
+    }
+  }
+
+  const photoCards = photos
+    .map((photo) => {
+      const asset = assetMap.get(photo.assetId);
+      if (!asset) return '';
+
+      return `<figure class="technical-annex-photo">
+        <img src="data:${asset.mimeType};base64,${asset.base64}" alt="${escapeHtml(
+          photo.caption ?? 'Foto do projeto',
+        )}" />
+        ${
+          photo.caption
+            ? `<figcaption>${escapeHtml(photo.caption)}</figcaption>`
+            : ''
+        }
+      </figure>`;
+    })
+    .filter(Boolean)
+    .join('');
+
+  const photosBlock = photoCards
+    ? `<div class="technical-annex-photos">${photoCards}</div>`
+    : '';
+
+  const specsBlock = specs
+    ? `<section class="technical-annex-specs">
+        <h2>FICHA TÉCNICA</h2>
+        <div class="technical-annex-specs-text">${escapeHtml(specs)}</div>
+      </section>`
+    : '';
+
+  return `<section class="technical-annex">
+    <h1>ANEXO TÉCNICO — IMAGENS DO PROJETO E FICHA TÉCNICA</h1>
+    ${photosBlock}
+    ${specsBlock}
+  </section>`;
+}
+
 function backgroundStyle(
   settings: ContractPageSettings,
   backgroundDataUri: string | null,
@@ -203,8 +286,20 @@ function backgroundStyle(
   `;
 }
 
-function buildHeaderTemplate(html: string, settings: ContractPageSettings): string {
-  return `<div style="width:100%;padding:0 10mm;font-family:${escapeHtml(settings.defaultFontFamily)};font-size:8pt;color:#444;box-sizing:border-box;">${html}</div>`;
+function buildHeaderTemplate(
+  html: string,
+  settings: ContractPageSettings,
+  draft: boolean,
+): string {
+  const watermark = draft
+    ? `<div style="margin-bottom:2mm;text-align:right;font-family:${escapeHtml(
+        settings.defaultFontFamily,
+      )};font-size:8pt;font-weight:700;letter-spacing:0.08em;color:#b45309;">RASCUNHO — VERSÃO NÃO FINALIZADA</div>`
+    : '';
+
+  return `<div style="width:100%;padding:0 10mm;font-family:${escapeHtml(
+    settings.defaultFontFamily,
+  )};font-size:8pt;color:#444;box-sizing:border-box;">${watermark}${html}</div>`;
 }
 
 function buildFooterTemplate(
@@ -224,6 +319,7 @@ async function renderHtmlToPdf(
   bodyHtml: string,
   headerHtml: string,
   footerHtml: string,
+  options: { draft?: boolean } = {},
 ): Promise<Buffer> {
   const executablePath = detectChromiumExecutable();
 
@@ -257,7 +353,8 @@ async function renderHtmlToPdf(
   const processedBody = await injectAssets(bodyHtml);
   const processedHeader = await injectAssets(headerHtml);
   const processedFooter = await injectAssets(footerHtml);
-  const showHeader = processedHeader.trim().length > 0;
+  const draft = options.draft ?? false;
+  const showHeader = processedHeader.trim().length > 0 || draft;
   const showFooter = processedFooter.trim().length > 0 || settings.showPageNumbers;
 
   const documentHtml = `<!doctype html>
@@ -297,6 +394,62 @@ async function renderHtmlToPdf(
   .contract-body [data-asset-align="right"] { display: block; margin-left: auto; margin-right: 0; }
   .contract-body [data-asset-float="left"] { float: left; margin: 0 10px 8px 0; }
   .contract-body [data-asset-float="right"] { float: right; margin: 0 0 8px 10px; }
+  .technical-annex {
+    page-break-before: always;
+    break-before: page;
+    padding-top: 2mm;
+  }
+  .technical-annex h1 {
+    font-size: 14pt;
+    margin: 0 0 5mm;
+    padding-bottom: 2mm;
+    border-bottom: 2px solid #0f172a;
+    letter-spacing: 0.03em;
+  }
+  .technical-annex-photos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4mm;
+    margin: 0 0 6mm;
+  }
+  .technical-annex-photo {
+    margin: 0;
+    padding: 2mm;
+    border: 1px solid #cbd5e1;
+    border-radius: 2mm;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .technical-annex-photo img {
+    display: block;
+    width: 100%;
+    max-height: 72mm;
+    object-fit: contain;
+  }
+  .technical-annex-photo figcaption {
+    margin-top: 2mm;
+    font-size: 8.5pt;
+    color: #475569;
+    text-align: center;
+  }
+  .technical-annex-specs {
+    padding: 4mm;
+    border: 1px solid #cbd5e1;
+    border-left: 3px solid #0f172a;
+    background: #f8fafc;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .technical-annex-specs h2 {
+    margin: 0 0 2mm;
+    font-size: 11pt;
+    letter-spacing: 0.05em;
+  }
+  .technical-annex-specs-text {
+    white-space: pre-wrap;
+    font-size: 9.5pt;
+    line-height: 1.55;
+  }
   ${backgroundStyle(settings, backgroundDataUri)}
 </style>
 </head>
@@ -337,7 +490,9 @@ async function renderHtmlToPdf(
       printBackground: true,
       preferCSSPageSize: false,
       displayHeaderFooter: showHeader || showFooter,
-      headerTemplate: showHeader ? buildHeaderTemplate(processedHeader, settings) : '<div></div>',
+      headerTemplate: showHeader
+        ? buildHeaderTemplate(processedHeader, settings, draft)
+        : '<div></div>',
       footerTemplate: showFooter
         ? buildFooterTemplate(processedFooter, settings, settings.showPageNumbers)
         : '<div></div>',
@@ -373,4 +528,36 @@ export async function renderContractDocumentPdf(input: {
   const header = resolveContractVariables(input.template.headerHtml, input.values);
   const footer = resolveContractVariables(input.template.footerHtml, input.values);
   return renderHtmlToPdf(input.template.pageSettings, body, header, footer);
+}
+
+export async function renderContractVersionPdf(input: {
+  pageSettings: ContractPageSettings;
+  bodyHtml: string;
+  headerHtml: string;
+  footerHtml: string;
+  technicalSpecs: string;
+  appendTechnicalAnnex: boolean;
+  photos: ContractPdfPhotoInput[];
+  draft: boolean;
+  values: Record<string, string | null | undefined>;
+}): Promise<Buffer> {
+  const body = resolveContractVariables(input.bodyHtml, input.values);
+  const header = resolveContractVariables(input.headerHtml, input.values);
+  const footer = resolveContractVariables(input.footerHtml, input.values);
+  const annexHtml =
+    input.appendTechnicalAnnex &&
+    (input.photos.length > 0 || input.technicalSpecs.trim().length > 0)
+      ? await buildTechnicalAnnexHtml({
+          photos: input.photos,
+          technicalSpecs: input.technicalSpecs,
+        })
+      : '';
+
+  return renderHtmlToPdf(
+    input.pageSettings,
+    `${body}${annexHtml}`,
+    header,
+    footer,
+    { draft: input.draft },
+  );
 }

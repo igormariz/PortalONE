@@ -43,6 +43,13 @@
       "when": 1796406604293,
       "tag": "0005_contract_templates_and_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796411430951,
+      "tag": "0006_lead_contracts_versioning",
+      "breakpoints": true
     }
   ]
 }

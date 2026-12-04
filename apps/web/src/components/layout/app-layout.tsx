@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Users,
   UsersRound,
+  FileSignature,
   FileText,
   X,
 } from 'lucide-react';
@@ -47,6 +48,12 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
       { label: 'CRM / Pipeline', to: '/crm', icon: Kanban, permission: 'crm:read' },
       {
+        label: 'Contratos',
+        to: '/contratos',
+        icon: FileSignature,
+        permission: 'contracts:read',
+      },
+      {
         label: 'Modelos de Contrato',
         to: '/modelos-contrato',
         icon: FileText,
@@ -80,6 +87,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/crm': 'CRM / Pipeline',
+  '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
   '/pessoas': 'Pessoas',
   '/locais': 'Locais de eventos',
@@ -216,7 +224,9 @@ export function AppLayout() {
 
   const pageTitle = location.pathname.startsWith('/modelos-contrato')
     ? 'Modelos de Contrato'
-    : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+    : location.pathname.startsWith('/contratos')
+      ? 'Contratos'
+      : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);

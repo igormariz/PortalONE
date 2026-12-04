@@ -176,8 +176,8 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - **Endereço**: o frontend busca CEP no ViaCEP, mas estado e cidade são sempre escolhidos
   em comboboxes alimentados pela base local; o backend valida que a cidade pertence ao
   estado.
-- Permissões desta fase: `people:*`, `venues:*`, `settings:*`, além de `crm:*` e
-  `contracts:*` já preparadas para as próximas fases.
+- Permissões desta fase: `people:*`, `venues:*`, `settings:*`, `crm:*` e `contracts:*`,
+  já usadas pelo CRM, pelos modelos e pelos contratos versionados.
 
 ## Comercial / CRM — Fase 2
 
@@ -222,6 +222,18 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - **PDF A4 fiel**: `POST /api/private/contract-templates/:id/preview-pdf` renderiza via Chromium/Playwright com margens configuradas, fundo em todas as páginas, fotos, QR Code e variáveis de exemplo. O Chromium bloqueia qualquer requisição externa; imagens são injetadas como `data:` a partir do disco.
 - **Migration**: `0005_contract_templates_and_editor.sql`. O seed cria os modelos padrão PF e PJ quando a biblioteca está vazia.
 - **Docker**: o estágio `runner` instala Chromium e fontes (`ttf-dejavu`, `font-noto`) e define `CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser`. Em desenvolvimento, o caminho é detectado automaticamente ou pode ser definido por `CHROMIUM_EXECUTABLE_PATH`.
+
+## Contratos versionados por lead — Fase 3B
+
+- **Um contrato por lead, várias versões**: `contracts` guarda o número sequencial `ONE-AAAA-0001` (contador atômico em `contract_number_sequences`) e `contract_versions` numeradas em `v1`, `v2`, `v3...`. Um lead só pode ter um contrato não cancelado por vez (índice único parcial).
+- **Dois salvamentos distintos**: `PATCH .../versions/:versionId` salva apenas o rascunho (`DRAFT`, `is_current = false`); `POST .../finalize` valida Ficha Técnica e ao menos 1 foto do projeto, grava `FINALIZED`, `finalized_at`, `finalized_by`, marca `is_current = true`, atualiza `contracts.current_version_id` e define o status macro como `ACTIVE`.
+- **Imutabilidade**: versões `FINALIZED` retornam `409` para qualquer edição de texto, layout, fotos ou Ficha Técnica. O banco ainda garante no máximo 1 versão atual e 1 rascunho aberto por contrato.
+- **Nova versão**: `CLONE_CURRENT` copia HTML, layout, ficha e vínculos de fotos; `FROM_TEMPLATE` re-renderiza um modelo visível da biblioteca com as variáveis reais do lead. A versão anterior continua como Contrato Atual até a nova ser finalizada.
+- **Fotos e Anexo Técnico**: `contract_version_photos` vincula `contract_assets` com `kind = 'PROJECT_PHOTO'`. O PDF inclui automaticamente o “ANEXO TÉCNICO — IMAGENS DO PROJETO E FICHA TÉCNICA” quando `append_technical_annex = true`, com fotos ordenadas/legendas e a ficha preservando quebras de linha. Rascunhos recebem o selo `RASCUNHO — VERSÃO NÃO FINALIZADA`.
+- **Variáveis reais**: `contract-context.service.ts` monta o snapshot do cliente, representante legal, evento, local, orçamento aprovado e produtor, resolve `{{cliente.*}}`, `{{representante.*}}`, `{{evento.*}}`, `{{local.*}}`, `{{contrato.*}}`, `{{assessoria.nome}}` e `{{produtor.nome}}`, inclusive `{{contrato.ficha_tecnica}}` e `{{local.google_maps}}`.
+- **Ciclo de vida**: `GET/POST /api/private/contracts`, versões, fotos, finalização, assinatura (`SIGNED` bloqueia novas versões) e cancelamento (`CANCELED` libera um novo contrato para o lead). O CRM retorna `activeContract` no board e no detalhe do lead.
+- **Frontend**: item **Contratos**, página `/contratos`, tela `/contratos/:id`, seletor de modelos com recomendados, abas de Texto/Layout, Fotos e Ficha Técnica, Histórico de Versões e o fluxo real no `LeadDetailModal` (substituindo o placeholder).
+- **Migration**: `0006_lead_contracts_versioning.sql`. Modelos já usados por alguma versão não podem ser excluídos (`409 CONTRACT_TEMPLATE_IN_USE`) para preservar o histórico; `source_template_id` também usa `ON DELETE SET NULL` como defesa adicional.
 
 ## Deploy no EasyPanel
 

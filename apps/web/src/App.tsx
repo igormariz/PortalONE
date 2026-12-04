@@ -4,8 +4,10 @@ import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
 import { AppLayout } from '@/components/layout/app-layout';
 import { AuditPage } from '@/pages/audit-page';
+import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
 import { ContractTemplatesPage } from '@/pages/contract-templates-page';
+import { ContractsPage } from '@/pages/contracts-page';
 import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { LoginPage } from '@/pages/login-page';
@@ -48,6 +50,22 @@ export function App() {
                 element={
                   <RequirePermission permission="contracts:read">
                     <ContractTemplatesPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="contratos"
+                element={
+                  <RequirePermission permission="contracts:read">
+                    <ContractsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="contratos/:id"
+                element={
+                  <RequirePermission permission="contracts:read">
+                    <ContractDetailPage />
                   </RequirePermission>
                 }
               />

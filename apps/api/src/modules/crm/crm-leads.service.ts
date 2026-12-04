@@ -53,6 +53,7 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { toCrmStage } from './crm-settings.service.js';
 import { listLeadDocuments } from './crm-documents.service.js';
+import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
 
 type PersonCore = {
   id: string;
@@ -838,7 +839,7 @@ async function loadActivities(leadId: string): Promise<CrmLeadActivity[]> {
 export async function getLeadDetail(leadId: string): Promise<CrmLead> {
   const row = await loadLeadRow(leadId);
   const stage = await getStageById(row.stageId);
-  const [ownerMap, client, agency, eventLines, documents, activities] =
+  const [ownerMap, client, agency, eventLines, documents, activities, activeContracts] =
     await Promise.all([
       loadUserCores([row.ownerUserId]),
       loadPersonCore(row.clientPersonId),
@@ -846,6 +847,7 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
       loadEventLines(row.id),
       listLeadDocuments(row.id),
       loadActivities(row.id),
+      getActiveContractSummaries([row.id]),
     ]);
 
   const owner = ownerMap.get(row.ownerUserId);
@@ -911,6 +913,7 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
     },
     activities,
     contractReadiness,
+    activeContract: activeContracts.get(row.id) ?? null,
   };
 }
 
@@ -1001,7 +1004,7 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
     ),
   ];
 
-  const [personMap, ownerMap, allOwners, documentSummaries, stageTasks] =
+  const [personMap, ownerMap, allOwners, documentSummaries, stageTasks, activeContracts] =
     await Promise.all([
       loadPersonCores(personIds),
       loadUserCores(rows.map((row) => row.ownerUserId)),
@@ -1036,6 +1039,7 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
             )
             .orderBy(desc(crmLeadActivities.createdAt))
         : Promise.resolve([]),
+      getActiveContractSummaries(leadIds),
     ]);
 
   const documentsByLead = new Map<string, DocumentSummary[]>();
@@ -1127,6 +1131,7 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
       taskStatus,
       taskDueAt,
       pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
+      activeContract: activeContracts.get(row.id) ?? null,
       isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',
       updatedAt: row.updatedAt.toISOString(),
     };

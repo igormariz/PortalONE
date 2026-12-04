@@ -241,6 +241,18 @@ export const crmBoardQuerySchema = z
       .optional(),
   });
 
+export const crmActiveContractSchema = z.object({
+  id: z.uuid(),
+  contractNumber: z.string().min(1),
+  status: z.enum(['DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']),
+  currentVersionId: z.uuid().nullable(),
+  currentVersionNumber: z.number().int().positive().nullable(),
+  latestVersionId: z.uuid().nullable(),
+  latestVersionNumber: z.number().int().positive().nullable(),
+  hasOpenDraft: z.boolean(),
+  updatedAt: z.iso.datetime(),
+});
+
 export const crmBoardCardSchema = z.object({
   id: z.uuid(),
   stageId: z.uuid(),
@@ -255,6 +267,7 @@ export const crmBoardCardSchema = z.object({
   taskStatus: crmBoardTaskStatusSchema,
   taskDueAt: z.iso.datetime().nullable(),
   pendingChecklistItems: z.number().int().min(0),
+  activeContract: crmActiveContractSchema.nullable(),
   isLost: z.boolean(),
   updatedAt: z.iso.datetime(),
 });
@@ -358,6 +371,7 @@ export const crmLeadSchema = z.object({
   }),
   activities: z.array(crmLeadActivitySchema),
   contractReadiness: crmContractReadinessSchema,
+  activeContract: crmActiveContractSchema.nullable(),
 });
 
 export const crmLeadCreateRequestSchema = z.object({
@@ -483,6 +497,7 @@ export type CrmPersonSummary = z.infer<typeof crmPersonSummarySchema>;
 export type CrmUserSummary = z.infer<typeof crmUserSummarySchema>;
 export type CrmVenueSummary = z.infer<typeof crmVenueSummarySchema>;
 export type CrmBoardQuery = z.infer<typeof crmBoardQuerySchema>;
+export type CrmActiveContract = z.infer<typeof crmActiveContractSchema>;
 export type CrmBoardCard = z.infer<typeof crmBoardCardSchema>;
 export type CrmBoardResponse = z.infer<typeof crmBoardResponseSchema>;
 export type CrmOptionsResponse = z.infer<typeof crmOptionsResponseSchema>;

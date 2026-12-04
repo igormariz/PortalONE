@@ -16,6 +16,7 @@ import {
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -29,6 +30,7 @@ import {
   contractTemplateEventLines,
   contractTemplateEventTypes,
   contractTemplates,
+  contractVersions,
   crmEventLines,
   crmEventTypes,
   people,
@@ -640,6 +642,19 @@ export async function deleteContractTemplate(
       403,
       'CONTRACT_TEMPLATE_FORBIDDEN',
       'Você só pode excluir seus próprios modelos.',
+    );
+  }
+
+  const [usage] = await db
+    .select({ value: count() })
+    .from(contractVersions)
+    .where(eq(contractVersions.sourceTemplateId, templateId));
+
+  if (Number(usage?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'CONTRACT_TEMPLATE_IN_USE',
+      'Este modelo já foi usado por versões de contrato e não pode ser excluído para preservar o histórico.',
     );
   }
 

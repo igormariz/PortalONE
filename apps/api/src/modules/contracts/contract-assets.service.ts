@@ -5,7 +5,10 @@ import type { ContractAsset, ContractAssetKind } from '@portalone/shared';
 import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { contractAssets } from '../../db/schema/index.js';
+import {
+  contractAssets,
+  contractVersionPhotos,
+} from '../../db/schema/index.js';
 import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
 
@@ -163,4 +166,29 @@ export async function getContractAssetFileRecord(
 
 export function contractAssetAbsolutePath(storagePath: string): string {
   return safeAssetPath(storagePath);
+}
+
+/**
+ * Removes a freshly uploaded project photo if it could not be linked to a
+ * contract version. Assets already referenced by any version are preserved.
+ */
+export async function removeUnreferencedContractAsset(assetId: string): Promise<void> {
+  const [reference] = await db
+    .select({ id: contractVersionPhotos.id })
+    .from(contractVersionPhotos)
+    .where(eq(contractVersionPhotos.assetId, assetId))
+    .limit(1);
+
+  if (reference) return;
+
+  const [row] = await db
+    .select({ storagePath: contractAssets.storagePath })
+    .from(contractAssets)
+    .where(eq(contractAssets.id, assetId))
+    .limit(1);
+
+  if (!row) return;
+
+  await db.delete(contractAssets).where(eq(contractAssets.id, assetId));
+  await unlink(contractAssetAbsolutePath(row.storagePath)).catch(() => undefined);
 }

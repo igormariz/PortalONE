@@ -196,6 +196,303 @@ export const contractTemplateMetaResponseSchema = z.object({
   eventTypes: z.array(contractReferenceSchema),
 });
 
+// ---------------------------------------------------------------------------
+// Lead contracts and versioning
+// ---------------------------------------------------------------------------
+
+export const contractStatusSchema = z.enum([
+  'DRAFT',
+  'ACTIVE',
+  'SIGNED',
+  'CANCELED',
+]);
+export const contractVersionStatusSchema = z.enum(['DRAFT', 'FINALIZED']);
+export const contractVersionModeSchema = z.enum(['CLONE_CURRENT', 'FROM_TEMPLATE']);
+
+export const contractUserRefSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+});
+
+export const contractSnapshotAddressSchema = z.object({
+  zipCode: z.string().nullable(),
+  street: z.string().nullable(),
+  number: z.string().nullable(),
+  complement: z.string().nullable(),
+  neighborhood: z.string().nullable(),
+  cityName: z.string().nullable(),
+  stateUf: z.string().nullable(),
+});
+
+export const contractSnapshotLegalRepresentativeSchema = z.object({
+  name: z.string().nullable(),
+  cpf: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  role: z.string().nullable(),
+});
+
+export const contractSnapshotClientSchema = z.object({
+  id: z.uuid(),
+  isPf: z.boolean(),
+  isPj: z.boolean(),
+  name: z.string().nullable(),
+  tradeName: z.string().nullable(),
+  legalName: z.string().nullable(),
+  cpf: z.string().nullable(),
+  cnpj: z.string().nullable(),
+  email: z.string().nullable(),
+  phones: z.array(z.string()),
+  address: contractSnapshotAddressSchema.nullable(),
+  legalRepresentative: contractSnapshotLegalRepresentativeSchema.nullable(),
+});
+
+export const contractSnapshotEventSchema = z.object({
+  name: z.string().min(1),
+  expectedAt: z.iso.datetime().nullable(),
+  durationMinutes: z.number().int().nullable(),
+  eventLineNames: z.array(z.string()),
+  eventTypeName: z.string().nullable(),
+});
+
+export const contractSnapshotVenueSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  address: contractSnapshotAddressSchema,
+  googleMapsUrl: z.string().nullable(),
+});
+
+export const contractSnapshotApprovedBudgetSchema = z.object({
+  id: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  amountCents: z.number().int().nonnegative(),
+  approvedAt: z.iso.datetime().nullable(),
+});
+
+export const contractSnapshotProducerSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+});
+
+export const contractSnapshotDataSchema = z.object({
+  contractNumber: z.string().min(1),
+  versionNumber: z.number().int().positive(),
+  generatedAt: z.iso.datetime(),
+  partyType: z.enum(['PF', 'PJ']),
+  client: contractSnapshotClientSchema,
+  event: contractSnapshotEventSchema,
+  venue: contractSnapshotVenueSchema.nullable(),
+  approvedBudget: contractSnapshotApprovedBudgetSchema.nullable(),
+  producer: contractSnapshotProducerSchema,
+  agency: contractReferenceSchema.nullable(),
+});
+
+export const contractVersionSummarySchema = z.object({
+  id: z.uuid(),
+  contractId: z.uuid(),
+  versionNumber: z.number().int().positive(),
+  status: contractVersionStatusSchema,
+  isCurrent: z.boolean(),
+  sourceTemplateId: z.uuid().nullable(),
+  sourceTemplateName: z.string().nullable(),
+  sourceVersionId: z.uuid().nullable(),
+  sourceVersionNumber: z.number().int().positive().nullable(),
+  totalValueCents: z.number().int().nonnegative(),
+  appendTechnicalAnnex: z.boolean(),
+  versionNotes: z.string().nullable(),
+  photoCount: z.number().int().nonnegative(),
+  createdBy: contractUserRefSchema.nullable(),
+  updatedBy: contractUserRefSchema.nullable(),
+  finalizedBy: contractUserRefSchema.nullable(),
+  finalizedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  canEdit: z.boolean(),
+  canFinalize: z.boolean(),
+});
+
+export const contractPhotoSchema = z.object({
+  id: z.uuid(),
+  versionId: z.uuid(),
+  assetId: z.uuid(),
+  caption: z.string().nullable(),
+  sortOrder: z.number().int().nonnegative(),
+  originalFilename: z.string().min(1),
+  mimeType: z.string().min(1),
+  widthPx: z.number().int().positive().nullable(),
+  heightPx: z.number().int().positive().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export const contractVersionSchema = contractVersionSummarySchema.extend({
+  bodyHtml: z.string(),
+  headerHtml: z.string(),
+  footerHtml: z.string(),
+  pageSettings: contractPageSettingsSchema,
+  technicalSpecs: z.string(),
+  snapshotData: contractSnapshotDataSchema,
+  photos: z.array(contractPhotoSchema),
+});
+
+export const contractLeadSummarySchema = z.object({
+  id: z.uuid(),
+  eventName: z.string().min(1),
+  partyType: z.enum(['PF', 'PJ']).nullable(),
+  clientName: z.string().nullable(),
+  owner: contractUserRefSchema,
+  expectedEventAt: z.iso.datetime().nullable(),
+  venueName: z.string().nullable(),
+  eventLineIds: z.array(z.uuid()),
+  eventTypeId: z.uuid().nullable(),
+});
+
+export const contractListItemSchema = z.object({
+  id: z.uuid(),
+  contractNumber: z.string().min(1),
+  title: z.string().min(1),
+  status: contractStatusSchema,
+  partyType: z.enum(['PF', 'PJ']),
+  leadId: z.uuid(),
+  eventName: z.string().min(1),
+  clientName: z.string().nullable(),
+  owner: contractUserRefSchema,
+  valueCents: z.number().int().nonnegative(),
+  currentVersionId: z.uuid().nullable(),
+  currentVersionNumber: z.number().int().positive().nullable(),
+  latestVersionId: z.uuid().nullable(),
+  latestVersionNumber: z.number().int().positive().nullable(),
+  hasOpenDraft: z.boolean(),
+  totalVersions: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const contractDetailSchema = z.object({
+  id: z.uuid(),
+  contractNumber: z.string().min(1),
+  leadId: z.uuid(),
+  partyType: z.enum(['PF', 'PJ']),
+  status: contractStatusSchema,
+  title: z.string().min(1),
+  currentVersionId: z.uuid().nullable(),
+  signedVersionId: z.uuid().nullable(),
+  signedAt: z.iso.datetime().nullable(),
+  canceledAt: z.iso.datetime().nullable(),
+  createdBy: contractUserRefSchema.nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  canManage: z.boolean(),
+  canSign: z.boolean(),
+  canCancel: z.boolean(),
+  canCreateVersion: z.boolean(),
+  lead: contractLeadSummarySchema,
+  versions: z.array(contractVersionSummarySchema),
+  selectedVersion: contractVersionSchema,
+});
+
+export const contractListQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  status: z.enum(['ALL', 'DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']).default('ALL'),
+  partyType: z.enum(['PF', 'PJ']).optional(),
+  ownerUserId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const contractListResponseSchema = z.object({
+  contracts: z.array(contractListItemSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+
+export const contractCreateRequestSchema = z.object({
+  leadId: z.uuid(),
+  templateId: z.uuid(),
+});
+
+export const contractVersionCreateRequestSchema = z
+  .object({
+    mode: contractVersionModeSchema,
+    templateId: z.uuid().optional(),
+    versionNotes: nullableText(2_000).default(null),
+  })
+  .superRefine((value, context) => {
+    if (value.mode === 'FROM_TEMPLATE' && !value.templateId) {
+      context.addIssue({
+        code: 'custom',
+        path: ['templateId'],
+        message: 'Escolha o modelo de contrato.',
+      });
+    }
+  });
+
+export const contractVersionUpdateRequestSchema = z
+  .object({
+    bodyHtml: z.string().max(500_000).optional(),
+    headerHtml: z.string().max(100_000).optional(),
+    footerHtml: z.string().max(100_000).optional(),
+    pageSettings: contractPageSettingsSchema.partial().optional(),
+    technicalSpecs: z.string().max(20_000).optional(),
+    appendTechnicalAnnex: z.boolean().optional(),
+    versionNotes: nullableText(2_000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const contractPhotoUpdateRequestSchema = z
+  .object({
+    caption: nullableText(500).optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe a legenda ou a nova ordem da foto.',
+  });
+
+export const contractVersionQuerySchema = z.object({
+  versionId: z.uuid().optional(),
+});
+
+export const contractPdfQuerySchema = z.object({
+  download: z
+    .enum(['0', '1', 'true', 'false'])
+    .transform((value) => value === '1' || value === 'true')
+    .optional(),
+});
+
+export const contractDetailResponseSchema = z.object({
+  contract: contractDetailSchema,
+});
+
+export type ContractStatus = z.infer<typeof contractStatusSchema>;
+export type ContractVersionStatus = z.infer<typeof contractVersionStatusSchema>;
+export type ContractVersionMode = z.infer<typeof contractVersionModeSchema>;
+export type ContractSnapshotData = z.infer<typeof contractSnapshotDataSchema>;
+export type ContractVersionSummary = z.infer<typeof contractVersionSummarySchema>;
+export type ContractVersion = z.infer<typeof contractVersionSchema>;
+export type ContractPhoto = z.infer<typeof contractPhotoSchema>;
+export type ContractLeadSummary = z.infer<typeof contractLeadSummarySchema>;
+export type ContractListItem = z.infer<typeof contractListItemSchema>;
+export type ContractDetail = z.infer<typeof contractDetailSchema>;
+export type ContractListQuery = z.infer<typeof contractListQuerySchema>;
+export type ContractListResponse = z.infer<typeof contractListResponseSchema>;
+export type ContractCreateRequest = z.infer<typeof contractCreateRequestSchema>;
+export type ContractVersionCreateRequest = z.infer<
+  typeof contractVersionCreateRequestSchema
+>;
+export type ContractVersionUpdateRequest = z.infer<
+  typeof contractVersionUpdateRequestSchema
+>;
+export type ContractPhotoUpdateRequest = z.infer<
+  typeof contractPhotoUpdateRequestSchema
+>;
+
 export type ContractVisibility = z.infer<typeof contractVisibilitySchema>;
 export type ContractPartyType = z.infer<typeof contractPartyTypeSchema>;
 export type ContractAssetKind = z.infer<typeof contractAssetKindSchema>;

@@ -12,6 +12,7 @@ import {
   ArrowRight,
   CalendarClock,
   ClipboardList,
+  FileSignature,
   Kanban,
   Loader2,
   Plus,
@@ -22,6 +23,10 @@ import {
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
+import {
+  CONTRACT_STATUS_LABELS,
+  contractStatusVariant,
+} from '@/components/contracts/contract-status-badge';
 import { LeadDetailModal } from '@/components/crm/lead-detail-modal';
 import { NewLeadDialog } from '@/components/crm/new-lead-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -153,6 +158,22 @@ function LeadCard({
         ) : (
           <Badge variant="success">Contrato pronto</Badge>
         )}
+        {card.activeContract ? (
+          <Badge
+            variant={contractStatusVariant(card.activeContract.status)}
+            className="max-w-full gap-1"
+          >
+            <FileSignature className="size-3 shrink-0" />
+            <span className="truncate">
+              {card.activeContract.contractNumber} ·{' '}
+              {CONTRACT_STATUS_LABELS[card.activeContract.status]}
+              {card.activeContract.currentVersionNumber
+                ? ` · v${card.activeContract.currentVersionNumber}`
+                : ''}
+              {card.activeContract.hasOpenDraft ? ' · rascunho' : ''}
+            </span>
+          </Badge>
+        ) : null}
       </div>
 
       <div className="mt-3">
