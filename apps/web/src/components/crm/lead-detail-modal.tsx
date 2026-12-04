@@ -1,0 +1,2180 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import type {
+  CrmContractReadinessItem,
+  CrmLead,
+  CrmLeadActivity,
+  CrmLeadDocument,
+  CrmOptionsResponse,
+  CrmPersonSummary,
+  CrmVenueSummary,
+  Person,
+  PersonCategory,
+  PersonListItem,
+  Venue,
+  VenueType,
+} from '@portalone/shared';import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Eye,
+  FileCheck2,
+  FileText,
+  History,
+  Loader2,
+  LockKeyhole,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ThumbsDown,
+  Trash2,
+  Upload,
+  UserRound,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { usePermission } from '@/auth/use-permission';
+import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
+import { PersonFormModal } from '@/components/people/person-form-modal';
+import { VenueFormModal } from '@/components/venues/venue-form-modal';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import {
+  formatCurrencyCents,
+  formatDateTime,
+  getErrorMessage,
+} from '@/lib/format';
+import {
+  centsFromCurrencyInput,
+  currencyInputFromCents,
+  dateTimeInputValue,
+  digitsOnly,
+  isoFromDateTimeInput,
+} from '@/lib/masks';
+import {
+  approveCrmLeadDocument,
+  completeCrmLeadActivity,
+  createCrmLeadActivity,
+  deleteCrmLeadDocument,
+  fetchCrmLeadDocumentBlob,
+  getCrmLead,
+  getPerson,
+  loseCrmLead,
+  moveCrmLeadStage,
+  reopenCrmLead,
+  updateCrmLead,
+  uploadCrmLeadDocument,
+} from '@/lib/resources';
+
+type LeadDetailModalProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  leadId: string | null;
+  options: CrmOptionsResponse;
+  categories: PersonCategory[];
+  venueTypes: VenueType[];
+  onChanged: (lead: CrmLead) => void;
+};
+
+type LeadFormState = {
+  eventName: string;
+  ownerUserId: string;
+  leadSourceId: string;
+  eventTypeId: string;
+  agencyPersonId: string;
+  clientPersonId: string;
+  clientPendingViaAgency: boolean;
+  contractPartyType: string;
+  venueId: string;
+  expectedEventAt: string;
+  durationHours: string;
+  durationMinutes: string;
+  notes: string;
+  eventLineIds: string[];
+};
+
+function buildForm(lead: CrmLead): LeadFormState {
+  const totalMinutes = lead.eventDurationMinutes ?? 0;
+
+  return {
+    eventName: lead.eventName,
+    ownerUserId: lead.owner.id,
+    leadSourceId: lead.leadSource?.id ?? '',
+    eventTypeId: lead.eventType?.id ?? '',
+    agencyPersonId: lead.agency?.id ?? '',
+    clientPersonId: lead.client?.id ?? '',
+    clientPendingViaAgency: lead.clientPendingViaAgency,
+    contractPartyType: lead.contractPartyType ?? '',
+    venueId: lead.venue?.id ?? '',
+    expectedEventAt: dateTimeInputValue(lead.expectedEventAt),
+    durationHours: totalMinutes > 0 ? String(Math.floor(totalMinutes / 60)) : '',
+    durationMinutes: totalMinutes > 0 ? String(totalMinutes % 60) : '',
+    notes: lead.notes ?? '',
+    eventLineIds: lead.eventLines.map((line) => line.id),
+  };
+}
+
+function SectionHeading({
+  icon: Icon,
+  title,
+  description,
+  action,
+}: {
+  icon: typeof FileText;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-3">
+      <div className="flex items-start gap-3">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+          <Icon className="size-4" />
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {description ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          ) : null}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function taskStatusBadge(activity: CrmLeadActivity) {
+  if (activity.completedAt) {
+    return (
+      <Badge variant="success" className="gap-1">
+        <CheckCircle2 className="size-3" />
+        Concluída
+      </Badge>
+    );
+  }
+
+  if (!activity.dueAt) {
+    return <Badge variant="muted">Sem prazo</Badge>;
+  }
+
+  const overdue = new Date(activity.dueAt).getTime() < Date.now();
+
+  return (
+    <Badge variant={overdue ? 'destructive' : 'warning'} className="gap-1">
+      <Clock className="size-3" />
+      {overdue ? 'Atrasada' : `Prazo ${formatDateTime(activity.dueAt)}`}
+    </Badge>
+  );
+}
+
+function ActivityCard({
+  activity,
+  canManage,
+  onComplete,
+}: {
+  activity: CrmLeadActivity;
+  canManage: boolean;
+  onComplete: (activity: CrmLeadActivity, notes: string | null) => Promise<void>;
+}) {
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isStageTask = activity.activityType === 'STAGE_TASK';
+  const isNote = activity.activityType === 'NOTE';
+
+  async function handleComplete() {
+    setError(null);
+
+    if (activity.requireObservation && !notes.trim()) {
+      setError('Escreva uma observação/feedback antes de concluir esta tarefa.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      await onComplete(activity, notes.trim() || null);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <article
+      className={cn(
+        'rounded-xl border bg-card p-4 shadow-xs',
+        isStageTask ? 'border-primary/25 bg-primary/[0.02]' : 'border-border/70',
+        isNote && 'bg-muted/10',
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <div
+            className={cn(
+              'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
+              isStageTask
+                ? 'bg-primary/10 text-primary'
+                : isNote
+                  ? 'bg-muted text-muted-foreground'
+                  : 'bg-amber-50 text-amber-700',
+            )}
+          >
+            {isStageTask ? (
+              <ClipboardCheck className="size-4" />
+            ) : isNote ? (
+              <FileText className="size-4" />
+            ) : (
+              <Clock className="size-4" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">{activity.title}</p>
+            <p className="mt-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              {isStageTask
+                ? 'Follow-up da etapa · Sistema'
+                : isNote
+                  ? 'Anotação / Registro'
+                  : 'Follow-up · Usuário'}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isStageTask ? (
+            <Badge variant="outline" className="gap-1">
+              <LockKeyhole className="size-3" />
+              Trava de etapa
+            </Badge>
+          ) : null}
+          {taskStatusBadge(activity)}
+        </div>
+      </div>
+
+      {activity.description ? (
+        <p className="mt-3 text-sm whitespace-pre-line text-muted-foreground">
+          {activity.description}
+        </p>
+      ) : null}
+
+      {activity.completedAt ? (
+        <div className="mt-3 space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+          <p className="font-medium">
+            Concluída em {formatDateTime(activity.completedAt)}
+            {activity.completedByName ? ` por ${activity.completedByName}` : ''}
+          </p>
+          {activity.completionNotes ? (
+            <p className="whitespace-pre-line">{activity.completionNotes}</p>
+          ) : null}
+        </div>
+      ) : canManage && !isNote ? (
+        <div className="mt-3 space-y-2">
+          <Label htmlFor={`activity-notes-${activity.id}`}>
+            Observação / feedback
+            {activity.requireObservation ? (
+              <span className="text-destructive"> *</span>
+            ) : null}
+          </Label>
+          <Textarea
+            id={`activity-notes-${activity.id}`}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            rows={3}
+            maxLength={10000}
+            placeholder="Registre o retorno do cliente, objeções, alinhamentos..."
+          />
+          {error ? <p className="text-xs text-red-600">{error}</p> : null}
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void handleComplete()}
+            disabled={submitting}
+          >
+            {submitting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Check className="size-4" />
+            )}
+            {submitting ? 'Concluindo...' : 'Concluir tarefa'}
+          </Button>
+        </div>
+      ) : null}
+
+      <p className="mt-3 text-[11px] text-muted-foreground">
+        Criada em {formatDateTime(activity.createdAt)}
+        {activity.createdByName ? ` por ${activity.createdByName}` : ''}
+      </p>
+    </article>
+  );
+}
+
+type DocumentKind = 'BUDGET' | 'PROJECT';
+
+function DocumentUploadDialog({
+  open,
+  leadId,
+  kind,
+  onOpenChange,
+  onUploaded,
+}: {
+  open: boolean;
+  leadId: string;
+  kind: DocumentKind;
+  onOpenChange: (open: boolean) => void;
+  onUploaded: (lead: CrmLead) => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [amountCents, setAmountCents] = useState<number | null>(null);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    setFile(null);
+    setAmountCents(null);
+    setNotes('');
+    setError(null);
+    setSubmitting(false);
+  }, [open]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (!file) {
+      setError('Selecione o arquivo PDF.');
+      return;
+    }
+
+    if (kind === 'BUDGET' && (!amountCents || amountCents <= 0)) {
+      setError('Informe o valor do contrato.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const result = await uploadCrmLeadDocument(leadId, {
+        kind,
+        amountCents,
+        notes: notes.trim() || null,
+        file,
+      });
+      onUploaded(result.lead);
+      onOpenChange(false);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {kind === 'BUDGET' ? 'Anexar Orçamento (PDF)' : 'Anexar Projeto (PDF)'}
+          </DialogTitle>
+          <DialogDescription>
+            Envie um PDF de até 20 MB. Cada envio gera uma nova versão.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <Label htmlFor="crm-doc-file">Arquivo PDF *</Label>
+            <Input
+              id="crm-doc-file"
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              required
+            />
+          </div>
+
+          {kind === 'BUDGET' ? (
+            <div className="space-y-2">
+              <Label htmlFor="crm-doc-amount">Valor do contrato (R$) *</Label>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                  R$
+                </span>
+                <Input
+                  id="crm-doc-amount"
+                  value={currencyInputFromCents(amountCents)}
+                  onChange={(event) =>
+                    setAmountCents(centsFromCurrencyInput(event.target.value))
+                  }
+                  inputMode="numeric"
+                  placeholder="0,00"
+                  className="pl-10"
+                  required
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <Label htmlFor="crm-doc-notes">Observação</Label>
+            <Textarea
+              id="crm-doc-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              rows={3}
+              maxLength={5000}
+              placeholder="Escopo, condições, contrapropostas..."
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Upload className="size-4" />
+              )}
+              {submitting ? 'Enviando...' : 'Enviar versão'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// The upload dialog is rendered inside LeadDetailModal, which supplies the
+// active lead id as a prop.
+
+function DocumentsManager({
+  kind,
+  documents,
+  canManage,
+  onUpload,
+  onApprove,
+  onDelete,
+  onView,
+}: {
+  kind: DocumentKind;
+  documents: CrmLeadDocument[];
+  canManage: boolean;
+  onUpload: () => void;
+  onApprove: (document: CrmLeadDocument) => void;
+  onDelete: (document: CrmLeadDocument) => void;
+  onView: (document: CrmLeadDocument) => void;
+}) {
+  const title = kind === 'BUDGET' ? 'Orçamentos' : 'Projetos';
+  const description =
+    kind === 'BUDGET'
+      ? 'Versões da proposta comercial. A aprovação atualiza o valor estimado do lead.'
+      : 'Versões do projeto técnico. A aprovação destaca a versão vigente.';
+
+  return (
+    <section className="space-y-3">
+      <SectionHeading
+        icon={kind === 'BUDGET' ? FileCheck2 : FileText}
+        title={title}
+        description={description}
+        action={
+          canManage ? (
+            <Button type="button" variant="outline" size="sm" onClick={onUpload}>
+              <Upload className="size-4" />
+              {kind === 'BUDGET' ? 'Anexar Orçamento' : 'Anexar Projeto'}
+            </Button>
+          ) : null
+        }
+      />
+
+      {documents.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-muted/10 p-6 text-center">
+          <p className="text-sm font-medium">
+            Nenhum {kind === 'BUDGET' ? 'orçamento' : 'projeto'} anexado
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Envie o primeiro PDF para liberar as travas de avanço.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {documents.map((document) => (
+            <article
+              key={document.id}
+              className={cn(
+                'rounded-xl border p-3',
+                document.isApproved
+                  ? 'border-emerald-300 bg-emerald-50/60'
+                  : 'border-border/70 bg-background',
+              )}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    Versão {String(document.versionNumber).padStart(2, '0')}
+                    {document.isApproved ? (
+                      <Badge variant="success" className="gap-1">
+                        <CheckCircle2 className="size-3" />
+                        Aprovado
+                      </Badge>
+                    ) : null}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {document.originalFilename}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {formatDateTime(document.createdAt)}
+                    {document.uploadedByName
+                      ? ` · ${document.uploadedByName}`
+                      : ''}
+                  </p>
+                  {document.amountCents !== null ? (
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      {formatCurrencyCents(document.amountCents)}
+                    </p>
+                  ) : null}
+                  {document.notes ? (
+                    <p className="mt-1 whitespace-pre-line text-xs text-muted-foreground">
+                      {document.notes}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onView(document)}
+                    aria-label={`Visualizar versão ${document.versionNumber}`}
+                  >
+                    <Eye className="size-4" />
+                  </Button>
+                  {canManage && !document.isApproved ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onApprove(document)}
+                    >
+                      <Check className="size-4" />
+                      Aprovar
+                    </Button>
+                  ) : null}
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => onDelete(document)}
+                      className="text-muted-foreground hover:text-red-600"
+                      aria-label={`Excluir versão ${document.versionNumber}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReadinessItem({ item }: { item: CrmContractReadinessItem }) {
+  return (
+    <li className="flex items-start gap-2 text-sm">
+      {item.satisfied ? (
+        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+      ) : (
+        <XCircle className="mt-0.5 size-4 shrink-0 text-red-500" />
+      )}
+      <span className={item.satisfied ? 'text-muted-foreground' : 'font-medium'}>
+        {item.label}
+      </span>
+    </li>
+  );
+}
+
+export function LeadDetailModal({
+  open,
+  onOpenChange,
+  leadId,
+  options,
+  categories,
+  venueTypes,
+  onChanged,
+}: LeadDetailModalProps) {
+  const canManage = usePermission('crm:manage');
+  const [lead, setLead] = useState<CrmLead | null>(null);
+  const [form, setForm] = useState<LeadFormState | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<'data' | 'history'>('data');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [moveTargetStageId, setMoveTargetStageId] = useState('');
+
+  const [agencySelected, setAgencySelected] = useState<
+    PersonListItem | CrmPersonSummary | null
+  >(null);
+  const [clientSelected, setClientSelected] = useState<
+    PersonListItem | CrmPersonSummary | null
+  >(null);
+  const [venueSelected, setVenueSelected] = useState<
+    Venue | CrmVenueSummary | null
+  >(null);
+
+  const [personModal, setPersonModal] = useState<
+    { kind: 'agency' | 'client' | 'client-edit'; person: Person | null } | null
+  >(null);
+  const [personLoading, setPersonLoading] = useState(false);
+  const [venueModalOpen, setVenueModalOpen] = useState(false);
+  const [uploadKind, setUploadKind] = useState<DocumentKind | null>(null);
+  const [deleteDocument, setDeleteDocument] = useState<CrmLeadDocument | null>(
+    null,
+  );
+  const [deletingDocument, setDeletingDocument] = useState(false);
+  const [lostOpen, setLostOpen] = useState(false);
+  const [lossReasonId, setLossReasonId] = useState('');
+  const [lossNotes, setLossNotes] = useState('');
+  const [losing, setLosing] = useState(false);
+  const [contractOpen, setContractOpen] = useState(false);
+
+  const [activityMode, setActivityMode] = useState<'NOTE' | 'USER_TASK' | null>(
+    null,
+  );
+  const [activityTitle, setActivityTitle] = useState('');
+  const [activityDescription, setActivityDescription] = useState('');
+  const [activityDueAt, setActivityDueAt] = useState('');
+  const [activitySubmitting, setActivitySubmitting] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+
+  function applyLead(next: CrmLead, syncForm: boolean) {
+    setLead(next);
+    setAgencySelected(next.agency);
+    setClientSelected(next.client);
+    setVenueSelected(next.venue);
+
+    if (syncForm) {
+      setForm(buildForm(next));
+    }
+
+    onChanged(next);
+  }
+
+  useEffect(() => {
+    if (open) {
+      return;
+    }
+
+    setPersonModal(null);
+    setVenueModalOpen(false);
+    setUploadKind(null);
+    setDeleteDocument(null);
+    setLostOpen(false);
+    setContractOpen(false);
+    setActivityMode(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !leadId) {
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    setActionError(null);
+    setActivityMode(null);
+    setMobileTab('data');
+
+    void getCrmLead(leadId)
+      .then((loaded) => {
+        if (!active) {
+          return;
+        }
+
+        setLead(loaded);
+        setForm(buildForm(loaded));
+        setAgencySelected(loaded.agency);
+        setClientSelected(loaded.client);
+        setVenueSelected(loaded.venue);
+        setMoveTargetStageId('');
+      })
+      .catch((caughtError) => {
+        if (active) {
+          setError(getErrorMessage(caughtError));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, leadId]);
+
+  const currentStage = useMemo(
+    () => (lead ? options.stages.find((stage) => stage.id === lead.stage.id) : null),
+    [lead, options.stages],
+  );
+
+  const nextStage = useMemo(() => {
+    if (!lead) {
+      return null;
+    }
+
+    return (
+      options.stages
+        .filter(
+          (stage) =>
+            stage.isActive &&
+            stage.stageKind !== 'LOST' &&
+            stage.sortOrder > lead.stage.sortOrder,
+        )
+        .sort((a, b) => a.sortOrder - b.sortOrder)[0] ?? null
+    );
+  }, [lead, options.stages]);
+
+  const openStageTask = useMemo(() => {
+    if (!lead) {
+      return null;
+    }
+
+    return (
+      lead.activities.find(
+        (activity) =>
+          activity.activityType === 'STAGE_TASK' &&
+          activity.stageId === lead.stage.id &&
+          !activity.completedAt,
+      ) ?? null
+    );
+  }, [lead]);
+
+  const advanceBlockedReason = useMemo(() => {
+    if (!lead) {
+      return null;
+    }
+
+    if (lead.lostAt) {
+      return 'Reabra o lead antes de avançar.';
+    }
+
+    if (openStageTask) {
+      return `Conclua a tarefa "${openStageTask.title}" antes de avançar.`;
+    }
+
+    if (currentStage?.requireBudgetToAdvance && lead.documents.budgets.length === 0) {
+      return 'Anexe pelo menos um orçamento antes de avançar.';
+    }
+
+    if (
+      currentStage?.requireApprovedBudgetToAdvance &&
+      !lead.documents.budgets.some((budget) => budget.isApproved)
+    ) {
+      return 'Aprove um orçamento antes de avançar.';
+    }
+
+    return null;
+  }, [lead, openStageTask, currentStage]);
+
+  function patchForm(patchValue: Partial<LeadFormState>) {
+    setForm((current) => (current ? { ...current, ...patchValue } : current));
+  }
+
+  function openCreatePerson(kind: 'agency' | 'client') {
+    setPersonModal({ kind, person: null });
+  }
+
+  async function openEditClient() {
+    if (!lead?.client) {
+      openCreatePerson('client');
+      return;
+    }
+
+    setPersonLoading(true);
+    setError(null);
+
+    try {
+      const person = await getPerson(lead.client.id);
+      setPersonModal({ kind: 'client-edit', person });
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setPersonLoading(false);
+    }
+  }
+
+  async function handlePersonSaved(_message: string, person: Person) {
+    if (!lead || !personModal) {
+      return;
+    }
+
+    setPersonModal(null);
+
+    if (personModal.kind === 'agency') {
+      try {
+        const updated = await updateCrmLead(lead.id, {
+          agencyPersonId: person.id,
+        });
+        applyLead(updated, true);
+        setNotice('Assessoria vinculada ao lead.');
+      } catch (caughtError) {
+        setError(getErrorMessage(caughtError));
+      }
+      return;
+    }
+
+    if (personModal.kind === 'client') {
+      try {
+        const updated = await updateCrmLead(lead.id, {
+          clientPersonId: person.id,
+          clientPendingViaAgency: false,
+        });
+        applyLead(updated, true);
+        setNotice('Cliente vinculado ao lead.');
+      } catch (caughtError) {
+        setError(getErrorMessage(caughtError));
+      }
+      return;
+    }
+
+    try {
+      const refreshed = await getCrmLead(lead.id);
+      applyLead(refreshed, false);
+      setNotice('Cadastro do cliente atualizado.');
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  async function handleVenueSaved(_message: string, venue: Venue) {
+    setVenueModalOpen(false);
+
+    if (!lead) {
+      return;
+    }
+
+    try {
+      const updated = await updateCrmLead(lead.id, { venueId: venue.id });
+      applyLead(updated, true);
+      setNotice('Local do evento vinculado.');
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!lead || !form) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const hours = Number(form.durationHours || 0);
+      const minutes = Number(form.durationMinutes || 0);
+      const totalMinutes = hours * 60 + minutes;
+
+      const updated = await updateCrmLead(lead.id, {
+        eventName: form.eventName.trim(),
+        ownerUserId: form.ownerUserId,
+        leadSourceId: form.leadSourceId || null,
+        eventTypeId: form.eventTypeId || null,
+        agencyPersonId: form.agencyPersonId || null,
+        clientPersonId: form.clientPersonId || null,
+        clientPendingViaAgency: form.clientPendingViaAgency,
+        contractPartyType:
+          form.contractPartyType === 'PF' || form.contractPartyType === 'PJ'
+            ? form.contractPartyType
+            : null,
+        venueId: form.venueId || null,
+        expectedEventAt: isoFromDateTimeInput(form.expectedEventAt),
+        eventDurationMinutes: totalMinutes > 0 ? totalMinutes : null,
+        notes: form.notes.trim() || null,
+        eventLineIds: form.eventLineIds,
+      });
+
+      applyLead(updated, true);
+      setNotice('Dados do lead salvos.');
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleMoveNext() {
+    if (!lead || !nextStage) {
+      return;
+    }
+
+    setActionBusy(true);
+    setActionError(null);
+
+    try {
+      const updated = await moveCrmLeadStage(lead.id, nextStage.id);
+      applyLead(updated, true);
+      setNotice(`Lead avançou para ${updated.stage.name}.`);
+    } catch (caughtError) {
+      setActionError(getErrorMessage(caughtError));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleMoveToTarget() {
+    if (!lead || !moveTargetStageId || moveTargetStageId === lead.stage.id) {
+      return;
+    }
+
+    setActionBusy(true);
+    setActionError(null);
+
+    try {
+      const updated = await moveCrmLeadStage(lead.id, moveTargetStageId);
+      applyLead(updated, true);
+      setMoveTargetStageId('');
+      setNotice(`Lead movido para ${updated.stage.name}.`);
+    } catch (caughtError) {
+      setActionError(getErrorMessage(caughtError));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleLose() {
+    if (!lead) {
+      return;
+    }
+
+    setLosing(true);
+    setActionError(null);
+
+    try {
+      const updated = await loseCrmLead(lead.id, {
+        lossReasonId: lossReasonId || null,
+        lossNotes: lossNotes.trim() || null,
+      });
+      applyLead(updated, true);
+      setLostOpen(false);
+      setLossReasonId('');
+      setLossNotes('');
+      setNotice('Lead marcado como perdido.');
+    } catch (caughtError) {
+      setActionError(getErrorMessage(caughtError));
+    } finally {
+      setLosing(false);
+    }
+  }
+
+  async function handleReopen() {
+    if (!lead) {
+      return;
+    }
+
+    setActionBusy(true);
+    setActionError(null);
+
+    try {
+      const updated = await reopenCrmLead(lead.id);
+      applyLead(updated, true);
+      setNotice('Lead reaberto.');
+    } catch (caughtError) {
+      setActionError(getErrorMessage(caughtError));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleActivitySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!lead || !activityMode) {
+      return;
+    }
+
+    setActivitySubmitting(true);
+    setActivityError(null);
+
+    try {
+      const updated = await createCrmLeadActivity(lead.id, {
+        activityType: activityMode,
+        title: activityTitle.trim(),
+        description: activityDescription.trim() || null,
+        dueAt:
+          activityMode === 'USER_TASK'
+            ? isoFromDateTimeInput(activityDueAt)
+            : null,
+      });
+      applyLead(updated, false);
+      setActivityMode(null);
+      setActivityTitle('');
+      setActivityDescription('');
+      setActivityDueAt('');
+      setNotice(
+        activityMode === 'USER_TASK'
+          ? 'Follow-up criado.'
+          : 'Anotação registrada.',
+      );
+    } catch (caughtError) {
+      setActivityError(getErrorMessage(caughtError));
+    } finally {
+      setActivitySubmitting(false);
+    }
+  }
+
+  async function handleCompleteActivity(
+    activity: CrmLeadActivity,
+    notes: string | null,
+  ) {
+    if (!lead) {
+      return;
+    }
+
+    const updated = await completeCrmLeadActivity(lead.id, activity.id, notes);
+    applyLead(updated, false);
+    setNotice('Tarefa concluída.');
+  }
+
+  async function handleApproveDocument(document: CrmLeadDocument) {
+    if (!lead) {
+      return;
+    }
+
+    try {
+      const updated = await approveCrmLeadDocument(lead.id, document.id);
+      applyLead(updated, false);
+      setNotice(
+        `${document.kind === 'BUDGET' ? 'Orçamento' : 'Projeto'} versão ${String(
+          document.versionNumber,
+        ).padStart(2, '0')} aprovado.`,
+      );
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  async function handleConfirmDeleteDocument() {
+    if (!lead || !deleteDocument) {
+      return;
+    }
+
+    setDeletingDocument(true);
+    setError(null);
+
+    try {
+      const updated = await deleteCrmLeadDocument(lead.id, deleteDocument.id);
+      applyLead(updated, false);
+      setDeleteDocument(null);
+      setNotice('Documento excluído.');
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setDeletingDocument(false);
+    }
+  }
+
+  async function handleViewDocument(document: CrmLeadDocument) {
+    if (!lead) {
+      return;
+    }
+
+    const popup = window.open('', '_blank');
+
+    try {
+      const blob = await fetchCrmLeadDocumentBlob(lead.id, document.id);
+      const url = URL.createObjectURL(blob);
+
+      if (popup) {
+        popup.location.href = url;
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (caughtError) {
+      popup?.close();
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  async function handlePartyType(partyType: 'PF' | 'PJ') {
+    if (!lead) {
+      return;
+    }
+
+    try {
+      const updated = await updateCrmLead(lead.id, {
+        contractPartyType: partyType,
+      });
+      applyLead(updated, true);
+      setNotice(`Contrato definido como ${partyType}.`);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  function toggleEventLine(lineId: string) {
+    if (!form) {
+      return;
+    }
+
+    patchForm({
+      eventLineIds: form.eventLineIds.includes(lineId)
+        ? form.eventLineIds.filter((id) => id !== lineId)
+        : [...form.eventLineIds, lineId],
+    });
+  }
+
+  const suggestedAgencyCategoryId = categories.find(
+    (category) => category.slug === 'assessoria',
+  )?.id;
+  const suggestedClientCategoryId = categories.find(
+    (category) => category.slug === 'cliente',
+  )?.id;
+
+  const clientNeedsData =
+    lead?.contractReadiness.items.some(
+      (item) => item.category === 'CLIENT' && !item.satisfied,
+    ) ?? false;
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          className="h-[94dvh] max-h-[94dvh] w-[calc(100%-0.5rem)] max-w-6xl gap-0 overflow-hidden p-0 lg:h-[90dvh]"
+          showCloseButton
+        >
+          <DialogHeader className="mx-0 mt-0 shrink-0 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2 pr-6">
+              <DialogTitle className="truncate text-base sm:text-lg">
+                {lead?.eventName ?? 'Lead'}
+              </DialogTitle>
+              {lead ? (
+                <>
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
+                    style={{
+                      borderColor: `${lead.stage.color}55`,
+                      backgroundColor: `${lead.stage.color}12`,
+                      color: lead.stage.color,
+                    }}
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: lead.stage.color }}
+                    />
+                    {lead.stage.name}
+                  </span>
+                  {lead.lostAt ? (
+                    <Badge variant="destructive">Perdido</Badge>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+            <DialogDescription>
+              {lead
+                ? `Responsável: ${lead.owner.name} · ${
+                    lead.client?.displayName ??
+                    (lead.clientPendingViaAgency
+                      ? 'Cliente via assessoria (pendente)'
+                      : 'Cliente não vinculado')
+                  }`
+                : 'Carregando dados do lead...'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {lead ? (
+            <div className="flex shrink-0 gap-2 border-b border-border/70 px-4 py-2 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileTab('data')}
+                className={cn(
+                  'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium',
+                  mobileTab === 'data'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted',
+                )}
+              >
+                <FileText className="size-4" />
+                Dados
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab('history')}
+                className={cn(
+                  'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium',
+                  mobileTab === 'history'
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted',
+                )}
+              >
+                <History className="size-4" />
+                Histórico / Tarefas (
+                {lead.activities.filter((activity) => !activity.completedAt).length})
+              </button>
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="flex min-h-64 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Carregando lead...
+            </div>
+          ) : error && !lead ? (
+            <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <AlertTriangle className="size-8 text-red-500" />
+              <p className="text-sm text-red-700">{error}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (leadId) {
+                    setLoading(true);
+                    setError(null);
+                    void getCrmLead(leadId)
+                      .then((loaded) => {
+                        setLead(loaded);
+                        setForm(buildForm(loaded));
+                        setAgencySelected(loaded.agency);
+                        setClientSelected(loaded.client);
+                        setVenueSelected(loaded.venue);
+                      })
+                      .catch((caughtError) => setError(getErrorMessage(caughtError)))
+                      .finally(() => setLoading(false));
+                  }
+                }}
+              >
+                <RefreshCw className="size-4" />
+                Tentar novamente
+              </Button>
+            </div>
+          ) : lead && form ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+              {/* Left column */}
+              <div
+                className={cn(
+                  'min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6',
+                  mobileTab !== 'data' && 'hidden lg:block',
+                )}
+              >
+                {error ? (
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </div>
+                ) : null}
+                {notice ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                    {notice}
+                  </div>
+                ) : null}
+
+                {lead.lostAt ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-red-800">
+                        Lead marcado como perdido
+                      </p>
+                      <p className="mt-1 text-xs text-red-700">
+                        {lead.lossReason?.name ?? 'Motivo não informado'}
+                        {lead.lostAt ? ` · ${formatDateTime(lead.lostAt)}` : ''}
+                      </p>
+                      {lead.lossNotes ? (
+                        <p className="mt-1 text-xs whitespace-pre-line text-red-700">
+                          {lead.lossNotes}
+                        </p>
+                      ) : null}
+                    </div>
+                    {canManage ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleReopen()}
+                        disabled={actionBusy}
+                      >
+                        <RotateCcw className="size-4" />
+                        Reabrir Lead
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleMoveNext()}
+                    disabled={!canManage || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
+                    title={advanceBlockedReason ?? undefined}
+                  >
+                    {actionBusy ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="size-4" />
+                    )}
+                    {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
+                  </Button>
+                  {!lead.lostAt && canManage ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-red-200 text-red-700 hover:bg-red-50"
+                      onClick={() => setLostOpen(true)}
+                    >
+                      <ThumbsDown className="size-4" />
+                      Lead Perdido
+                    </Button>
+                  ) : null}
+                </div>
+
+                {canManage && !lead.lostAt ? (
+                  <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 sm:flex-row sm:items-center">
+                    <span className="text-xs font-medium text-muted-foreground sm:w-32">
+                      Mover para etapa
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Select
+                        value={moveTargetStageId}
+                        onChange={(event) => setMoveTargetStageId(event.target.value)}
+                        aria-label="Etapa de destino"
+                      >
+                        <option value="">Selecione a etapa</option>
+                        {options.stages
+                          .filter(
+                            (stage) =>
+                              stage.isActive &&
+                              stage.stageKind !== 'LOST' &&
+                              stage.id !== lead.stage.id,
+                          )
+                          .sort((a, b) => a.sortOrder - b.sortOrder)
+                          .map((stage) => (
+                            <option key={stage.id} value={stage.id}>
+                              {stage.name}
+                            </option>
+                          ))}
+                      </Select>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleMoveToTarget()}
+                      disabled={
+                        !moveTargetStageId ||
+                        moveTargetStageId === lead.stage.id ||
+                        actionBusy
+                      }
+                    >
+                      {actionBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="size-4" />
+                      )}
+                      Mover
+                    </Button>
+                  </div>
+                ) : null}
+
+                {advanceBlockedReason ? (
+                  <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    <LockKeyhole className="mt-0.5 size-4 shrink-0" />
+                    {advanceBlockedReason}
+                  </p>
+                ) : null}
+                {actionError ? (
+                  <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    {actionError}
+                  </p>
+                ) : null}
+
+                <form onSubmit={handleSave} className="space-y-6">
+                  <section className="space-y-4">
+                    <SectionHeading
+                      icon={CalendarClock}
+                      title="Dados do lead"
+                      description="Informações comerciais e do evento."
+                    />
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label htmlFor="crm-lead-event-name">Nome do evento *</Label>
+                        <Input
+                          id="crm-lead-event-name"
+                          value={form.eventName}
+                          onChange={(event) =>
+                            patchForm({ eventName: event.target.value })
+                          }
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Origem do lead</Label>
+                        <Select
+                          value={form.leadSourceId}
+                          onChange={(event) =>
+                            patchForm({ leadSourceId: event.target.value })
+                          }
+                        >
+                          <option value="">Não informada</option>
+                          {options.leadSources
+                            .filter((source) => source.isActive)
+                            .map((source) => (
+                              <option key={source.id} value={source.id}>
+                                {source.name}
+                              </option>
+                            ))}
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Tipo do evento</Label>
+                        <Select
+                          value={form.eventTypeId}
+                          onChange={(event) =>
+                            patchForm({ eventTypeId: event.target.value })
+                          }
+                        >
+                          <option value="">Não informado</option>
+                          {options.eventTypes
+                            .filter((eventType) => eventType.isActive)
+                            .map((eventType) => (
+                              <option key={eventType.id} value={eventType.id}>
+                                {eventType.name}
+                              </option>
+                            ))}
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Produtor responsável</Label>
+                        <Select
+                          value={form.ownerUserId}
+                          onChange={(event) =>
+                            patchForm({ ownerUserId: event.target.value })
+                          }
+                        >
+                          {options.owners.map((owner) => (
+                            <option key={owner.id} value={owner.id}>
+                              {owner.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="crm-lead-date">Data e hora prevista</Label>
+                        <Input
+                          id="crm-lead-date"
+                          type="datetime-local"
+                          value={form.expectedEventAt}
+                          onChange={(event) =>
+                            patchForm({ expectedEventAt: event.target.value })
+                          }
+                        />
+                      </div>
+
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label>Duração do evento</Label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="relative">
+                            <Input
+                              value={form.durationHours}
+                              onChange={(event) =>
+                                patchForm({
+                                  durationHours: digitsOnly(event.target.value).slice(0, 3),
+                                })
+                              }
+                              inputMode="numeric"
+                              placeholder="Horas"
+                              aria-label="Horas de duração"
+                            />
+                            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                              h
+                            </span>
+                          </div>
+                          <div className="relative">
+                            <Input
+                              value={form.durationMinutes}
+                              onChange={(event) =>
+                                patchForm({
+                                  durationMinutes: digitsOnly(event.target.value).slice(0, 2),
+                                })
+                              }
+                              inputMode="numeric"
+                              placeholder="Minutos"
+                              aria-label="Minutos de duração"
+                            />
+                            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                              min
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Linhas do evento</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {options.eventLines
+                          .filter((line) => line.isActive)
+                          .map((line) => {
+                            const selected = form.eventLineIds.includes(line.id);
+
+                            return (
+                              <button
+                                key={line.id}
+                                type="button"
+                                onClick={() => toggleEventLine(line.id)}
+                                aria-pressed={selected}
+                                className={cn(
+                                  'flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
+                                  selected
+                                    ? 'border-primary bg-primary/5 text-foreground'
+                                    : 'border-border text-muted-foreground hover:bg-muted',
+                                )}
+                              >
+                                {selected ? (
+                                  <Check className="size-3.5" />
+                                ) : (
+                                  <Plus className="size-3.5" />
+                                )}
+                                {line.name}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="space-y-4">
+                    <SectionHeading
+                      icon={UserRound}
+                      title="Assessoria"
+                      description="Opcional. Vincule a assessoria responsável pelo cliente."
+                    />
+                    <CrmPersonPicker
+                      selected={agencySelected}
+                      onSelect={(person) => {
+                        setAgencySelected(person);
+                        patchForm({ agencyPersonId: person?.id ?? '' });
+                      }}
+                      categorySlug="assessoria"
+                      placeholder="Buscar assessoria..."
+                      emptyMessage="Nenhuma assessoria encontrada."
+                      createLabel="Nova Assessoria"
+                      onCreateNew={() => openCreatePerson('agency')}
+                      disabled={!canManage}
+                    />
+                  </section>
+
+                  <section className="space-y-4">
+                    <SectionHeading
+                      icon={FileCheck2}
+                      title="Local do evento"
+                      description="Espaço onde o evento será realizado."
+                    />
+                    <CrmVenuePicker
+                      selected={venueSelected}
+                      onSelect={(venue) => {
+                        setVenueSelected(venue);
+                        patchForm({ venueId: venue?.id ?? '' });
+                      }}
+                      onCreateNew={() => setVenueModalOpen(true)}
+                      disabled={!canManage}
+                    />
+                  </section>
+
+                  <section className="space-y-4">
+                    <SectionHeading
+                      icon={UserRound}
+                      title="Cliente"
+                      description="Pessoa física ou jurídica que contratará o evento."
+                    />
+
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+                      <div>
+                        <p className="text-sm font-medium">
+                          Lead veio por assessoria (sem dados do cliente)
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Marque quando a assessoria ainda não enviou o cadastro do cliente.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={form.clientPendingViaAgency}
+                        onCheckedChange={(checked) =>
+                          patchForm({ clientPendingViaAgency: checked })
+                        }
+                        disabled={!canManage}
+                        aria-label="Cliente pendente via assessoria"
+                      />
+                    </div>
+
+                    <CrmPersonPicker
+                      selected={clientSelected}
+                      onSelect={(person) => {
+                        setClientSelected(person);
+                        patchForm({
+                          clientPersonId: person?.id ?? '',
+                          contractPartyType: '',
+                        });
+                      }}
+                      categorySlug="cliente"
+                      placeholder="Buscar cliente..."
+                      emptyMessage="Nenhum cliente encontrado."
+                      createLabel="Novo Cliente"
+                      onCreateNew={() => openCreatePerson('client')}
+                      disabled={!canManage}
+                    />
+
+                    {lead.client ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void openEditClient()}
+                        disabled={personLoading}
+                      >
+                        {personLoading ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Pencil className="size-4" />
+                        )}
+                        Editar cadastro do cliente
+                      </Button>
+                    ) : null}
+
+                    {lead.client?.isPf && lead.client?.isPj ? (
+                      <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <Label>Contrato como *</Label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['PF', 'PJ'] as const).map((partyType) => (
+                            <button
+                              key={partyType}
+                              type="button"
+                              onClick={() => void handlePartyType(partyType)}
+                              disabled={!canManage}
+                              className={cn(
+                                'min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors',
+                                form.contractPartyType === partyType
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-border bg-background hover:bg-muted',
+                              )}
+                            >
+                              {partyType === 'PF'
+                                ? 'Pessoa Física (PF)'
+                                : 'Pessoa Jurídica (PJ)'}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-xs text-amber-800">
+                          Este cliente possui PF e PJ. Escolha qual documento será usado
+                          no contrato.
+                        </p>
+                      </div>
+                    ) : null}
+                  </section>
+
+                  <section>
+                    <SectionHeading
+                      icon={FileText}
+                      title="Observações importantes"
+                      description="Visão comercial, preferências e alinhamentos internos."
+                    />
+                    <Textarea
+                      value={form.notes}
+                      onChange={(event) => patchForm({ notes: event.target.value })}
+                      rows={4}
+                      maxLength={5000}
+                      className="mt-4"
+                      placeholder="Observações sobre o lead..."
+                    />
+                  </section>
+
+                  {canManage ? (
+                    <div className="sticky bottom-0 -mx-4 border-t border-border/70 bg-background/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6">
+                      <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+                        {saving ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Save className="size-4" />
+                        )}
+                        {saving ? 'Salvando...' : 'Salvar dados do lead'}
+                      </Button>
+                    </div>
+                  ) : null}
+                </form>
+
+                <DocumentsManager
+                  kind="BUDGET"
+                  documents={lead.documents.budgets}
+                  canManage={canManage}
+                  onUpload={() => {
+                    setUploadKind('BUDGET');
+                  }}
+                  onApprove={(document) => void handleApproveDocument(document)}
+                  onDelete={setDeleteDocument}
+                  onView={(document) => void handleViewDocument(document)}
+                />
+
+                <DocumentsManager
+                  kind="PROJECT"
+                  documents={lead.documents.projects}
+                  canManage={canManage}
+                  onUpload={() => {
+                    setUploadKind('PROJECT');
+                  }}
+                  onApprove={(document) => void handleApproveDocument(document)}
+                  onDelete={setDeleteDocument}
+                  onView={(document) => void handleViewDocument(document)}
+                />
+              </div>
+
+              {/* Right column */}
+              <div
+                className={cn(
+                  'min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain border-t border-border/70 px-4 py-4 sm:px-6 lg:border-t-0 lg:border-l',
+                  mobileTab !== 'history' && 'hidden lg:block',
+                )}
+              >
+                <section
+                  className={cn(
+                    'rounded-xl border p-4',
+                    lead.stage.stageKind === 'CLOSING'
+                      ? 'border-emerald-300 bg-emerald-50/50'
+                      : 'border-border/70 bg-card',
+                  )}
+                >
+                  <details open={lead.stage.stageKind === 'CLOSING'}>
+                    <summary className="flex cursor-pointer list-none items-start justify-between gap-2">
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                          <ClipboardCheck className="size-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-semibold">Dados para contrato</h3>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {lead.contractReadiness.isReady
+                              ? 'Tudo pronto para emitir o contrato.'
+                              : `${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendência(s) para o contrato.`}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge
+                        variant={lead.contractReadiness.isReady ? 'success' : 'warning'}
+                      >
+                        {lead.contractReadiness.isReady ? 'Pronto' : 'Pendente'}
+                      </Badge>
+                    </summary>
+
+                    <ul className="mt-4 space-y-2">
+                      {lead.contractReadiness.items.map((item) => (
+                        <ReadinessItem key={item.key} item={item} />
+                      ))}
+                    </ul>
+
+                    {lead.contractReadiness.requiresPartyChoice ? (
+                      <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                        Escolha acima se o contrato será emitido como PF ou PJ.
+                      </p>
+                    ) : null}
+
+                    {clientNeedsData ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-3"
+                        onClick={() => void openEditClient()}
+                      >
+                        <Pencil className="size-4" />
+                        {lead.client ? 'Completar dados do cliente' : 'Cadastrar cliente'}
+                      </Button>
+                    ) : null}
+
+                    {lead.stage.stageKind === 'CLOSING' ? (
+                      <Button
+                        type="button"
+                        className="mt-4 w-full bg-emerald-600 text-white hover:bg-emerald-700"
+                        disabled={!lead.contractReadiness.isReady}
+                        onClick={() => setContractOpen(true)}
+                      >
+                        <FileCheck2 className="size-4" />
+                        {lead.contractReadiness.isReady
+                          ? 'Criar Contrato'
+                          : `Criar Contrato (${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendências)`}
+                      </Button>
+                    ) : null}
+                  </details>
+                </section>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {canManage ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={activityMode === 'NOTE' ? 'default' : 'outline'}
+                        onClick={() => {
+                          setActivityMode(activityMode === 'NOTE' ? null : 'NOTE');
+                          setActivityError(null);
+                        }}
+                      >
+                        <MessageSquarePlus className="size-4" />
+                        Criar Registro
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={activityMode === 'USER_TASK' ? 'default' : 'outline'}
+                        onClick={() => {
+                          setActivityMode(
+                            activityMode === 'USER_TASK' ? null : 'USER_TASK',
+                          );
+                          setActivityError(null);
+                        }}
+                      >
+                        <Clock className="size-4" />
+                        Criar Follow-up
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+
+                {activityMode ? (
+                  <form
+                    onSubmit={handleActivitySubmit}
+                    className="space-y-3 rounded-xl border border-border/70 bg-card p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold">
+                        {activityMode === 'NOTE' ? 'Nova anotação' : 'Novo follow-up'}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setActivityMode(null)}
+                        aria-label="Fechar formulário"
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="crm-activity-title">Título *</Label>
+                      <Input
+                        id="crm-activity-title"
+                        value={activityTitle}
+                        onChange={(event) => setActivityTitle(event.target.value)}
+                        required
+                        minLength={2}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="crm-activity-description">Descrição</Label>
+                      <Textarea
+                        id="crm-activity-description"
+                        value={activityDescription}
+                        onChange={(event) =>
+                          setActivityDescription(event.target.value)
+                        }
+                        rows={3}
+                        maxLength={5000}
+                      />
+                    </div>
+                    {activityMode === 'USER_TASK' ? (
+                      <div className="space-y-2">
+                        <Label htmlFor="crm-activity-due">Prazo *</Label>
+                        <Input
+                          id="crm-activity-due"
+                          type="datetime-local"
+                          value={activityDueAt}
+                          onChange={(event) => setActivityDueAt(event.target.value)}
+                          required
+                        />
+                      </div>
+                    ) : null}
+                    {activityError ? (
+                      <p className="text-xs text-red-600">{activityError}</p>
+                    ) : null}
+                    <Button type="submit" size="sm" disabled={activitySubmitting}>
+                      {activitySubmitting ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Plus className="size-4" />
+                      )}
+                      {activitySubmitting ? 'Salvando...' : 'Salvar'}
+                    </Button>
+                  </form>
+                ) : null}
+
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <History className="size-4 text-muted-foreground" />
+                      Histórico e tarefas
+                    </h3>
+                    <Badge variant="muted">
+                      {lead.activities.length} registro(s)
+                    </Badge>
+                  </div>
+
+                  {lead.activities.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                      Nenhuma atividade registrada ainda.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {lead.activities.map((activity) => (
+                        <ActivityCard
+                          key={activity.id}
+                          activity={activity}
+                          canManage={canManage}
+                          onComplete={handleCompleteActivity}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {uploadKind && lead ? (
+        <DocumentUploadDialog
+          open={Boolean(uploadKind)}
+          leadId={lead.id}
+          kind={uploadKind}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setUploadKind(null);
+            }
+          }}
+          onUploaded={(updated) => {
+            applyLead(updated, false);
+            setNotice('Nova versão anexada.');
+          }}
+        />
+      ) : null}
+
+      <Dialog
+        open={Boolean(deleteDocument)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDeleteDocument(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir documento</DialogTitle>
+            <DialogDescription>
+              Excluir a versão{' '}
+              <strong className="text-foreground">
+                {deleteDocument
+                  ? String(deleteDocument.versionNumber).padStart(2, '0')
+                  : ''}
+              </strong>
+              ? O arquivo será removido do servidor.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteDocument(null)}
+              disabled={deletingDocument}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void handleConfirmDeleteDocument()}
+              disabled={deletingDocument}
+            >
+              {deletingDocument ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Trash2 className="size-4" />
+              )}
+              Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={lostOpen} onOpenChange={setLostOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Marcar Lead como Perdido</DialogTitle>
+            <DialogDescription>
+              O lead irá para a etapa de perda e poderá ser reaberto depois.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Motivo da perda</Label>
+              <Select
+                value={lossReasonId}
+                onChange={(event) => setLossReasonId(event.target.value)}
+              >
+                <option value="">Não informado</option>
+                {options.lossReasons
+                  .filter((reason) => reason.isActive)
+                  .map((reason) => (
+                    <option key={reason.id} value={reason.id}>
+                      {reason.name}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Observação</Label>
+              <Textarea
+                value={lossNotes}
+                onChange={(event) => setLossNotes(event.target.value)}
+                rows={3}
+                maxLength={5000}
+                placeholder="Detalhe o motivo da perda..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLostOpen(false)}
+              disabled={losing}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void handleLose()}
+              disabled={losing}
+            >
+              {losing ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ThumbsDown className="size-4" />
+              )}
+              Marcar como Perdido
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={contractOpen} onOpenChange={setContractOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Lead apto para contrato</DialogTitle>
+            <DialogDescription>
+              Todos os dados obrigatórios estão preenchidos e o lead está na etapa de
+              fechamento.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+            <p className="font-medium">{lead?.eventName}</p>
+            <p className="mt-1 text-xs">
+              Cliente: {lead?.client?.displayName ?? '—'}
+              {lead?.contractReadiness.partyType
+                ? ` · Contrato ${lead.contractReadiness.partyType}`
+                : ''}
+            </p>
+            <p className="mt-2 text-xs">
+              A emissão do contrato com fotos e ficha técnica será conectada na Fase 3.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" onClick={() => setContractOpen(false)}>
+              Entendi
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {personModal ? (
+        <PersonFormModal
+          open={Boolean(personModal)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setPersonModal(null);
+            }
+          }}
+          person={personModal.person}
+          categories={categories}
+          suggestedCategoryId={
+            personModal.kind === 'agency'
+              ? suggestedAgencyCategoryId
+              : suggestedClientCategoryId
+          }
+          onSaved={(message, person) => void handlePersonSaved(message, person)}
+        />
+      ) : null}
+
+      <VenueFormModal
+        open={venueModalOpen}
+        onOpenChange={setVenueModalOpen}
+        venue={null}
+        venueTypes={venueTypes}
+        onSaved={(message, venue) => void handleVenueSaved(message, venue)}
+      />
+    </>
+  );
+}

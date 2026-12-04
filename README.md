@@ -179,6 +179,39 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - Permissões desta fase: `people:*`, `venues:*`, `settings:*`, além de `crm:*` e
   `contracts:*` já preparadas para as próximas fases.
 
+## Comercial / CRM — Fase 2
+
+- **Kanban responsivo** em `/crm`: chips de etapa + lista no celular, colunas com
+  drag-and-drop no desktop, filtros por produtor/origem/tipo e opção de exibir perdidos.
+- **Configuração administrativa** em `Configurações → CRM / Kanban`: etapas com cor,
+  ordem, tarefa automática (título, instruções, prazo em dias) e travas de avanço
+  (`exigir observação`, `exigir orçamento`, `exigir orçamento aprovado`), além de origens,
+  linhas de evento, tipos de evento e motivos de perda.
+- **Travas no backend**: toda etapa pode gerar uma `STAGE_TASK`; concluir exige observação
+  quando configurado e anexo de orçamento quando a etapa exigir. Avançar de etapa retorna
+  `409` se houver tarefa aberta, orçamento ausente ou orçamento aprovado ausente. Perder e
+  reabrir o lead registram histórico e preservam a etapa anterior.
+- **Documentos versionados**: orçamentos (`BUDGET`, com valor obrigatório) e projetos
+  (`PROJECT`) são PDFs de até 20 MB validados por MIME, extensão e assinatura `%PDF-`,
+  armazenados em `UPLOAD_DIR/crm/leads/<leadId>/{budgets,projects}/<uuid>.pdf`. O download
+  é exclusivamente autenticado (`GET .../documents/:docId/file`, permissão `crm:read`) e
+  usa `Content-Disposition: inline` ou `attachment`.
+- **Versões e aprovação**: cada upload gera `Versão 01`, `Versão 02` etc. por lead/tipo;
+  no máximo um documento aprovado por tipo é garantido por índice único parcial. Aprovar um
+  orçamento atualiza `crm_leads.estimated_value_cents`.
+- **Timeline**: follow-up automático da etapa (sistema), follow-up manual com prazo e
+  anotação/registro sem prazo, com autor, conclusão e observações.
+- **Checklist de contrato PF/PJ**: calculado no backend a partir dos dados da Pessoa
+  vinculada, tipo de contrato escolhido quando o cliente é PF+PJ, dados do evento,
+  orçamento aprovado e projeto anexado. O botão de contrato só habilita com `isReady`.
+- **Seed idempotente**: funil inicial com 5 etapas (Orçamento, Follow-up, Negociação,
+  Fechamento e Perdido), 6 origens, 6 linhas, 8 tipos e 6 motivos de perda. Nada é
+  sobrescrito se o administrador já editou as configurações.
+- **Migration**: `0004_crm_kanban.sql`, com índices em etapa, produtor, data prevista,
+  cliente/assessoria, timeline e unicidade parcial de documento aprovado.
+- Permissões: `crm:read` para consulta/download e `crm:manage` para mutações; as
+  configurações usam `settings:read` / `settings:manage`.
+
 ## Deploy no EasyPanel
 
 Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).

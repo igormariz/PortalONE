@@ -42,7 +42,7 @@ type VenueFormModalProps = {
   onOpenChange: (open: boolean) => void;
   venue: Venue | null;
   venueTypes: VenueType[];
-  onSaved: (message: string) => void;
+  onSaved: (message: string, venue: Venue) => void;
 };
 
 function buildInitialState(venue: Venue | null): VenueFormState {
@@ -147,11 +147,11 @@ export function VenueFormModal({
       };
 
       if (venue) {
-        await updateVenue(venue.id, payload);
-        onSaved('Local atualizado com sucesso.');
+        const saved = await updateVenue(venue.id, payload);
+        onSaved('Local atualizado com sucesso.', saved);
       } else {
-        await createVenue(payload);
-        onSaved('Local cadastrado com sucesso.');
+        const saved = await createVenue(payload);
+        onSaved('Local cadastrado com sucesso.', saved);
       }
 
       onOpenChange(false);

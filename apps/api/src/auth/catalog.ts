@@ -51,7 +51,7 @@ export const PERMISSION_CATALOG = [
     code: 'people:read',
     module: 'people',
     name: 'Ler pessoas',
-    description: 'Consulta pessoas físicas, jurídicas e híbridas.',
+    description: 'Consulta pessoas físicas e jurídicas.',
   },
   {
     code: 'people:manage',
@@ -87,13 +87,13 @@ export const PERMISSION_CATALOG = [
     code: 'crm:read',
     module: 'crm',
     name: 'Ler CRM',
-    description: 'Consulta oportunidades e interações comerciais (fase futura).',
+    description: 'Consulta leads, Kanban, documentos e histórico comercial.',
   },
   {
     code: 'crm:manage',
     module: 'crm',
     name: 'Gerenciar CRM',
-    description: 'Cria e atualiza oportunidades comerciais (fase futura).',
+    description: 'Cria e movimenta leads, tarefas e documentos comerciais.',
   },
   {
     code: 'contracts:read',

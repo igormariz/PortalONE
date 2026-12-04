@@ -2,6 +2,7 @@ export * from './audit.js';
 export * from './auth.js';
 export * from './brazil.js';
 export * from './common.js';
+export * from './crm.js';
 export * from './health.js';
 export * from './locations.js';
 export * from './people.js';

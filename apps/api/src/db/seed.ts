@@ -12,6 +12,11 @@ import { db } from './client.js';
 import {
   auditLogs,
   cities,
+  crmEventLines,
+  crmEventTypes,
+  crmLeadSources,
+  crmLossReasons,
+  crmStages,
   people,
   permissions,
   personCategories,
@@ -65,6 +70,124 @@ const VENUE_TYPE_SEED = [
   { slug: 'outro', name: 'Outro', sortOrder: 70 },
 ] as const;
 
+const CRM_STAGE_SEED = [
+  {
+    slug: 'orcamento',
+    name: 'Orçamento e Viabilidade',
+    color: '#2563eb',
+    sortOrder: 1,
+    stageKind: 'NORMAL',
+    autoTaskEnabled: true,
+    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskDeadlineDays: 4,
+    requireBudgetToAdvance: true,
+    requireObservationToComplete: true,
+    autoTaskInstructions:
+      'O que o produtor deve fazer: Analisar a viabilidade técnica e financeira. Calcular o custo de logística (frete, alimentação, hospedagem), dimensionar a equipe necessária (técnicos, coordenadores, freelancers) e checar a disponibilidade de equipamentos no estoque. Aplicar a margem de lucro e redigir a proposta comercial oficial.\n\nAção no Sistema: Anexar o arquivo do orçamento no formulário do LEAD e adicionar algumas observações sobre o orçamento.',
+  },
+  {
+    slug: 'followup-orcamento',
+    name: 'Follow-up do Orçamento',
+    color: '#d97706',
+    sortOrder: 2,
+    stageKind: 'NORMAL',
+    autoTaskEnabled: true,
+    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskDeadlineDays: 4,
+    requireBudgetToAdvance: false,
+    requireObservationToComplete: true,
+    autoTaskInstructions:
+      'Objetivo: Garantir o recebimento, a leitura e a compreensão do orçamento pelo cliente.\n\nAção do Produtor: Atuar de forma consultiva em vez de realizar uma espera passiva. Esteja prontamente disponível para sanar dúvidas técnicas do projeto (ex: justificar a necessidade de um processador NovaStar específico ou o dimensionamento de um gerador).\n\nPrazo: 4 dias. Caso o cliente não dê um retorno, entre em contato durante esse período para buscar um feedback sobre o orçamento.\n\nCritério de Conclusão: Pelo menos um contato de acompanhamento direto. O produtor deve escrever o feedback do cliente a respeito do orçamento no campo abaixo para liberar o avanço para a próxima etapa.',
+  },
+  {
+    slug: 'negociacao',
+    name: 'Negociação',
+    color: '#7c3aed',
+    sortOrder: 3,
+    stageKind: 'NORMAL',
+    autoTaskEnabled: true,
+    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskDeadlineDays: 4,
+    requireBudgetToAdvance: false,
+    requireObservationToComplete: false,
+    autoTaskInstructions:
+      'O que o produtor deve fazer: Contornar objeções e ajustar o escopo. Se o cliente pedir desconto, o produtor deve readequar a estrutura técnica (reduzir uma diária de montagem, trocar o tamanho do painel, ajustar o rider de som) para proteger a margem da empresa. Discutir as condições e prazos de pagamento.\n\nAção no Sistema: Registrar cada contraproposta no histórico e atualizar o valor final do negócio se houver concessões.',
+  },
+  {
+    slug: 'fechamento',
+    name: 'Fechamento / Contrato',
+    color: '#059669',
+    sortOrder: 4,
+    stageKind: 'CLOSING',
+    autoTaskEnabled: true,
+    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskDeadlineDays: 4,
+    requireBudgetToAdvance: false,
+    requireObservationToComplete: false,
+    autoTaskInstructions:
+      'O que o produtor deve fazer: Formalizar a venda. Solicitar assinaturas de contratos, CRIAR O EVENTO NO BOTÃO ABAIXO, inserir dados de faturamento e fazer a passagem de bastão oficial e detalhada para a equipe de Operações que vai executar o evento.',
+  },
+  {
+    slug: 'perdido',
+    name: 'Lead Perdido',
+    color: '#dc2626',
+    sortOrder: 99,
+    stageKind: 'LOST',
+    autoTaskEnabled: false,
+    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskDeadlineDays: 4,
+    requireBudgetToAdvance: false,
+    requireObservationToComplete: false,
+    autoTaskInstructions: null,
+  },
+] as const;
+
+const CRM_LEAD_SOURCE_SEED = [
+  { slug: 'whatsapp', name: 'WhatsApp', sortOrder: 10 },
+  { slug: 'instagram', name: 'Instagram', sortOrder: 20 },
+  { slug: 'indicacao', name: 'Indicação', sortOrder: 30 },
+  { slug: 'assessoria', name: 'Assessoria', sortOrder: 40 },
+  { slug: 'site', name: 'Site', sortOrder: 50 },
+  { slug: 'cliente-recorrente', name: 'Cliente Recorrente', sortOrder: 60 },
+] as const;
+
+const CRM_EVENT_LINE_SEED = [
+  { slug: 'painel-de-led', name: 'Painel de LED', sortOrder: 10 },
+  { slug: 'iluminacao', name: 'Iluminação', sortOrder: 20 },
+  { slug: 'sonorizacao', name: 'Sonorização', sortOrder: 30 },
+  { slug: 'estrutura-box-truss', name: 'Estrutura / Box Truss', sortOrder: 40 },
+  { slug: 'projecao-video', name: 'Projeção / Vídeo', sortOrder: 50 },
+  { slug: 'transmissao-streaming', name: 'Transmissão / Streaming', sortOrder: 60 },
+] as const;
+
+const CRM_EVENT_TYPE_SEED = [
+  { slug: 'corporativo', name: 'Corporativo', sortOrder: 10 },
+  { slug: 'casamento', name: 'Casamento', sortOrder: 20 },
+  { slug: 'show-festival', name: 'Show / Festival', sortOrder: 30 },
+  { slug: 'formatura', name: 'Formatura', sortOrder: 40 },
+  { slug: 'aniversario-15-anos', name: 'Aniversário / 15 Anos', sortOrder: 50 },
+  { slug: 'feira-congresso', name: 'Feira / Congresso', sortOrder: 60 },
+  { slug: 'religioso', name: 'Religioso', sortOrder: 70 },
+  { slug: 'outro', name: 'Outro', sortOrder: 80 },
+] as const;
+
+const CRM_LOSS_REASON_SEED = [
+  { slug: 'preco-fora-orcamento', name: 'Preço fora do orçamento', sortOrder: 10 },
+  { slug: 'fechou-concorrente', name: 'Fechou com concorrente', sortOrder: 20 },
+  {
+    slug: 'sem-disponibilidade',
+    name: 'Sem disponibilidade de equipamentos/data',
+    sortOrder: 30,
+  },
+  {
+    slug: 'evento-cancelado-adiado',
+    name: 'Evento cancelado ou adiado',
+    sortOrder: 40,
+  },
+  { slug: 'sem-retorno-cliente', name: 'Sem retorno do cliente', sortOrder: 50 },
+  { slug: 'outro', name: 'Outro', sortOrder: 60 },
+] as const;
+
 export type SeedResult = {
   permissionCount: number;
   roleCount: number;
@@ -72,6 +195,11 @@ export type SeedResult = {
   cityCount: number;
   personCategoryCount: number;
   venueTypeCount: number;
+  crmStageCount: number;
+  crmLeadSourceCount: number;
+  crmEventLineCount: number;
+  crmEventTypeCount: number;
+  crmLossReasonCount: number;
   locationsSeeded: boolean;
   bootstrapAdminCreated: boolean;
 };
@@ -176,6 +304,82 @@ export async function seedDatabase(): Promise<SeedResult> {
           isActive: true,
         })
         .onConflictDoNothing();
+    }
+
+    const [crmStageCountRow] = await tx.select({ value: count() }).from(crmStages);
+
+    if ((crmStageCountRow?.value ?? 0) === 0) {
+      for (const stage of CRM_STAGE_SEED) {
+        await tx
+          .insert(crmStages)
+          .values({
+            slug: stage.slug,
+            name: stage.name,
+            color: stage.color,
+            sortOrder: stage.sortOrder,
+            stageKind: stage.stageKind,
+            isActive: true,
+            autoTaskEnabled: stage.autoTaskEnabled,
+            autoTaskTitle: stage.autoTaskTitle,
+            autoTaskInstructions: stage.autoTaskInstructions,
+            autoTaskDeadlineDays: stage.autoTaskDeadlineDays,
+            requireObservationToComplete: stage.requireObservationToComplete,
+            requireBudgetToAdvance: stage.requireBudgetToAdvance,
+          })
+          .onConflictDoNothing();
+      }
+    }
+
+    const [crmSourceCountRow] = await tx
+      .select({ value: count() })
+      .from(crmLeadSources);
+
+    if ((crmSourceCountRow?.value ?? 0) === 0) {
+      for (const source of CRM_LEAD_SOURCE_SEED) {
+        await tx
+          .insert(crmLeadSources)
+          .values({ ...source, isActive: true })
+          .onConflictDoNothing();
+      }
+    }
+
+    const [crmEventLineCountRow] = await tx
+      .select({ value: count() })
+      .from(crmEventLines);
+
+    if ((crmEventLineCountRow?.value ?? 0) === 0) {
+      for (const line of CRM_EVENT_LINE_SEED) {
+        await tx
+          .insert(crmEventLines)
+          .values({ ...line, isActive: true })
+          .onConflictDoNothing();
+      }
+    }
+
+    const [crmEventTypeCountRow] = await tx
+      .select({ value: count() })
+      .from(crmEventTypes);
+
+    if ((crmEventTypeCountRow?.value ?? 0) === 0) {
+      for (const eventType of CRM_EVENT_TYPE_SEED) {
+        await tx
+          .insert(crmEventTypes)
+          .values({ ...eventType, isActive: true })
+          .onConflictDoNothing();
+      }
+    }
+
+    const [crmLossReasonCountRow] = await tx
+      .select({ value: count() })
+      .from(crmLossReasons);
+
+    if ((crmLossReasonCountRow?.value ?? 0) === 0) {
+      for (const lossReason of CRM_LOSS_REASON_SEED) {
+        await tx
+          .insert(crmLossReasons)
+          .values({ ...lossReason, isActive: true })
+          .onConflictDoNothing();
+      }
     }
 
     const [stateCountRow] = await tx.select({ value: count() }).from(states);
@@ -297,6 +501,11 @@ export async function seedDatabase(): Promise<SeedResult> {
       cityCount: totalCities,
       personCategoryCount: PERSON_CATEGORY_SEED.length,
       venueTypeCount: VENUE_TYPE_SEED.length,
+      crmStageCount: CRM_STAGE_SEED.length,
+      crmLeadSourceCount: CRM_LEAD_SOURCE_SEED.length,
+      crmEventLineCount: CRM_EVENT_LINE_SEED.length,
+      crmEventTypeCount: CRM_EVENT_TYPE_SEED.length,
+      crmLossReasonCount: CRM_LOSS_REASON_SEED.length,
       locationsSeeded,
       bootstrapAdminCreated,
     };

@@ -1,0 +1,1655 @@
+import {
+  getPersonDisplayName,
+  type CrmBoardCard,
+  type CrmBoardQuery,
+  type CrmBoardResponse,
+  type CrmContractReadiness,
+  type CrmContractReadinessItem,
+  type CrmLead,
+  type CrmLeadActivity,
+  type CrmLeadCreateRequest,
+  type CrmLeadUpdateRequest,
+  type CrmLoseLeadRequest,
+  type CrmOptionsResponse,
+  type CrmPersonSummary,
+  type CrmReferenceItem,
+  type CrmStage,
+  type CrmStageRef,
+  type CrmUserSummary,
+  type CrmVenueSummary,
+  type PersonPhone,
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  or,
+  type SQL,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '../../db/client.js';
+import {
+  crmEventLines,
+  crmEventTypes,
+  crmLeadActivities,
+  crmLeadDocuments,
+  crmLeadEventLines,
+  crmLeadSources,
+  crmLeads,
+  crmLossReasons,
+  crmStages,
+  cities,
+  people,
+  states,
+  users,
+  venues,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { toCrmStage } from './crm-settings.service.js';
+import { listLeadDocuments } from './crm-documents.service.js';
+
+type PersonCore = {
+  id: string;
+  isPf: boolean;
+  isPj: boolean;
+  name: string | null;
+  tradeName: string | null;
+  legalName: string | null;
+  cpf: string | null;
+  cnpj: string | null;
+  email: string | null;
+  phones: PersonPhone[];
+  addressStreet: string | null;
+  addressNeighborhood: string | null;
+  addressStateId: number | null;
+  addressCityId: number | null;
+  legalRepName: string | null;
+  legalRepCpf: string | null;
+  legalRepEmail: string | null;
+  legalRepPhone: string | null;
+};
+
+type UserCore = {
+  id: string;
+  email: string;
+  name: string | null;
+  tradeName: string | null;
+  legalName: string | null;
+  isPf: boolean;
+  isPj: boolean;
+};
+
+type DocumentSummary = {
+  leadId: string;
+  kind: 'BUDGET' | 'PROJECT';
+  amountCents: number | null;
+  isApproved: boolean;
+  versionNumber: number;
+};
+
+const PERSON_COLUMNS = {
+  id: people.id,
+  isPf: people.isPf,
+  isPj: people.isPj,
+  name: people.name,
+  tradeName: people.tradeName,
+  legalName: people.legalName,
+  cpf: people.cpf,
+  cnpj: people.cnpj,
+  email: people.email,
+  phones: people.phones,
+  addressStreet: people.addressStreet,
+  addressNeighborhood: people.addressNeighborhood,
+  addressStateId: people.addressStateId,
+  addressCityId: people.addressCityId,
+  legalRepName: people.legalRepName,
+  legalRepCpf: people.legalRepCpf,
+  legalRepEmail: people.legalRepEmail,
+  legalRepPhone: people.legalRepPhone,
+} as const;
+
+function personDisplayName(person: {
+  isPf: boolean;
+  isPj: boolean;
+  name: string | null;
+  tradeName: string | null;
+  legalName: string | null;
+}): string {
+  return getPersonDisplayName(person);
+}
+
+function toPersonSummary(person: PersonCore): CrmPersonSummary {
+  return {
+    id: person.id,
+    displayName: personDisplayName(person),
+    isPf: person.isPf,
+    isPj: person.isPj,
+    cpf: person.cpf,
+    cnpj: person.cnpj,
+    email: person.email,
+    phones: person.phones,
+  };
+}
+
+function toUserSummary(user: UserCore): CrmUserSummary {
+  return {
+    id: user.id,
+    name: personDisplayName(user),
+    email: user.email,
+  };
+}
+
+function toRef(
+  row:
+    | typeof crmLeadSources.$inferSelect
+    | typeof crmEventLines.$inferSelect
+    | typeof crmEventTypes.$inferSelect
+    | typeof crmLossReasons.$inferSelect,
+): CrmReferenceItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    isActive: row.isActive,
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function stageToRef(stage: CrmStage): CrmStageRef {
+  return {
+    id: stage.id,
+    slug: stage.slug,
+    name: stage.name,
+    color: stage.color,
+    sortOrder: stage.sortOrder,
+    stageKind: stage.stageKind,
+  };
+}
+
+async function loadPersonCore(personId: string | null): Promise<PersonCore | null> {
+  if (!personId) {
+    return null;
+  }
+
+  const [row] = await db
+    .select(PERSON_COLUMNS)
+    .from(people)
+    .where(eq(people.id, personId))
+    .limit(1);
+
+  return row ?? null;
+}
+
+async function loadPersonCores(personIds: string[]): Promise<Map<string, PersonCore>> {
+  const result = new Map<string, PersonCore>();
+
+  if (personIds.length === 0) {
+    return result;
+  }
+
+  const rows = await db
+    .select(PERSON_COLUMNS)
+    .from(people)
+    .where(inArray(people.id, personIds));
+
+  for (const row of rows) {
+    result.set(row.id, row);
+  }
+
+  return result;
+}
+
+async function loadUserCores(userIds: string[]): Promise<Map<string, UserCore>> {
+  const result = new Map<string, UserCore>();
+  const uniqueIds = [...new Set(userIds)];
+
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  const rows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(inArray(users.id, uniqueIds));
+
+  for (const row of rows) {
+    result.set(row.id, row);
+  }
+
+  return result;
+}
+
+async function listOwnerSummaries(): Promise<CrmUserSummary[]> {
+  const rows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(eq(users.isActive, true))
+    .orderBy(
+      asc(
+        people.name,
+      ),
+      asc(people.tradeName),
+    );
+
+  return rows
+    .map(toUserSummary)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+async function assertUserExists(userId: string): Promise<UserCore> {
+  const [row] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(400, 'INVALID_CRM_OWNER', 'Produtor responsável inválido.');
+  }
+
+  return row;
+}
+
+async function assertLeadSourceExists(id: string): Promise<void> {
+  const [row] = await db
+    .select({ id: crmLeadSources.id })
+    .from(crmLeadSources)
+    .where(eq(crmLeadSources.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(400, 'INVALID_LEAD_SOURCE', 'Origem do lead inválida.');
+  }
+}
+
+async function assertEventTypeExists(id: string): Promise<void> {
+  const [row] = await db
+    .select({ id: crmEventTypes.id })
+    .from(crmEventTypes)
+    .where(eq(crmEventTypes.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(400, 'INVALID_EVENT_TYPE', 'Tipo de evento inválido.');
+  }
+}
+
+async function assertLossReasonExists(id: string): Promise<void> {
+  const [row] = await db
+    .select({ id: crmLossReasons.id })
+    .from(crmLossReasons)
+    .where(eq(crmLossReasons.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(400, 'INVALID_LOSS_REASON', 'Motivo de perda inválido.');
+  }
+}
+
+async function assertVenueExists(id: string): Promise<void> {
+  const [row] = await db
+    .select({ id: venues.id })
+    .from(venues)
+    .where(eq(venues.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(400, 'INVALID_VENUE', 'Local do evento inválido.');
+  }
+}
+
+async function assertEventLinesExist(ids: string[]): Promise<void> {
+  if (ids.length === 0) {
+    return;
+  }
+
+  const rows = await db
+    .select({ id: crmEventLines.id })
+    .from(crmEventLines)
+    .where(inArray(crmEventLines.id, ids));
+
+  if (rows.length !== ids.length) {
+    throw new HttpError(
+      400,
+      'INVALID_EVENT_LINES',
+      'Uma ou mais linhas de evento informadas não existem.',
+    );
+  }
+}
+
+async function loadVenueSummary(venueId: string | null): Promise<CrmVenueSummary | null> {
+  if (!venueId) {
+    return null;
+  }
+
+  const [row] = await db
+    .select({
+      id: venues.id,
+      name: venues.name,
+      cityName: cities.name,
+      stateUf: states.uf,
+    })
+    .from(venues)
+    .leftJoin(cities, eq(cities.id, venues.addressCityId))
+    .leftJoin(states, eq(states.id, venues.addressStateId))
+    .where(eq(venues.id, venueId))
+    .limit(1);
+
+  return row ?? null;
+}
+
+async function getStageById(stageId: string): Promise<CrmStage> {
+  const [row] = await db
+    .select()
+    .from(crmStages)
+    .where(eq(crmStages.id, stageId))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(404, 'CRM_STAGE_NOT_FOUND', 'Etapa do Kanban não encontrada.');
+  }
+
+  return toCrmStage(row);
+}
+
+async function resolveInitialStage(stageId?: string): Promise<CrmStage> {
+  if (stageId) {
+    const stage = await getStageById(stageId);
+
+    if (stage.stageKind === 'LOST') {
+      throw new HttpError(
+        400,
+        'INVALID_INITIAL_STAGE',
+        'Um lead não pode ser criado diretamente na etapa de perda.',
+      );
+    }
+
+    if (!stage.isActive) {
+      throw new HttpError(400, 'INACTIVE_STAGE', 'A etapa inicial está inativa.');
+    }
+
+    return stage;
+  }
+
+  const [row] = await db
+    .select()
+    .from(crmStages)
+    .where(and(eq(crmStages.isActive, true), ne(crmStages.stageKind, 'LOST')))
+    .orderBy(asc(crmStages.sortOrder))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      409,
+      'CRM_WITHOUT_STAGES',
+      'Nenhuma etapa ativa do Kanban foi configurada.',
+    );
+  }
+
+  return toCrmStage(row);
+}
+
+async function getLostStage(): Promise<CrmStage> {
+  const [row] = await db
+    .select()
+    .from(crmStages)
+    .where(eq(crmStages.stageKind, 'LOST'))
+    .orderBy(asc(crmStages.sortOrder))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      409,
+      'CRM_WITHOUT_LOST_STAGE',
+      'Nenhuma etapa de perda foi configurada no Kanban.',
+    );
+  }
+
+  return toCrmStage(row);
+}
+
+async function findOpenStageTask(
+  leadId: string,
+  stageId: string,
+): Promise<typeof crmLeadActivities.$inferSelect | null> {
+  const [row] = await db
+    .select()
+    .from(crmLeadActivities)
+    .where(
+      and(
+        eq(crmLeadActivities.leadId, leadId),
+        eq(crmLeadActivities.activityType, 'STAGE_TASK'),
+        eq(crmLeadActivities.stageId, stageId),
+        isNull(crmLeadActivities.completedAt),
+      ),
+    )
+    .orderBy(desc(crmLeadActivities.createdAt))
+    .limit(1);
+
+  return row ?? null;
+}
+
+async function createStageTask(
+  leadId: string,
+  stage: CrmStage,
+  actorUserId: string,
+): Promise<void> {
+  if (!stage.autoTaskEnabled) {
+    return;
+  }
+
+  const existing = await findOpenStageTask(leadId, stage.id);
+
+  if (existing) {
+    return;
+  }
+
+  const dueAt = new Date();
+  dueAt.setDate(dueAt.getDate() + stage.autoTaskDeadlineDays);
+
+  await db.insert(crmLeadActivities).values({
+    leadId,
+    activityType: 'STAGE_TASK',
+    stageId: stage.id,
+    title: stage.autoTaskTitle,
+    description: stage.autoTaskInstructions,
+    dueAt,
+    requireObservation: stage.requireObservationToComplete,
+    createdBy: actorUserId,
+  });
+}
+
+async function addSystemNote(
+  leadId: string,
+  title: string,
+  description: string | null,
+  actorUserId: string,
+): Promise<void> {
+  await db.insert(crmLeadActivities).values({
+    leadId,
+    activityType: 'NOTE',
+    title,
+    description,
+    dueAt: null,
+    createdBy: actorUserId,
+  });
+}
+
+async function countBudgets(
+  leadId: string,
+): Promise<{ total: number; approved: number }> {
+  const [totalRow] = await db
+    .select({ value: count() })
+    .from(crmLeadDocuments)
+    .where(
+      and(
+        eq(crmLeadDocuments.leadId, leadId),
+        eq(crmLeadDocuments.kind, 'BUDGET'),
+      ),
+    );
+
+  const [approvedRow] = await db
+    .select({ value: count() })
+    .from(crmLeadDocuments)
+    .where(
+      and(
+        eq(crmLeadDocuments.leadId, leadId),
+        eq(crmLeadDocuments.kind, 'BUDGET'),
+        eq(crmLeadDocuments.isApproved, true),
+      ),
+    );
+
+  return {
+    total: totalRow?.value ?? 0,
+    approved: approvedRow?.value ?? 0,
+  };
+}
+
+function buildContractItem(
+  key: string,
+  label: string,
+  satisfied: boolean,
+  category: 'CLIENT' | 'EVENT',
+): CrmContractReadinessItem {
+  return { key, label, satisfied, category };
+}
+
+function hasFullAddress(person: PersonCore | null): boolean {
+  return Boolean(
+    person?.addressStreet &&
+      person.addressNeighborhood &&
+      person.addressStateId &&
+      person.addressCityId,
+  );
+}
+
+export function buildContractReadiness(input: {
+  eventName: string;
+  expectedEventAt: Date | string | null;
+  eventDurationMinutes: number | null;
+  venueId: string | null;
+  contractPartyType: string | null;
+  client: PersonCore | null;
+  clientPendingViaAgency: boolean;
+  hasApprovedBudget: boolean;
+  hasProject: boolean;
+}): CrmContractReadiness {
+  const items: CrmContractReadinessItem[] = [];
+  const client = input.client;
+  const pending = input.clientPendingViaAgency || !client;
+
+  let partyType: 'PF' | 'PJ' | null = null;
+  let requiresPartyChoice = false;
+
+  if (pending || !client) {
+    items.push(
+      buildContractItem(
+        'client_data',
+        'Dados do cliente (PF ou PJ)',
+        false,
+        'CLIENT',
+      ),
+    );
+  } else if (client.isPf && client.isPj) {
+    if (input.contractPartyType === 'PF' || input.contractPartyType === 'PJ') {
+      partyType = input.contractPartyType;
+    } else {
+      requiresPartyChoice = true;
+      items.push(
+        buildContractItem(
+          'contract_party_type',
+          'Definir o contrato como Pessoa Física (PF) ou Pessoa Jurídica (PJ)',
+          false,
+          'CLIENT',
+        ),
+      );
+    }
+  } else if (client.isPf) {
+    partyType = 'PF';
+  } else if (client.isPj) {
+    partyType = 'PJ';
+  }
+
+  if (partyType === 'PF' && client) {
+    items.push(
+      buildContractItem('client_name', 'Nome do cliente', Boolean(client.name), 'CLIENT'),
+      buildContractItem('client_cpf', 'CPF do cliente', Boolean(client.cpf), 'CLIENT'),
+      buildContractItem(
+        'client_address',
+        'Endereço completo do cliente',
+        hasFullAddress(client),
+        'CLIENT',
+      ),
+      buildContractItem(
+        'client_phone',
+        'Telefone do cliente',
+        client.phones.length > 0,
+        'CLIENT',
+      ),
+      buildContractItem('client_email', 'E-mail do cliente', Boolean(client.email), 'CLIENT'),
+    );
+  } else if (partyType === 'PJ' && client) {
+    items.push(
+      buildContractItem(
+        'client_legal_name',
+        'Razão social',
+        Boolean(client.legalName),
+        'CLIENT',
+      ),
+      buildContractItem('client_cnpj', 'CNPJ', Boolean(client.cnpj), 'CLIENT'),
+      buildContractItem(
+        'client_address',
+        'Endereço completo',
+        hasFullAddress(client),
+        'CLIENT',
+      ),
+      buildContractItem(
+        'client_legal_rep_name',
+        'Nome do representante legal',
+        Boolean(client.legalRepName),
+        'CLIENT',
+      ),
+      buildContractItem(
+        'client_legal_rep_cpf',
+        'CPF do representante legal',
+        Boolean(client.legalRepCpf),
+        'CLIENT',
+      ),
+      buildContractItem(
+        'client_legal_rep_email',
+        'E-mail do representante legal',
+        Boolean(client.legalRepEmail),
+        'CLIENT',
+      ),
+      buildContractItem(
+        'client_legal_rep_phone',
+        'Telefone do representante legal',
+        Boolean(client.legalRepPhone),
+        'CLIENT',
+      ),
+    );
+  }
+
+  items.push(
+    buildContractItem(
+      'event_datetime',
+      'Data e hora do evento',
+      Boolean(input.expectedEventAt),
+      'EVENT',
+    ),
+    buildContractItem(
+      'event_duration',
+      'Duração do evento',
+      Boolean(input.eventDurationMinutes && input.eventDurationMinutes > 0),
+      'EVENT',
+    ),
+    buildContractItem(
+      'event_name',
+      'Nome do evento',
+      Boolean(input.eventName.trim()),
+      'EVENT',
+    ),
+    buildContractItem('event_venue', 'Local do evento', Boolean(input.venueId), 'EVENT'),
+    buildContractItem(
+      'approved_budget',
+      'Orçamento aprovado',
+      input.hasApprovedBudget,
+      'EVENT',
+    ),
+    buildContractItem('project', 'Projeto anexado', input.hasProject, 'EVENT'),
+  );
+
+  const isReady =
+    !requiresPartyChoice && items.length > 0 && items.every((item) => item.satisfied);
+
+  return {
+    isReady,
+    partyType,
+    requiresPartyChoice,
+    items,
+  };
+}
+
+function syncContractPartyType(
+  client: PersonCore | null,
+  requested: 'PF' | 'PJ' | null,
+): 'PF' | 'PJ' | null {
+  if (!client) {
+    return requested;
+  }
+
+  if (client.isPf && !client.isPj) {
+    return 'PF';
+  }
+
+  if (!client.isPf && client.isPj) {
+    return 'PJ';
+  }
+
+  return requested;
+}
+
+// ---------------------------------------------------------------------------
+// Lead read
+// ---------------------------------------------------------------------------
+
+async function loadLeadRow(leadId: string): Promise<typeof crmLeads.$inferSelect> {
+  const [row] = await db.select().from(crmLeads).where(eq(crmLeads.id, leadId)).limit(1);
+
+  if (!row) {
+    throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+  }
+
+  return row;
+}
+
+async function loadReference(
+  table:
+    | typeof crmLeadSources
+    | typeof crmEventTypes
+    | typeof crmLossReasons,
+  id: string | null,
+): Promise<CrmReferenceItem | null> {
+  if (!id) {
+    return null;
+  }
+
+  if (table === crmLeadSources) {
+    const [row] = await db
+      .select()
+      .from(crmLeadSources)
+      .where(eq(crmLeadSources.id, id))
+      .limit(1);
+    return row ? toRef(row) : null;
+  }
+
+  if (table === crmEventTypes) {
+    const [row] = await db
+      .select()
+      .from(crmEventTypes)
+      .where(eq(crmEventTypes.id, id))
+      .limit(1);
+    return row ? toRef(row) : null;
+  }
+
+  const [row] = await db
+    .select()
+    .from(crmLossReasons)
+    .where(eq(crmLossReasons.id, id))
+    .limit(1);
+  return row ? toRef(row) : null;
+}
+
+async function loadEventLines(leadId: string): Promise<CrmReferenceItem[]> {
+  const rows = await db
+    .select({ line: crmEventLines })
+    .from(crmLeadEventLines)
+    .innerJoin(crmEventLines, eq(crmEventLines.id, crmLeadEventLines.eventLineId))
+    .where(eq(crmLeadEventLines.leadId, leadId))
+    .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name));
+
+  return rows.map((row) => toRef(row.line));
+}
+
+async function loadActivities(leadId: string): Promise<CrmLeadActivity[]> {
+  const rows = await db
+    .select({
+      activity: crmLeadActivities,
+      stageName: crmStages.name,
+    })
+    .from(crmLeadActivities)
+    .leftJoin(crmStages, eq(crmStages.id, crmLeadActivities.stageId))
+    .where(eq(crmLeadActivities.leadId, leadId))
+    .orderBy(desc(crmLeadActivities.createdAt));
+
+  const userMap = await loadUserCores(
+    rows.flatMap((row) => [
+      ...(row.activity.createdBy ? [row.activity.createdBy] : []),
+      ...(row.activity.completedBy ? [row.activity.completedBy] : []),
+    ]),
+  );
+
+  return rows.map(({ activity, stageName }) => ({
+    id: activity.id,
+    leadId: activity.leadId,
+    activityType: activity.activityType as CrmLeadActivity['activityType'],
+    stageId: activity.stageId,
+    stageName,
+    title: activity.title,
+    description: activity.description,
+    dueAt: activity.dueAt?.toISOString() ?? null,
+    completedAt: activity.completedAt?.toISOString() ?? null,
+    completedBy: activity.completedBy,
+    completedByName: activity.completedBy
+      ? (() => {
+          const user = userMap.get(activity.completedBy);
+          return user ? toUserSummary(user).name : null;
+        })()
+      : null,
+    completionNotes: activity.completionNotes,
+    requireObservation: activity.requireObservation,
+    createdBy: activity.createdBy,
+    createdByName: activity.createdBy
+      ? (() => {
+          const user = userMap.get(activity.createdBy);
+          return user ? toUserSummary(user).name : null;
+        })()
+      : null,
+    createdAt: activity.createdAt.toISOString(),
+    updatedAt: activity.updatedAt.toISOString(),
+  }));
+}
+
+export async function getLeadDetail(leadId: string): Promise<CrmLead> {
+  const row = await loadLeadRow(leadId);
+  const stage = await getStageById(row.stageId);
+  const [ownerMap, client, agency, eventLines, documents, activities] =
+    await Promise.all([
+      loadUserCores([row.ownerUserId]),
+      loadPersonCore(row.clientPersonId),
+      loadPersonCore(row.agencyPersonId),
+      loadEventLines(row.id),
+      listLeadDocuments(row.id),
+      loadActivities(row.id),
+    ]);
+
+  const owner = ownerMap.get(row.ownerUserId);
+
+  if (!owner) {
+    throw new HttpError(409, 'CRM_OWNER_MISSING', 'Produtor responsável não encontrado.');
+  }
+
+  const [leadSource, eventType, lossReason, venue] = await Promise.all([
+    loadReference(crmLeadSources, row.leadSourceId),
+    loadReference(crmEventTypes, row.eventTypeId),
+    loadReference(crmLossReasons, row.lossReasonId),
+    loadVenueSummary(row.venueId),
+  ]);
+
+  const hasProject = documents.some((document) => document.kind === 'PROJECT');
+  const hasApprovedBudget = documents.some(
+    (document) => document.kind === 'BUDGET' && document.isApproved,
+  );
+
+  const contractReadiness = buildContractReadiness({
+    eventName: row.eventName,
+    expectedEventAt: row.expectedEventAt,
+    eventDurationMinutes: row.eventDurationMinutes,
+    venueId: row.venueId,
+    contractPartyType: row.contractPartyType,
+    client,
+    clientPendingViaAgency: row.clientPendingViaAgency,
+    hasApprovedBudget,
+    hasProject,
+  });
+
+  return {
+    id: row.id,
+    stage: stageToRef(stage),
+    previousStageId: row.previousStageId,
+    owner: toUserSummary(owner),
+    eventName: row.eventName,
+    leadSource,
+    eventType,
+    agency: agency ? toPersonSummary(agency) : null,
+    client: client ? toPersonSummary(client) : null,
+    clientPendingViaAgency: row.clientPendingViaAgency,
+    contractPartyType:
+      row.contractPartyType === 'PF' || row.contractPartyType === 'PJ'
+        ? row.contractPartyType
+        : null,
+    venue,
+    expectedEventAt: row.expectedEventAt?.toISOString() ?? null,
+    eventDurationMinutes: row.eventDurationMinutes,
+    estimatedValueCents: row.estimatedValueCents,
+    notes: row.notes,
+    lostAt: row.lostAt?.toISOString() ?? null,
+    lossReason,
+    lossNotes: row.lossNotes,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    eventLines,
+    documents: {
+      budgets: documents.filter((document) => document.kind === 'BUDGET'),
+      projects: documents.filter((document) => document.kind === 'PROJECT'),
+    },
+    activities,
+    contractReadiness,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Board
+// ---------------------------------------------------------------------------
+
+export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardResponse> {
+  const includeLost = query.includeLost ?? false;
+  const boardClient = alias(people, 'board_client');
+  const boardAgency = alias(people, 'board_agency');
+
+  const conditions: SQL[] = [];
+
+  if (!includeLost) {
+    conditions.push(ne(crmStages.stageKind, 'LOST'), isNull(crmLeads.lostAt));
+  }
+
+  if (query.stageId) {
+    conditions.push(eq(crmLeads.stageId, query.stageId));
+  }
+
+  if (query.ownerUserId) {
+    conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
+  }
+
+  if (query.leadSourceId) {
+    conditions.push(eq(crmLeads.leadSourceId, query.leadSourceId));
+  }
+
+  if (query.eventTypeId) {
+    conditions.push(eq(crmLeads.eventTypeId, query.eventTypeId));
+  }
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    const search = or(
+      ilike(crmLeads.eventName, pattern),
+      ilike(boardClient.name, pattern),
+      ilike(boardClient.tradeName, pattern),
+      ilike(boardClient.legalName, pattern),
+      ilike(boardAgency.name, pattern),
+      ilike(boardAgency.tradeName, pattern),
+      ilike(boardAgency.legalName, pattern),
+    );
+
+    if (search) {
+      conditions.push(search);
+    }
+  }
+
+  const rows = await db
+    .select({
+      id: crmLeads.id,
+      stageId: crmLeads.stageId,
+      ownerUserId: crmLeads.ownerUserId,
+      eventName: crmLeads.eventName,
+      clientPersonId: crmLeads.clientPersonId,
+      agencyPersonId: crmLeads.agencyPersonId,
+      clientPendingViaAgency: crmLeads.clientPendingViaAgency,
+      contractPartyType: crmLeads.contractPartyType,
+      venueId: crmLeads.venueId,
+      expectedEventAt: crmLeads.expectedEventAt,
+      eventDurationMinutes: crmLeads.eventDurationMinutes,
+      estimatedValueCents: crmLeads.estimatedValueCents,
+      lostAt: crmLeads.lostAt,
+      updatedAt: crmLeads.updatedAt,
+      stageSlug: crmStages.slug,
+      stageName: crmStages.name,
+      stageColor: crmStages.color,
+      stageSortOrder: crmStages.sortOrder,
+      stageKind: crmStages.stageKind,
+    })
+    .from(crmLeads)
+    .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
+    .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
+    .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(crmLeads.updatedAt));
+
+  const leadIds = rows.map((row) => row.id);
+  const personIds = [
+    ...new Set(
+      rows.flatMap((row) => [
+        ...(row.clientPersonId ? [row.clientPersonId] : []),
+        ...(row.agencyPersonId ? [row.agencyPersonId] : []),
+      ]),
+    ),
+  ];
+
+  const [personMap, ownerMap, allOwners, documentSummaries, stageTasks] =
+    await Promise.all([
+      loadPersonCores(personIds),
+      loadUserCores(rows.map((row) => row.ownerUserId)),
+      listOwnerSummaries(),
+      leadIds.length > 0
+        ? db
+            .select({
+              leadId: crmLeadDocuments.leadId,
+              kind: crmLeadDocuments.kind,
+              amountCents: crmLeadDocuments.amountCents,
+              isApproved: crmLeadDocuments.isApproved,
+              versionNumber: crmLeadDocuments.versionNumber,
+            })
+            .from(crmLeadDocuments)
+            .where(inArray(crmLeadDocuments.leadId, leadIds))
+        : Promise.resolve([]),
+      leadIds.length > 0
+        ? db
+            .select({
+              leadId: crmLeadActivities.leadId,
+              stageId: crmLeadActivities.stageId,
+              dueAt: crmLeadActivities.dueAt,
+              completedAt: crmLeadActivities.completedAt,
+              createdAt: crmLeadActivities.createdAt,
+            })
+            .from(crmLeadActivities)
+            .where(
+              and(
+                eq(crmLeadActivities.activityType, 'STAGE_TASK'),
+                inArray(crmLeadActivities.leadId, leadIds),
+              ),
+            )
+            .orderBy(desc(crmLeadActivities.createdAt))
+        : Promise.resolve([]),
+    ]);
+
+  const documentsByLead = new Map<string, DocumentSummary[]>();
+  for (const document of documentSummaries) {
+    const list = documentsByLead.get(document.leadId) ?? [];
+    list.push({
+      leadId: document.leadId,
+      kind: document.kind as DocumentSummary['kind'],
+      amountCents: document.amountCents,
+      isApproved: document.isApproved,
+      versionNumber: document.versionNumber,
+    });
+    documentsByLead.set(document.leadId, list);
+  }
+
+  const stageTasksByLeadStage = new Map<
+    string,
+    { open: boolean; dueAt: Date | null; completed: boolean }
+  >();
+
+  for (const task of stageTasks) {
+    if (!task.stageId) continue;
+
+    const key = `${task.leadId}:${task.stageId}`;
+    const current = stageTasksByLeadStage.get(key);
+
+    if (!current) {
+      stageTasksByLeadStage.set(key, {
+        open: task.completedAt === null,
+        dueAt: task.dueAt,
+        completed: task.completedAt !== null,
+      });
+    }
+  }
+
+  const cards: CrmBoardCard[] = rows.map((row) => {
+    const client = row.clientPersonId ? personMap.get(row.clientPersonId) ?? null : null;
+    const documents = documentsByLead.get(row.id) ?? [];
+    const budgets = documents.filter((document) => document.kind === 'BUDGET');
+    const hasApprovedBudget = budgets.some((document) => document.isApproved);
+    const hasProject = documents.some((document) => document.kind === 'PROJECT');
+    const approvedBudget = budgets.find((document) => document.isApproved);
+    const latestBudget = [...budgets].sort(
+      (a, b) => b.versionNumber - a.versionNumber,
+    )[0];
+    const readiness = buildContractReadiness({
+      eventName: row.eventName,
+      expectedEventAt: row.expectedEventAt,
+      eventDurationMinutes: row.eventDurationMinutes,
+      venueId: row.venueId,
+      contractPartyType: row.contractPartyType,
+      client,
+      clientPendingViaAgency: row.clientPendingViaAgency,
+      hasApprovedBudget,
+      hasProject,
+    });
+    const task = stageTasksByLeadStage.get(`${row.id}:${row.stageId}`);
+    const owner = ownerMap.get(row.ownerUserId);
+
+    let taskStatus: CrmBoardCard['taskStatus'] = 'READY';
+    let taskDueAt: string | null = null;
+
+    if (task?.open) {
+      taskStatus =
+        task.dueAt && task.dueAt.getTime() < Date.now() ? 'OVERDUE' : 'PENDING';
+      taskDueAt = task.dueAt?.toISOString() ?? null;
+    } else if (task?.completed) {
+      taskStatus = 'COMPLETED';
+    }
+
+    return {
+      id: row.id,
+      stageId: row.stageId,
+      eventName: row.eventName,
+      client: client ? toPersonSummary(client) : null,
+      agency:
+        row.agencyPersonId && personMap.get(row.agencyPersonId)
+          ? toPersonSummary(personMap.get(row.agencyPersonId) as PersonCore)
+          : null,
+      clientPendingViaAgency: row.clientPendingViaAgency,
+      expectedEventAt: row.expectedEventAt?.toISOString() ?? null,
+      estimatedValueCents: row.estimatedValueCents,
+      latestBudgetAmountCents:
+        approvedBudget?.amountCents ??
+        latestBudget?.amountCents ??
+        row.estimatedValueCents ??
+        null,
+      owner: owner ? toUserSummary(owner) : { id: row.ownerUserId, name: '—', email: '—' },
+      taskStatus,
+      taskDueAt,
+      pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
+      isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+
+  const stageRows = await db
+    .select()
+    .from(crmStages)
+    .where(
+      includeLost
+        ? eq(crmStages.isActive, true)
+        : and(eq(crmStages.isActive, true), ne(crmStages.stageKind, 'LOST')),
+    )
+    .orderBy(asc(crmStages.sortOrder), asc(crmStages.name));
+
+  return {
+    stages: stageRows.map(toCrmStage),
+    cards,
+    owners: allOwners,
+  };
+}
+
+export async function getCrmOptions(): Promise<CrmOptionsResponse> {
+  const [stageRows, sources, lines, types, losses, owners] = await Promise.all([
+    db
+      .select()
+      .from(crmStages)
+      .orderBy(asc(crmStages.sortOrder), asc(crmStages.name)),
+    db
+      .select()
+      .from(crmLeadSources)
+      .orderBy(asc(crmLeadSources.sortOrder), asc(crmLeadSources.name)),
+    db
+      .select()
+      .from(crmEventLines)
+      .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name)),
+    db
+      .select()
+      .from(crmEventTypes)
+      .orderBy(asc(crmEventTypes.sortOrder), asc(crmEventTypes.name)),
+    db
+      .select()
+      .from(crmLossReasons)
+      .orderBy(asc(crmLossReasons.sortOrder), asc(crmLossReasons.name)),
+    listOwnerSummaries(),
+  ]);
+
+  return {
+    stages: stageRows.map(toCrmStage),
+    leadSources: sources.map(toRef),
+    eventLines: lines.map(toRef),
+    eventTypes: types.map(toRef),
+    lossReasons: losses.map(toRef),
+    owners,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Lead write
+// ---------------------------------------------------------------------------
+
+export async function createLead(
+  input: CrmLeadCreateRequest,
+  actorUserId: string,
+): Promise<CrmLead> {
+  await assertUserExists(input.ownerUserId);
+
+  if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
+  if (input.eventTypeId) await assertEventTypeExists(input.eventTypeId);
+  if (input.venueId) await assertVenueExists(input.venueId);
+  await assertEventLinesExist(input.eventLineIds);
+
+  const [stage, client] = await Promise.all([
+    resolveInitialStage(input.stageId),
+    loadPersonCore(input.clientPersonId),
+  ]);
+
+  if (input.agencyPersonId) {
+    const agency = await loadPersonCore(input.agencyPersonId);
+    if (!agency) {
+      throw new HttpError(400, 'INVALID_AGENCY', 'Assessoria inválida.');
+    }
+  }
+
+  if (input.clientPersonId && !client) {
+    throw new HttpError(400, 'INVALID_CLIENT', 'Cliente inválido.');
+  }
+
+  const contractPartyType = syncContractPartyType(client, input.contractPartyType);
+
+  let leadId: string | undefined;
+
+  await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(crmLeads)
+      .values({
+        stageId: stage.id,
+        ownerUserId: input.ownerUserId,
+        eventName: input.eventName,
+        leadSourceId: input.leadSourceId,
+        eventTypeId: input.eventTypeId,
+        agencyPersonId: input.agencyPersonId,
+        clientPersonId: input.clientPersonId,
+        clientPendingViaAgency: input.clientPendingViaAgency,
+        contractPartyType,
+        venueId: input.venueId,
+        expectedEventAt: input.expectedEventAt ? new Date(input.expectedEventAt) : null,
+        eventDurationMinutes: input.eventDurationMinutes,
+        notes: input.notes,
+        createdBy: actorUserId,
+        updatedAt: new Date(),
+      })
+      .returning({ id: crmLeads.id });
+
+    if (!created) {
+      throw new Error('Unable to create CRM lead');
+    }
+
+    leadId = created.id;
+
+    if (input.eventLineIds.length > 0) {
+      await tx.insert(crmLeadEventLines).values(
+        input.eventLineIds.map((eventLineId) => ({
+          leadId: created.id,
+          eventLineId,
+        })),
+      );
+    }
+  });
+
+  if (!leadId) {
+    throw new Error('CRM lead was not created');
+  }
+
+  await createStageTask(leadId, stage, actorUserId);
+  await addSystemNote(
+    leadId,
+    'Lead criado',
+    `Lead criado na etapa ${stage.name}.`,
+    actorUserId,
+  );
+
+  return getLeadDetail(leadId);
+}
+
+export async function updateLead(
+  leadId: string,
+  input: CrmLeadUpdateRequest,
+): Promise<CrmLead> {
+  const existing = await loadLeadRow(leadId);
+
+  if (input.ownerUserId) await assertUserExists(input.ownerUserId);
+  if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
+  if (input.eventTypeId) await assertEventTypeExists(input.eventTypeId);
+  if (input.venueId) await assertVenueExists(input.venueId);
+  if (input.eventLineIds) await assertEventLinesExist(input.eventLineIds);
+
+  if (input.agencyPersonId) {
+    const agency = await loadPersonCore(input.agencyPersonId);
+    if (!agency) {
+      throw new HttpError(400, 'INVALID_AGENCY', 'Assessoria inválida.');
+    }
+  }
+
+  let client: PersonCore | null;
+  if (input.clientPersonId !== undefined) {
+    client = await loadPersonCore(input.clientPersonId);
+    if (input.clientPersonId && !client) {
+      throw new HttpError(400, 'INVALID_CLIENT', 'Cliente inválido.');
+    }
+  } else {
+    client = await loadPersonCore(existing.clientPersonId);
+  }
+
+  const updates: Partial<typeof crmLeads.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+
+  if (input.ownerUserId !== undefined) updates.ownerUserId = input.ownerUserId;
+  if (input.eventName !== undefined) updates.eventName = input.eventName;
+  if (input.leadSourceId !== undefined) updates.leadSourceId = input.leadSourceId;
+  if (input.eventTypeId !== undefined) updates.eventTypeId = input.eventTypeId;
+  if (input.agencyPersonId !== undefined) {
+    updates.agencyPersonId = input.agencyPersonId;
+  }
+  if (input.clientPersonId !== undefined) {
+    updates.clientPersonId = input.clientPersonId;
+  }
+  if (input.clientPendingViaAgency !== undefined) {
+    updates.clientPendingViaAgency = input.clientPendingViaAgency;
+  }
+  if (input.contractPartyType !== undefined || input.clientPersonId !== undefined) {
+    updates.contractPartyType = syncContractPartyType(
+      client,
+      input.contractPartyType !== undefined
+        ? input.contractPartyType
+        : existing.contractPartyType === 'PF' || existing.contractPartyType === 'PJ'
+          ? existing.contractPartyType
+          : null,
+    );
+  }
+  if (input.venueId !== undefined) updates.venueId = input.venueId;
+  if (input.expectedEventAt !== undefined) {
+    updates.expectedEventAt = input.expectedEventAt
+      ? new Date(input.expectedEventAt)
+      : null;
+  }
+  if (input.eventDurationMinutes !== undefined) {
+    updates.eventDurationMinutes = input.eventDurationMinutes;
+  }
+  if (input.notes !== undefined) updates.notes = input.notes;
+
+  await db.transaction(async (tx) => {
+    await tx.update(crmLeads).set(updates).where(eq(crmLeads.id, leadId));
+
+    if (input.eventLineIds !== undefined) {
+      await tx.delete(crmLeadEventLines).where(eq(crmLeadEventLines.leadId, leadId));
+
+      if (input.eventLineIds.length > 0) {
+        await tx.insert(crmLeadEventLines).values(
+          input.eventLineIds.map((eventLineId) => ({
+            leadId,
+            eventLineId,
+          })),
+        );
+      }
+    }
+  });
+
+  return getLeadDetail(leadId);
+}
+
+async function blockForwardMove(leadId: string, current: CrmStage): Promise<void> {
+  const openTask = await findOpenStageTask(leadId, current.id);
+
+  if (openTask) {
+    throw new HttpError(
+      409,
+      'CRM_STAGE_TASK_OPEN',
+      `Conclua a tarefa "${openTask.title}" antes de avançar de etapa.`,
+    );
+  }
+
+  if (current.requireBudgetToAdvance) {
+    const usage = await countBudgets(leadId);
+
+    if (usage.total === 0) {
+      throw new HttpError(
+        409,
+        'CRM_BUDGET_REQUIRED',
+        'Anexe pelo menos um orçamento antes de avançar de etapa.',
+      );
+    }
+  }
+
+  if (current.requireApprovedBudgetToAdvance) {
+    const usage = await countBudgets(leadId);
+
+    if (usage.approved === 0) {
+      throw new HttpError(
+        409,
+        'CRM_APPROVED_BUDGET_REQUIRED',
+        'Aprove um orçamento antes de avançar de etapa.',
+      );
+    }
+  }
+}
+
+export async function moveLeadStage(
+  leadId: string,
+  targetStageId: string,
+  actorUserId: string,
+): Promise<CrmLead> {
+  const [row, target] = await Promise.all([
+    loadLeadRow(leadId),
+    getStageById(targetStageId),
+  ]);
+  const current = await getStageById(row.stageId);
+
+  if (current.id === target.id) {
+    return getLeadDetail(leadId);
+  }
+
+  if (!target.isActive) {
+    throw new HttpError(400, 'INACTIVE_STAGE', 'A etapa de destino está inativa.');
+  }
+
+  if (target.stageKind === 'LOST') {
+    await db
+      .update(crmLeads)
+      .set({
+        previousStageId: current.stageKind === 'LOST' ? row.previousStageId : current.id,
+        stageId: target.id,
+        lostAt: new Date(),
+        lossReasonId: null,
+        lossNotes: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(crmLeads.id, leadId));
+
+    await addSystemNote(
+      leadId,
+      'Lead marcado como perdido',
+      `Lead movido de ${current.name} para ${target.name}.`,
+      actorUserId,
+    );
+
+    return getLeadDetail(leadId);
+  }
+
+  const isForward = target.sortOrder > current.sortOrder;
+
+  if (isForward) {
+    await blockForwardMove(leadId, current);
+  }
+
+  await db
+    .update(crmLeads)
+    .set({
+      stageId: target.id,
+      lostAt: null,
+      lossReasonId: null,
+      lossNotes: null,
+      previousStageId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeads.id, leadId));
+
+  await createStageTask(leadId, target, actorUserId);
+  await addSystemNote(
+    leadId,
+    isForward ? 'Lead avançou de etapa' : 'Etapa retrocedida',
+    `Lead movido de ${current.name} para ${target.name}.`,
+    actorUserId,
+  );
+
+  return getLeadDetail(leadId);
+}
+
+export async function loseLead(
+  leadId: string,
+  input: CrmLoseLeadRequest,
+  actorUserId: string,
+): Promise<CrmLead> {
+  if (input.lossReasonId) {
+    await assertLossReasonExists(input.lossReasonId);
+  }
+
+  const [row, lostStage] = await Promise.all([loadLeadRow(leadId), getLostStage()]);
+  const current = await getStageById(row.stageId);
+
+  await db
+    .update(crmLeads)
+    .set({
+      previousStageId: current.stageKind === 'LOST' ? row.previousStageId : current.id,
+      stageId: lostStage.id,
+      lostAt: new Date(),
+      lossReasonId: input.lossReasonId,
+      lossNotes: input.lossNotes,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeads.id, leadId));
+
+  await addSystemNote(
+    leadId,
+    'Lead marcado como perdido',
+    input.lossNotes ?? `Lead movido de ${current.name} para ${lostStage.name}.`,
+    actorUserId,
+  );
+
+  return getLeadDetail(leadId);
+}
+
+export async function reopenLead(
+  leadId: string,
+  actorUserId: string,
+): Promise<CrmLead> {
+  const row = await loadLeadRow(leadId);
+  let target: CrmStage | null = null;
+
+  if (row.previousStageId) {
+    const previous = await db
+      .select()
+      .from(crmStages)
+      .where(eq(crmStages.id, row.previousStageId))
+      .limit(1);
+
+    if (previous[0] && previous[0].stageKind !== 'LOST') {
+      target = toCrmStage(previous[0]);
+    }
+  }
+
+  if (!target) {
+    const [first] = await db
+      .select()
+      .from(crmStages)
+      .where(and(eq(crmStages.isActive, true), ne(crmStages.stageKind, 'LOST')))
+      .orderBy(asc(crmStages.sortOrder))
+      .limit(1);
+
+    target = first ? toCrmStage(first) : null;
+  }
+
+  if (!target) {
+    throw new HttpError(
+      409,
+      'CRM_WITHOUT_STAGES',
+      'Nenhuma etapa ativa disponível para reabrir o lead.',
+    );
+  }
+
+  const current = await getStageById(row.stageId);
+
+  await db
+    .update(crmLeads)
+    .set({
+      stageId: target.id,
+      previousStageId: null,
+      lostAt: null,
+      lossReasonId: null,
+      lossNotes: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeads.id, leadId));
+
+  await createStageTask(leadId, target, actorUserId);
+  await addSystemNote(
+    leadId,
+    'Lead reaberto',
+    `Lead reaberto a partir de ${current.name} e retornou para ${target.name}.`,
+    actorUserId,
+  );
+
+  return getLeadDetail(leadId);
+}
+
+export async function createLeadActivity(
+  leadId: string,
+  input: {
+    activityType: 'USER_TASK' | 'NOTE';
+    title: string;
+    description: string | null;
+    dueAt: string | null;
+  },
+  actorUserId: string,
+): Promise<CrmLead> {
+  await loadLeadRow(leadId);
+
+  await db.insert(crmLeadActivities).values({
+    leadId,
+    activityType: input.activityType,
+    title: input.title,
+    description: input.description,
+    dueAt: input.dueAt ? new Date(input.dueAt) : null,
+    createdBy: actorUserId,
+  });
+
+  return getLeadDetail(leadId);
+}
+
+export async function completeLeadActivity(
+  leadId: string,
+  activityId: string,
+  input: { completionNotes: string | null },
+  actorUserId: string,
+): Promise<CrmLead> {
+  const [activity] = await db
+    .select()
+    .from(crmLeadActivities)
+    .where(
+      and(eq(crmLeadActivities.id, activityId), eq(crmLeadActivities.leadId, leadId)),
+    )
+    .limit(1);
+
+  if (!activity) {
+    throw new HttpError(404, 'CRM_ACTIVITY_NOT_FOUND', 'Tarefa ou anotação não encontrada.');
+  }
+
+  if (activity.activityType === 'NOTE') {
+    throw new HttpError(400, 'CRM_NOTE_NOT_COMPLETABLE', 'Anotações não podem ser concluídas.');
+  }
+
+  if (activity.completedAt) {
+    throw new HttpError(409, 'CRM_ACTIVITY_ALREADY_COMPLETED', 'Esta tarefa já foi concluída.');
+  }
+
+  if (activity.requireObservation && !input.completionNotes) {
+    throw new HttpError(
+      400,
+      'CRM_OBSERVATION_REQUIRED',
+      'Escreva uma observação/feedback antes de concluir esta tarefa.',
+    );
+  }
+
+  if (activity.activityType === 'STAGE_TASK' && activity.stageId) {
+    const [stageRow] = await db
+      .select()
+      .from(crmStages)
+      .where(eq(crmStages.id, activity.stageId))
+      .limit(1);
+
+    if (stageRow?.requireBudgetToAdvance) {
+      const usage = await countBudgets(leadId);
+
+      if (usage.total === 0) {
+        throw new HttpError(
+          400,
+          'CRM_BUDGET_REQUIRED',
+          'Anexe pelo menos um orçamento antes de concluir esta tarefa.',
+        );
+      }
+    }
+  }
+
+  await db
+    .update(crmLeadActivities)
+    .set({
+      completedAt: new Date(),
+      completedBy: actorUserId,
+      completionNotes: input.completionNotes,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeadActivities.id, activityId));
+
+  return getLeadDetail(leadId);
+}

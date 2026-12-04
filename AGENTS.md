@@ -85,6 +85,22 @@ requisitos de arquitetura, segurança e operação.
 - Criação, edição e alteração de status de Pessoas, Locais e Configurações devem gerar
   `audit_logs`.
 
+### 2.2 CRM / Kanban
+
+- O funil é configurável em `crm_stages`; cada etapa pode gerar uma `STAGE_TASK`
+  automática (`crm_lead_activities`) com prazo em dias e instruções.
+- Avançar etapa é protegido no backend (`409`): tarefa `STAGE_TASK` aberta, orçamento
+  ausente ou orçamento aprovado ausente bloqueiam a movimentação conforme a configuração
+  da etapa. Nunca confie apenas no bloqueio visual do Kanban.
+- Ao entrar em uma etapa com tarefa automática, crie a tarefa somente se não houver outra
+  aberta para a mesma etapa. Perder/reabrir e retroceder etapa precisam gerar histórico.
+- Orçamentos/projetos são versionados por `(lead_id, kind, version_number)` e somente um
+  documento aprovado por tipo/lead é permitido (índice único parcial). Aprovar orçamento
+  atualiza `crm_leads.estimated_value_cents`.
+- O checklist de contrato é calculado no backend (`contractReadiness`), nunca no cliente,
+  e deve considerar PF/PJ combináveis, escolha explícita de tipo de contrato, dados do
+  evento, orçamento aprovado e projeto anexado.
+
 ## 3. Segurança — deny by default
 
 - **O frontend nunca acessa o banco diretamente.** Não coloque `DATABASE_URL`, credenciais
@@ -128,6 +144,10 @@ requisitos de arquitetura, segurança e operação.
 - Anexos raros (PDFs e fotos anexas) ficam **privados no Google Drive**, sem link público,
   e são entregues por **streaming autenticado pela API**. Nunca exponha tokens do Drive,
   IDs públicos ou URLs diretas ao cliente antes da checagem de RBAC.
+- PDFs de orçamento/projeto do CRM ficam em
+  `UPLOAD_DIR/crm/leads/<leadId>/{budgets,projects}/<uuid>.pdf`, com limite de 20 MB,
+  validação de MIME + extensão + assinatura `%PDF-` e download somente pela rota privada
+  `GET /api/private/crm/leads/:leadId/documents/:docId/file` com `crm:read`.
 - Nunca confie em extensão/MIME declarado pelo cliente. Limite tamanho de upload e trate
   falhas sem deixar arquivos órfãos.
 
@@ -168,9 +188,9 @@ apps/api/src/
   db/data/               # JSON estático do IBGE (copiado para dist)
   db/schema/             # tabelas Drizzle
   db/migrations/         # SQL versionado gerado pelo drizzle-kit
-  modules/               # auth, usuários, perfis, pessoas, locais, settings, auditoria
+  modules/               # auth, usuários, perfis, pessoas, locais, settings, auditoria, crm
   routes/public/         # /api/public/* (health e auth público)
-  routes/private/        # /api/private/* (auth, usuários, perfis, pessoas, locais, settings, auditoria)
+  routes/private/        # /api/private/* (auth, usuários, perfis, pessoas, locais, settings, crm, auditoria)
 
 apps/web/src/
   auth/                  # AuthProvider, usePermission
@@ -178,10 +198,11 @@ apps/web/src/
   components/locations/  # AddressFields e seletores IBGE
   components/people/     # PersonFormModal reutilizável
   components/venues/     # VenueFormModal reutilizável
+  components/crm/        # Kanban, detalhe do lead, pickers e documentos versionados
   components/layout/     # sidebar desktop, drawer mobile, troca de senha
   hooks/                 # dados/UI, localidades, debounce
   lib/                   # API client, env, format, máscaras, localidades
-  pages/                 # login, dashboard, pessoas, locais, usuários, perfis, settings, auditoria
+  pages/                 # login, dashboard, crm, pessoas, locais, usuários, perfis, settings, auditoria
 
 packages/shared/src/     # schemas Zod + tipos compartilhados
 ```

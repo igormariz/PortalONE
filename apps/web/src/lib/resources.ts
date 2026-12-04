@@ -1,6 +1,20 @@
 import {
   auditLogsResponseSchema,
   citiesResponseSchema,
+  crmBoardResponseSchema,
+  crmDocumentResponseSchema,
+  crmEventLineResponseSchema,
+  crmEventLinesResponseSchema,
+  crmEventTypeResponseSchema,
+  crmEventTypesResponseSchema,
+  crmLeadResponseSchema,
+  crmLeadSourceResponseSchema,
+  crmLeadSourcesResponseSchema,
+  crmLossReasonResponseSchema,
+  crmLossReasonsResponseSchema,
+  crmOptionsResponseSchema,
+  crmStageResponseSchema,
+  crmStagesResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -19,6 +33,23 @@ import {
   type AdminUser,
   type AuditLogsResponse,
   type CityItem,
+  type CrmActivityCreateRequest,
+  type CrmBoardQuery,
+  type CrmBoardResponse,
+  type CrmDocumentKind,
+  type CrmLead,
+  type CrmLeadCreateRequest,
+  type CrmLeadDocument,
+  type CrmLeadUpdateRequest,
+  type CrmLoseLeadRequest,
+  type CrmOptionsResponse,
+  type CrmReferenceCreateRequest,
+  type CrmReferenceItem,
+  type CrmReferenceUpdateRequest,
+  type CrmStage,
+  type CrmStageCreateRequest,
+  type CrmStageReorderRequest,
+  type CrmStageUpdateRequest,
   type PeopleQuery,
   type PeopleResponse,
   type PermissionGroupsResponse,
@@ -44,7 +75,7 @@ import {
   type VenuesQuery,
   type VenuesResponse,
 } from '@portalone/shared';
-import { apiRequest } from '@/lib/api';
+import { apiFetchBlob, apiRequest, apiUploadFormData } from '@/lib/api';
 
 export async function changePassword(
   currentPassword: string,
@@ -322,4 +353,424 @@ export async function updateVenue(id: string, input: VenueUpdateRequest): Promis
   });
 
   return response.venue;
+}
+
+// ---------------------------------------------------------------------------
+// CRM settings
+// ---------------------------------------------------------------------------
+
+export async function listCrmStagesSettings(): Promise<CrmStage[]> {
+  const response = await apiRequest('/api/private/settings/crm/stages', {
+    schema: crmStagesResponseSchema,
+  });
+
+  return response.stages;
+}
+
+export async function createCrmStage(
+  input: CrmStageCreateRequest,
+): Promise<CrmStage> {
+  const response = await apiRequest('/api/private/settings/crm/stages', {
+    method: 'POST',
+    body: input,
+    schema: crmStageResponseSchema,
+  });
+
+  return response.stage;
+}
+
+export async function updateCrmStage(
+  id: string,
+  input: CrmStageUpdateRequest,
+): Promise<CrmStage> {
+  const response = await apiRequest(`/api/private/settings/crm/stages/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: crmStageResponseSchema,
+  });
+
+  return response.stage;
+}
+
+export async function reorderCrmStages(
+  input: CrmStageReorderRequest,
+): Promise<CrmStage[]> {
+  const response = await apiRequest('/api/private/settings/crm/stages/reorder', {
+    method: 'PUT',
+    body: input,
+    schema: crmStagesResponseSchema,
+  });
+
+  return response.stages;
+}
+
+export async function deleteCrmStage(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/stages/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function listCrmLeadSourcesSettings(): Promise<CrmReferenceItem[]> {
+  const response = await apiRequest('/api/private/settings/crm/lead-sources', {
+    schema: crmLeadSourcesResponseSchema,
+  });
+
+  return response.leadSources;
+}
+
+export async function createCrmLeadSource(
+  input: CrmReferenceCreateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest('/api/private/settings/crm/lead-sources', {
+    method: 'POST',
+    body: input,
+    schema: crmLeadSourceResponseSchema,
+  });
+
+  return response.leadSource;
+}
+
+export async function updateCrmLeadSource(
+  id: string,
+  input: CrmReferenceUpdateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest(
+    `/api/private/settings/crm/lead-sources/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: crmLeadSourceResponseSchema,
+    },
+  );
+
+  return response.leadSource;
+}
+
+export async function deleteCrmLeadSource(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/lead-sources/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function listCrmEventLinesSettings(): Promise<CrmReferenceItem[]> {
+  const response = await apiRequest('/api/private/settings/crm/event-lines', {
+    schema: crmEventLinesResponseSchema,
+  });
+
+  return response.eventLines;
+}
+
+export async function createCrmEventLine(
+  input: CrmReferenceCreateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest('/api/private/settings/crm/event-lines', {
+    method: 'POST',
+    body: input,
+    schema: crmEventLineResponseSchema,
+  });
+
+  return response.eventLine;
+}
+
+export async function updateCrmEventLine(
+  id: string,
+  input: CrmReferenceUpdateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest(
+    `/api/private/settings/crm/event-lines/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: crmEventLineResponseSchema,
+    },
+  );
+
+  return response.eventLine;
+}
+
+export async function deleteCrmEventLine(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/event-lines/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function listCrmEventTypesSettings(): Promise<CrmReferenceItem[]> {
+  const response = await apiRequest('/api/private/settings/crm/event-types', {
+    schema: crmEventTypesResponseSchema,
+  });
+
+  return response.eventTypes;
+}
+
+export async function createCrmEventType(
+  input: CrmReferenceCreateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest('/api/private/settings/crm/event-types', {
+    method: 'POST',
+    body: input,
+    schema: crmEventTypeResponseSchema,
+  });
+
+  return response.eventType;
+}
+
+export async function updateCrmEventType(
+  id: string,
+  input: CrmReferenceUpdateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest(
+    `/api/private/settings/crm/event-types/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: crmEventTypeResponseSchema,
+    },
+  );
+
+  return response.eventType;
+}
+
+export async function deleteCrmEventType(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/event-types/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function listCrmLossReasonsSettings(): Promise<CrmReferenceItem[]> {
+  const response = await apiRequest('/api/private/settings/crm/loss-reasons', {
+    schema: crmLossReasonsResponseSchema,
+  });
+
+  return response.lossReasons;
+}
+
+export async function createCrmLossReason(
+  input: CrmReferenceCreateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest('/api/private/settings/crm/loss-reasons', {
+    method: 'POST',
+    body: input,
+    schema: crmLossReasonResponseSchema,
+  });
+
+  return response.lossReason;
+}
+
+export async function updateCrmLossReason(
+  id: string,
+  input: CrmReferenceUpdateRequest,
+): Promise<CrmReferenceItem> {
+  const response = await apiRequest(
+    `/api/private/settings/crm/loss-reasons/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: crmLossReasonResponseSchema,
+    },
+  );
+
+  return response.lossReason;
+}
+
+export async function deleteCrmLossReason(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/loss-reasons/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// CRM leads
+// ---------------------------------------------------------------------------
+
+export async function listCrmBoard(query: CrmBoardQuery): Promise<CrmBoardResponse> {
+  const params = new URLSearchParams();
+
+  if (query.q) params.set('q', query.q);
+  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  if (query.leadSourceId) params.set('leadSourceId', query.leadSourceId);
+  if (query.eventTypeId) params.set('eventTypeId', query.eventTypeId);
+  if (query.stageId) params.set('stageId', query.stageId);
+  if (query.includeLost !== undefined) {
+    params.set('includeLost', String(query.includeLost));
+  }
+
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/private/crm/board${suffix}`, {
+    schema: crmBoardResponseSchema,
+  });
+}
+
+export async function getCrmOptions(): Promise<CrmOptionsResponse> {
+  return apiRequest('/api/private/crm/options', {
+    schema: crmOptionsResponseSchema,
+  });
+}
+
+export async function getCrmLead(id: string): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}`, {
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function createCrmLead(input: CrmLeadCreateRequest): Promise<CrmLead> {
+  const response = await apiRequest('/api/private/crm/leads', {
+    method: 'POST',
+    body: input,
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function updateCrmLead(
+  id: string,
+  input: CrmLeadUpdateRequest,
+): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function moveCrmLeadStage(id: string, stageId: string): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/move-stage`, {
+    method: 'POST',
+    body: { stageId },
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function loseCrmLead(
+  id: string,
+  input: CrmLoseLeadRequest,
+): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/lose`, {
+    method: 'POST',
+    body: input,
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function reopenCrmLead(id: string): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/reopen`, {
+    method: 'POST',
+    body: {},
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function createCrmLeadActivity(
+  id: string,
+  input: CrmActivityCreateRequest,
+): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/activities`, {
+    method: 'POST',
+    body: input,
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
+export async function completeCrmLeadActivity(
+  id: string,
+  activityId: string,
+  completionNotes: string | null,
+): Promise<CrmLead> {
+  const response = await apiRequest(
+    `/api/private/crm/leads/${id}/activities/${activityId}/complete`,
+    {
+      method: 'POST',
+      body: { completionNotes },
+      schema: crmLeadResponseSchema,
+    },
+  );
+
+  return response.lead;
+}
+
+export async function uploadCrmLeadDocument(
+  leadId: string,
+  input: {
+    kind: CrmDocumentKind;
+    amountCents: number | null;
+    notes: string | null;
+    file: File;
+  },
+): Promise<{ document: CrmLeadDocument; lead: CrmLead }> {
+  const formData = new FormData();
+  formData.set('kind', input.kind);
+  formData.set('file', input.file);
+
+  if (input.amountCents !== null) {
+    formData.set('amountCents', String(input.amountCents));
+  }
+
+  if (input.notes) {
+    formData.set('notes', input.notes);
+  }
+
+  const response = await apiUploadFormData(
+    `/api/private/crm/leads/${leadId}/documents`,
+    formData,
+    crmDocumentResponseSchema,
+  );
+
+  return { document: response.document, lead: response.lead };
+}
+
+export async function approveCrmLeadDocument(
+  leadId: string,
+  documentId: string,
+): Promise<CrmLead> {
+  const response = await apiRequest(
+    `/api/private/crm/leads/${leadId}/documents/${documentId}/approve`,
+    {
+      method: 'POST',
+      body: {},
+      schema: crmLeadResponseSchema,
+    },
+  );
+
+  return response.lead;
+}
+
+export async function deleteCrmLeadDocument(
+  leadId: string,
+  documentId: string,
+): Promise<CrmLead> {
+  const response = await apiRequest(
+    `/api/private/crm/leads/${leadId}/documents/${documentId}`,
+    {
+      method: 'DELETE',
+      schema: crmLeadResponseSchema,
+    },
+  );
+
+  return response.lead;
+}
+
+export async function fetchCrmLeadDocumentBlob(
+  leadId: string,
+  documentId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/crm/leads/${leadId}/documents/${documentId}/file`,
+  );
 }

@@ -19,6 +19,10 @@ export const MODULE_LABELS: Record<string, string> = {
   users: 'Usuários',
   roles: 'Perfis e permissões',
   audit: 'Auditoria',
+  people: 'Pessoas',
+  venues: 'Locais',
+  settings: 'Configurações',
+  crm: 'CRM',
   equipment: 'Equipamentos',
   events: 'Eventos',
   reservations: 'Reservas',
@@ -38,6 +42,46 @@ export function formatTime(value: string | Date | null): string {
   }
 
   return timeFormatter.format(typeof value === 'string' ? new Date(value) : value);
+}
+
+const currencyFormatter = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+});
+
+export function formatCurrencyCents(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '—';
+  }
+
+  return currencyFormatter.format(value / 100);
+}
+
+export function formatDateShort(value: string | Date | null): string {
+  if (!value) {
+    return '—';
+  }
+
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(typeof value === 'string' ? new Date(value) : value);
+}
+
+export function formatDuration(minutes: number | null | undefined): string {
+  if (!minutes || minutes <= 0) {
+    return '—';
+  }
+
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+
+  if (hours === 0) {
+    return `${remaining} min`;
+  }
+
+  return remaining === 0 ? `${hours}h` : `${hours}h ${remaining}min`;
 }
 
 export function initials(name: string): string {

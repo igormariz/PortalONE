@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { PersonCategory, VenueType } from '@portalone/shared';
 import {
   Building2,
+  Kanban,
   Loader2,
   LockKeyhole,
   Pencil,
@@ -11,8 +12,10 @@ import {
   Tags,
   Trash2,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
+import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
 import { SettingFormModal } from '@/components/settings/setting-form-modal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,14 +36,17 @@ import {
   listVenueTypes,
 } from '@/lib/resources';
 
-type TabId = 'person-categories' | 'venue-types';
+type TabId = 'person-categories' | 'venue-types' | 'crm';
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
 
 export function SettingsPage() {
   const canManage = usePermission('settings:manage');
-  const [tab, setTab] = useState<TabId>('person-categories');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<TabId>(
+    searchParams.get('tab') === 'crm' ? 'crm' : 'person-categories',
+  );
   const [categories, setCategories] = useState<PersonCategory[]>([]);
   const [venueTypes, setVenueTypes] = useState<VenueType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -123,9 +129,9 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Configurações de cadastros"
-        description="Gerencie as opções usadas nos cadastros de pessoas e locais."
+        description="Gerencie as opções usadas nos cadastros de pessoas, locais e no CRM."
         actions={
-          canManage ? (
+          canManage && tab !== 'crm' ? (
             <Button onClick={openCreate}>
               <Plus className="size-4" />
               {tab === 'person-categories' ? 'Nova classificação' : 'Novo tipo'}
@@ -182,13 +188,15 @@ export function SettingsPage() {
         </button>
         <button
           type="button"
-          disabled
-          className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground/50"
-          title="Disponível em uma próxima fase"
+          onClick={() => setTab('crm')}
+          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+            tab === 'crm'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted'
+          }`}
         >
-          <Settings2 className="size-4" />
-          Kanban
-          <Badge variant="muted">em breve</Badge>
+          <Kanban className="size-4" />
+          CRM / Kanban
         </button>
         <button
           type="button"
@@ -202,7 +210,9 @@ export function SettingsPage() {
         </button>
       </div>
 
-      {loading && items.length === 0 ? (
+      {tab === 'crm' ? (
+        <CrmSettingsPanel canManage={canManage} />
+      ) : loading && items.length === 0 ? (
         <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
           Carregando configurações...

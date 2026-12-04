@@ -1,0 +1,505 @@
+import { z } from 'zod';
+import { personPhoneSchema } from './people.js';
+import { slugSchema } from './settings.js';
+
+export const crmStageKindSchema = z.enum(['NORMAL', 'CLOSING', 'LOST']);
+export const crmContractPartyTypeSchema = z.enum(['PF', 'PJ']);
+export const crmDocumentKindSchema = z.enum(['BUDGET', 'PROJECT']);
+export const crmActivityTypeSchema = z.enum(['STAGE_TASK', 'USER_TASK', 'NOTE']);
+export const crmBoardTaskStatusSchema = z.enum([
+  'PENDING',
+  'OVERDUE',
+  'COMPLETED',
+  'READY',
+]);
+
+const nullableText = (max: number) =>
+  z
+    .union([z.string(), z.null()])
+    .transform((value) => {
+      if (value === null) {
+        return null;
+      }
+
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    })
+    .refine((value) => value === null || value.length <= max, {
+      message: `Use no máximo ${max} caracteres.`,
+    });
+
+// ---------------------------------------------------------------------------
+// Kanban configuration
+// ---------------------------------------------------------------------------
+
+export const crmStageSchema = z.object({
+  id: z.uuid(),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  color: z.string().min(1),
+  sortOrder: z.number().int(),
+  stageKind: crmStageKindSchema,
+  isActive: z.boolean(),
+  autoTaskEnabled: z.boolean(),
+  autoTaskTitle: z.string().min(1),
+  autoTaskInstructions: z.string().nullable(),
+  autoTaskDeadlineDays: z.number().int().positive(),
+  requireObservationToComplete: z.boolean(),
+  requireBudgetToAdvance: z.boolean(),
+  requireApprovedBudgetToAdvance: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const crmReferenceItemSchema = z.object({
+  id: z.uuid(),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  isActive: z.boolean(),
+  sortOrder: z.number().int(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const crmStageCreateRequestSchema = z.object({
+  slug: slugSchema,
+  name: z.string().trim().min(2, 'Informe o nome da etapa.').max(120),
+  color: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use uma cor hexadecimal no formato #RRGGBB.')
+    .default('#334155'),
+  sortOrder: z.number().int().min(0).max(10_000).default(0),
+  stageKind: crmStageKindSchema.default('NORMAL'),
+  isActive: z.boolean().default(true),
+  autoTaskEnabled: z.boolean().default(true),
+  autoTaskTitle: z
+    .string()
+    .trim()
+    .min(2, 'Informe o título da tarefa automática.')
+    .max(200)
+    .default('FOLLOW-UP DA ETAPA'),
+  autoTaskInstructions: nullableText(5_000).default(null),
+  autoTaskDeadlineDays: z.number().int().min(1).max(365).default(4),
+  requireObservationToComplete: z.boolean().default(false),
+  requireBudgetToAdvance: z.boolean().default(false),
+  requireApprovedBudgetToAdvance: z.boolean().default(false),
+});
+
+export const crmStageUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe o nome da etapa.').max(120).optional(),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Use uma cor hexadecimal no formato #RRGGBB.')
+      .optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+    stageKind: crmStageKindSchema.optional(),
+    isActive: z.boolean().optional(),
+    autoTaskEnabled: z.boolean().optional(),
+    autoTaskTitle: z
+      .string()
+      .trim()
+      .min(2, 'Informe o título da tarefa automática.')
+      .max(200)
+      .optional(),
+    autoTaskInstructions: nullableText(5_000).optional(),
+    autoTaskDeadlineDays: z.number().int().min(1).max(365).optional(),
+    requireObservationToComplete: z.boolean().optional(),
+    requireBudgetToAdvance: z.boolean().optional(),
+    requireApprovedBudgetToAdvance: z.boolean().optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const crmStageReorderRequestSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        sortOrder: z.number().int().min(0).max(10_000),
+      }),
+    )
+    .min(1),
+});
+
+export const crmReferenceCreateRequestSchema = z.object({
+  slug: slugSchema,
+  name: z.string().trim().min(2, 'Informe o nome.').max(120),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(10_000).default(0),
+});
+
+export const crmReferenceUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.isActive !== undefined ||
+      value.sortOrder !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export const crmStagesResponseSchema = z.object({
+  stages: z.array(crmStageSchema),
+});
+
+export const crmStageResponseSchema = z.object({
+  stage: crmStageSchema,
+});
+
+export const crmLeadSourcesResponseSchema = z.object({
+  leadSources: z.array(crmReferenceItemSchema),
+});
+
+export const crmLeadSourceResponseSchema = z.object({
+  leadSource: crmReferenceItemSchema,
+});
+
+export const crmEventLinesResponseSchema = z.object({
+  eventLines: z.array(crmReferenceItemSchema),
+});
+
+export const crmEventLineResponseSchema = z.object({
+  eventLine: crmReferenceItemSchema,
+});
+
+export const crmEventTypesResponseSchema = z.object({
+  eventTypes: z.array(crmReferenceItemSchema),
+});
+
+export const crmEventTypeResponseSchema = z.object({
+  eventType: crmReferenceItemSchema,
+});
+
+export const crmLossReasonsResponseSchema = z.object({
+  lossReasons: z.array(crmReferenceItemSchema),
+});
+
+export const crmLossReasonResponseSchema = z.object({
+  lossReason: crmReferenceItemSchema,
+});
+
+// ---------------------------------------------------------------------------
+// Lead summaries and board
+// ---------------------------------------------------------------------------
+
+export const crmPersonSummarySchema = z.object({
+  id: z.uuid(),
+  displayName: z.string().min(1),
+  isPf: z.boolean(),
+  isPj: z.boolean(),
+  cpf: z.string().nullable(),
+  cnpj: z.string().nullable(),
+  email: z.string().nullable(),
+  phones: z.array(personPhoneSchema),
+});
+
+export const crmUserSummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+});
+
+export const crmVenueSummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  cityName: z.string().nullable(),
+  stateUf: z.string().nullable(),
+});
+
+export const crmStageRefSchema = z.object({
+  id: z.uuid(),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  color: z.string().min(1),
+  sortOrder: z.number().int(),
+  stageKind: crmStageKindSchema,
+});
+
+export const crmBoardQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((value) => (value ? value : undefined)),
+    ownerUserId: z.uuid().optional(),
+    leadSourceId: z.uuid().optional(),
+    eventTypeId: z.uuid().optional(),
+    stageId: z.uuid().optional(),
+    includeLost: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+  });
+
+export const crmBoardCardSchema = z.object({
+  id: z.uuid(),
+  stageId: z.uuid(),
+  eventName: z.string().min(1),
+  client: crmPersonSummarySchema.nullable(),
+  agency: crmPersonSummarySchema.nullable(),
+  clientPendingViaAgency: z.boolean(),
+  expectedEventAt: z.iso.datetime().nullable(),
+  estimatedValueCents: z.number().int().nullable(),
+  latestBudgetAmountCents: z.number().int().nullable(),
+  owner: crmUserSummarySchema,
+  taskStatus: crmBoardTaskStatusSchema,
+  taskDueAt: z.iso.datetime().nullable(),
+  pendingChecklistItems: z.number().int().min(0),
+  isLost: z.boolean(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const crmBoardResponseSchema = z.object({
+  stages: z.array(crmStageSchema),
+  cards: z.array(crmBoardCardSchema),
+  owners: z.array(crmUserSummarySchema),
+});
+
+export const crmOptionsResponseSchema = z.object({
+  stages: z.array(crmStageSchema),
+  leadSources: z.array(crmReferenceItemSchema),
+  eventLines: z.array(crmReferenceItemSchema),
+  eventTypes: z.array(crmReferenceItemSchema),
+  lossReasons: z.array(crmReferenceItemSchema),
+  owners: z.array(crmUserSummarySchema),
+});
+
+// ---------------------------------------------------------------------------
+// Lead detail
+// ---------------------------------------------------------------------------
+
+export const crmLeadDocumentSchema = z.object({
+  id: z.uuid(),
+  leadId: z.uuid(),
+  kind: crmDocumentKindSchema,
+  versionNumber: z.number().int().positive(),
+  amountCents: z.number().int().nullable(),
+  isApproved: z.boolean(),
+  notes: z.string().nullable(),
+  originalFilename: z.string().min(1),
+  mimeType: z.string().min(1),
+  fileSizeBytes: z.number().int().min(0),
+  uploadedBy: z.uuid().nullable(),
+  uploadedByName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export const crmLeadActivitySchema = z.object({
+  id: z.uuid(),
+  leadId: z.uuid(),
+  activityType: crmActivityTypeSchema,
+  stageId: z.uuid().nullable(),
+  stageName: z.string().nullable(),
+  title: z.string().min(1),
+  description: z.string().nullable(),
+  dueAt: z.iso.datetime().nullable(),
+  completedAt: z.iso.datetime().nullable(),
+  completedBy: z.uuid().nullable(),
+  completedByName: z.string().nullable(),
+  completionNotes: z.string().nullable(),
+  requireObservation: z.boolean(),
+  createdBy: z.uuid().nullable(),
+  createdByName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const crmContractReadinessItemSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  satisfied: z.boolean(),
+  category: z.enum(['CLIENT', 'EVENT']),
+});
+
+export const crmContractReadinessSchema = z.object({
+  isReady: z.boolean(),
+  partyType: crmContractPartyTypeSchema.nullable(),
+  requiresPartyChoice: z.boolean(),
+  items: z.array(crmContractReadinessItemSchema),
+});
+
+export const crmLeadSchema = z.object({
+  id: z.uuid(),
+  stage: crmStageRefSchema,
+  previousStageId: z.uuid().nullable(),
+  owner: crmUserSummarySchema,
+  eventName: z.string().min(1),
+  leadSource: crmReferenceItemSchema.nullable(),
+  eventType: crmReferenceItemSchema.nullable(),
+  agency: crmPersonSummarySchema.nullable(),
+  client: crmPersonSummarySchema.nullable(),
+  clientPendingViaAgency: z.boolean(),
+  contractPartyType: crmContractPartyTypeSchema.nullable(),
+  venue: crmVenueSummarySchema.nullable(),
+  expectedEventAt: z.iso.datetime().nullable(),
+  eventDurationMinutes: z.number().int().nullable(),
+  estimatedValueCents: z.number().int().nullable(),
+  notes: z.string().nullable(),
+  lostAt: z.iso.datetime().nullable(),
+  lossReason: crmReferenceItemSchema.nullable(),
+  lossNotes: z.string().nullable(),
+  createdBy: z.uuid().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  eventLines: z.array(crmReferenceItemSchema),
+  documents: z.object({
+    budgets: z.array(crmLeadDocumentSchema),
+    projects: z.array(crmLeadDocumentSchema),
+  }),
+  activities: z.array(crmLeadActivitySchema),
+  contractReadiness: crmContractReadinessSchema,
+});
+
+export const crmLeadCreateRequestSchema = z.object({
+  stageId: z.uuid().optional(),
+  ownerUserId: z.uuid(),
+  eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200),
+  leadSourceId: z.uuid().nullable().default(null),
+  eventTypeId: z.uuid().nullable().default(null),
+  agencyPersonId: z.uuid().nullable().default(null),
+  clientPersonId: z.uuid().nullable().default(null),
+  clientPendingViaAgency: z.boolean().default(false),
+  contractPartyType: crmContractPartyTypeSchema.nullable().default(null),
+  venueId: z.uuid().nullable().default(null),
+  expectedEventAt: z.iso.datetime().nullable().default(null),
+  eventDurationMinutes: z.number().int().positive().nullable().default(null),
+  notes: nullableText(5_000).default(null),
+  eventLineIds: z
+    .array(z.uuid())
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
+});
+
+export const crmLeadUpdateRequestSchema = z
+  .object({
+    ownerUserId: z.uuid().optional(),
+    eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200).optional(),
+    leadSourceId: z.uuid().nullable().optional(),
+    eventTypeId: z.uuid().nullable().optional(),
+    agencyPersonId: z.uuid().nullable().optional(),
+    clientPersonId: z.uuid().nullable().optional(),
+    clientPendingViaAgency: z.boolean().optional(),
+    contractPartyType: crmContractPartyTypeSchema.nullable().optional(),
+    venueId: z.uuid().nullable().optional(),
+    expectedEventAt: z.iso.datetime().nullable().optional(),
+    eventDurationMinutes: z.number().int().positive().nullable().optional(),
+    notes: nullableText(5_000).optional(),
+    eventLineIds: z
+      .array(z.uuid())
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const crmMoveStageRequestSchema = z.object({
+  stageId: z.uuid(),
+});
+
+export const crmLoseLeadRequestSchema = z.object({
+  lossReasonId: z.uuid().nullable().default(null),
+  lossNotes: nullableText(5_000).default(null),
+});
+
+export const crmActivityCreateRequestSchema = z
+  .object({
+    activityType: z.enum(['USER_TASK', 'NOTE']),
+    title: z.string().trim().min(2, 'Informe o título.').max(200),
+    description: nullableText(5_000).default(null),
+    dueAt: z.iso.datetime().nullable().default(null),
+  })
+  .superRefine((value, context) => {
+    if (value.activityType === 'USER_TASK' && !value.dueAt) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dueAt'],
+        message: 'Informe o prazo do follow-up.',
+      });
+    }
+
+    if (value.activityType === 'NOTE' && value.dueAt) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dueAt'],
+        message: 'Anotações não possuem prazo.',
+      });
+    }
+  });
+
+export const crmActivityCompleteRequestSchema = z.object({
+  completionNotes: nullableText(10_000).default(null),
+});
+
+export const crmDocumentUploadRequestSchema = z.object({
+  kind: crmDocumentKindSchema,
+  amountCents: z.number().int().positive().nullable().default(null),
+  notes: nullableText(5_000).default(null),
+});
+
+export const crmLeadResponseSchema = z.object({
+  lead: crmLeadSchema,
+});
+
+export const crmDocumentResponseSchema = z.object({
+  document: crmLeadDocumentSchema,
+  lead: crmLeadSchema,
+});
+
+export const crmDocumentDownloadQuerySchema = z.object({
+  download: z
+    .enum(['0', '1', 'true', 'false'])
+    .transform((value) => value === '1' || value === 'true')
+    .optional(),
+});
+
+export type CrmStageKind = z.infer<typeof crmStageKindSchema>;
+export type CrmContractPartyType = z.infer<typeof crmContractPartyTypeSchema>;
+export type CrmDocumentKind = z.infer<typeof crmDocumentKindSchema>;
+export type CrmActivityType = z.infer<typeof crmActivityTypeSchema>;
+export type CrmStage = z.infer<typeof crmStageSchema>;
+export type CrmReferenceItem = z.infer<typeof crmReferenceItemSchema>;
+export type CrmStageCreateRequest = z.infer<typeof crmStageCreateRequestSchema>;
+export type CrmStageUpdateRequest = z.infer<typeof crmStageUpdateRequestSchema>;
+export type CrmStageReorderRequest = z.infer<typeof crmStageReorderRequestSchema>;
+export type CrmReferenceCreateRequest = z.infer<
+  typeof crmReferenceCreateRequestSchema
+>;
+export type CrmReferenceUpdateRequest = z.infer<
+  typeof crmReferenceUpdateRequestSchema
+>;
+export type CrmStageRef = z.infer<typeof crmStageRefSchema>;
+export type CrmPersonSummary = z.infer<typeof crmPersonSummarySchema>;
+export type CrmUserSummary = z.infer<typeof crmUserSummarySchema>;
+export type CrmVenueSummary = z.infer<typeof crmVenueSummarySchema>;
+export type CrmBoardQuery = z.infer<typeof crmBoardQuerySchema>;
+export type CrmBoardCard = z.infer<typeof crmBoardCardSchema>;
+export type CrmBoardResponse = z.infer<typeof crmBoardResponseSchema>;
+export type CrmOptionsResponse = z.infer<typeof crmOptionsResponseSchema>;
+export type CrmLeadDocument = z.infer<typeof crmLeadDocumentSchema>;
+export type CrmLeadActivity = z.infer<typeof crmLeadActivitySchema>;
+export type CrmContractReadiness = z.infer<typeof crmContractReadinessSchema>;
+export type CrmContractReadinessItem = z.infer<
+  typeof crmContractReadinessItemSchema
+>;
+export type CrmLead = z.infer<typeof crmLeadSchema>;
+export type CrmLeadCreateRequest = z.infer<typeof crmLeadCreateRequestSchema>;
+export type CrmLeadUpdateRequest = z.infer<typeof crmLeadUpdateRequestSchema>;
+export type CrmMoveStageRequest = z.infer<typeof crmMoveStageRequestSchema>;
+export type CrmLoseLeadRequest = z.infer<typeof crmLoseLeadRequestSchema>;
+export type CrmActivityCreateRequest = z.infer<
+  typeof crmActivityCreateRequestSchema
+>;
+export type CrmActivityCompleteRequest = z.infer<
+  typeof crmActivityCompleteRequestSchema
+>;

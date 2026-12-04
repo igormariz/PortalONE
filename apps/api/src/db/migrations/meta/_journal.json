@@ -29,6 +29,13 @@
       "when": 1796355625402,
       "tag": "0003_link_users_to_people",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796396475154,
+      "tag": "0004_crm_kanban",
+      "breakpoints": true
     }
   ]
 }

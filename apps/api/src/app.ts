@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { apiErrorSchema } from '@portalone/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -95,6 +96,13 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await app.register(cookie);
+  await app.register(multipart, {
+    limits: {
+      fileSize: 20 * 1024 * 1024,
+      files: 1,
+      fields: 20,
+    },
+  });
   await app.register(rateLimit, {
     global: false,
     errorResponseBuilder: () =>

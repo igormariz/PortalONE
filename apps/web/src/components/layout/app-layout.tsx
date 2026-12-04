@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   KeyRound,
+  Kanban,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -43,6 +44,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Operação',
     items: [
       { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
+      { label: 'CRM / Pipeline', to: '/crm', icon: Kanban, permission: 'crm:read' },
       { label: 'Pessoas', to: '/pessoas', icon: UsersRound, permission: 'people:read' },
       { label: 'Locais', to: '/locais', icon: MapPin, permission: 'venues:read' },
     ],
@@ -70,6 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
+  '/crm': 'CRM / Pipeline',
   '/pessoas': 'Pessoas',
   '/locais': 'Locais de eventos',
   '/usuarios': 'Usuários',

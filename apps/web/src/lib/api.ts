@@ -194,7 +194,7 @@ export async function logoutRequest(): Promise<void> {
 }
 
 type ApiRequestOptions<T> = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   schema: z.ZodType<T>;
 };
@@ -227,6 +227,92 @@ export async function apiRequest<T>(
   }
 
   return parseResponse(response, options.schema);
+}
+
+async function sendFormData(
+  path: string,
+  formData: FormData,
+  token: string | null,
+): Promise<Response> {
+  const headers = new Headers();
+  headers.set('Accept', 'application/json');
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  try {
+    return await fetch(`${getBaseUrl()}${path}`, {
+      method: 'POST',
+      headers,
+      body: formData,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Não foi possível conectar à API. Verifique sua conexão e tente novamente.',
+    );
+  }
+}
+
+export async function apiUploadFormData<T>(
+  path: string,
+  formData: FormData,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  let response = await sendFormData(path, formData, accessToken);
+
+  if (response.status === 401) {
+    const refreshed = await refreshSession();
+
+    if (refreshed) {
+      response = await sendFormData(path, formData, accessToken);
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearLocalSession();
+    }
+
+    throw await toApiError(response);
+  }
+
+  return parseResponse(response, schema);
+}
+
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const request = () =>
+    fetch(`${getBaseUrl()}${path}`, {
+      method: 'GET',
+      headers: accessToken
+        ? { Authorization: `Bearer ${accessToken}` }
+        : undefined,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+
+  let response = await request();
+
+  if (response.status === 401) {
+    const refreshed = await refreshSession();
+
+    if (refreshed) {
+      response = await request();
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearLocalSession();
+    }
+
+    throw await toApiError(response);
+  }
+
+  return response.blob();
 }
 
 /**

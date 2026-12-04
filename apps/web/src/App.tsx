@@ -4,6 +4,7 @@ import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
 import { AppLayout } from '@/components/layout/app-layout';
 import { AuditPage } from '@/pages/audit-page';
+import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { LoginPage } from '@/pages/login-page';
 import { PeoplePage } from '@/pages/people-page';
@@ -29,6 +30,14 @@ export function App() {
                 element={
                   <RequirePermission permission="people:read">
                     <PeoplePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="crm"
+                element={
+                  <RequirePermission permission="crm:read">
+                    <CrmPage />
                   </RequirePermission>
                 }
               />

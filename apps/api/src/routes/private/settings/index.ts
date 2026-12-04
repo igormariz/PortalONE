@@ -25,8 +25,11 @@ import {
 } from '../../../modules/settings/settings.service.js';
 import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
+import { crmSettingsRoutes } from './crm.js';
 
 export const settingsRoutes: FastifyPluginAsync = async (app) => {
+  await app.register(crmSettingsRoutes, { prefix: '/crm' });
+
   app.get(
     '/person-categories',
     { preHandler: requireAnyPermission(['settings:read', 'people:read']) },
