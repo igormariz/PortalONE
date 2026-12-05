@@ -257,6 +257,60 @@ export const personUpdateRequestSchema = z
 
 export const personCategoryRefSchema = personCategorySchema;
 
+export const personDocumentLookupSchema = z.object({
+  id: z.uuid(),
+  displayName: z.string().min(1),
+  name: z.string().nullable(),
+  legalName: z.string().nullable(),
+  tradeName: z.string().nullable(),
+  isPf: z.boolean(),
+  isPj: z.boolean(),
+  cpf: z.string().nullable(),
+  cnpj: z.string().nullable(),
+  email: z.string().nullable(),
+  phones: z.array(personPhoneSchema),
+  cityName: z.string().nullable(),
+  stateUf: z.string().nullable(),
+});
+
+export const personDocumentLookupQuerySchema = z
+  .object({
+    cpf: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value ? onlyDigits(value) : undefined))
+      .refine((value) => !value || isValidCpf(value), {
+        message: 'CPF inválido.',
+      }),
+    cnpj: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value ? onlyDigits(value) : undefined))
+      .refine((value) => !value || isValidCnpj(value), {
+        message: 'CNPJ inválido.',
+      }),
+  })
+  .refine((value) => Boolean(value.cpf || value.cnpj), {
+    message: 'Informe o CPF ou o CNPJ para consulta.',
+  });
+
+export const personDocumentLookupResponseSchema = z.object({
+  person: personDocumentLookupSchema.nullable(),
+});
+
+export const personDocumentDuplicateFieldSchema = z.enum(['cpf', 'cnpj']);
+
+export const personDocumentDuplicateErrorSchema = z.object({
+  error: z.object({
+    code: z.literal('PERSON_DOCUMENT_DUPLICATE'),
+    field: personDocumentDuplicateFieldSchema,
+    message: z.string().min(1),
+    existingPerson: personDocumentLookupSchema,
+  }),
+});
+
 export const personListSchema = z.object({
   id: z.uuid(),
   isPf: z.boolean(),
@@ -348,6 +402,10 @@ export type PersonExtraContact = z.infer<typeof personExtraContactSchema>;
 export type PersonListItem = z.infer<typeof personListSchema>;
 export type LinkedUserSummary = z.infer<typeof linkedUserSummarySchema>;
 export type Person = z.infer<typeof personSchema>;
+export type PersonDocumentLookup = z.infer<typeof personDocumentLookupSchema>;
+export type PersonDocumentDuplicateError = z.infer<
+  typeof personDocumentDuplicateErrorSchema
+>;
 export type PeopleQuery = z.infer<typeof peopleQuerySchema>;
 export type PeopleResponse = z.infer<typeof peopleResponseSchema>;
 export type PersonCreateRequest = z.infer<typeof personCreateRequestSchema>;

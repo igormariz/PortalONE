@@ -235,6 +235,18 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - **Frontend**: item **Contratos**, página `/contratos`, tela `/contratos/:id`, seletor de modelos com recomendados, abas de Texto/Layout, Fotos e Ficha Técnica, Histórico de Versões e o fluxo real no `LeadDetailModal` (substituindo o placeholder).
 - **Migration**: `0006_lead_contracts_versioning.sql`. Modelos já usados por alguma versão não podem ser excluídos (`409 CONTRACT_TEMPLATE_IN_USE`) para preservar o histórico; `source_template_id` também usa `ON DELETE SET NULL` como defesa adicional.
 
+## CRM Kanban — Fase 4
+
+- **Funil canônico de 8 etapas**: Triagem, Raio-X, Orçamento e Viabilidade, Follow-up, Negociação, Fechamento, Ganho — Contrato Assinado e Perdido. A migration `0007_crm_pipeline_refinements.sql` limpa leads/contratos de teste e recria as etapas; `users`, `people`, `venues`, `contract_templates`, `contract_assets` e catálogos do CRM são preservados.
+- **Avanço automático centralizado**: `auto_advance_on_complete` + `auto_advance_trigger` permitem avançar ao atribuir produtor, concluir tarefa, anexar orçamento, aprovar orçamento ou enviar o PDF assinado. Toda transição cria a tarefa da nova etapa e registra histórico.
+- **Triagem sem produtor**: `crm_leads.owner_user_id` agora é nullable. Lead sem produtor entra na Etapa 0 sem tarefa; ao receber produtor, avança automaticamente para Raio-X.
+- **Criação simplificada**: nome do evento, tipo do evento, produtor opcional, Colab, origem e cliente em três modos — cadastrado, dados temporários (nome + telefone/e-mail) ou assessoria sem cliente (assessoria obrigatória).
+- **Colaboradores (Colab)**: `crm_lead_collaborators` concede acesso de edição ao lead, tarefas, documentos e contratos mesmo sem `crm:manage`; board/detalhe retornam `collaborators` e `canEdit`. O board ganhou filtros “Meus leads” e “Leads que sou Colab”.
+- **CPF/CNPJ duplicado**: `GET /api/private/people/lookup-document` faz alerta antecipado; `POST/PATCH /people` retorna `409 PERSON_DOCUMENT_DUPLICATE` com `field` e `existingPerson`. O CRM permite usar o cadastro encontrado diretamente no lead.
+- **Checklist PJ**: exige razão social, CNPJ, endereço, telefone, e-mail, **Nome completo do Representante Legal**, **CPF do Representante Legal**, e-mail e telefone do representante, além dos dados do evento, orçamento aprovado e projeto.
+- **Fechamento e assinatura**: o produtor aprova o contrato formulado (`approve-for-signature`), envia o PDF real do contrato assinado (`signed-pdf`, até 20 MB, magic bytes `%PDF-`) e o sistema marca `SIGNED`, grava metadados em `UPLOAD_DIR/contracts/<contractId>/signed/<uuid>.pdf`, conclui a tarefa da Etapa 5 e move o lead para Ganho com `won_at`.
+- **Configuração**: a tela de etapas do CRM permite editar tipo (`TRIAGE`, `NORMAL`, `CLOSING`, `WON`, `LOST`), gatilho e avanço automático.
+
 ## Deploy no EasyPanel
 
 Crie dois serviços de aplicação e um PostgreSQL 18 (gerenciado ou container).

@@ -3,6 +3,8 @@ import {
   peopleQuerySchema,
   peopleResponseSchema,
   personCreateRequestSchema,
+  personDocumentLookupQuerySchema,
+  personDocumentLookupResponseSchema,
   personResponseSchema,
   personUpdateRequestSchema,
 } from '@portalone/shared';
@@ -17,6 +19,7 @@ import {
   createPerson,
   getPersonById,
   listPeople,
+  lookupPersonByDocument,
   updatePerson,
 } from '../../../modules/people/people.service.js';
 import { parseInput } from '../../../lib/validation.js';
@@ -37,6 +40,24 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
           includeLinkedUser: auth.permissions.includes('users:read'),
         }),
       );
+    },
+  );
+
+  app.get(
+    '/lookup-document',
+    {
+      preHandler: requireAnyPermission([
+        'people:read',
+        'crm:read',
+        'crm:manage',
+        'users:create',
+        'users:update',
+      ]),
+    },
+    async (request) => {
+      const query = parseInput(personDocumentLookupQuerySchema, request.query);
+      const person = await lookupPersonByDocument(query.cpf ?? null, query.cnpj ?? null);
+      return personDocumentLookupResponseSchema.parse({ person });
     },
   );
 

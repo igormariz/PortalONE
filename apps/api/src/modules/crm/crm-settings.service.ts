@@ -30,6 +30,8 @@ export function toCrmStage(row: typeof crmStages.$inferSelect): CrmStage {
     sortOrder: row.sortOrder,
     stageKind: row.stageKind as CrmStage['stageKind'],
     isActive: row.isActive,
+    autoAdvanceOnComplete: row.autoAdvanceOnComplete,
+    autoAdvanceTrigger: row.autoAdvanceTrigger as CrmStage['autoAdvanceTrigger'],
     autoTaskEnabled: row.autoTaskEnabled,
     autoTaskTitle: row.autoTaskTitle,
     autoTaskInstructions: row.autoTaskInstructions,
@@ -104,6 +106,8 @@ export async function createCrmStage(
         sortOrder: input.sortOrder,
         stageKind: input.stageKind,
         isActive: input.isActive,
+        autoAdvanceOnComplete: input.autoAdvanceOnComplete,
+        autoAdvanceTrigger: input.autoAdvanceTrigger,
         autoTaskEnabled: input.autoTaskEnabled,
         autoTaskTitle: input.autoTaskTitle,
         autoTaskInstructions: input.autoTaskInstructions,
@@ -137,6 +141,12 @@ export async function updateCrmStage(
   if (input.sortOrder !== undefined) updates.sortOrder = input.sortOrder;
   if (input.stageKind !== undefined) updates.stageKind = input.stageKind;
   if (input.isActive !== undefined) updates.isActive = input.isActive;
+  if (input.autoAdvanceOnComplete !== undefined) {
+    updates.autoAdvanceOnComplete = input.autoAdvanceOnComplete;
+  }
+  if (input.autoAdvanceTrigger !== undefined) {
+    updates.autoAdvanceTrigger = input.autoAdvanceTrigger;
+  }
   if (input.autoTaskEnabled !== undefined) {
     updates.autoTaskEnabled = input.autoTaskEnabled;
   }

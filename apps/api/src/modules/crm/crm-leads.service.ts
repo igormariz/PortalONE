@@ -8,6 +8,7 @@ import {
   type CrmLead,
   type CrmLeadActivity,
   type CrmLeadCreateRequest,
+  type CrmLeadDocument,
   type CrmLeadUpdateRequest,
   type CrmLoseLeadRequest,
   type CrmOptionsResponse,
@@ -25,11 +26,14 @@ import {
   count,
   desc,
   eq,
+  exists,
   ilike,
   inArray,
   isNull,
   ne,
   or,
+  gt,
+  sql,
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -38,6 +42,7 @@ import {
   crmEventLines,
   crmEventTypes,
   crmLeadActivities,
+  crmLeadCollaborators,
   crmLeadDocuments,
   crmLeadEventLines,
   crmLeadSources,
@@ -54,6 +59,14 @@ import { HttpError } from '../../lib/http-error.js';
 import { toCrmStage } from './crm-settings.service.js';
 import { listLeadDocuments } from './crm-documents.service.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
+import {
+  assertCanEditLead,
+  canEditLead,
+  getLeadCollaboratorIds,
+  getLeadCollaborators,
+  setLeadCollaborators,
+  type CrmActor,
+} from './crm-access.service.js';
 
 type PersonCore = {
   id: string;
@@ -388,29 +401,15 @@ async function getStageById(stageId: string): Promise<CrmStage> {
   return toCrmStage(row);
 }
 
-async function resolveInitialStage(stageId?: string): Promise<CrmStage> {
-  if (stageId) {
-    const stage = await getStageById(stageId);
-
-    if (stage.stageKind === 'LOST') {
-      throw new HttpError(
-        400,
-        'INVALID_INITIAL_STAGE',
-        'Um lead não pode ser criado diretamente na etapa de perda.',
-      );
-    }
-
-    if (!stage.isActive) {
-      throw new HttpError(400, 'INACTIVE_STAGE', 'A etapa inicial está inativa.');
-    }
-
-    return stage;
-  }
-
+async function resolveInitialStage(ownerAssigned: boolean): Promise<CrmStage> {
   const [row] = await db
     .select()
     .from(crmStages)
-    .where(and(eq(crmStages.isActive, true), ne(crmStages.stageKind, 'LOST')))
+    .where(
+      ownerAssigned
+        ? and(eq(crmStages.isActive, true), eq(crmStages.stageKind, 'NORMAL'))
+        : and(eq(crmStages.isActive, true), eq(crmStages.stageKind, 'TRIAGE')),
+    )
     .orderBy(asc(crmStages.sortOrder))
     .limit(1);
 
@@ -418,7 +417,9 @@ async function resolveInitialStage(stageId?: string): Promise<CrmStage> {
     throw new HttpError(
       409,
       'CRM_WITHOUT_STAGES',
-      'Nenhuma etapa ativa do Kanban foi configurada.',
+      ownerAssigned
+        ? 'Nenhuma etapa normal ativa foi configurada para iniciar o lead.'
+        : 'Nenhuma etapa de triagem ativa foi configurada para receber o lead.',
     );
   }
 
@@ -511,6 +512,183 @@ async function addSystemNote(
   });
 }
 
+async function findNextActiveStage(current: CrmStage): Promise<CrmStage | null> {
+  const [row] = await db
+    .select()
+    .from(crmStages)
+    .where(
+      and(
+        eq(crmStages.isActive, true),
+        ne(crmStages.stageKind, 'LOST'),
+        gt(crmStages.sortOrder, current.sortOrder),
+      ),
+    )
+    .orderBy(asc(crmStages.sortOrder), asc(crmStages.name))
+    .limit(1);
+
+  return row ? toCrmStage(row) : null;
+}
+
+async function completeOpenStageTask(
+  leadId: string,
+  stageId: string,
+  actorUserId: string,
+  notes: string | null,
+): Promise<void> {
+  const openTask = await findOpenStageTask(leadId, stageId);
+
+  if (!openTask) return;
+
+  await db
+    .update(crmLeadActivities)
+    .set({
+      completedAt: new Date(),
+      completedBy: actorUserId,
+      completionNotes: notes,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeadActivities.id, openTask.id));
+}
+
+async function advanceLeadToNextStage(
+  leadId: string,
+  actorUserId: string,
+): Promise<CrmStage | null> {
+  const lead = await loadLeadRow(leadId);
+  const current = await getStageById(lead.stageId);
+  const next = await findNextActiveStage(current);
+
+  if (!next) return null;
+
+  await db
+    .update(crmLeads)
+    .set({
+      stageId: next.id,
+      previousStageId: null,
+      lostAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(crmLeads.id, leadId));
+
+  await createStageTask(leadId, next, actorUserId);
+
+  return next;
+}
+
+async function maybeAdvanceOnOwnerAssigned(
+  leadId: string,
+  previousLead: typeof crmLeads.$inferSelect,
+  ownerUserId: string,
+  actor: CrmActor,
+): Promise<void> {
+  const current = await getStageById(previousLead.stageId);
+
+  const ownerMap = await loadUserCores([ownerUserId]);
+  const owner = ownerMap.get(ownerUserId);
+  const ownerName = owner ? toUserSummary(owner).name : 'Produtor';
+
+  if (
+    current.stageKind !== 'TRIAGE' ||
+    current.autoAdvanceTrigger !== 'ON_OWNER_ASSIGNED' ||
+    !current.autoAdvanceOnComplete
+  ) {
+    await addSystemNote(
+      leadId,
+      `Produtor ${ownerName} atribuído`,
+      'Lead permanece na etapa atual.',
+      actor.userId,
+    );
+    return;
+  }
+
+  const next = await advanceLeadToNextStage(leadId, actor.userId);
+
+  if (!next) return;
+
+  await addSystemNote(
+    leadId,
+    `Produtor ${ownerName} atribuído`,
+    `Lead avançou automaticamente para ${next.name}.`,
+    actor.userId,
+  );
+}
+
+export async function applyBudgetUploadAutomation(
+  leadId: string,
+  document: CrmLeadDocument,
+  actor: CrmActor,
+): Promise<CrmStage | null> {
+  if (document.kind !== 'BUDGET') return null;
+
+  const lead = await loadLeadRow(leadId);
+  const current = await getStageById(lead.stageId);
+
+  if (
+    !current.autoAdvanceOnComplete ||
+    current.autoAdvanceTrigger !== 'ON_BUDGET_UPLOAD'
+  ) {
+    return null;
+  }
+
+  await completeOpenStageTask(
+    leadId,
+    current.id,
+    actor.userId,
+    `Orçamento Versão ${String(document.versionNumber).padStart(2, '0')} anexado`,
+  );
+
+  const next = await advanceLeadToNextStage(leadId, actor.userId);
+
+  if (next) {
+    await addSystemNote(
+      leadId,
+      `Orçamento Versão ${String(document.versionNumber).padStart(2, '0')} anexado`,
+      `Lead avançou automaticamente para ${next.name}.`,
+      actor.userId,
+    );
+  }
+
+  return next;
+}
+
+export async function applyBudgetApprovalAutomation(
+  leadId: string,
+  document: CrmLeadDocument,
+  actor: CrmActor,
+): Promise<CrmStage | null> {
+  if (document.kind !== 'BUDGET') return null;
+
+  const lead = await loadLeadRow(leadId);
+  const current = await getStageById(lead.stageId);
+
+  if (
+    !current.autoAdvanceOnComplete ||
+    current.autoAdvanceTrigger !== 'ON_BUDGET_APPROVED'
+  ) {
+    return null;
+  }
+
+  await completeOpenStageTask(
+    leadId,
+    current.id,
+    actor.userId,
+    `Orçamento Versão ${String(document.versionNumber).padStart(2, '0')} aprovado`,
+  );
+
+  const next = await advanceLeadToNextStage(leadId, actor.userId);
+
+  if (next) {
+    await addSystemNote(
+      leadId,
+      `Orçamento Versão ${String(document.versionNumber).padStart(2, '0')} aprovado`,
+      `Lead avançou automaticamente para ${next.name}.`,
+      actor.userId,
+    );
+  }
+
+  return next;
+}
+
 async function countBudgets(
   leadId: string,
 ): Promise<{ total: number; approved: number }> {
@@ -581,7 +759,9 @@ export function buildContractReadiness(input: {
     items.push(
       buildContractItem(
         'client_data',
-        'Dados do cliente (PF ou PJ)',
+        pending
+          ? 'Aguardando vínculo do cliente (assessoria/dados temporários) para completar o cadastro definitivo'
+          : 'Vincular/Completar o cadastro definitivo do cliente',
         false,
         'CLIENT',
       ),
@@ -641,13 +821,13 @@ export function buildContractReadiness(input: {
       ),
       buildContractItem(
         'client_legal_rep_name',
-        'Nome do representante legal',
+        'Nome completo do Representante Legal',
         Boolean(client.legalRepName),
         'CLIENT',
       ),
       buildContractItem(
         'client_legal_rep_cpf',
-        'CPF do representante legal',
+        'CPF do Representante Legal',
         Boolean(client.legalRepCpf),
         'CLIENT',
       ),
@@ -836,25 +1016,35 @@ async function loadActivities(leadId: string): Promise<CrmLeadActivity[]> {
   }));
 }
 
-export async function getLeadDetail(leadId: string): Promise<CrmLead> {
+export async function getLeadDetail(
+  leadId: string,
+  actor: CrmActor,
+): Promise<CrmLead> {
   const row = await loadLeadRow(leadId);
   const stage = await getStageById(row.stageId);
-  const [ownerMap, client, agency, eventLines, documents, activities, activeContracts] =
-    await Promise.all([
-      loadUserCores([row.ownerUserId]),
-      loadPersonCore(row.clientPersonId),
-      loadPersonCore(row.agencyPersonId),
-      loadEventLines(row.id),
-      listLeadDocuments(row.id),
-      loadActivities(row.id),
-      getActiveContractSummaries([row.id]),
-    ]);
+  const [
+    ownerMap,
+    client,
+    agency,
+    eventLines,
+    documents,
+    activities,
+    activeContracts,
+    collaboratorIds,
+  ] = await Promise.all([
+    loadUserCores(row.ownerUserId ? [row.ownerUserId] : []),
+    loadPersonCore(row.clientPersonId),
+    loadPersonCore(row.agencyPersonId),
+    loadEventLines(row.id),
+    listLeadDocuments(row.id),
+    loadActivities(row.id),
+    getActiveContractSummaries([row.id]),
+    getLeadCollaboratorIds(row.id),
+  ]);
 
-  const owner = ownerMap.get(row.ownerUserId);
-
-  if (!owner) {
-    throw new HttpError(409, 'CRM_OWNER_MISSING', 'Produtor responsável não encontrado.');
-  }
+  const owner = row.ownerUserId ? (ownerMap.get(row.ownerUserId) ?? null) : null;
+  const collaboratorMap = await getLeadCollaborators([row.id]);
+  const collaborators = collaboratorMap.get(row.id) ?? [];
 
   const [leadSource, eventType, lossReason, venue] = await Promise.all([
     loadReference(crmLeadSources, row.leadSourceId),
@@ -884,13 +1074,17 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
     id: row.id,
     stage: stageToRef(stage),
     previousStageId: row.previousStageId,
-    owner: toUserSummary(owner),
+    owner: owner ? toUserSummary(owner) : null,
     eventName: row.eventName,
     leadSource,
     eventType,
     agency: agency ? toPersonSummary(agency) : null,
     client: client ? toPersonSummary(client) : null,
     clientPendingViaAgency: row.clientPendingViaAgency,
+    tempClientName: row.tempClientName,
+    tempClientPhone: row.tempClientPhone,
+    tempClientEmail: row.tempClientEmail,
+    clientBudgetCents: row.clientBudgetCents,
     contractPartyType:
       row.contractPartyType === 'PF' || row.contractPartyType === 'PJ'
         ? row.contractPartyType
@@ -900,6 +1094,7 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
     eventDurationMinutes: row.eventDurationMinutes,
     estimatedValueCents: row.estimatedValueCents,
     notes: row.notes,
+    wonAt: row.wonAt?.toISOString() ?? null,
     lostAt: row.lostAt?.toISOString() ?? null,
     lossReason,
     lossNotes: row.lossNotes,
@@ -907,6 +1102,8 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     eventLines,
+    collaborators,
+    canEdit: canEditLead(actor, row, collaboratorIds),
     documents: {
       budgets: documents.filter((document) => document.kind === 'BUDGET'),
       projects: documents.filter((document) => document.kind === 'PROJECT'),
@@ -921,7 +1118,10 @@ export async function getLeadDetail(leadId: string): Promise<CrmLead> {
 // Board
 // ---------------------------------------------------------------------------
 
-export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardResponse> {
+export async function getCrmBoard(
+  query: CrmBoardQuery,
+  actor: CrmActor,
+): Promise<CrmBoardResponse> {
   const includeLost = query.includeLost ?? false;
   const boardClient = alias(people, 'board_client');
   const boardAgency = alias(people, 'board_agency');
@@ -930,6 +1130,24 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
 
   if (!includeLost) {
     conditions.push(ne(crmStages.stageKind, 'LOST'), isNull(crmLeads.lostAt));
+  }
+
+  if (query.scope === 'MINE') {
+    conditions.push(eq(crmLeads.ownerUserId, actor.userId));
+  } else if (query.scope === 'COLLAB') {
+    conditions.push(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(crmLeadCollaborators)
+          .where(
+            and(
+              eq(crmLeadCollaborators.leadId, crmLeads.id),
+              eq(crmLeadCollaborators.userId, actor.userId),
+            ),
+          ),
+      ),
+    );
   }
 
   if (query.stageId) {
@@ -952,6 +1170,7 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
     const pattern = `%${query.q}%`;
     const search = or(
       ilike(crmLeads.eventName, pattern),
+      ilike(crmLeads.tempClientName, pattern),
       ilike(boardClient.name, pattern),
       ilike(boardClient.tradeName, pattern),
       ilike(boardClient.legalName, pattern),
@@ -974,11 +1193,16 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
       clientPersonId: crmLeads.clientPersonId,
       agencyPersonId: crmLeads.agencyPersonId,
       clientPendingViaAgency: crmLeads.clientPendingViaAgency,
+      tempClientName: crmLeads.tempClientName,
+      tempClientPhone: crmLeads.tempClientPhone,
+      tempClientEmail: crmLeads.tempClientEmail,
+      clientBudgetCents: crmLeads.clientBudgetCents,
       contractPartyType: crmLeads.contractPartyType,
       venueId: crmLeads.venueId,
       expectedEventAt: crmLeads.expectedEventAt,
       eventDurationMinutes: crmLeads.eventDurationMinutes,
       estimatedValueCents: crmLeads.estimatedValueCents,
+      wonAt: crmLeads.wonAt,
       lostAt: crmLeads.lostAt,
       updatedAt: crmLeads.updatedAt,
       stageSlug: crmStages.slug,
@@ -1004,10 +1228,21 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
     ),
   ];
 
-  const [personMap, ownerMap, allOwners, documentSummaries, stageTasks, activeContracts] =
-    await Promise.all([
+  const [
+    personMap,
+    ownerMap,
+    allOwners,
+    documentSummaries,
+    stageTasks,
+    activeContracts,
+    collaboratorMap,
+  ] = await Promise.all([
       loadPersonCores(personIds),
-      loadUserCores(rows.map((row) => row.ownerUserId)),
+      loadUserCores(
+        rows
+          .map((row) => row.ownerUserId)
+          .filter((id): id is string => Boolean(id)),
+      ),
       listOwnerSummaries(),
       leadIds.length > 0
         ? db
@@ -1040,6 +1275,7 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
             .orderBy(desc(crmLeadActivities.createdAt))
         : Promise.resolve([]),
       getActiveContractSummaries(leadIds),
+      getLeadCollaborators(leadIds),
     ]);
 
   const documentsByLead = new Map<string, DocumentSummary[]>();
@@ -1097,7 +1333,8 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
       hasProject,
     });
     const task = stageTasksByLeadStage.get(`${row.id}:${row.stageId}`);
-    const owner = ownerMap.get(row.ownerUserId);
+    const owner = row.ownerUserId ? (ownerMap.get(row.ownerUserId) ?? null) : null;
+    const collaborators = collaboratorMap.get(row.id) ?? [];
 
     let taskStatus: CrmBoardCard['taskStatus'] = 'READY';
     let taskDueAt: string | null = null;
@@ -1115,6 +1352,10 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
       stageId: row.stageId,
       eventName: row.eventName,
       client: client ? toPersonSummary(client) : null,
+      tempClientName: row.tempClientName,
+      tempClientPhone: row.tempClientPhone,
+      tempClientEmail: row.tempClientEmail,
+      clientBudgetCents: row.clientBudgetCents,
       agency:
         row.agencyPersonId && personMap.get(row.agencyPersonId)
           ? toPersonSummary(personMap.get(row.agencyPersonId) as PersonCore)
@@ -1127,12 +1368,19 @@ export async function getCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespons
         latestBudget?.amountCents ??
         row.estimatedValueCents ??
         null,
-      owner: owner ? toUserSummary(owner) : { id: row.ownerUserId, name: '—', email: '—' },
+      owner: owner ? toUserSummary(owner) : null,
+      collaborators,
+      canEdit: canEditLead(
+        actor,
+        { ownerUserId: row.ownerUserId },
+        collaborators.map((collaborator) => collaborator.id),
+      ),
       taskStatus,
       taskDueAt,
       pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
       activeContract: activeContracts.get(row.id) ?? null,
       isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',
+      wonAt: row.wonAt?.toISOString() ?? null,
       updatedAt: row.updatedAt.toISOString(),
     };
   });
@@ -1195,17 +1443,17 @@ export async function getCrmOptions(): Promise<CrmOptionsResponse> {
 
 export async function createLead(
   input: CrmLeadCreateRequest,
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
-  await assertUserExists(input.ownerUserId);
+  if (input.ownerUserId) await assertUserExists(input.ownerUserId);
 
   if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
-  if (input.eventTypeId) await assertEventTypeExists(input.eventTypeId);
+  await assertEventTypeExists(input.eventTypeId);
   if (input.venueId) await assertVenueExists(input.venueId);
   await assertEventLinesExist(input.eventLineIds);
 
   const [stage, client] = await Promise.all([
-    resolveInitialStage(input.stageId),
+    resolveInitialStage(Boolean(input.ownerUserId)),
     loadPersonCore(input.clientPersonId),
   ]);
 
@@ -1216,11 +1464,35 @@ export async function createLead(
     }
   }
 
+  if (input.clientPendingViaAgency && !input.agencyPersonId) {
+    throw new HttpError(
+      400,
+      'AGENCY_REQUIRED',
+      'Informe a assessoria quando o lead não possuir dados do cliente.',
+    );
+  }
+
   if (input.clientPersonId && !client) {
     throw new HttpError(400, 'INVALID_CLIENT', 'Cliente inválido.');
   }
 
+  if (!input.clientPersonId && !input.clientPendingViaAgency) {
+    const hasTempName = Boolean(input.tempClientName?.trim());
+    const hasTempContact = Boolean(
+      input.tempClientPhone?.trim() || input.tempClientEmail?.trim(),
+    );
+
+    if (!hasTempName || !hasTempContact) {
+      throw new HttpError(
+        400,
+        'CLIENT_REQUIRED',
+        'Vincule um cliente cadastrado ou informe nome temporário e telefone/e-mail do cliente.',
+      );
+    }
+  }
+
   const contractPartyType = syncContractPartyType(client, input.contractPartyType);
+  const clearTempClient = Boolean(input.clientPersonId) && !input.clientPendingViaAgency;
 
   let leadId: string | undefined;
 
@@ -1236,12 +1508,16 @@ export async function createLead(
         agencyPersonId: input.agencyPersonId,
         clientPersonId: input.clientPersonId,
         clientPendingViaAgency: input.clientPendingViaAgency,
+        tempClientName: clearTempClient ? null : input.tempClientName,
+        tempClientPhone: clearTempClient ? null : input.tempClientPhone,
+        tempClientEmail: clearTempClient ? null : input.tempClientEmail,
+        clientBudgetCents: input.clientBudgetCents,
         contractPartyType,
         venueId: input.venueId,
         expectedEventAt: input.expectedEventAt ? new Date(input.expectedEventAt) : null,
         eventDurationMinutes: input.eventDurationMinutes,
         notes: input.notes,
-        createdBy: actorUserId,
+        createdBy: actor.userId,
         updatedAt: new Date(),
       })
       .returning({ id: crmLeads.id });
@@ -1266,21 +1542,30 @@ export async function createLead(
     throw new Error('CRM lead was not created');
   }
 
-  await createStageTask(leadId, stage, actorUserId);
+  await setLeadCollaborators(leadId, input.collaboratorUserIds);
+
+  if (input.ownerUserId) {
+    await createStageTask(leadId, stage, actor.userId);
+  }
+
   await addSystemNote(
     leadId,
-    'Lead criado',
-    `Lead criado na etapa ${stage.name}.`,
-    actorUserId,
+    input.ownerUserId ? 'Lead criado' : 'Lead criado em Triagem',
+    input.ownerUserId
+      ? `Lead criado na etapa ${stage.name} com produtor responsável.`
+      : 'Lead recebido sem produtor responsável. Aguardando atribuição para avançar automaticamente.',
+    actor.userId,
   );
 
-  return getLeadDetail(leadId);
+  return getLeadDetail(leadId, actor);
 }
 
 export async function updateLead(
   leadId: string,
   input: CrmLeadUpdateRequest,
+  actor: CrmActor,
 ): Promise<CrmLead> {
+  await assertCanEditLead(leadId, actor);
   const existing = await loadLeadRow(leadId);
 
   if (input.ownerUserId) await assertUserExists(input.ownerUserId);
@@ -1296,14 +1581,66 @@ export async function updateLead(
     }
   }
 
-  let client: PersonCore | null;
-  if (input.clientPersonId !== undefined) {
-    client = await loadPersonCore(input.clientPersonId);
-    if (input.clientPersonId && !client) {
-      throw new HttpError(400, 'INVALID_CLIENT', 'Cliente inválido.');
+  const resultingClientPersonId =
+    input.clientPersonId !== undefined
+      ? input.clientPersonId
+      : existing.clientPersonId;
+  const client = await loadPersonCore(resultingClientPersonId);
+
+  if (resultingClientPersonId && !client) {
+    throw new HttpError(400, 'INVALID_CLIENT', 'Cliente inválido.');
+  }
+
+  const forceLinkedClient = Boolean(
+    input.clientPersonId !== undefined && input.clientPersonId !== null,
+  );
+  const resultingPending =
+    forceLinkedClient
+      ? false
+      : (input.clientPendingViaAgency ?? existing.clientPendingViaAgency);
+  const resultingAgencyId =
+    input.agencyPersonId !== undefined
+      ? input.agencyPersonId
+      : existing.agencyPersonId;
+
+  if (resultingPending && !resultingAgencyId) {
+    throw new HttpError(
+      400,
+      'AGENCY_REQUIRED',
+      'Informe a assessoria quando o lead não possuir dados do cliente.',
+    );
+  }
+
+  const resultingTempName =
+    forceLinkedClient
+      ? null
+      : (input.tempClientName !== undefined
+          ? input.tempClientName
+          : existing.tempClientName);
+  const resultingTempPhone =
+    forceLinkedClient
+      ? null
+      : (input.tempClientPhone !== undefined
+          ? input.tempClientPhone
+          : existing.tempClientPhone);
+  const resultingTempEmail =
+    forceLinkedClient
+      ? null
+      : (input.tempClientEmail !== undefined
+          ? input.tempClientEmail
+          : existing.tempClientEmail);
+
+  if (!resultingClientPersonId && !resultingPending) {
+    if (
+      !resultingTempName?.trim() ||
+      (!resultingTempPhone?.trim() && !resultingTempEmail?.trim())
+    ) {
+      throw new HttpError(
+        400,
+        'CLIENT_REQUIRED',
+        'Vincule um cliente cadastrado ou informe nome temporário e telefone/e-mail do cliente.',
+      );
     }
-  } else {
-    client = await loadPersonCore(existing.clientPersonId);
   }
 
   const updates: Partial<typeof crmLeads.$inferInsert> = {
@@ -1320,8 +1657,12 @@ export async function updateLead(
   if (input.clientPersonId !== undefined) {
     updates.clientPersonId = input.clientPersonId;
   }
-  if (input.clientPendingViaAgency !== undefined) {
-    updates.clientPendingViaAgency = input.clientPendingViaAgency;
+  updates.clientPendingViaAgency = resultingPending;
+  updates.tempClientName = resultingTempName;
+  updates.tempClientPhone = resultingTempPhone;
+  updates.tempClientEmail = resultingTempEmail;
+  if (input.clientBudgetCents !== undefined) {
+    updates.clientBudgetCents = input.clientBudgetCents;
   }
   if (input.contractPartyType !== undefined || input.clientPersonId !== undefined) {
     updates.contractPartyType = syncContractPartyType(
@@ -1361,7 +1702,19 @@ export async function updateLead(
     }
   });
 
-  return getLeadDetail(leadId);
+  if (input.collaboratorUserIds !== undefined) {
+    await setLeadCollaborators(leadId, input.collaboratorUserIds);
+  }
+
+  if (
+    input.ownerUserId !== undefined &&
+    input.ownerUserId &&
+    !existing.ownerUserId
+  ) {
+    await maybeAdvanceOnOwnerAssigned(leadId, existing, input.ownerUserId, actor);
+  }
+
+  return getLeadDetail(leadId, actor);
 }
 
 async function blockForwardMove(leadId: string, current: CrmStage): Promise<void> {
@@ -1403,8 +1756,10 @@ async function blockForwardMove(leadId: string, current: CrmStage): Promise<void
 export async function moveLeadStage(
   leadId: string,
   targetStageId: string,
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
+  await assertCanEditLead(leadId, actor);
+
   const [row, target] = await Promise.all([
     loadLeadRow(leadId),
     getStageById(targetStageId),
@@ -1412,7 +1767,7 @@ export async function moveLeadStage(
   const current = await getStageById(row.stageId);
 
   if (current.id === target.id) {
-    return getLeadDetail(leadId);
+    return getLeadDetail(leadId, actor);
   }
 
   if (!target.isActive) {
@@ -1426,6 +1781,7 @@ export async function moveLeadStage(
         previousStageId: current.stageKind === 'LOST' ? row.previousStageId : current.id,
         stageId: target.id,
         lostAt: new Date(),
+        wonAt: null,
         lossReasonId: null,
         lossNotes: null,
         updatedAt: new Date(),
@@ -1436,10 +1792,23 @@ export async function moveLeadStage(
       leadId,
       'Lead marcado como perdido',
       `Lead movido de ${current.name} para ${target.name}.`,
-      actorUserId,
+      actor.userId,
     );
 
-    return getLeadDetail(leadId);
+    return getLeadDetail(leadId, actor);
+  }
+
+  if (target.stageKind === 'WON') {
+    const activeContracts = await getActiveContractSummaries([leadId]);
+    const activeContract = activeContracts.get(leadId);
+
+    if (!activeContract?.hasSignedPdf) {
+      throw new HttpError(
+        409,
+        'CRM_SIGNED_CONTRACT_REQUIRED',
+        'Para mover o lead para Ganho, envie o PDF do contrato assinado na Etapa 5.',
+      );
+    }
   }
 
   const isForward = target.sortOrder > current.sortOrder;
@@ -1453,6 +1822,7 @@ export async function moveLeadStage(
     .set({
       stageId: target.id,
       lostAt: null,
+      wonAt: target.stageKind === 'WON' ? new Date() : null,
       lossReasonId: null,
       lossNotes: null,
       previousStageId: null,
@@ -1460,22 +1830,24 @@ export async function moveLeadStage(
     })
     .where(eq(crmLeads.id, leadId));
 
-  await createStageTask(leadId, target, actorUserId);
+  await createStageTask(leadId, target, actor.userId);
   await addSystemNote(
     leadId,
     isForward ? 'Lead avançou de etapa' : 'Etapa retrocedida',
     `Lead movido de ${current.name} para ${target.name}.`,
-    actorUserId,
+    actor.userId,
   );
 
-  return getLeadDetail(leadId);
+  return getLeadDetail(leadId, actor);
 }
 
 export async function loseLead(
   leadId: string,
   input: CrmLoseLeadRequest,
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
+  await assertCanEditLead(leadId, actor);
+
   if (input.lossReasonId) {
     await assertLossReasonExists(input.lossReasonId);
   }
@@ -1489,6 +1861,7 @@ export async function loseLead(
       previousStageId: current.stageKind === 'LOST' ? row.previousStageId : current.id,
       stageId: lostStage.id,
       lostAt: new Date(),
+      wonAt: null,
       lossReasonId: input.lossReasonId,
       lossNotes: input.lossNotes,
       updatedAt: new Date(),
@@ -1499,16 +1872,17 @@ export async function loseLead(
     leadId,
     'Lead marcado como perdido',
     input.lossNotes ?? `Lead movido de ${current.name} para ${lostStage.name}.`,
-    actorUserId,
+    actor.userId,
   );
 
-  return getLeadDetail(leadId);
+  return getLeadDetail(leadId, actor);
 }
 
 export async function reopenLead(
   leadId: string,
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
+  await assertCanEditLead(leadId, actor);
   const row = await loadLeadRow(leadId);
   let target: CrmStage | null = null;
 
@@ -1551,21 +1925,22 @@ export async function reopenLead(
       stageId: target.id,
       previousStageId: null,
       lostAt: null,
+      wonAt: null,
       lossReasonId: null,
       lossNotes: null,
       updatedAt: new Date(),
     })
     .where(eq(crmLeads.id, leadId));
 
-  await createStageTask(leadId, target, actorUserId);
+  await createStageTask(leadId, target, actor.userId);
   await addSystemNote(
     leadId,
     'Lead reaberto',
     `Lead reaberto a partir de ${current.name} e retornou para ${target.name}.`,
-    actorUserId,
+    actor.userId,
   );
 
-  return getLeadDetail(leadId);
+  return getLeadDetail(leadId, actor);
 }
 
 export async function createLeadActivity(
@@ -1576,9 +1951,9 @@ export async function createLeadActivity(
     description: string | null;
     dueAt: string | null;
   },
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
-  await loadLeadRow(leadId);
+  await assertCanEditLead(leadId, actor);
 
   await db.insert(crmLeadActivities).values({
     leadId,
@@ -1586,18 +1961,20 @@ export async function createLeadActivity(
     title: input.title,
     description: input.description,
     dueAt: input.dueAt ? new Date(input.dueAt) : null,
-    createdBy: actorUserId,
+    createdBy: actor.userId,
   });
 
-  return getLeadDetail(leadId);
+  return getLeadDetail(leadId, actor);
 }
 
 export async function completeLeadActivity(
   leadId: string,
   activityId: string,
   input: { completionNotes: string | null },
-  actorUserId: string,
+  actor: CrmActor,
 ): Promise<CrmLead> {
+  await assertCanEditLead(leadId, actor);
+
   const [activity] = await db
     .select()
     .from(crmLeadActivities)
@@ -1650,11 +2027,35 @@ export async function completeLeadActivity(
     .update(crmLeadActivities)
     .set({
       completedAt: new Date(),
-      completedBy: actorUserId,
+      completedBy: actor.userId,
       completionNotes: input.completionNotes,
       updatedAt: new Date(),
     })
     .where(eq(crmLeadActivities.id, activityId));
 
-  return getLeadDetail(leadId);
+  if (activity.activityType === 'STAGE_TASK' && activity.stageId) {
+    const lead = await loadLeadRow(leadId);
+
+    if (lead.stageId === activity.stageId) {
+      const stage = await getStageById(lead.stageId);
+
+      if (
+        stage.autoAdvanceOnComplete &&
+        stage.autoAdvanceTrigger === 'MANUAL_COMPLETE'
+      ) {
+        const next = await advanceLeadToNextStage(leadId, actor.userId);
+
+        if (next) {
+          await addSystemNote(
+            leadId,
+            `${stage.name} concluída`,
+            `Lead avançou automaticamente para ${next.name}.`,
+            actor.userId,
+          );
+        }
+      }
+    }
+  }
+
+  return getLeadDetail(leadId, actor);
 }

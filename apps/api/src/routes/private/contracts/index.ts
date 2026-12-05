@@ -1,3 +1,5 @@
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import {
   contractCreateRequestSchema,
   contractDetailResponseSchema,
@@ -17,6 +19,8 @@ import {
   requireAnyPermission,
 } from '../../../auth/rbac.js';
 import {
+  approveContractForSignature,
+  assertCanAccessContract,
   cancelContract,
   createContract,
   createContractVersion,
@@ -24,12 +28,14 @@ import {
   finalizeContractVersion,
   getContractDetail,
   getContractVersionPdfFilename,
+  getSignedContractPdfFile,
   linkContractVersionPhotos,
   listContracts,
   renderContractVersionPdfForContract,
   signContract,
   updateContractPhoto,
   updateContractVersion,
+  uploadSignedContractPdf,
   type ContractServiceActor,
 } from '../../../modules/contracts/contracts.service.js';
 import {
@@ -48,15 +54,17 @@ const readPermission = requireAnyPermission([
   'settings:read',
   'settings:manage',
 ]);
-const managePermission = requireAnyPermission(['contracts:manage', 'settings:manage']);
 
 function actorFrom(request: FastifyRequest): ContractServiceActor {
   const auth = getAuthContext(request);
   const canAdmin = auth.permissions.includes('settings:manage');
+  const canManage = canAdmin || auth.permissions.includes('contracts:manage');
   return {
     userId: auth.user.id,
+    permissions: auth.permissions,
     canAdmin,
-    canManage: canAdmin || auth.permissions.includes('contracts:manage'),
+    canManage,
+    canRead: canManage || auth.permissions.includes('contracts:read'),
   };
 }
 
@@ -108,6 +116,51 @@ function sanitizeFilename(filename: string): string {
   return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
 }
 
+async function readSignedPdf(request: FastifyRequest): Promise<{
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType: string;
+}> {
+  if (!request.isMultipart()) {
+    throw new HttpError(
+      400,
+      'MULTIPART_REQUIRED',
+      'Envie o PDF assinado usando multipart/form-data.',
+    );
+  }
+
+  let file:
+    | { buffer: Buffer; originalFilename: string; mimeType: string }
+    | null = null;
+
+  for await (const part of request.parts()) {
+    if (part.type !== 'file') continue;
+
+    if (part.fieldname !== 'file' || file) {
+      part.file.resume();
+      continue;
+    }
+
+    const buffer = await part.toBuffer();
+
+    if (buffer.length > 20 * 1024 * 1024) {
+      throw new HttpError(400, 'FILE_TOO_LARGE', 'O PDF deve ter no máximo 20 MB.');
+    }
+
+    file = {
+      buffer,
+      originalFilename: part.filename,
+      mimeType: part.mimetype,
+    };
+  }
+
+  if (!file) {
+    throw new HttpError(400, 'FILE_REQUIRED', 'Selecione o PDF assinado.');
+  }
+
+  return file;
+}
+
 export const contractRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', { preHandler: readPermission }, async (request) => {
     const query = parseInput(contractListQuerySchema, request.query);
@@ -116,7 +169,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     );
   });
 
-  app.post('/', { preHandler: managePermission }, async (request, reply) => {
+  app.post('/', async (request, reply) => {
     const auth = getAuthContext(request);
     const input = parseInput(contractCreateRequestSchema, request.body);
     const metadata = getRequestMetadata(request);
@@ -144,7 +197,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
       .send(contractDetailResponseSchema.parse({ contract }));
   });
 
-  app.get('/:id', { preHandler: readPermission }, async (request) => {
+  app.get('/:id', async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const query = parseInput(contractVersionQuerySchema, request.query);
     return contractDetailResponseSchema.parse({
@@ -154,8 +207,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions',
-    { preHandler: managePermission },
-    async (request, reply) => {
+        async (request, reply) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const input = parseInput(contractVersionCreateRequestSchema, request.body);
@@ -187,8 +239,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch(
     '/:id/versions/:versionId',
-    { preHandler: managePermission },
-    async (request) => {
+        async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
         idParamSchema.extend({ versionId: idParamSchema.shape.id }),
@@ -224,8 +275,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions/:versionId/finalize',
-    { preHandler: managePermission },
-    async (request) => {
+        async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
         idParamSchema.extend({ versionId: idParamSchema.shape.id }),
@@ -260,8 +310,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions/:versionId/photos',
-    { preHandler: managePermission },
-    async (request, reply) => {
+        async (request, reply) => {
       const auth = getAuthContext(request);
       const params = parseInput(
         idParamSchema.extend({ versionId: idParamSchema.shape.id }),
@@ -319,8 +368,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch(
     '/:id/versions/:versionId/photos/:photoId',
-    { preHandler: managePermission },
-    async (request) => {
+        async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
         idParamSchema.extend({
@@ -361,8 +409,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/:id/versions/:versionId/photos/:photoId',
-    { preHandler: managePermission },
-    async (request) => {
+        async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
         idParamSchema.extend({
@@ -398,7 +445,91 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post('/:id/sign', { preHandler: managePermission }, async (request) => {
+  app.post(
+    '/:id/approve-for-signature',
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      const contract = await approveContractForSignature(id, actorFrom(request));
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'contract.approve_for_signature',
+          resource: 'contracts',
+          resourceId: id,
+          metadata: {
+            contractNumber: contract.contractNumber,
+            versionId: contract.currentVersionId,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return contractDetailResponseSchema.parse({ contract });
+    },
+  );
+
+  app.post(
+    '/:id/signed-pdf',
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      const upload = await readSignedPdf(request);
+      const contract = await uploadSignedContractPdf(id, upload, actorFrom(request));
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'contract.signed_pdf.upload',
+          resource: 'contracts',
+          resourceId: id,
+          metadata: {
+            contractNumber: contract.contractNumber,
+            signedVersionId: contract.signedVersionId,
+            fileSizeBytes: upload.buffer.length,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return reply
+        .code(201)
+        .send(contractDetailResponseSchema.parse({ contract }));
+    },
+  );
+
+  app.get('/:id/signed-pdf', async (request, reply) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const file = await getSignedContractPdfFile(id, actorFrom(request));
+
+    try {
+      await access(file.absolutePath);
+    } catch {
+      throw new HttpError(
+        404,
+        'CONTRACT_SIGNED_PDF_NOT_FOUND',
+        'PDF do contrato assinado não encontrado.',
+      );
+    }
+
+    reply
+      .header('Content-Type', file.mimeType)
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${sanitizeFilename(file.originalFilename)}"`,
+      )
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff');
+
+    return reply.send(createReadStream(file.absolutePath));
+  });
+
+  app.post('/:id/sign', async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
     const metadata = getRequestMetadata(request);
@@ -422,7 +553,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     return contractDetailResponseSchema.parse({ contract });
   });
 
-  app.post('/:id/cancel', { preHandler: managePermission }, async (request) => {
+  app.post('/:id/cancel', async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
     const metadata = getRequestMetadata(request);
@@ -445,12 +576,12 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.get(
     '/:id/versions/:versionId/pdf',
-    { preHandler: readPermission },
     async (request, reply) => {
       const params = parseInput(
         idParamSchema.extend({ versionId: idParamSchema.shape.id }),
         request.params,
       );
+      await assertCanAccessContract(params.id, actorFrom(request));
       const query = parseInput(contractPdfQuerySchema, request.query);
       const [pdf, filename] = await Promise.all([
         renderContractVersionPdfForContract(params.id, params.versionId),

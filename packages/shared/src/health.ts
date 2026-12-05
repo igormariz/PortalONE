@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { personDocumentLookupSchema } from './people.js';
 
 /**
  * Successful health check response.
@@ -29,6 +30,8 @@ export const apiErrorSchema = z.object({
   error: z.object({
     code: z.string().min(1),
     message: z.string().min(1),
+    field: z.string().optional(),
+    existingPerson: personDocumentLookupSchema.optional(),
   }),
 });
 

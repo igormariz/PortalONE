@@ -30,6 +30,9 @@ function toSummary(
     latestVersionId: latest?.id ?? null,
     latestVersionNumber: latest?.versionNumber ?? null,
     hasOpenDraft: sorted.some((version) => version.status === 'DRAFT'),
+    approvedForSignatureAt: contract.approvedForSignatureAt?.toISOString() ?? null,
+    hasSignedPdf: Boolean(contract.signedPdfStoragePath),
+    signedAt: contract.signedAt?.toISOString() ?? null,
     updatedAt: contract.updatedAt.toISOString(),
   };
 }

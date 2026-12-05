@@ -26,6 +26,8 @@ export const crmStages = pgTable(
     sortOrder: integer('sort_order').notNull(),
     stageKind: text('stage_kind').notNull().default('NORMAL'),
     isActive: boolean('is_active').notNull().default(true),
+    autoAdvanceOnComplete: boolean('auto_advance_on_complete').notNull().default(true),
+    autoAdvanceTrigger: text('auto_advance_trigger').notNull().default('MANUAL_COMPLETE'),
     autoTaskEnabled: boolean('auto_task_enabled').notNull().default(true),
     autoTaskTitle: text('auto_task_title').notNull().default('FOLLOW-UP DA ETAPA'),
     autoTaskInstructions: text('auto_task_instructions'),
@@ -45,7 +47,11 @@ export const crmStages = pgTable(
   (table) => [
     check(
       'crm_stages_kind_check',
-      sql`${table.stageKind} in ('NORMAL', 'CLOSING', 'LOST')`,
+      sql`${table.stageKind} in ('TRIAGE', 'NORMAL', 'CLOSING', 'WON', 'LOST')`,
+    ),
+    check(
+      'crm_stages_auto_advance_trigger_check',
+      sql`${table.autoAdvanceTrigger} in ('ON_OWNER_ASSIGNED', 'MANUAL_COMPLETE', 'ON_BUDGET_UPLOAD', 'ON_BUDGET_APPROVED', 'ON_SIGNED_CONTRACT_UPLOAD', 'NONE')`,
     ),
     index('crm_stages_sort_order_idx').on(table.sortOrder),
     index('crm_stages_active_idx').on(table.isActive),
@@ -118,9 +124,9 @@ export const crmLeads = pgTable(
     previousStageId: uuid('previous_stage_id').references(() => crmStages.id, {
       onDelete: 'set null',
     }),
-    ownerUserId: uuid('owner_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    ownerUserId: uuid('owner_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
     eventName: text('event_name').notNull(),
     leadSourceId: uuid('lead_source_id').references(() => crmLeadSources.id, {
       onDelete: 'set null',
@@ -135,12 +141,17 @@ export const crmLeads = pgTable(
       onDelete: 'set null',
     }),
     clientPendingViaAgency: boolean('client_pending_via_agency').notNull().default(false),
+    tempClientName: text('temp_client_name'),
+    tempClientPhone: text('temp_client_phone'),
+    tempClientEmail: text('temp_client_email'),
+    clientBudgetCents: integer('client_budget_cents'),
     contractPartyType: text('contract_party_type'),
     venueId: uuid('venue_id').references(() => venues.id, { onDelete: 'set null' }),
     expectedEventAt: timestamp('expected_event_at', { withTimezone: true }),
     eventDurationMinutes: integer('event_duration_minutes'),
     estimatedValueCents: bigint('estimated_value_cents', { mode: 'number' }),
     notes: text('notes'),
+    wonAt: timestamp('won_at', { withTimezone: true }),
     lostAt: timestamp('lost_at', { withTimezone: true }),
     lossReasonId: uuid('loss_reason_id').references(() => crmLossReasons.id, {
       onDelete: 'set null',
@@ -159,11 +170,33 @@ export const crmLeads = pgTable(
       'crm_leads_event_duration_check',
       sql`${table.eventDurationMinutes} is null or ${table.eventDurationMinutes} > 0`,
     ),
+    check(
+      'crm_leads_client_budget_check',
+      sql`${table.clientBudgetCents} is null or ${table.clientBudgetCents} >= 0`,
+    ),
     index('crm_leads_stage_id_idx').on(table.stageId),
     index('crm_leads_owner_user_id_idx').on(table.ownerUserId),
     index('crm_leads_expected_event_at_idx').on(table.expectedEventAt),
     index('crm_leads_client_person_id_idx').on(table.clientPersonId),
     index('crm_leads_agency_person_id_idx').on(table.agencyPersonId),
+    index('crm_leads_won_at_idx').on(table.wonAt),
+  ],
+);
+
+export const crmLeadCollaborators = pgTable(
+  'crm_lead_collaborators',
+  {
+    leadId: uuid('lead_id')
+      .notNull()
+      .references(() => crmLeads.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.leadId, table.userId] }),
+    index('crm_lead_collaborators_user_id_idx').on(table.userId),
   ],
 );
 
@@ -272,5 +305,6 @@ export type CrmEventLine = typeof crmEventLines.$inferSelect;
 export type CrmEventType = typeof crmEventTypes.$inferSelect;
 export type CrmLossReason = typeof crmLossReasons.$inferSelect;
 export type CrmLead = typeof crmLeads.$inferSelect;
+export type CrmLeadCollaborator = typeof crmLeadCollaborators.$inferSelect;
 export type CrmLeadDocument = typeof crmLeadDocuments.$inferSelect;
 export type CrmLeadActivity = typeof crmLeadActivities.$inferSelect;

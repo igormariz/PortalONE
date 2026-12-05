@@ -74,16 +74,52 @@ const VENUE_TYPE_SEED = [
 
 const CRM_STAGE_SEED = [
   {
+    slug: 'triagem',
+    name: 'Novo Lead / Triagem',
+    color: '#64748b',
+    sortOrder: 0,
+    stageKind: 'TRIAGE',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'ON_OWNER_ASSIGNED',
+    autoTaskEnabled: false,
+    autoTaskTitle: 'TRIAGEM DO LEAD',
+    autoTaskDeadlineDays: 2,
+    requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: false,
+    autoTaskInstructions: null,
+  },
+  {
+    slug: 'raio-x',
+    name: 'Raio-X do Evento',
+    color: '#0ea5e9',
+    sortOrder: 1,
+    stageKind: 'NORMAL',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'MANUAL_COMPLETE',
+    autoTaskEnabled: true,
+    autoTaskTitle: 'RAIO-X DO EVENTO',
+    autoTaskDeadlineDays: 2,
+    requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: false,
+    autoTaskInstructions:
+      'Entrar em contato direto com o cliente para extrair o máximo de informações possíveis (o "Raio-X" do evento). Adicionar informações de assessoria, local, data prevista, informações do cliente caso disponível e o valor do orçamento previsto pelo cliente, outras informações poderão ser adicionadas na descrição do lead.',
+  },
+  {
     slug: 'orcamento',
     name: 'Orçamento e Viabilidade',
     color: '#2563eb',
-    sortOrder: 1,
+    sortOrder: 2,
     stageKind: 'NORMAL',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'ON_BUDGET_UPLOAD',
     autoTaskEnabled: true,
-    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskTitle: 'ORÇAMENTO E VIABILIDADE',
     autoTaskDeadlineDays: 4,
+    requireObservationToComplete: false,
     requireBudgetToAdvance: true,
-    requireObservationToComplete: true,
+    requireApprovedBudgetToAdvance: false,
     autoTaskInstructions:
       'O que o produtor deve fazer: Analisar a viabilidade técnica e financeira. Calcular o custo de logística (frete, alimentação, hospedagem), dimensionar a equipe necessária (técnicos, coordenadores, freelancers) e checar a disponibilidade de equipamentos no estoque. Aplicar a margem de lucro e redigir a proposta comercial oficial.\n\nAção no Sistema: Anexar o arquivo do orçamento no formulário do LEAD e adicionar algumas observações sobre o orçamento.',
   },
@@ -91,13 +127,16 @@ const CRM_STAGE_SEED = [
     slug: 'followup-orcamento',
     name: 'Follow-up do Orçamento',
     color: '#d97706',
-    sortOrder: 2,
+    sortOrder: 3,
     stageKind: 'NORMAL',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'MANUAL_COMPLETE',
     autoTaskEnabled: true,
-    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskTitle: 'FOLLOW-UP DO ORÇAMENTO',
     autoTaskDeadlineDays: 4,
-    requireBudgetToAdvance: false,
     requireObservationToComplete: true,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: false,
     autoTaskInstructions:
       'Objetivo: Garantir o recebimento, a leitura e a compreensão do orçamento pelo cliente.\n\nAção do Produtor: Atuar de forma consultiva em vez de realizar uma espera passiva. Esteja prontamente disponível para sanar dúvidas técnicas do projeto (ex: justificar a necessidade de um processador NovaStar específico ou o dimensionamento de um gerador).\n\nPrazo: 4 dias. Caso o cliente não dê um retorno, entre em contato durante esse período para buscar um feedback sobre o orçamento.\n\nCritério de Conclusão: Pelo menos um contato de acompanhamento direto. O produtor deve escrever o feedback do cliente a respeito do orçamento no campo abaixo para liberar o avanço para a próxima etapa.',
   },
@@ -105,13 +144,16 @@ const CRM_STAGE_SEED = [
     slug: 'negociacao',
     name: 'Negociação',
     color: '#7c3aed',
-    sortOrder: 3,
+    sortOrder: 4,
     stageKind: 'NORMAL',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'ON_BUDGET_APPROVED',
     autoTaskEnabled: true,
-    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskTitle: 'NEGOCIAÇÃO',
     autoTaskDeadlineDays: 4,
-    requireBudgetToAdvance: false,
     requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: true,
     autoTaskInstructions:
       'O que o produtor deve fazer: Contornar objeções e ajustar o escopo. Se o cliente pedir desconto, o produtor deve readequar a estrutura técnica (reduzir uma diária de montagem, trocar o tamanho do painel, ajustar o rider de som) para proteger a margem da empresa. Discutir as condições e prazos de pagamento.\n\nAção no Sistema: Registrar cada contraproposta no histórico e atualizar o valor final do negócio se houver concessões.',
   },
@@ -119,15 +161,34 @@ const CRM_STAGE_SEED = [
     slug: 'fechamento',
     name: 'Fechamento / Contrato',
     color: '#059669',
-    sortOrder: 4,
+    sortOrder: 5,
     stageKind: 'CLOSING',
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'ON_SIGNED_CONTRACT_UPLOAD',
     autoTaskEnabled: true,
-    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskTitle: 'FECHAMENTO / CONTRATO',
     autoTaskDeadlineDays: 4,
-    requireBudgetToAdvance: false,
     requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: true,
     autoTaskInstructions:
-      'O que o produtor deve fazer: Formalizar a venda. Solicitar assinaturas de contratos, CRIAR O EVENTO NO BOTÃO ABAIXO, inserir dados de faturamento e fazer a passagem de bastão oficial e detalhada para a equipe de Operações que vai executar o evento.',
+      'O que o produtor deve fazer: Formalizar a venda. Completar todos os dados para contrato, criar e aprovar o contrato, coletar a assinatura e fazer o upload do PDF assinado para concluir o ganho do lead e liberar o evento para Operações.',
+  },
+  {
+    slug: 'ganho',
+    name: 'Ganho — Contrato Assinado',
+    color: '#16a34a',
+    sortOrder: 6,
+    stageKind: 'WON',
+    autoAdvanceOnComplete: false,
+    autoAdvanceTrigger: 'NONE',
+    autoTaskEnabled: false,
+    autoTaskTitle: 'GANHO',
+    autoTaskDeadlineDays: 4,
+    requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: false,
+    autoTaskInstructions: null,
   },
   {
     slug: 'perdido',
@@ -135,11 +196,14 @@ const CRM_STAGE_SEED = [
     color: '#dc2626',
     sortOrder: 99,
     stageKind: 'LOST',
+    autoAdvanceOnComplete: false,
+    autoAdvanceTrigger: 'NONE',
     autoTaskEnabled: false,
-    autoTaskTitle: 'FOLLOW-UP DA ETAPA',
+    autoTaskTitle: 'LEAD PERDIDO',
     autoTaskDeadlineDays: 4,
-    requireBudgetToAdvance: false,
     requireObservationToComplete: false,
+    requireBudgetToAdvance: false,
+    requireApprovedBudgetToAdvance: false,
     autoTaskInstructions: null,
   },
 ] as const;
@@ -309,28 +373,27 @@ export async function seedDatabase(): Promise<SeedResult> {
         .onConflictDoNothing();
     }
 
-    const [crmStageCountRow] = await tx.select({ value: count() }).from(crmStages);
-
-    if ((crmStageCountRow?.value ?? 0) === 0) {
-      for (const stage of CRM_STAGE_SEED) {
-        await tx
-          .insert(crmStages)
-          .values({
-            slug: stage.slug,
-            name: stage.name,
-            color: stage.color,
-            sortOrder: stage.sortOrder,
-            stageKind: stage.stageKind,
-            isActive: true,
-            autoTaskEnabled: stage.autoTaskEnabled,
-            autoTaskTitle: stage.autoTaskTitle,
-            autoTaskInstructions: stage.autoTaskInstructions,
-            autoTaskDeadlineDays: stage.autoTaskDeadlineDays,
-            requireObservationToComplete: stage.requireObservationToComplete,
-            requireBudgetToAdvance: stage.requireBudgetToAdvance,
-          })
-          .onConflictDoNothing();
-      }
+    for (const stage of CRM_STAGE_SEED) {
+      await tx
+        .insert(crmStages)
+        .values({
+          slug: stage.slug,
+          name: stage.name,
+          color: stage.color,
+          sortOrder: stage.sortOrder,
+          stageKind: stage.stageKind,
+          isActive: true,
+          autoAdvanceOnComplete: stage.autoAdvanceOnComplete,
+          autoAdvanceTrigger: stage.autoAdvanceTrigger,
+          autoTaskEnabled: stage.autoTaskEnabled,
+          autoTaskTitle: stage.autoTaskTitle,
+          autoTaskInstructions: stage.autoTaskInstructions,
+          autoTaskDeadlineDays: stage.autoTaskDeadlineDays,
+          requireObservationToComplete: stage.requireObservationToComplete,
+          requireBudgetToAdvance: stage.requireBudgetToAdvance,
+          requireApprovedBudgetToAdvance: stage.requireApprovedBudgetToAdvance,
+        })
+        .onConflictDoNothing();
     }
 
     const [crmSourceCountRow] = await tx

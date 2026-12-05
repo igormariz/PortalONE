@@ -25,6 +25,7 @@ import {
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
   personCategoryResponseSchema,
+  personDocumentLookupResponseSchema,
   personResponseSchema,
   roleResponseSchema,
   rolesResponseSchema,
@@ -80,6 +81,7 @@ import {
   type PersonCategoryCreateRequest,
   type PersonCategoryUpdateRequest,
   type PersonCreateRequest,
+  type PersonDocumentLookup,
   type PersonUpdateRequest,
   type Role,
   type RoleCreateRequest,
@@ -308,6 +310,22 @@ export async function getPerson(id: string): Promise<Person> {
   const response = await apiRequest(`/api/private/people/${id}`, {
     schema: personResponseSchema,
   });
+
+  return response.person;
+}
+
+export async function lookupPersonDocument(input: {
+  cpf?: string;
+  cnpj?: string;
+}): Promise<PersonDocumentLookup | null> {
+  const params = new URLSearchParams();
+  if (input.cpf) params.set('cpf', input.cpf);
+  if (input.cnpj) params.set('cnpj', input.cnpj);
+
+  const response = await apiRequest(
+    `/api/private/people/lookup-document?${params.toString()}`,
+    { schema: personDocumentLookupResponseSchema },
+  );
 
   return response.person;
 }
@@ -614,6 +632,7 @@ export async function listCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespon
 
   if (query.q) params.set('q', query.q);
   if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  if (query.scope) params.set('scope', query.scope);
   if (query.leadSourceId) params.set('leadSourceId', query.leadSourceId);
   if (query.eventTypeId) params.set('eventTypeId', query.eventTypeId);
   if (query.stageId) params.set('stageId', query.stageId);
@@ -1063,6 +1082,43 @@ export async function signContract(contractId: string): Promise<ContractDetail> 
   });
 
   return response.contract;
+}
+
+export async function approveContractForSignature(
+  contractId: string,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/approve-for-signature`,
+    {
+      method: 'POST',
+      body: {},
+      schema: contractDetailResponseSchema,
+    },
+  );
+
+  return response.contract;
+}
+
+export async function uploadSignedContractPdf(
+  contractId: string,
+  file: File,
+): Promise<ContractDetail> {
+  const formData = new FormData();
+  formData.set('file', file);
+
+  const response = await apiUploadFormData(
+    `/api/private/contracts/${contractId}/signed-pdf`,
+    formData,
+    contractDetailResponseSchema,
+  );
+
+  return response.contract;
+}
+
+export async function fetchSignedContractPdfBlob(
+  contractId: string,
+): Promise<Blob> {
+  return apiFetchBlob(`/api/private/contracts/${contractId}/signed-pdf`);
 }
 
 export async function cancelContract(contractId: string): Promise<ContractDetail> {

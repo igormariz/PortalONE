@@ -99,7 +99,20 @@ requisitos de arquitetura, segurança e operação.
   atualiza `crm_leads.estimated_value_cents`.
 - O checklist de contrato é calculado no backend (`contractReadiness`), nunca no cliente,
   e deve considerar PF/PJ combináveis, escolha explícita de tipo de contrato, dados do
-  evento, orçamento aprovado e projeto anexado.
+  evento, orçamento aprovado e projeto anexado. Para PJ, Nome completo e CPF do
+  Representante Legal são obrigatórios.
+- O funil canônico possui etapas `TRIAGE`, `NORMAL`, `CLOSING`, `WON` e `LOST`. Avanços
+  devem passar pelo motor central de `auto_advance_trigger`; não duplique regras nas
+  rotas. Lead sem produtor fica em Triagem e só recebe tarefa após atribuição.
+- `crm_lead_collaborators` concede edição total do lead, tarefas, documentos e contratos
+  vinculados, mesmo sem `crm:manage`. `canEditLead` é a fonte de verdade e deve ser
+  reaplicada em toda rota de escrita relacionada ao lead.
+- CPF/CNPJ duplicado retorna `409 PERSON_DOCUMENT_DUPLICATE` com `field` e
+  `existingPerson`; nunca revele o cadastro existente sem essa estrutura prevista no
+  schema compartilhado.
+- O contrato só vira `SIGNED` pelo upload do PDF assinado real após aprovação para
+  assinatura. O upload conclui a tarefa do Fechamento, move o lead para `WON`, preenche
+  `won_at` e grava o arquivo privado em `UPLOAD_DIR/contracts/<contractId>/signed`.
 
 ### 2.3 Contratos e modelos
 

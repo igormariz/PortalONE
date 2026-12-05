@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -67,17 +68,19 @@ import {
 } from '@/lib/format';
 import { compressImage } from '@/lib/images';
 import {
+  approveContractForSignature,
   cancelContract,
   createContractVersion,
   deleteContractPhoto,
   fetchContractVersionPdfBlob,
+  fetchSignedContractPdfBlob,
   finalizeContractVersion,
   getContract,
   getContractTemplateMeta,
-  signContract,
   updateContractPhoto,
   updateContractVersion,
   uploadContractVersionPhotos,
+  uploadSignedContractPdf,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -142,8 +145,10 @@ export function ContractDetailPage() {
 
   const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
-  const [signOpen, setSignOpen] = useState(false);
-  const [signError, setSignError] = useState<string | null>(null);
+  const [approveBusy, setApproveBusy] = useState(false);
+  const [signedPdfBusy, setSignedPdfBusy] = useState(false);
+  const [signedPdfError, setSignedPdfError] = useState<string | null>(null);
+  const signedPdfInputRef = useRef<HTMLInputElement>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [deletePhoto, setDeletePhoto] = useState<ContractPhoto | null>(null);
@@ -199,9 +204,6 @@ export function ContractDetailPage() {
   const hasPhotos = (selectedVersion?.photos.length ?? 0) > 0;
   const hasSpecs = technicalSpecs.trim().length > 0;
   const readyToFinalize = hasPhotos && hasSpecs;
-  const isCurrentVersion = Boolean(
-    selectedVersion && contract?.currentVersionId === selectedVersion.id,
-  );
 
   const pickerLead: ContractTemplatePickerLead = useMemo(
     () => ({
@@ -325,21 +327,58 @@ export function ContractDetailPage() {
     }
   }
 
-  async function handleSign() {
+  async function handleApproveForSignature() {
     if (!contract) return;
 
-    setVersionBusy(true);
-    setSignError(null);
+    setApproveBusy(true);
+    setError(null);
 
     try {
-      const updated = await signContract(contract.id);
+      const updated = await approveContractForSignature(contract.id);
       applyContract(updated, true);
-      setSignOpen(false);
-      setNotice('Contrato marcado como assinado. Novas versões estão bloqueadas.');
+      setNotice(
+        'Contrato aprovado para assinatura. Aguardando upload do PDF assinado.',
+      );
     } catch (caughtError) {
-      setSignError(getErrorMessage(caughtError));
+      setError(getErrorMessage(caughtError));
     } finally {
-      setVersionBusy(false);
+      setApproveBusy(false);
+    }
+  }
+
+  async function handleSignedPdfSelected(files: FileList | null) {
+    if (!contract || !files?.[0]) return;
+
+    setSignedPdfBusy(true);
+    setSignedPdfError(null);
+
+    try {
+      const updated = await uploadSignedContractPdf(contract.id, files[0]);
+      applyContract(updated, true);
+      setNotice(
+        'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
+      );
+    } catch (caughtError) {
+      setSignedPdfError(getErrorMessage(caughtError));
+    } finally {
+      setSignedPdfBusy(false);
+      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
+    }
+  }
+
+  async function handleDownloadSignedPdf() {
+    if (!contract) return;
+
+    setPdfBusy(true);
+    setError(null);
+
+    try {
+      const blob = await fetchSignedContractPdfBlob(contract.id);
+      downloadBlob(blob, `${contract.contractNumber}-assinado.pdf`);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setPdfBusy(false);
     }
   }
 
@@ -785,18 +824,31 @@ export function ContractDetailPage() {
               Criar nova versão
             </Button>
           ) : null}
-          {contract.canSign && isCurrentVersion ? (
+          {contract.canApproveForSignature ? (
             <Button
               type="button"
               variant="outline"
               className="border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-              onClick={() => {
-                setSignError(null);
-                setSignOpen(true);
-              }}
+              onClick={() => void handleApproveForSignature()}
+              disabled={approveBusy}
             >
-              <FileSignature className="size-4" />
-              Marcar como Assinado
+              {approveBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <FileSignature className="size-4" />
+              )}
+              Aprovar contrato para assinatura
+            </Button>
+          ) : null}
+          {contract.hasSignedPdf ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleDownloadSignedPdf()}
+              disabled={pdfBusy}
+            >
+              <Download className="size-4" />
+              Baixar PDF Assinado
             </Button>
           ) : null}
           {contract.canCancel ? (
@@ -821,6 +873,72 @@ export function ContractDetailPage() {
           </p>
         ) : null}
       </Card>
+
+      {contract.canUploadSignedPdf ? (
+        <Card className="space-y-3 border-sky-200 bg-sky-50/60 p-4">
+          <div>
+            <h2 className="text-sm font-semibold text-sky-950">
+              Upload do PDF do Contrato Assinado
+            </h2>
+            <p className="mt-1 text-xs text-sky-800">
+              Contrato aprovado para assinatura
+              {contract.approvedForSignatureAt
+                ? ` em ${formatDateTime(contract.approvedForSignatureAt)}`
+                : ''}
+              . Envie o PDF assinado para marcar como SIGNED e mover o lead para Ganho.
+            </p>
+          </div>
+          <input
+            ref={signedPdfInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="sr-only"
+            onChange={(event) => void handleSignedPdfSelected(event.target.files)}
+          />
+          <Button
+            type="button"
+            onClick={() => signedPdfInputRef.current?.click()}
+            disabled={signedPdfBusy}
+          >
+            {signedPdfBusy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Upload className="size-4" />
+            )}
+            {signedPdfBusy ? 'Enviando...' : 'Enviar PDF assinado'}
+          </Button>
+          {signedPdfError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700">
+              {signedPdfError}
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {contract.hasSignedPdf ? (
+        <Card className="space-y-2 border-emerald-200 bg-emerald-50/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
+            <CheckCircle2 className="size-4" />
+            Contrato assinado
+          </p>
+          <p className="text-xs text-emerald-800">
+            PDF recebido
+            {contract.signedAt ? ` em ${formatDateTime(contract.signedAt)}` : ''}
+            {contract.signedBy ? ` por ${contract.signedBy.name}` : ''}.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-emerald-300 bg-white/70 text-emerald-800"
+            onClick={() => void handleDownloadSignedPdf()}
+            disabled={pdfBusy}
+          >
+            <Download className="size-4" />
+            Baixar PDF Assinado
+          </Button>
+        </Card>
+      ) : null}
 
       <section className="min-w-0 space-y-2">
         <div className="flex items-center gap-2">
@@ -1220,43 +1338,6 @@ export function ContractDetailPage() {
                 <CheckCircle2 className="size-4" />
               )}
               Finalizar versão
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={signOpen} onOpenChange={setSignOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Marcar contrato como assinado</DialogTitle>
-            <DialogDescription>
-              O contrato será marcado como assinado na versão atual e novas versões ficarão
-              bloqueadas até um eventual cancelamento.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-3">
-            {signError ? (
-              <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {signError}
-              </p>
-            ) : null}
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setSignOpen(false)}
-              disabled={versionBusy}
-            >
-              Cancelar
-            </Button>
-            <Button type="button" onClick={() => void handleSign()} disabled={versionBusy}>
-              {versionBusy ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <FileSignature className="size-4" />
-              )}
-              Confirmar assinatura
             </Button>
           </DialogFooter>
         </DialogContent>

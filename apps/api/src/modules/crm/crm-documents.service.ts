@@ -212,7 +212,9 @@ export async function approveLeadDocument(
   leadId: string,
   documentId: string,
   actorUserId: string,
-): Promise<void> {
+): Promise<CrmLeadDocument> {
+  let approvedDocument: typeof crmLeadDocuments.$inferSelect | null = null;
+
   await db.transaction(async (tx) => {
     const [document] = await tx
       .select()
@@ -228,6 +230,8 @@ export async function approveLeadDocument(
     if (!document) {
       throw new HttpError(404, 'CRM_DOCUMENT_NOT_FOUND', 'Documento não encontrado.');
     }
+
+    approvedDocument = document;
 
     await tx
       .update(crmLeadDocuments)
@@ -274,6 +278,12 @@ export async function approveLeadDocument(
       createdBy: actorUserId,
     });
   });
+
+  if (!approvedDocument) {
+    throw new Error('Approved document could not be loaded');
+  }
+
+  return toDocument({ document: approvedDocument, uploadedByName: null });
 }
 
 export async function deleteLeadDocument(

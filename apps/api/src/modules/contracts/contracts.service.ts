@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
 import {
   getPersonDisplayName,
   type ContractDetail,
@@ -15,7 +18,6 @@ import {
   type ContractPhotoUpdateRequest,
   type ContractCreateRequest,
   type ContractPageSettings,
-
 } from '@portalone/shared';
 import {
   and,
@@ -25,6 +27,7 @@ import {
   eq,
   ilike,
   inArray,
+  isNull,
   ne,
   or,
   sql,
@@ -41,12 +44,14 @@ import {
   crmLeadActivities,
   crmLeadEventLines,
   crmLeads,
+  crmStages,
   people,
   users,
   venues,
   type ContractPageSettingsJson,
   type ContractSnapshotDataJson,
 } from '../../db/schema/index.js';
+import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getContractTemplate } from './contract-templates.service.js';
@@ -58,12 +63,22 @@ import {
 } from './contract-context.service.js';
 import { renderContractVersionPdf } from './contract-pdf.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
+import {
+  getLeadAccess,
+  type CrmActor,
+} from '../crm/crm-access.service.js';
+import {
+  validatePdfFile,
+} from '../crm/crm-documents.service.js';
 
 export type ContractServiceActor = {
   userId: string;
+  permissions: string[];
   canAdmin: boolean;
   canManage: boolean;
+  canRead: boolean;
 };
+
 
 type ContractRow = typeof contracts.$inferSelect;
 type VersionRow = typeof contractVersions.$inferSelect;
@@ -80,15 +95,48 @@ function currentContractYear(): number {
   return Number.isFinite(parsed) ? parsed : new Date().getFullYear();
 }
 
-function assertCanManage(actor: ContractServiceActor): void {
-  if (!actor.canManage) {
+function toCrmActor(actor: ContractServiceActor): CrmActor {
+  return { userId: actor.userId, permissions: actor.permissions };
+}
+
+async function assertCanManageContract(
+  contract: ContractRow,
+  actor: ContractServiceActor,
+): Promise<boolean> {
+  const access = await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const allowed = actor.canManage || access.canEdit;
+
+  if (!allowed) {
     throw new HttpError(
       403,
       'CONTRACT_FORBIDDEN',
-      'Você não possui permissão para gerenciar contratos.',
+      'Você não possui acesso de edição ao contrato deste lead.',
     );
   }
+
+  return allowed;
 }
+
+async function canReadContract(
+  contract: ContractRow,
+  actor: ContractServiceActor,
+): Promise<boolean> {
+  if (actor.canRead || actor.canManage) return true;
+  const access = await getLeadAccess(contract.leadId, toCrmActor(actor));
+  return access.canEdit;
+}
+
+function safeSignedPdfPath(relativePath: string): string {
+  const root = resolve(env.UPLOAD_DIR);
+  const absolutePath = resolve(root, relativePath);
+
+  if (absolutePath !== root && !absolutePath.startsWith(`${root}${sep}`)) {
+    throw new HttpError(400, 'INVALID_STORAGE_PATH', 'Caminho do PDF assinado inválido.');
+  }
+
+  return absolutePath;
+}
+
 
 function assertContractMutable(contract: ContractRow): void {
   if (contract.status === 'SIGNED' || contract.status === 'CANCELED') {
@@ -208,19 +256,21 @@ async function loadLeadSummary(leadId: string): Promise<ContractLeadSummary> {
           .where(eq(people.id, lead.clientPersonId))
           .limit(1)
       : Promise.resolve([]),
-    db
-      .select({
-        id: users.id,
-        name: people.name,
-        tradeName: people.tradeName,
-        legalName: people.legalName,
-        isPf: people.isPf,
-        isPj: people.isPj,
-      })
-      .from(users)
-      .innerJoin(people, eq(people.id, users.personId))
-      .where(eq(users.id, lead.ownerUserId))
-      .limit(1),
+    lead.ownerUserId
+      ? db
+          .select({
+            id: users.id,
+            name: people.name,
+            tradeName: people.tradeName,
+            legalName: people.legalName,
+            isPf: people.isPf,
+            isPj: people.isPj,
+          })
+          .from(users)
+          .innerJoin(people, eq(people.id, users.personId))
+          .where(eq(users.id, lead.ownerUserId))
+          .limit(1)
+      : Promise.resolve([]),
     lead.venueId
       ? db
           .select({ name: venues.name })
@@ -448,9 +498,24 @@ export async function getContractDetail(
   requestedVersionId?: string,
 ): Promise<ContractDetail> {
   const contract = await loadContractRow(contractId);
+
+  if (!(await canReadContract(contract, actor))) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
+
+  const leadAccess = await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const effectiveActor: ContractServiceActor = {
+    ...actor,
+    canManage: actor.canManage || leadAccess.canEdit,
+  };
+
   const [lead, versions] = await Promise.all([
     loadLeadSummary(contract.leadId),
-    loadVersionSummaries(contract, actor),
+    loadVersionSummaries(contract, effectiveActor),
   ]);
   const selectedSummary = pickSelectedVersion(contract, versions, requestedVersionId);
   const [selectedRow, photos] = await Promise.all([
@@ -459,9 +524,10 @@ export async function getContractDetail(
   ]);
   const hasOpenDraft = versions.some((version) => version.status === 'DRAFT');
   const currentVersionId = contract.currentVersionId;
-  const canManage = actor.canManage;
+  const canManage = effectiveActor.canManage;
   const signedOrCanceled =
     contract.status === 'SIGNED' || contract.status === 'CANCELED';
+  const hasSignedPdf = Boolean(contract.signedPdfStoragePath);
 
   const selectedVersion: ContractVersion = {
     ...selectedSummary,
@@ -474,7 +540,11 @@ export async function getContractDetail(
     photos,
   };
 
-  const createdByRefs = await getUserRefs([contract.createdBy]);
+  const createdByRefs = await getUserRefs([
+    contract.createdBy,
+    contract.approvedForSignatureBy,
+    contract.signedBy,
+  ]);
 
   return {
     id: contract.id,
@@ -486,6 +556,16 @@ export async function getContractDetail(
     currentVersionId: contract.currentVersionId,
     signedVersionId: contract.signedVersionId,
     signedAt: contract.signedAt?.toISOString() ?? null,
+    approvedForSignatureAt: contract.approvedForSignatureAt?.toISOString() ?? null,
+    approvedForSignatureBy: contract.approvedForSignatureBy
+      ? (createdByRefs.get(contract.approvedForSignatureBy) ?? null)
+      : null,
+    signedBy: contract.signedBy
+      ? (createdByRefs.get(contract.signedBy) ?? null)
+      : null,
+    hasSignedPdf,
+    signedPdfOriginalFilename: contract.signedPdfOriginalFilename,
+    signedPdfSizeBytes: contract.signedPdfSizeBytes,
     canceledAt: contract.canceledAt?.toISOString() ?? null,
     createdBy: contract.createdBy
       ? (createdByRefs.get(contract.createdBy) ?? null)
@@ -498,6 +578,19 @@ export async function getContractDetail(
       contract.status === 'ACTIVE' &&
       Boolean(currentVersionId) &&
       !hasOpenDraft,
+    canApproveForSignature:
+      canManage &&
+      contract.status === 'ACTIVE' &&
+      Boolean(currentVersionId) &&
+      !hasOpenDraft &&
+      !contract.approvedForSignatureAt &&
+      !hasSignedPdf,
+    canUploadSignedPdf:
+      canManage &&
+      contract.status === 'ACTIVE' &&
+      Boolean(currentVersionId) &&
+      Boolean(contract.approvedForSignatureAt) &&
+      !hasSignedPdf,
     canCancel: canManage && contract.status !== 'CANCELED',
     canCreateVersion:
       canManage &&
@@ -794,9 +887,18 @@ export async function createContract(
   input: ContractCreateRequest,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
+  const crmActor = toCrmActor(actor);
+  const leadAccess = await getLeadAccess(input.leadId, crmActor);
 
-  const lead = await getLeadDetail(input.leadId);
+  if (!actor.canManage && !leadAccess.canEdit) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso de edição ao lead deste contrato.',
+    );
+  }
+
+  const lead = await getLeadDetail(input.leadId, crmActor);
 
   if (!lead.contractReadiness.isReady) {
     const pending = lead.contractReadiness.items
@@ -935,9 +1037,8 @@ export async function createContractVersion(
   input: ContractVersionCreateRequest,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
   assertContractMutable(contract);
 
   const [openDraft] = await db
@@ -1148,12 +1249,11 @@ export async function updateContractVersion(
   input: ContractVersionUpdateRequest,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const [contract, version] = await Promise.all([
     loadContractRow(contractId),
     loadVersionRow(contractId, versionId),
   ]);
+  await assertCanManageContract(contract, actor);
   assertVersionDraft(contract, version);
 
   const updates: Partial<typeof contractVersions.$inferInsert> = {
@@ -1205,12 +1305,11 @@ export async function finalizeContractVersion(
   versionId: string,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const [contract, version] = await Promise.all([
     loadContractRow(contractId),
     loadVersionRow(contractId, versionId),
   ]);
+  await assertCanManageContract(contract, actor);
 
   if (version.status === 'FINALIZED') {
     throw new HttpError(
@@ -1304,12 +1403,11 @@ export async function updateContractPhoto(
   input: ContractPhotoUpdateRequest,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const [contract, version] = await Promise.all([
     loadContractRow(contractId),
     loadVersionRow(contractId, versionId),
   ]);
+  await assertCanManageContract(contract, actor);
   assertVersionDraft(contract, version);
 
   const [photo] = await db
@@ -1354,12 +1452,11 @@ export async function deleteContractPhoto(
   photoId: string,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const [contract, version] = await Promise.all([
     loadContractRow(contractId),
     loadVersionRow(contractId, versionId),
   ]);
+  await assertCanManageContract(contract, actor);
   assertVersionDraft(contract, version);
 
   const [photo] = await db
@@ -1396,12 +1493,11 @@ export async function linkContractVersionPhotos(
   photos: Array<{ assetId: string }>,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const [contract, version] = await Promise.all([
     loadContractRow(contractId),
     loadVersionRow(contractId, versionId),
   ]);
+  await assertCanManageContract(contract, actor);
   assertVersionDraft(contract, version);
 
   const [maxRow] = await db
@@ -1435,13 +1531,267 @@ export async function linkContractVersionPhotos(
   return getContractDetail(contractId, actor, versionId);
 }
 
+export async function assertCanAccessContract(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<void> {
+  const contract = await loadContractRow(contractId);
+
+  if (!(await canReadContract(contract, actor))) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
+}
+
+export async function approveContractForSignature(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
+
+  if (contract.status !== 'ACTIVE' || !contract.currentVersionId) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ACTIVE_VERSION_REQUIRED',
+      'Finalize uma versão e mantenha o contrato ativo antes de aprovar para assinatura.',
+    );
+  }
+
+  if (contract.signedPdfStoragePath) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_SIGNED',
+      'O PDF assinado deste contrato já foi enviado.',
+    );
+  }
+
+  if (contract.approvedForSignatureAt) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_APPROVED',
+      'O contrato já foi aprovado para assinatura.',
+    );
+  }
+
+  const version = await loadVersionRow(contractId, contract.currentVersionId);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contracts)
+      .set({
+        approvedForSignatureAt: new Date(),
+        approvedForSignatureBy: actor.userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, contractId));
+
+    await tx.insert(crmLeadActivities).values({
+      leadId: contract.leadId,
+      activityType: 'NOTE',
+      title: `Contrato ${contract.contractNumber} aprovado para assinatura`,
+      description: `Contrato ${contract.contractNumber} (v${String(
+        version.versionNumber,
+      ).padStart(2, '0')}) aprovado pelo produtor. Aguardando upload do PDF assinado.`,
+      dueAt: null,
+      createdBy: actor.userId,
+    });
+  });
+
+  return getContractDetail(contractId, actor, contract.currentVersionId);
+}
+
+export async function uploadSignedContractPdf(
+  contractId: string,
+  input: {
+    buffer: Buffer;
+    originalFilename: string;
+    mimeType: string;
+  },
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
+
+  if (!contract.currentVersionId) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ACTIVE_VERSION_REQUIRED',
+      'O contrato precisa de uma versão finalizada antes do upload do PDF assinado.',
+    );
+  }
+
+  if (contract.status === 'SIGNED' || contract.signedPdfStoragePath) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_SIGNED',
+      'O PDF assinado deste contrato já foi enviado.',
+    );
+  }
+
+  if (!contract.approvedForSignatureAt) {
+    throw new HttpError(
+      409,
+      'CONTRACT_NOT_APPROVED_FOR_SIGNATURE',
+      'Aprove o contrato para assinatura antes de enviar o PDF assinado.',
+    );
+  }
+
+  validatePdfFile({
+    buffer: input.buffer,
+    filename: input.originalFilename,
+    mimeType: input.mimeType,
+  });
+
+  const [wonStage] = await db
+    .select()
+    .from(crmStages)
+    .where(and(eq(crmStages.isActive, true), eq(crmStages.stageKind, 'WON')))
+    .orderBy(asc(crmStages.sortOrder), asc(crmStages.name))
+    .limit(1);
+
+  if (!wonStage) {
+    throw new HttpError(
+      409,
+      'CRM_WON_STAGE_REQUIRED',
+      'Nenhuma etapa de Ganho ativa foi configurada no Kanban.',
+    );
+  }
+
+  const version = await loadVersionRow(contractId, contract.currentVersionId);
+  const relativePath = `contracts/${contractId}/signed/${randomUUID()}.pdf`;
+  const absolutePath = safeSignedPdfPath(relativePath);
+
+  await mkdir(dirname(absolutePath), { recursive: true });
+  await writeFile(absolutePath, input.buffer, { flag: 'wx' });
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(contracts)
+        .set({
+          status: 'SIGNED',
+          signedVersionId: contract.currentVersionId,
+          signedAt: new Date(),
+          signedBy: actor.userId,
+          signedPdfOriginalFilename: input.originalFilename,
+          signedPdfStoragePath: relativePath,
+          signedPdfMimeType: input.mimeType,
+          signedPdfSizeBytes: input.buffer.length,
+          updatedAt: new Date(),
+        })
+        .where(eq(contracts.id, contractId));
+
+      const [lead] = await tx
+        .select()
+        .from(crmLeads)
+        .where(eq(crmLeads.id, contract.leadId))
+        .limit(1);
+
+      if (!lead) {
+        throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+      }
+
+      const [openStageTask] = await tx
+        .select()
+        .from(crmLeadActivities)
+        .where(
+          and(
+            eq(crmLeadActivities.leadId, contract.leadId),
+            eq(crmLeadActivities.activityType, 'STAGE_TASK'),
+            eq(crmLeadActivities.stageId, lead.stageId),
+            isNull(crmLeadActivities.completedAt),
+          ),
+        )
+        .limit(1);
+
+      if (openStageTask) {
+        await tx
+          .update(crmLeadActivities)
+          .set({
+            completedAt: new Date(),
+            completedBy: actor.userId,
+            completionNotes: 'PDF do contrato assinado enviado.',
+            updatedAt: new Date(),
+          })
+          .where(eq(crmLeadActivities.id, openStageTask.id));
+      }
+
+      await tx
+        .update(crmLeads)
+        .set({
+          stageId: wonStage.id,
+          previousStageId: null,
+          wonAt: new Date(),
+          lostAt: null,
+          lossReasonId: null,
+          lossNotes: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(crmLeads.id, contract.leadId));
+
+      await tx.insert(crmLeadActivities).values({
+        leadId: contract.leadId,
+        activityType: 'NOTE',
+        title: `Contrato ${contract.contractNumber} assinado`,
+        description: `PDF do contrato assinado enviado. Lead movido automaticamente para ${wonStage.name} (pronto para criação do Evento). Versão v${String(
+          version.versionNumber,
+        ).padStart(2, '0')}.`,
+        dueAt: null,
+        createdBy: actor.userId,
+      });
+    });
+
+    return getContractDetail(contractId, actor, contract.currentVersionId);
+  } catch (error) {
+    await unlink(absolutePath).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function getSignedContractPdfFile(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<{
+  absolutePath: string;
+  originalFilename: string;
+  mimeType: string;
+}> {
+  const contract = await loadContractRow(contractId);
+
+  if (!(await canReadContract(contract, actor))) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
+
+  if (!contract.signedPdfStoragePath) {
+    throw new HttpError(
+      404,
+      'CONTRACT_SIGNED_PDF_NOT_FOUND',
+      'PDF do contrato assinado não encontrado.',
+    );
+  }
+
+  return {
+    absolutePath: safeSignedPdfPath(contract.signedPdfStoragePath),
+    originalFilename:
+      contract.signedPdfOriginalFilename ?? `${contract.contractNumber}-assinado.pdf`,
+    mimeType: contract.signedPdfMimeType ?? 'application/pdf',
+  };
+}
+
 export async function signContract(
   contractId: string,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
 
   if (contract.status === 'CANCELED') {
     throw new HttpError(
@@ -1512,9 +1862,8 @@ export async function cancelContract(
   contractId: string,
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
-  assertCanManage(actor);
-
   const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
 
   if (contract.status === 'CANCELED') {
     throw new HttpError(

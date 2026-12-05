@@ -33,7 +33,14 @@ import {
   moveLeadStage,
   reopenLead,
   updateLead,
+  applyBudgetApprovalAutomation,
+  applyBudgetUploadAutomation,
 } from '../../../modules/crm/crm-leads.service.js';
+import {
+  assertCanEditLead,
+  getLeadAccess,
+  type CrmActor,
+} from '../../../modules/crm/crm-access.service.js';
 import {
   approveLeadDocument,
   deleteLeadDocument,
@@ -46,6 +53,38 @@ import { parseInput } from '../../../lib/validation.js';
 
 function sanitizeFilename(filename: string): string {
   return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+}
+
+function actorFrom(request: FastifyRequest): CrmActor {
+  const auth = getAuthContext(request);
+  return {
+    userId: auth.user.id,
+    permissions: auth.permissions,
+  };
+}
+
+async function canReadLeadOrThrow(
+  request: FastifyRequest,
+  leadId: string,
+): Promise<CrmActor> {
+  const auth = getAuthContext(request);
+  const actor = actorFrom(request);
+
+  if (auth.permissions.includes('crm:read')) {
+    return actor;
+  }
+
+  const access = await getLeadAccess(leadId, actor);
+
+  if (!access.canEdit) {
+    throw new HttpError(
+      403,
+      'CRM_LEAD_FORBIDDEN',
+      'Você não possui acesso a este lead.',
+    );
+  }
+
+  return actor;
 }
 
 async function readMultipartDocument(
@@ -135,7 +174,9 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: requirePermission('crm:read') },
     async (request) => {
       const query = parseInput(crmBoardQuerySchema, request.query);
-      return crmBoardResponseSchema.parse(await getCrmBoard(query));
+      return crmBoardResponseSchema.parse(
+        await getCrmBoard(query, actorFrom(request)),
+      );
     },
   );
 
@@ -146,7 +187,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       const auth = getAuthContext(request);
       const input = parseInput(crmLeadCreateRequestSchema, request.body);
       const metadata = getRequestMetadata(request);
-      const lead = await createLead(input, auth.user.id);
+      const lead = await createLead(input, actorFrom(request));
 
       await recordAudit(
         {
@@ -157,7 +198,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
           metadata: {
             eventName: lead.eventName,
             stageId: lead.stage.id,
-            ownerUserId: lead.owner.id,
+            ownerUserId: lead.owner?.id ?? null,
             clientPersonId: lead.client?.id ?? null,
             agencyPersonId: lead.agency?.id ?? null,
           },
@@ -172,22 +213,23 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.get(
     '/leads/:id',
-    { preHandler: requirePermission('crm:read') },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      return crmLeadResponseSchema.parse({ lead: await getLeadDetail(id) });
+      const actor = await canReadLeadOrThrow(request, id);
+      return crmLeadResponseSchema.parse({
+        lead: await getLeadDetail(id, actor),
+      });
     },
   );
 
   app.patch(
     '/leads/:id',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const input = parseInput(crmLeadUpdateRequestSchema, request.body);
       const metadata = getRequestMetadata(request);
-      const lead = await updateLead(id, input);
+      const lead = await updateLead(id, input, actorFrom(request));
 
       await recordAudit(
         {
@@ -207,13 +249,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/move-stage',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const input = parseInput(crmMoveStageRequestSchema, request.body);
       const metadata = getRequestMetadata(request);
-      const lead = await moveLeadStage(id, input.stageId, auth.user.id);
+      const lead = await moveLeadStage(id, input.stageId, actorFrom(request));
 
       await recordAudit(
         {
@@ -236,13 +277,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/lose',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const input = parseInput(crmLoseLeadRequestSchema, request.body ?? {});
       const metadata = getRequestMetadata(request);
-      const lead = await loseLead(id, input, auth.user.id);
+      const lead = await loseLead(id, input, actorFrom(request));
 
       await recordAudit(
         {
@@ -265,12 +305,11 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/reopen',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const metadata = getRequestMetadata(request);
-      const lead = await reopenLead(id, auth.user.id);
+      const lead = await reopenLead(id, actorFrom(request));
 
       await recordAudit(
         {
@@ -290,13 +329,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/activities',
-    { preHandler: requirePermission('crm:manage') },
     async (request, reply) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const input = parseInput(crmActivityCreateRequestSchema, request.body);
       const metadata = getRequestMetadata(request);
-      const lead = await createLeadActivity(id, input, auth.user.id);
+      const lead = await createLeadActivity(id, input, actorFrom(request));
 
       await recordAudit(
         {
@@ -323,7 +361,6 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/activities/:activityId/complete',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
@@ -340,7 +377,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         id,
         activityParams.activityId,
         input,
-        auth.user.id,
+        actorFrom(request),
       );
 
       await recordAudit(
@@ -364,14 +401,13 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/documents',
-    { preHandler: requirePermission('crm:manage') },
     async (request, reply) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
+      const actor = actorFrom(request);
+      await assertCanEditLead(id, actor);
       const upload = await readMultipartDocument(request);
       const metadata = getRequestMetadata(request);
-
-      await getLeadDetail(id);
 
       const document = await saveLeadDocument({
         leadId: id,
@@ -383,6 +419,8 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         buffer: upload.buffer,
         uploadedBy: auth.user.id,
       });
+
+      await applyBudgetUploadAutomation(id, document, actor);
 
       await recordAudit(
         {
@@ -401,7 +439,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      const lead = await getLeadDetail(id);
+      const lead = await getLeadDetail(id, actor);
       return reply
         .code(201)
         .send(crmDocumentResponseSchema.parse({ document, lead }));
@@ -410,7 +448,6 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/leads/:id/documents/:docId/approve',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -418,8 +455,15 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const metadata = getRequestMetadata(request);
+      const actor = actorFrom(request);
+      await assertCanEditLead(params.id, actor);
 
-      await approveLeadDocument(params.id, params.docId, auth.user.id);
+      const document = await approveLeadDocument(
+        params.id,
+        params.docId,
+        auth.user.id,
+      );
+      await applyBudgetApprovalAutomation(params.id, document, actor);
 
       await recordAudit(
         {
@@ -434,14 +478,13 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return crmLeadResponseSchema.parse({
-        lead: await getLeadDetail(params.id),
+        lead: await getLeadDetail(params.id, actor),
       });
     },
   );
 
   app.delete(
     '/leads/:id/documents/:docId',
-    { preHandler: requirePermission('crm:manage') },
     async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -449,6 +492,8 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const metadata = getRequestMetadata(request);
+      const actor = actorFrom(request);
+      await assertCanEditLead(params.id, actor);
 
       await deleteLeadDocument(params.id, params.docId, auth.user.id);
 
@@ -465,19 +510,19 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return crmLeadResponseSchema.parse({
-        lead: await getLeadDetail(params.id),
+        lead: await getLeadDetail(params.id, actor),
       });
     },
   );
 
   app.get(
     '/leads/:id/documents/:docId/file',
-    { preHandler: requirePermission('crm:read') },
     async (request, reply) => {
       const params = parseInput(
         idParamSchema.extend({ docId: idParamSchema.shape.id }),
         request.params,
       );
+      await canReadLeadOrThrow(request, params.id);
       const query = parseInput(crmDocumentDownloadQuerySchema, request.query);
       const { document, absolutePath } = await getLeadDocumentFile(
         params.id,

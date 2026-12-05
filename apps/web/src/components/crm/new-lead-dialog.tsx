@@ -1,6 +1,24 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { CrmLead, CrmOptionsResponse } from '@portalone/shared';
-import { CalendarClock, Loader2, Plus } from 'lucide-react';
+import type {
+  CrmLead,
+  CrmOptionsResponse,
+  CrmPersonSummary,
+  Person,
+  PersonCategory,
+  PersonListItem,
+} from '@portalone/shared';
+import {
+  Building2,
+  CircleHelp,
+  Loader2,
+  Plus,
+  Search,
+  UserRound,
+} from 'lucide-react';
+import { CrmPersonPicker } from '@/components/crm/pickers';
+import { UserMultiSelect } from '@/components/crm/user-multi-select';
+import { PersonFormModal } from '@/components/people/person-form-modal';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,70 +32,168 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { getErrorMessage } from '@/lib/format';
-import { isoFromDateTimeInput } from '@/lib/masks';
-import { createCrmLead } from '@/lib/resources';
+import { getPerson, createCrmLead } from '@/lib/resources';
+import { cn } from '@/lib/utils';
 
 type NewLeadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   options: CrmOptionsResponse;
+  categories: PersonCategory[];
   currentUserId: string;
   onCreated: (lead: CrmLead) => void;
 };
+
+type ClientMode = 'EXISTING' | 'TEMP' | 'NEW';
+
+const CLIENT_MODES: Array<{
+  id: ClientMode;
+  label: string;
+  description: string;
+  icon: typeof UserRound;
+}> = [
+  {
+    id: 'EXISTING',
+    label: 'Selecionar cliente cadastrado',
+    description: 'Busque por nome, CPF/CNPJ ou e-mail.',
+    icon: Search,
+  },
+  {
+    id: 'TEMP',
+    label: 'Dados básicos temporários',
+    description: 'Nome + telefone/e-mail. Complete o cadastro depois.',
+    icon: CircleHelp,
+  },
+  {
+    id: 'NEW',
+    label: 'Cadastrar cliente completo',
+    description: 'Abre o cadastro PF/PJ com validação de CPF/CNPJ.',
+    icon: Plus,
+  },
+];
 
 export function NewLeadDialog({
   open,
   onOpenChange,
   options,
+  categories,
   currentUserId,
   onCreated,
 }: NewLeadDialogProps) {
   const [eventName, setEventName] = useState('');
   const [ownerUserId, setOwnerUserId] = useState('');
-  const [stageId, setStageId] = useState('');
   const [leadSourceId, setLeadSourceId] = useState('');
   const [eventTypeId, setEventTypeId] = useState('');
-  const [expectedEventAt, setExpectedEventAt] = useState('');
-  const [notes, setNotes] = useState('');
+  const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
+  const [clientMode, setClientMode] = useState<ClientMode>('EXISTING');
+  const [clientSelected, setClientSelected] = useState<
+    PersonListItem | CrmPersonSummary | null
+  >(null);
+  const [agencySelected, setAgencySelected] = useState<
+    PersonListItem | CrmPersonSummary | null
+  >(null);
+  const [pendingViaAgency, setPendingViaAgency] = useState(false);
+  const [tempClientName, setTempClientName] = useState('');
+  const [tempClientPhone, setTempClientPhone] = useState('');
+  const [tempClientEmail, setTempClientEmail] = useState('');
+  const [personModalKind, setPersonModalKind] = useState<'client' | 'agency' | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const initialStages = useMemo(
-    () =>
-      options.stages
-        .filter((stage) => stage.isActive && stage.stageKind !== 'LOST')
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [options.stages],
-  );
+  const owners = useMemo(() => options.owners, [options.owners]);
+  const agencyCategoryId = categories.find(
+    (category) => category.slug === 'assessoria',
+  )?.id;
+  const clientCategoryId = categories.find(
+    (category) => category.slug === 'cliente',
+  )?.id;
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
+    if (!open) return;
 
     setEventName('');
     setOwnerUserId(
-      options.owners.some((owner) => owner.id === currentUserId)
-        ? currentUserId
-        : (options.owners[0]?.id ?? ''),
+      owners.some((owner) => owner.id === currentUserId) ? currentUserId : '',
     );
-    setStageId(initialStages[0]?.id ?? '');
     setLeadSourceId('');
     setEventTypeId('');
-    setExpectedEventAt('');
-    setNotes('');
+    setCollaboratorIds([]);
+    setClientMode('EXISTING');
+    setClientSelected(null);
+    setAgencySelected(null);
+    setPendingViaAgency(false);
+    setTempClientName('');
+    setTempClientPhone('');
+    setTempClientEmail('');
+    setPersonModalKind(null);
     setError(null);
     setSubmitting(false);
-  }, [open, options.owners, initialStages, currentUserId]);
+  }, [open, owners, currentUserId]);
+
+  async function handlePersonSaved(_message: string, person: Person) {
+    const kind = personModalKind;
+    setPersonModalKind(null);
+
+    if (kind === 'agency') {
+      setAgencySelected(person);
+      return;
+    }
+
+    setClientSelected(person);
+    setClientMode('EXISTING');
+  }
+
+  async function useExistingPerson(personId: string) {
+    try {
+      const person = await getPerson(personId);
+      setClientSelected(person);
+      setClientMode('EXISTING');
+      setPersonModalKind(null);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
+  function validate(): string | null {
+    if (!eventName.trim()) return 'Informe o nome do evento.';
+    if (!eventTypeId) return 'Informe o tipo do evento.';
+
+    if (pendingViaAgency) {
+      if (!agencySelected) {
+        return 'Informe a assessoria quando o lead não possuir dados do cliente.';
+      }
+      return null;
+    }
+
+    if (clientMode === 'EXISTING' && !clientSelected) {
+      return 'Selecione um cliente cadastrado.';
+    }
+
+    if (clientMode === 'TEMP') {
+      if (!tempClientName.trim()) return 'Informe o nome temporário do cliente.';
+      if (!tempClientPhone.trim() && !tempClientEmail.trim()) {
+        return 'Informe telefone ou e-mail do cliente.';
+      }
+    }
+
+    if (clientMode === 'NEW' && !clientSelected) {
+      return 'Cadastre o cliente completo para continuar.';
+    }
+
+    return null;
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    const validation = validate();
 
-    if (!ownerUserId) {
-      setError('Selecione o produtor responsável.');
+    if (validation) {
+      setError(validation);
       return;
     }
 
@@ -85,19 +201,25 @@ export function NewLeadDialog({
 
     try {
       const lead = await createCrmLead({
-        stageId: stageId || undefined,
-        ownerUserId,
+        ownerUserId: ownerUserId || null,
         eventName: eventName.trim(),
         leadSourceId: leadSourceId || null,
-        eventTypeId: eventTypeId || null,
-        agencyPersonId: null,
-        clientPersonId: null,
-        clientPendingViaAgency: false,
+        eventTypeId,
+        agencyPersonId: pendingViaAgency
+          ? (agencySelected?.id ?? null)
+          : (agencySelected?.id ?? null),
+        clientPersonId: pendingViaAgency ? null : (clientSelected?.id ?? null),
+        clientPendingViaAgency: pendingViaAgency,
+        tempClientName: pendingViaAgency || clientMode !== 'TEMP' ? null : tempClientName.trim() || null,
+        tempClientPhone: pendingViaAgency || clientMode !== 'TEMP' ? null : tempClientPhone.trim() || null,
+        tempClientEmail: pendingViaAgency || clientMode !== 'TEMP' ? null : tempClientEmail.trim() || null,
+        clientBudgetCents: null,
         contractPartyType: null,
         venueId: null,
-        expectedEventAt: isoFromDateTimeInput(expectedEventAt),
+        expectedEventAt: null,
         eventDurationMinutes: null,
-        notes: notes.trim() || null,
+        notes: null,
+        collaboratorUserIds: collaboratorIds,
         eventLineIds: [],
       });
 
@@ -111,156 +233,294 @@ export function NewLeadDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Novo Lead</DialogTitle>
-          <DialogDescription>
-            Crie a oportunidade e siga para o detalhe para anexar documentos e
-            completar o cadastro.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="h-[92dvh] max-h-[92dvh] max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Novo Lead</DialogTitle>
+            <DialogDescription>
+              Criação enxuta: o Raio-X completo será feito na próxima etapa. Sem produtor,
+              o lead entra na Triagem.
+            </DialogDescription>
+          </DialogHeader>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
-        >
-          <DialogBody className="space-y-4">
-            {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </div>
-            ) : null}
+          <form
+            onSubmit={handleSubmit}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <DialogBody className="space-y-5">
+              {error ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                </div>
+              ) : null}
 
-            <div className="space-y-2">
-              <Label htmlFor="crm-new-event">Nome do evento *</Label>
-              <Input
-                id="crm-new-event"
-                value={eventName}
-                onChange={(event) => setEventName(event.target.value)}
-                placeholder="Ex.: Convenção anual da empresa"
-                minLength={2}
-                required
-                autoFocus
-              />
-            </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="crm-new-event">Nome do evento *</Label>
+                  <Input
+                    id="crm-new-event"
+                    value={eventName}
+                    onChange={(event) => setEventName(event.target.value)}
+                    placeholder="Ex.: Convenção anual da empresa"
+                    required
+                    autoFocus
+                  />
+                </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="crm-new-owner">Produtor responsável *</Label>
-                <Select
-                  id="crm-new-owner"
-                  value={ownerUserId}
-                  onChange={(event) => setOwnerUserId(event.target.value)}
-                  required
-                >
-                  <option value="">Selecione</option>
-                  {options.owners.map((owner) => (
-                    <option key={owner.id} value={owner.id}>
-                      {owner.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+                <div className="space-y-2">
+                  <Label htmlFor="crm-new-type">Tipo do evento *</Label>
+                  <Select
+                    id="crm-new-type"
+                    value={eventTypeId}
+                    onChange={(event) => setEventTypeId(event.target.value)}
+                    required
+                  >
+                    <option value="">Selecione</option>
+                    {options.eventTypes
+                      .filter((eventType) => eventType.isActive)
+                      .map((eventType) => (
+                        <option key={eventType.id} value={eventType.id}>
+                          {eventType.name}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="crm-new-stage">Etapa inicial</Label>
-                <Select
-                  id="crm-new-stage"
-                  value={stageId}
-                  onChange={(event) => setStageId(event.target.value)}
-                >
-                  {initialStages.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="crm-new-source">Origem</Label>
-                <Select
-                  id="crm-new-source"
-                  value={leadSourceId}
-                  onChange={(event) => setLeadSourceId(event.target.value)}
-                >
-                  <option value="">Não informada</option>
-                  {options.leadSources
-                    .filter((source) => source.isActive)
-                    .map((source) => (
-                      <option key={source.id} value={source.id}>
-                        {source.name}
+                <div className="space-y-2">
+                  <Label htmlFor="crm-new-owner">Produtor responsável</Label>
+                  <Select
+                    id="crm-new-owner"
+                    value={ownerUserId}
+                    onChange={(event) => setOwnerUserId(event.target.value)}
+                  >
+                    <option value="">Sem produtor (enviar para Triagem / Etapa 0)</option>
+                    {owners.map((owner) => (
+                      <option key={owner.id} value={owner.id}>
+                        {owner.name}
                       </option>
                     ))}
-                </Select>
+                  </Select>
+                  {!ownerUserId ? (
+                    <p className="text-xs text-muted-foreground">
+                      O lead ficará em Triagem e avançará automaticamente quando um
+                      produtor for atribuído.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>Colaboradores (Colab)</Label>
+                  <UserMultiSelect
+                    users={owners}
+                    selectedIds={collaboratorIds}
+                    onChange={setCollaboratorIds}
+                  />
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="crm-new-source">Origem do lead</Label>
+                  <Select
+                    id="crm-new-source"
+                    value={leadSourceId}
+                    onChange={(event) => setLeadSourceId(event.target.value)}
+                  >
+                    <option value="">Não informada</option>
+                    {options.leadSources
+                      .filter((source) => source.isActive)
+                      .map((source) => (
+                        <option key={source.id} value={source.id}>
+                          {source.name}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="crm-new-type">Tipo de evento</Label>
-                <Select
-                  id="crm-new-type"
-                  value={eventTypeId}
-                  onChange={(event) => setEventTypeId(event.target.value)}
-                >
-                  <option value="">Não informado</option>
-                  {options.eventTypes
-                    .filter((eventType) => eventType.isActive)
-                    .map((eventType) => (
-                      <option key={eventType.id} value={eventType.id}>
-                        {eventType.name}
-                      </option>
-                    ))}
-                </Select>
-              </div>
-            </div>
+              <section className="space-y-3 rounded-xl border border-border/70 p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <Building2 className="size-4 text-muted-foreground" />
+                      Cliente
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Escolha como identificar o contratante neste primeiro momento.
+                    </p>
+                  </div>
+                  <label className="flex min-h-11 items-center gap-2 rounded-lg border border-border/70 px-3 text-sm">
+                    <Switch
+                      checked={pendingViaAgency}
+                      onCheckedChange={setPendingViaAgency}
+                      aria-label="Lead vindo de assessoria sem dados de cliente"
+                    />
+                    Via assessoria sem cliente
+                  </label>
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="crm-new-date" className="flex items-center gap-2">
-                <CalendarClock className="size-4 text-muted-foreground" />
-                Data e hora prevista
-              </Label>
-              <Input
-                id="crm-new-date"
-                type="datetime-local"
-                value={expectedEventAt}
-                onChange={(event) => setExpectedEventAt(event.target.value)}
-              />
-            </div>
+                {pendingViaAgency ? (
+                  <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <Label>Assessoria *</Label>
+                    <CrmPersonPicker
+                      selected={agencySelected}
+                      onSelect={setAgencySelected}
+                      categorySlug="assessoria"
+                      placeholder="Buscar assessoria por nome, CNPJ ou e-mail..."
+                      createLabel="Nova assessoria"
+                      onCreateNew={() => setPersonModalKind('agency')}
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {CLIENT_MODES.map((mode) => {
+                        const Icon = mode.icon;
+                        const selected = clientMode === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => {
+                              setClientMode(mode.id);
+                              if (mode.id === 'NEW') {
+                                setPersonModalKind('client');
+                              }
+                            }}
+                            className={cn(
+                              'min-h-24 rounded-xl border p-3 text-left transition-colors',
+                              selected
+                                ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
+                                : 'border-border/70 hover:bg-muted/40',
+                            )}
+                          >
+                            <Icon className="size-4 text-muted-foreground" />
+                            <p className="mt-2 text-xs font-semibold">{mode.label}</p>
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              {mode.description}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="crm-new-notes">Observações</Label>
-              <Textarea
-                id="crm-new-notes"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                rows={3}
-                maxLength={5000}
-                placeholder="Contexto comercial, contatos, preferências..."
-              />
-            </div>
-          </DialogBody>
+                    {clientMode === 'EXISTING' ? (
+                      <CrmPersonPicker
+                        selected={clientSelected}
+                        onSelect={setClientSelected}
+                        categorySlug="cliente"
+                        placeholder="Buscar cliente por nome, CPF/CNPJ ou e-mail..."
+                        createLabel="Cadastrar novo cliente"
+                        onCreateNew={() => {
+                          setClientMode('NEW');
+                          setPersonModalKind('client');
+                        }}
+                      />
+                    ) : null}
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Plus className="size-4" />
-              )}
-              {submitting ? 'Criando...' : 'Criar Lead'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+                    {clientMode === 'TEMP' ? (
+                      <div className="grid gap-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 sm:grid-cols-2">
+                        <div className="space-y-2 sm:col-span-2">
+                          <Label htmlFor="crm-temp-name">Nome do cliente *</Label>
+                          <Input
+                            id="crm-temp-name"
+                            value={tempClientName}
+                            onChange={(event) => setTempClientName(event.target.value)}
+                            placeholder="Nome ou empresa"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="crm-temp-phone">Telefone</Label>
+                          <Input
+                            id="crm-temp-phone"
+                            value={tempClientPhone}
+                            onChange={(event) => setTempClientPhone(event.target.value)}
+                            placeholder="(11) 99999-9999"
+                            inputMode="tel"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="crm-temp-email">E-mail</Label>
+                          <Input
+                            id="crm-temp-email"
+                            value={tempClientEmail}
+                            onChange={(event) => setTempClientEmail(event.target.value)}
+                            placeholder="cliente@empresa.com"
+                            type="email"
+                          />
+                        </div>
+                        <p className="text-[11px] text-amber-800 sm:col-span-2">
+                          Informe nome e pelo menos telefone ou e-mail. O cadastro
+                          definitivo poderá ser concluído no Raio-X.
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {clientMode === 'NEW' ? (
+                      <div className="rounded-lg border border-border/70 bg-muted/20 p-4 text-sm">
+                        <p className="font-medium">Cadastro completo do cliente</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          O formulário valida CPF/CNPJ duplicado e permite usar um cadastro
+                          existente neste lead.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-3"
+                          onClick={() => setPersonModalKind('client')}
+                        >
+                          <Plus className="size-4" />
+                          {clientSelected ? 'Editar cadastro criado' : 'Abrir cadastro completo'}
+                        </Button>
+                        {clientSelected ? (
+                          <Badge variant="success" className="ml-2">
+                            {clientSelected.displayName}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </section>
+            </DialogBody>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={submitting}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Plus className="size-4" />
+                )}
+                {submitting ? 'Criando...' : 'Criar Lead'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <PersonFormModal
+        open={Boolean(personModalKind)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPersonModalKind(null);
+        }}
+        person={null}
+        categories={categories}
+        suggestedCategoryId={
+          personModalKind === 'agency' ? agencyCategoryId : clientCategoryId
+        }
+        onSaved={handlePersonSaved}
+        onUseExistingPerson={
+          personModalKind === 'client' ? useExistingPerson : undefined
+        }
+      />
+    </>
   );
 }

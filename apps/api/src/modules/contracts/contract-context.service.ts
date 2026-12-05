@@ -310,7 +310,7 @@ export async function buildContractSnapshot(input: {
   ] = await Promise.all([
     loadPersonSnapshot(lead.clientPersonId),
     loadVenueSnapshot(lead.venueId),
-    loadProducerSnapshot(lead.ownerUserId),
+    loadProducerSnapshot(lead.ownerUserId ?? lead.createdBy ?? ''),
     db
       .select({ name: crmEventLines.name })
       .from(crmLeadEventLines)

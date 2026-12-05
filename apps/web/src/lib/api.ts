@@ -6,6 +6,7 @@ import {
   type AuthSession,
   type HealthStatus,
   type LoginRequest,
+  type PersonDocumentLookup,
 } from '@portalone/shared';
 import type { z } from 'zod';
 import { apiConfig } from '@/lib/env';
@@ -13,12 +14,21 @@ import { apiConfig } from '@/lib/env';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly field?: string;
+  readonly existingPerson?: PersonDocumentLookup;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    options?: { field?: string; existingPerson?: PersonDocumentLookup },
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.field = options?.field;
+    this.existingPerson = options?.existingPerson;
   }
 }
 
@@ -112,7 +122,10 @@ async function toApiError(response: Response): Promise<ApiError> {
   const parsed = apiErrorSchema.safeParse(payload);
 
   if (parsed.success) {
-    return new ApiError(response.status, parsed.data.error.code, parsed.data.error.message);
+    return new ApiError(response.status, parsed.data.error.code, parsed.data.error.message, {
+      field: parsed.data.error.field,
+      existingPerson: parsed.data.error.existingPerson,
+    });
   }
 
   return new ApiError(

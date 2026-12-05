@@ -562,6 +562,14 @@ export function PeoplePage() {
         person={editingPerson}
         categories={categories}
         onSaved={handleSaved}
+        onOpenExistingPerson={(existing) => {
+          void getPerson(existing.id)
+            .then((fullPerson) => {
+              setEditingPerson(fullPerson);
+              setDialogOpen(true);
+            })
+            .catch((caughtError) => setError(getErrorMessage(caughtError)));
+        }}
       />
     </div>
   );

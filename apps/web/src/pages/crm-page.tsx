@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   CrmBoardCard,
+  CrmBoardQuery,
   CrmBoardResponse,
   CrmLead,
   CrmOptionsResponse,
@@ -41,6 +42,7 @@ import {
   formatCurrencyCents,
   formatDateShort,
   getErrorMessage,
+  initials,
 } from '@/lib/format';
 import {
   getCrmOptions,
@@ -122,6 +124,11 @@ function LeadCard({
             <UserRound className="mt-0.5 size-3.5 shrink-0" />
             {card.client?.displayName ? (
               <span className="line-clamp-2">{card.client.displayName}</span>
+            ) : card.tempClientName ? (
+              <span className="line-clamp-2">
+                {card.tempClientName}{' '}
+                <span className="text-[10px] text-amber-700">(cadastro pendente)</span>
+              </span>
             ) : card.clientPendingViaAgency ? (
               <Badge variant="warning">Via Assessoria — Cliente pendente</Badge>
             ) : (
@@ -134,8 +141,31 @@ function LeadCard({
             </p>
           ) : null}
         </div>
-        {card.isLost ? <Badge variant="destructive">Perdido</Badge> : null}
+        {card.isLost ? (
+          <Badge variant="destructive">Perdido</Badge>
+        ) : card.wonAt ? (
+          <Badge variant="success">Contrato Assinado</Badge>
+        ) : null}
       </div>
+
+      {!card.owner ? (
+        <Badge variant="warning" className="mt-2">
+          Sem produtor
+        </Badge>
+      ) : null}
+
+      {card.collaborators.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {card.collaborators.map((collaborator) => (
+            <Badge key={collaborator.id} variant="outline" className="gap-1">
+              <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[8px] font-semibold text-primary-foreground">
+                {initials(collaborator.name)}
+              </span>
+              <span className="max-w-24 truncate">{collaborator.name}</span>
+            </Badge>
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {card.expectedEventAt ? (
@@ -182,7 +212,7 @@ function LeadCard({
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
         <span className="truncate text-[11px] text-muted-foreground">
-          {card.owner.name}
+          {card.owner?.name ?? 'Sem produtor'}
         </span>
         <Button
           type="button"
@@ -246,6 +276,7 @@ export function CrmPage() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [ownerFilter, setOwnerFilter] = useState('');
+  const [scope, setScope] = useState<CrmBoardQuery['scope']>('ALL');
   const [includeLost, setIncludeLost] = useState(false);
   const [mobileStageId, setMobileStageId] = useState('');
   const [newLeadOpen, setNewLeadOpen] = useState(false);
@@ -279,6 +310,7 @@ export function CrmPage() {
       const result = await listCrmBoard({
         q: debouncedSearch.trim() || undefined,
         ownerUserId: ownerFilter || undefined,
+        scope,
         includeLost,
       });
       setBoard(result);
@@ -292,7 +324,7 @@ export function CrmPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, ownerFilter, includeLost]);
+  }, [debouncedSearch, ownerFilter, includeLost, scope]);
 
   useEffect(() => {
     void loadOptions().catch((caughtError) =>
@@ -372,7 +404,7 @@ export function CrmPage() {
     <div className="space-y-5">
       <PageHeader
         title="CRM / Pipeline"
-        description="Kanban comercial com travas por tarefa, documentos versionados e checklist de contrato."
+        description="Kanban comercial com avanço automático, Colab, checklist de contrato e assinatura."
         actions={
           <div className="flex flex-wrap gap-2">
             {canManageSettings ? (
@@ -431,13 +463,22 @@ export function CrmPage() {
       ) : null}
 
       <Card className="gap-0 p-3">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_190px]">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar por evento, cliente ou assessoria..."
             aria-label="Buscar leads"
           />
+          <Select
+            value={scope}
+            onChange={(event) => setScope(event.target.value as CrmBoardQuery['scope'])}
+            aria-label="Filtrar por escopo"
+          >
+            <option value="ALL">Todos os leads</option>
+            <option value="MINE">Meus leads</option>
+            <option value="COLLAB">Leads que sou Colab</option>
+          </Select>
           <Select
             value={ownerFilter}
             onChange={(event) => setOwnerFilter(event.target.value)}
@@ -536,7 +577,7 @@ export function CrmPage() {
                     <LeadCard
                       key={card.id}
                       card={card}
-                      canManage={canManage}
+                      canManage={card.canEdit}
                       onOpen={() => openLead(card.id)}
                       onDragStart={() => undefined}
                     />
@@ -555,7 +596,6 @@ export function CrmPage() {
                 <div
                   key={stage.id}
                   onDragOver={(event) => {
-                    if (!canManage) return;
                     event.preventDefault();
                     event.dataTransfer.dropEffect = 'move';
                     setDragOverStageId(stage.id);
@@ -584,7 +624,7 @@ export function CrmPage() {
                         <LeadCard
                           key={card.id}
                           card={card}
-                          canManage={canManage}
+                          canManage={card.canEdit}
                           onOpen={() => openLead(card.id)}
                           onDragStart={() => setDragOverStageId(null)}
                         />
@@ -604,6 +644,7 @@ export function CrmPage() {
             open={newLeadOpen}
             onOpenChange={setNewLeadOpen}
             options={options}
+            categories={categories}
             currentUserId={user?.id ?? ''}
             onCreated={handleCreated}
           />

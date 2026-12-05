@@ -219,6 +219,20 @@ export const contracts = pgTable(
     currentVersionId: uuid('current_version_id'),
     signedVersionId: uuid('signed_version_id'),
     signedAt: timestamp('signed_at', { withTimezone: true }),
+    approvedForSignatureAt: timestamp('approved_for_signature_at', {
+      withTimezone: true,
+    }),
+    approvedForSignatureBy: uuid('approved_for_signature_by').references(
+      () => users.id,
+      { onDelete: 'set null' },
+    ),
+    signedBy: uuid('signed_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    signedPdfOriginalFilename: text('signed_pdf_original_filename'),
+    signedPdfStoragePath: text('signed_pdf_storage_path'),
+    signedPdfMimeType: text('signed_pdf_mime_type'),
+    signedPdfSizeBytes: integer('signed_pdf_size_bytes'),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',

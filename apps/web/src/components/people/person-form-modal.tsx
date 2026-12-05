@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   Person,
   PersonCategory,
   PersonCreateRequest,
+  PersonDocumentLookup,
   PersonPixKey,
 } from '@portalone/shared';
+import { isValidCnpj, isValidCpf } from '@portalone/shared';
 import {
   BadgeCheck,
   Building2,
@@ -14,6 +16,7 @@ import {
   FileText,
   Loader2,
   Plus,
+  Search,
   Trash2,
   UserRound,
   UserRoundPlus,
@@ -45,7 +48,7 @@ import {
   formatCpf,
   formatPhone,
 } from '@/lib/masks';
-import { createPerson, updatePerson } from '@/lib/resources';
+import { createPerson, lookupPersonDocument, updatePerson } from '@/lib/resources';
 
 type FormPhone = { id: string; number: string; label: string };
 type FormPix = { id: string; type: string; key: string; label: string };
@@ -95,7 +98,12 @@ type PersonFormModalProps = {
   person: Person | null;
   categories: PersonCategory[];
   suggestedCategoryId?: string;
+  initialName?: string;
+  initialPhone?: string;
+  initialEmail?: string;
   onSaved: (message: string, person: Person) => void;
+  onUseExistingPerson?: (personId: string) => Promise<void> | void;
+  onOpenExistingPerson?: (person: PersonDocumentLookup) => void;
 };
 
 function newId(): string {
@@ -299,12 +307,24 @@ export function PersonFormModal({
   person,
   categories,
   suggestedCategoryId,
+  initialName,
+  initialPhone,
+  initialEmail,
   onSaved,
+  onUseExistingPerson,
+  onOpenExistingPerson,
 }: PersonFormModalProps) {
   const [form, setForm] = useState<PersonFormState>(() => buildInitialState(person));
   const [error, setError] = useState<string | null>(null);
   const [modeFeedback, setModeFeedback] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [duplicate, setDuplicate] = useState<{
+    field: 'cpf' | 'cnpj';
+    person: PersonDocumentLookup;
+    message: string;
+  } | null>(null);
+  const [duplicateBusy, setDuplicateBusy] = useState(false);
+  const duplicateRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) {
@@ -317,11 +337,33 @@ export function PersonFormModal({
       initial.categoryIds = [...new Set([...initial.categoryIds, suggestedCategoryId])];
     }
 
+    if (!person) {
+      if (initialName?.trim()) initial.name = initialName.trim();
+      if (initialEmail?.trim()) initial.email = initialEmail.trim();
+      if (initialPhone?.trim() && initial.phones.length === 0) {
+        initial.phones = [{ id: newId(), number: initialPhone.trim(), label: '' }];
+      }
+    }
+
     setForm(initial);
     setError(null);
     setModeFeedback(null);
     setSubmitting(false);
-  }, [open, person, suggestedCategoryId]);
+    setDuplicate(null);
+    setDuplicateBusy(false);
+  }, [
+    open,
+    person,
+    suggestedCategoryId,
+    initialName,
+    initialPhone,
+    initialEmail,
+  ]);
+
+  useEffect(() => {
+    if (!duplicate) return;
+    duplicateRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [duplicate]);
 
   const visibleCategories = useMemo(
     () =>
@@ -368,6 +410,62 @@ export function PersonFormModal({
       legalRepPhone: firstPhone?.number ?? '',
       legalRepRole: 'Titular / MEI',
     });
+  }
+
+  async function lookupDocument(field: 'cpf' | 'cnpj') {
+    const raw = field === 'cpf' ? form.cpf : form.cnpj;
+    const digits = digitsOnly(raw);
+
+    if (
+      (field === 'cpf' && !isValidCpf(digits)) ||
+      (field === 'cnpj' && !isValidCnpj(digits))
+    ) {
+      return;
+    }
+
+    try {
+      const found = await lookupPersonDocument({
+        [field]: digits,
+      });
+
+      if (!found || (person && found.id === person.id)) {
+        if (duplicate?.field === field) setDuplicate(null);
+        return;
+      }
+
+      setDuplicate({
+        field,
+        person: found,
+        message:
+          field === 'cpf'
+            ? 'Já existe um cadastro com este CPF.'
+            : 'Já existe um cadastro com este CNPJ.',
+      });
+    } catch {
+      // A consulta antecipada é apenas um alerta; a garantia definitiva ocorre no salvar.
+    }
+  }
+
+  async function handleUseExisting() {
+    if (!duplicate) return;
+    setDuplicateBusy(true);
+
+    try {
+      if (onUseExistingPerson) {
+        await onUseExistingPerson(duplicate.person.id);
+        setDuplicate(null);
+        onOpenChange(false);
+        return;
+      }
+
+      if (onOpenExistingPerson) {
+        onOpenExistingPerson(duplicate.person);
+        setDuplicate(null);
+        return;
+      }
+    } finally {
+      setDuplicateBusy(false);
+    }
   }
 
   function updateContact(contactId: string, patchValue: Partial<FormContact>) {
@@ -467,11 +565,24 @@ export function PersonFormModal({
 
       onOpenChange(false);
     } catch (caughtError) {
-      setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
-      );
+      if (
+        caughtError instanceof ApiError &&
+        caughtError.code === 'PERSON_DOCUMENT_DUPLICATE' &&
+        caughtError.existingPerson
+      ) {
+        setDuplicate({
+          field: caughtError.field === 'cnpj' ? 'cnpj' : 'cpf',
+          person: caughtError.existingPerson,
+          message: caughtError.message,
+        });
+        setError(null);
+      } else {
+        setError(
+          caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -495,6 +606,79 @@ export function PersonFormModal({
             {error ? (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {error}
+              </div>
+            ) : null}
+
+            {duplicate ? (
+              <div
+                ref={duplicateRef}
+                role="alert"
+                className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+              >
+                <div>
+                  <p className="font-semibold">{duplicate.message}</p>
+                  <p className="mt-1 text-xs text-amber-800">
+                    Encontramos este cadastro no sistema. Revise antes de continuar.
+                  </p>
+                </div>
+                <div className="grid gap-1 rounded-lg border border-amber-200 bg-white/70 p-3 text-xs sm:grid-cols-2">
+                  <p className="sm:col-span-2 text-sm font-semibold text-foreground">
+                    {duplicate.person.displayName}
+                  </p>
+                  <p>
+                    <strong>CPF:</strong>{' '}
+                    {duplicate.person.cpf ? formatCpf(duplicate.person.cpf) : '—'}
+                  </p>
+                  <p>
+                    <strong>CNPJ:</strong>{' '}
+                    {duplicate.person.cnpj ? formatCnpj(duplicate.person.cnpj) : '—'}
+                  </p>
+                  <p>
+                    <strong>Telefone:</strong>{' '}
+                    {duplicate.person.phones[0]?.number ?? '—'}
+                  </p>
+                  <p>
+                    <strong>E-mail:</strong> {duplicate.person.email ?? '—'}
+                  </p>
+                  <p className="sm:col-span-2">
+                    <strong>Cidade/UF:</strong>{' '}
+                    {[duplicate.person.cityName, duplicate.person.stateUf]
+                      .filter(Boolean)
+                      .join('/') || '—'}
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {onUseExistingPerson ? (
+                    <Button
+                      type="button"
+                      onClick={() => void handleUseExisting()}
+                      disabled={duplicateBusy}
+                    >
+                      {duplicateBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="size-4" />
+                      )}
+                      Sim, usar este cliente neste lead
+                    </Button>
+                  ) : onOpenExistingPerson ? (
+                    <Button
+                      type="button"
+                      onClick={() => void handleUseExisting()}
+                      disabled={duplicateBusy}
+                    >
+                      <Search className="size-4" />
+                      Abrir cadastro existente
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDuplicate(null)}
+                  >
+                    Corrigir documento
+                  </Button>
+                </div>
               </div>
             ) : null}
 
@@ -643,6 +827,7 @@ export function PersonFormModal({
                         id="person-cpf"
                         value={form.cpf}
                         onChange={(event) => patch({ cpf: formatCpf(event.target.value) })}
+                        onBlur={() => void lookupDocument('cpf')}
                         placeholder="000.000.000-00"
                         inputMode="numeric"
                       />
@@ -698,6 +883,7 @@ export function PersonFormModal({
                         id="person-cnpj"
                         value={form.cnpj}
                         onChange={(event) => patch({ cnpj: formatCnpj(event.target.value) })}
+                        onBlur={() => void lookupDocument('cnpj')}
                         placeholder="00.000.000/0000-00"
                         inputMode="numeric"
                       />

@@ -7,6 +7,7 @@ import {
   type Person,
   type PersonCategory,
   type PersonCreateRequest,
+  type PersonDocumentLookup,
   type PersonListItem,
   type PersonUpdateRequest,
 } from '@portalone/shared';
@@ -208,15 +209,35 @@ async function assertCategoriesExist(categoryIds: string[]): Promise<void> {
   }
 }
 
-async function assertDocumentAvailable(
+function toDocumentLookup(row: PersonRow): PersonDocumentLookup {
+  return {
+    id: row.id,
+    displayName: getPersonDisplayName(row),
+    name: row.name,
+    legalName: row.legalName,
+    tradeName: row.tradeName,
+    isPf: row.isPf,
+    isPj: row.isPj,
+    cpf: row.cpf,
+    cnpj: row.cnpj,
+    email: row.email,
+    phones: row.phones,
+    cityName: row.cityName,
+    stateUf: row.stateUf,
+  };
+}
+
+async function findDuplicateDocument(
   cpf: string | null,
   cnpj: string | null,
   excludingPersonId?: string,
-): Promise<void> {
+): Promise<{ field: 'cpf' | 'cnpj'; person: PersonDocumentLookup } | null> {
   if (cpf) {
     const [existingCpf] = await db
-      .select({ id: people.id })
+      .select(PERSON_SELECT)
       .from(people)
+      .leftJoin(states, eq(states.id, people.addressStateId))
+      .leftJoin(cities, eq(cities.id, people.addressCityId))
       .where(
         excludingPersonId
           ? and(eq(people.cpf, cpf), ne(people.id, excludingPersonId))
@@ -225,14 +246,16 @@ async function assertDocumentAvailable(
       .limit(1);
 
     if (existingCpf) {
-      throw new HttpError(409, 'CPF_IN_USE', 'Já existe uma pessoa com este CPF.');
+      return { field: 'cpf', person: toDocumentLookup(existingCpf) };
     }
   }
 
   if (cnpj) {
     const [existingCnpj] = await db
-      .select({ id: people.id })
+      .select(PERSON_SELECT)
       .from(people)
+      .leftJoin(states, eq(states.id, people.addressStateId))
+      .leftJoin(cities, eq(cities.id, people.addressCityId))
       .where(
         excludingPersonId
           ? and(eq(people.cnpj, cnpj), ne(people.id, excludingPersonId))
@@ -241,9 +264,41 @@ async function assertDocumentAvailable(
       .limit(1);
 
     if (existingCnpj) {
-      throw new HttpError(409, 'CNPJ_IN_USE', 'Já existe uma pessoa com este CNPJ.');
+      return { field: 'cnpj', person: toDocumentLookup(existingCnpj) };
     }
   }
+
+  return null;
+}
+
+async function assertDocumentAvailable(
+  cpf: string | null,
+  cnpj: string | null,
+  excludingPersonId?: string,
+): Promise<void> {
+  const duplicate = await findDuplicateDocument(cpf, cnpj, excludingPersonId);
+
+  if (!duplicate) return;
+
+  throw new HttpError(
+    409,
+    'PERSON_DOCUMENT_DUPLICATE',
+    duplicate.field === 'cpf'
+      ? 'Já existe um cadastro com este CPF.'
+      : 'Já existe um cadastro com este CNPJ.',
+    {
+      field: duplicate.field,
+      existingPerson: duplicate.person,
+    },
+  );
+}
+
+export async function lookupPersonByDocument(
+  cpf: string | null,
+  cnpj: string | null,
+): Promise<PersonDocumentLookup | null> {
+  const duplicate = await findDuplicateDocument(cpf, cnpj);
+  return duplicate?.person ?? null;
 }
 
 export type PeopleReadOptions = {
@@ -454,6 +509,19 @@ export async function createPerson(
     });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23505') {
+      const duplicate = await findDuplicateDocument(input.cpf, input.cnpj);
+
+      if (duplicate) {
+        throw new HttpError(
+          409,
+          'PERSON_DOCUMENT_DUPLICATE',
+          duplicate.field === 'cpf'
+            ? 'Já existe um cadastro com este CPF.'
+            : 'Já existe um cadastro com este CNPJ.',
+          { field: duplicate.field, existingPerson: duplicate.person },
+        );
+      }
+
       throw new HttpError(
         409,
         'DOCUMENT_IN_USE',
@@ -604,6 +672,23 @@ export async function updatePerson(
     });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23505') {
+      const duplicate = await findDuplicateDocument(
+        resultingCpf,
+        resultingCnpj,
+        personId,
+      );
+
+      if (duplicate) {
+        throw new HttpError(
+          409,
+          'PERSON_DOCUMENT_DUPLICATE',
+          duplicate.field === 'cpf'
+            ? 'Já existe um cadastro com este CPF.'
+            : 'Já existe um cadastro com este CNPJ.',
+          { field: duplicate.field, existingPerson: duplicate.person },
+        );
+      }
+
       throw new HttpError(
         409,
         'DOCUMENT_IN_USE',

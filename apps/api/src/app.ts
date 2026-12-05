@@ -147,6 +147,7 @@ export async function buildApp(): Promise<FastifyInstance> {
         error: {
           code: statusCode >= 500 ? 'INTERNAL_ERROR' : getErrorCode(error),
           message: statusCode >= 500 ? 'Internal server error.' : getErrorMessage(error),
+          ...(error instanceof HttpError && error.details ? error.details : {}),
         },
       }),
     );

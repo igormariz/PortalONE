@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   CrmContractReadinessItem,
   CrmLead,
@@ -12,7 +12,8 @@ import type {
   PersonListItem,
   Venue,
   VenueType,
-} from '@portalone/shared';import {
+} from '@portalone/shared';
+import {
   AlertTriangle,
   ArrowRight,
   CalendarClock,
@@ -23,8 +24,10 @@ import type {
   Download,
   Eye,
   FileCheck2,
+  FileSignature,
   FileText,
   History,
+  Link2,
   Loader2,
   LockKeyhole,
   MessageSquarePlus,
@@ -43,6 +46,7 @@ import type {
 import { useNavigate } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
+import { UserMultiSelect } from '@/components/crm/user-multi-select';
 import { ContractStatusBadge, versionLabel } from '@/components/contracts/contract-status-badge';
 import { ContractTemplatePickerDialog } from '@/components/contracts/contract-template-picker-dialog';
 import { PersonFormModal } from '@/components/people/person-form-modal';
@@ -77,6 +81,7 @@ import {
   isoFromDateTimeInput,
 } from '@/lib/masks';
 import {
+  approveContractForSignature,
   approveCrmLeadDocument,
   completeCrmLeadActivity,
   createContract,
@@ -84,6 +89,7 @@ import {
   deleteCrmLeadDocument,
   fetchContractVersionPdfBlob,
   fetchCrmLeadDocumentBlob,
+  fetchSignedContractPdfBlob,
   getCrmLead,
   getPerson,
   loseCrmLead,
@@ -91,6 +97,7 @@ import {
   reopenCrmLead,
   updateCrmLead,
   uploadCrmLeadDocument,
+  uploadSignedContractPdf,
 } from '@/lib/resources';
 import { downloadBlob } from '@/lib/download';
 
@@ -117,6 +124,7 @@ type LeadFormState = {
   expectedEventAt: string;
   durationHours: string;
   durationMinutes: string;
+  clientBudgetCents: number | null;
   notes: string;
   eventLineIds: string[];
 };
@@ -126,7 +134,7 @@ function buildForm(lead: CrmLead): LeadFormState {
 
   return {
     eventName: lead.eventName,
-    ownerUserId: lead.owner.id,
+    ownerUserId: lead.owner?.id ?? '',
     leadSourceId: lead.leadSource?.id ?? '',
     eventTypeId: lead.eventType?.id ?? '',
     agencyPersonId: lead.agency?.id ?? '',
@@ -137,6 +145,7 @@ function buildForm(lead: CrmLead): LeadFormState {
     expectedEventAt: dateTimeInputValue(lead.expectedEventAt),
     durationHours: totalMinutes > 0 ? String(Math.floor(totalMinutes / 60)) : '',
     durationMinutes: totalMinutes > 0 ? String(totalMinutes % 60) : '',
+    clientBudgetCents: lead.clientBudgetCents,
     notes: lead.notes ?? '',
     eventLineIds: lead.eventLines.map((line) => line.id),
   };
@@ -660,6 +669,7 @@ export function LeadDetailModal({
   const canManage = usePermission('crm:manage');
   const navigate = useNavigate();
   const [lead, setLead] = useState<CrmLead | null>(null);
+  const canEdit = canManage || Boolean(lead?.canEdit);
   const [form, setForm] = useState<LeadFormState | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -681,8 +691,21 @@ export function LeadDetailModal({
   >(null);
 
   const [personModal, setPersonModal] = useState<
-    { kind: 'agency' | 'client' | 'client-edit'; person: Person | null } | null
+    | {
+        kind: 'agency' | 'client' | 'client-temp' | 'client-edit';
+        person: Person | null;
+      }
+    | null
   >(null);
+  const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
+  const [linkClientOpen, setLinkClientOpen] = useState(false);
+  const [linkClientSelected, setLinkClientSelected] = useState<
+    PersonListItem | CrmPersonSummary | null
+  >(null);
+  const [signedPdfBusy, setSignedPdfBusy] = useState(false);
+  const [signedPdfError, setSignedPdfError] = useState<string | null>(null);
+  const [approveContractBusy, setApproveContractBusy] = useState(false);
+  const signedPdfInputRef = useRef<HTMLInputElement>(null);
   const [personLoading, setPersonLoading] = useState(false);
   const [venueModalOpen, setVenueModalOpen] = useState(false);
   const [uploadKind, setUploadKind] = useState<DocumentKind | null>(null);
@@ -709,13 +732,19 @@ export function LeadDetailModal({
   const [activityError, setActivityError] = useState<string | null>(null);
 
   function applyLead(next: CrmLead, syncForm: boolean) {
+    const previousStageId = lead?.stage.id;
     setLead(next);
     setAgencySelected(next.agency);
     setClientSelected(next.client);
     setVenueSelected(next.venue);
+    setCollaboratorIds(next.collaborators.map((collaborator) => collaborator.id));
 
     if (syncForm) {
       setForm(buildForm(next));
+    }
+
+    if (previousStageId && previousStageId !== next.stage.id) {
+      setNotice(`Lead avançou automaticamente para ${next.stage.name}.`);
     }
 
     onChanged(next);
@@ -733,6 +762,9 @@ export function LeadDetailModal({
     setLostOpen(false);
     setContractPickerOpen(false);
     setContractError(null);
+    setLinkClientOpen(false);
+    setLinkClientSelected(null);
+    setSignedPdfError(null);
     setActivityMode(null);
   }, [open]);
 
@@ -760,6 +792,7 @@ export function LeadDetailModal({
         setAgencySelected(loaded.agency);
         setClientSelected(loaded.client);
         setVenueSelected(loaded.venue);
+        setCollaboratorIds(loaded.collaborators.map((collaborator) => collaborator.id));
         setMoveTargetStageId('');
       })
       .catch((caughtError) => {
@@ -869,14 +902,35 @@ export function LeadDetailModal({
     }
   }
 
+  async function linkExistingClient(personId: string) {
+    if (!lead) return;
+
+    const updated = await updateCrmLead(lead.id, {
+      clientPersonId: personId,
+      clientPendingViaAgency: false,
+    });
+    applyLead(updated, true);
+    setNotice('Cliente existente vinculado ao lead.');
+  }
+
+  async function handleUseExistingClient(personId: string) {
+    try {
+      await linkExistingClient(personId);
+      setPersonModal(null);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    }
+  }
+
   async function handlePersonSaved(_message: string, person: Person) {
     if (!lead || !personModal) {
       return;
     }
 
+    const kind = personModal.kind;
     setPersonModal(null);
 
-    if (personModal.kind === 'agency') {
+    if (kind === 'agency') {
       try {
         const updated = await updateCrmLead(lead.id, {
           agencyPersonId: person.id,
@@ -889,14 +943,9 @@ export function LeadDetailModal({
       return;
     }
 
-    if (personModal.kind === 'client') {
+    if (kind === 'client' || kind === 'client-temp') {
       try {
-        const updated = await updateCrmLead(lead.id, {
-          clientPersonId: person.id,
-          clientPendingViaAgency: false,
-        });
-        applyLead(updated, true);
-        setNotice('Cliente vinculado ao lead.');
+        await linkExistingClient(person.id);
       } catch (caughtError) {
         setError(getErrorMessage(caughtError));
       }
@@ -946,12 +995,13 @@ export function LeadDetailModal({
 
       const updated = await updateCrmLead(lead.id, {
         eventName: form.eventName.trim(),
-        ownerUserId: form.ownerUserId,
+        ownerUserId: form.ownerUserId || null,
         leadSourceId: form.leadSourceId || null,
-        eventTypeId: form.eventTypeId || null,
+        eventTypeId: form.eventTypeId || undefined,
         agencyPersonId: form.agencyPersonId || null,
         clientPersonId: form.clientPersonId || null,
         clientPendingViaAgency: form.clientPendingViaAgency,
+        clientBudgetCents: form.clientBudgetCents,
         contractPartyType:
           form.contractPartyType === 'PF' || form.contractPartyType === 'PJ'
             ? form.contractPartyType
@@ -960,11 +1010,16 @@ export function LeadDetailModal({
         expectedEventAt: isoFromDateTimeInput(form.expectedEventAt),
         eventDurationMinutes: totalMinutes > 0 ? totalMinutes : null,
         notes: form.notes.trim() || null,
+        collaboratorUserIds: collaboratorIds,
         eventLineIds: form.eventLineIds,
       });
 
       applyLead(updated, true);
-      setNotice('Dados do lead salvos.');
+      setNotice(
+        updated.stage.id !== lead.stage.id
+          ? `Dados salvos. Lead avançou automaticamente para ${updated.stage.name}.`
+          : 'Dados do lead salvos.',
+      );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     } finally {
@@ -1101,8 +1156,13 @@ export function LeadDetailModal({
     }
 
     const updated = await completeCrmLeadActivity(lead.id, activity.id, notes);
+    const stageChanged = updated.stage.id !== lead.stage.id;
     applyLead(updated, false);
-    setNotice('Tarefa concluída.');
+    setNotice(
+      stageChanged
+        ? `Tarefa concluída. Lead avançou automaticamente para ${updated.stage.name}.`
+        : 'Tarefa concluída.',
+    );
   }
 
   async function handleApproveDocument(document: CrmLeadDocument) {
@@ -1112,11 +1172,16 @@ export function LeadDetailModal({
 
     try {
       const updated = await approveCrmLeadDocument(lead.id, document.id);
+      const stageChanged = updated.stage.id !== lead.stage.id;
       applyLead(updated, false);
       setNotice(
-        `${document.kind === 'BUDGET' ? 'Orçamento' : 'Projeto'} versão ${String(
-          document.versionNumber,
-        ).padStart(2, '0')} aprovado.`,
+        stageChanged
+          ? `${document.kind === 'BUDGET' ? 'Orçamento' : 'Projeto'} versão ${String(
+              document.versionNumber,
+            ).padStart(2, '0')} aprovado. Lead avançou automaticamente para ${updated.stage.name}.`
+          : `${document.kind === 'BUDGET' ? 'Orçamento' : 'Projeto'} versão ${String(
+              document.versionNumber,
+            ).padStart(2, '0')} aprovado.`,
       );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
@@ -1231,6 +1296,61 @@ export function LeadDetailModal({
     }
   }
 
+  async function handleApproveContract() {
+    if (!lead?.activeContract) return;
+
+    setApproveContractBusy(true);
+    setError(null);
+
+    try {
+      await approveContractForSignature(lead.activeContract.id);
+      const refreshed = await getCrmLead(lead.id);
+      applyLead(refreshed, false);
+      setNotice('Contrato aprovado para assinatura. Aguardando upload do PDF assinado.');
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setApproveContractBusy(false);
+    }
+  }
+
+  async function handleSignedPdfSelected(files: FileList | null) {
+    if (!lead?.activeContract || !files?.[0]) return;
+
+    setSignedPdfBusy(true);
+    setSignedPdfError(null);
+
+    try {
+      await uploadSignedContractPdf(lead.activeContract.id, files[0]);
+      const refreshed = await getCrmLead(lead.id);
+      applyLead(refreshed, false);
+      setNotice(
+        'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
+      );
+    } catch (caughtError) {
+      setSignedPdfError(getErrorMessage(caughtError));
+    } finally {
+      setSignedPdfBusy(false);
+      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
+    }
+  }
+
+  async function handleDownloadSignedPdf() {
+    if (!lead?.activeContract) return;
+
+    setContractPdfBusy(true);
+    setError(null);
+
+    try {
+      const blob = await fetchSignedContractPdfBlob(lead.activeContract.id);
+      downloadBlob(blob, `${lead.activeContract.contractNumber}-assinado.pdf`);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setContractPdfBusy(false);
+    }
+  }
+
   function toggleEventLine(lineId: string) {
     if (!form) {
       return;
@@ -1291,8 +1411,9 @@ export function LeadDetailModal({
             </div>
             <DialogDescription>
               {lead
-                ? `Responsável: ${lead.owner.name} · ${
+                ? `Responsável: ${lead.owner?.name ?? 'Sem produtor'} · ${
                     lead.client?.displayName ??
+                    lead.tempClientName ??
                     (lead.clientPendingViaAgency
                       ? 'Cliente via assessoria (pendente)'
                       : 'Cliente não vinculado')
@@ -1356,6 +1477,9 @@ export function LeadDetailModal({
                         setAgencySelected(loaded.agency);
                         setClientSelected(loaded.client);
                         setVenueSelected(loaded.venue);
+                        setCollaboratorIds(
+                          loaded.collaborators.map((collaborator) => collaborator.id),
+                        );
                       })
                       .catch((caughtError) => setError(getErrorMessage(caughtError)))
                       .finally(() => setLoading(false));
@@ -1386,6 +1510,45 @@ export function LeadDetailModal({
                   </div>
                 ) : null}
 
+                {lead.stage.stageKind === 'TRIAGE' && !lead.owner ? (
+                  <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+                    <p className="flex items-center gap-2 font-medium">
+                      <Link2 className="size-4" />
+                      Lead em Triagem sem produtor
+                    </p>
+                    <p className="mt-1 text-xs">
+                      Selecione um produtor responsável abaixo para avançar automaticamente
+                      para a Etapa 1 (Raio-X do Evento).
+                    </p>
+                  </div>
+                ) : null}
+
+                {lead.stage.stageKind === 'WON' ? (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
+                    <p className="flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="size-4" />
+                      Lead Ganho — Contrato Assinado
+                    </p>
+                    <p className="mt-1 text-xs">
+                      Pronto para criação do Evento (próxima fase).
+                      {lead.wonAt ? ` Ganho em ${formatDateTime(lead.wonAt)}.` : ''}
+                    </p>
+                    {lead.activeContract?.hasSignedPdf ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2 border-emerald-300 bg-white/70 text-emerald-800"
+                        onClick={() => void handleDownloadSignedPdf()}
+                        disabled={contractPdfBusy}
+                      >
+                        <Download className="size-4" />
+                        Baixar PDF Assinado
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {lead.lostAt ? (
                   <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -1402,7 +1565,7 @@ export function LeadDetailModal({
                         </p>
                       ) : null}
                     </div>
-                    {canManage ? (
+                    {canEdit ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -1421,7 +1584,7 @@ export function LeadDetailModal({
                   <Button
                     type="button"
                     onClick={() => void handleMoveNext()}
-                    disabled={!canManage || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
+                    disabled={!canEdit || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
                     title={advanceBlockedReason ?? undefined}
                   >
                     {actionBusy ? (
@@ -1431,7 +1594,7 @@ export function LeadDetailModal({
                     )}
                     {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
                   </Button>
-                  {!lead.lostAt && canManage ? (
+                  {!lead.lostAt && canEdit ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -1444,7 +1607,7 @@ export function LeadDetailModal({
                   ) : null}
                 </div>
 
-                {canManage && !lead.lostAt ? (
+                {canEdit && !lead.lostAt ? (
                   <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 sm:flex-row sm:items-center">
                     <span className="text-xs font-medium text-muted-foreground sm:w-32">
                       Mover para etapa
@@ -1564,19 +1727,35 @@ export function LeadDetailModal({
                       </div>
 
                       <div className="space-y-2">
-                        <Label>Produtor responsável</Label>
+                        <Label htmlFor="crm-lead-owner">Produtor responsável</Label>
                         <Select
+                          id="crm-lead-owner"
                           value={form.ownerUserId}
                           onChange={(event) =>
                             patchForm({ ownerUserId: event.target.value })
                           }
                         >
+                          <option value="">Sem produtor (Triagem)</option>
                           {options.owners.map((owner) => (
                             <option key={owner.id} value={owner.id}>
                               {owner.name}
                             </option>
                           ))}
                         </Select>
+                      </div>
+
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label>Colaboradores (Colab)</Label>
+                        <UserMultiSelect
+                          users={options.owners}
+                          selectedIds={collaboratorIds}
+                          onChange={setCollaboratorIds}
+                          disabled={!lead.canEdit}
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Colaboradores podem editar este lead, tarefas, documentos e
+                          contratos.
+                        </p>
                       </div>
 
                       <div className="space-y-2">
@@ -1627,6 +1806,35 @@ export function LeadDetailModal({
                             </span>
                           </div>
                         </div>
+                      </div>
+
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label htmlFor="crm-client-budget">
+                          Valor previsto pelo cliente (Raio-X)
+                        </Label>
+                        <div className="relative">
+                          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                            R$
+                          </span>
+                          <Input
+                            id="crm-client-budget"
+                            value={currencyInputFromCents(form.clientBudgetCents)}
+                            onChange={(event) =>
+                              patchForm({
+                                clientBudgetCents: centsFromCurrencyInput(
+                                  event.target.value,
+                                ),
+                              })
+                            }
+                            inputMode="numeric"
+                            placeholder="0,00"
+                            className="pl-10"
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Percepção de valor informada pelo cliente. Não substitui o
+                          orçamento oficial aprovado.
+                        </p>
                       </div>
                     </div>
 
@@ -1681,7 +1889,7 @@ export function LeadDetailModal({
                       emptyMessage="Nenhuma assessoria encontrada."
                       createLabel="Nova Assessoria"
                       onCreateNew={() => openCreatePerson('agency')}
-                      disabled={!canManage}
+                      disabled={!canEdit}
                     />
                   </section>
 
@@ -1698,7 +1906,7 @@ export function LeadDetailModal({
                         patchForm({ venueId: venue?.id ?? '' });
                       }}
                       onCreateNew={() => setVenueModalOpen(true)}
-                      disabled={!canManage}
+                      disabled={!canEdit}
                     />
                   </section>
 
@@ -1708,6 +1916,52 @@ export function LeadDetailModal({
                       title="Cliente"
                       description="Pessoa física ou jurídica que contratará o evento."
                     />
+
+                    {!lead.client &&
+                    (lead.tempClientName || lead.tempClientPhone || lead.tempClientEmail) ? (
+                      <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                        <div>
+                          <p className="text-sm font-semibold text-amber-950">
+                            Cliente com cadastro temporário
+                          </p>
+                          <p className="mt-1 text-xs text-amber-800">
+                            Esses dados foram informados na criação do lead. Complete o
+                            cadastro definitivo para liberar o contrato.
+                          </p>
+                        </div>
+                        <div className="grid gap-1 text-xs text-amber-900 sm:grid-cols-2">
+                          <p className="sm:col-span-2 font-medium">
+                            {lead.tempClientName ?? 'Nome não informado'}
+                          </p>
+                          <p>Telefone: {lead.tempClientPhone ?? '—'}</p>
+                          <p>E-mail: {lead.tempClientEmail ?? '—'}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setPersonModal({ kind: 'client-temp', person: null })}
+                            disabled={!lead.canEdit}
+                          >
+                            <Plus className="size-4" />
+                            Completar e criar cadastro do cliente
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setLinkClientSelected(null);
+                              setLinkClientOpen(true);
+                            }}
+                            disabled={!lead.canEdit}
+                          >
+                            <Link2 className="size-4" />
+                            Vincular cliente já cadastrado
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
                       <div>
@@ -1723,7 +1977,7 @@ export function LeadDetailModal({
                         onCheckedChange={(checked) =>
                           patchForm({ clientPendingViaAgency: checked })
                         }
-                        disabled={!canManage}
+                        disabled={!canEdit}
                         aria-label="Cliente pendente via assessoria"
                       />
                     </div>
@@ -1742,7 +1996,7 @@ export function LeadDetailModal({
                       emptyMessage="Nenhum cliente encontrado."
                       createLabel="Novo Cliente"
                       onCreateNew={() => openCreatePerson('client')}
-                      disabled={!canManage}
+                      disabled={!canEdit}
                     />
 
                     {lead.client ? (
@@ -1771,7 +2025,7 @@ export function LeadDetailModal({
                               key={partyType}
                               type="button"
                               onClick={() => void handlePartyType(partyType)}
-                              disabled={!canManage}
+                              disabled={!canEdit}
                               className={cn(
                                 'min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors',
                                 form.contractPartyType === partyType
@@ -1809,7 +2063,7 @@ export function LeadDetailModal({
                     />
                   </section>
 
-                  {canManage ? (
+                  {canEdit ? (
                     <div className="border-t border-border/70 pt-4">
                       <Button type="submit" disabled={saving} className="w-full sm:w-auto">
                         {saving ? (
@@ -1826,7 +2080,7 @@ export function LeadDetailModal({
                 <DocumentsManager
                   kind="BUDGET"
                   documents={lead.documents.budgets}
-                  canManage={canManage}
+                  canManage={canEdit}
                   onUpload={() => {
                     setUploadKind('BUDGET');
                   }}
@@ -1838,7 +2092,7 @@ export function LeadDetailModal({
                 <DocumentsManager
                   kind="PROJECT"
                   documents={lead.documents.projects}
-                  canManage={canManage}
+                  canManage={canEdit}
                   onUpload={() => {
                     setUploadKind('PROJECT');
                   }}
@@ -1909,10 +2163,20 @@ export function LeadDetailModal({
                         variant="outline"
                         size="sm"
                         className="mt-3"
-                        onClick={() => void openEditClient()}
+                        onClick={() => {
+                          if (!lead.client && lead.tempClientName) {
+                            setPersonModal({ kind: 'client-temp', person: null });
+                          } else {
+                            void openEditClient();
+                          }
+                        }}
                       >
                         <Pencil className="size-4" />
-                        {lead.client ? 'Completar dados do cliente' : 'Cadastrar cliente'}
+                        {lead.client
+                          ? 'Completar dados do cliente'
+                          : lead.tempClientName
+                            ? 'Completar cadastro do cliente'
+                            : 'Cadastrar cliente'}
                       </Button>
                     ) : null}
 
@@ -1957,6 +2221,90 @@ export function LeadDetailModal({
                             Existe um rascunho em edição que ainda não substitui o Contrato
                             Atual.
                           </p>
+                        ) : null}
+
+                        {lead.activeContract.status === 'ACTIVE' &&
+                        lead.activeContract.currentVersionId ? (
+                          lead.activeContract.approvedForSignatureAt ? (
+                            lead.activeContract.hasSignedPdf ? (
+                              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                                <p className="font-medium">Contrato assinado</p>
+                                <p className="mt-1">
+                                  PDF assinado recebido
+                                  {lead.activeContract.signedAt
+                                    ? ` em ${formatDateTime(lead.activeContract.signedAt)}`
+                                    : ''}
+                                  .
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="space-y-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+                                <p className="font-medium">
+                                  Aprovado para assinatura em{' '}
+                                  {formatDateTime(
+                                    lead.activeContract.approvedForSignatureAt,
+                                  )}
+                                </p>
+                                <p>Envie o PDF assinado para concluir o Ganho do lead.</p>
+                                <input
+                                  ref={signedPdfInputRef}
+                                  type="file"
+                                  accept="application/pdf,.pdf"
+                                  className="sr-only"
+                                  onChange={(event) =>
+                                    void handleSignedPdfSelected(event.target.files)
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => signedPdfInputRef.current?.click()}
+                                  disabled={signedPdfBusy || !canEdit}
+                                >
+                                  {signedPdfBusy ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                  ) : (
+                                    <Upload className="size-4" />
+                                  )}
+                                  {signedPdfBusy
+                                    ? 'Enviando...'
+                                    : 'Upload do PDF do Contrato Assinado'}
+                                </Button>
+                                {signedPdfError ? (
+                                  <p className="text-red-700">{signedPdfError}</p>
+                                ) : null}
+                              </div>
+                            )
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                              onClick={() => void handleApproveContract()}
+                              disabled={approveContractBusy || !canEdit}
+                            >
+                              {approveContractBusy ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : (
+                                <FileSignature className="size-4" />
+                              )}
+                              Aprovar contrato para assinatura
+                            </Button>
+                          )
+                        ) : null}
+
+                        {lead.activeContract.hasSignedPdf ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleDownloadSignedPdf()}
+                            disabled={contractPdfBusy}
+                          >
+                            <Download className="size-4" />
+                            Baixar PDF Assinado
+                          </Button>
                         ) : null}
 
                         <div className="flex flex-wrap gap-2">
@@ -2015,7 +2363,7 @@ export function LeadDetailModal({
                 </section>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {canManage ? (
+                  {canEdit ? (
                     <>
                       <Button
                         type="button"
@@ -2135,7 +2483,7 @@ export function LeadDetailModal({
                         <ActivityCard
                           key={activity.id}
                           activity={activity}
-                          canManage={canManage}
+                          canManage={canEdit}
                           onComplete={handleCompleteActivity}
                         />
                       ))}
@@ -2159,8 +2507,13 @@ export function LeadDetailModal({
             }
           }}
           onUploaded={(updated) => {
+            const stageChanged = Boolean(lead && updated.stage.id !== lead.stage.id);
             applyLead(updated, false);
-            setNotice('Nova versão anexada.');
+            setNotice(
+              stageChanged
+                ? `Documento anexado. Lead avançou automaticamente para ${updated.stage.name}.`
+                : 'Nova versão anexada.',
+            );
           }}
         />
       ) : null}
@@ -2309,14 +2662,83 @@ export function LeadDetailModal({
           }}
           person={personModal.person}
           categories={categories}
+          initialName={
+            personModal.kind === 'client-temp'
+              ? (lead?.tempClientName ?? '')
+              : undefined
+          }
+          initialPhone={
+            personModal.kind === 'client-temp'
+              ? (lead?.tempClientPhone ?? '')
+              : undefined
+          }
+          initialEmail={
+            personModal.kind === 'client-temp'
+              ? (lead?.tempClientEmail ?? '')
+              : undefined
+          }
           suggestedCategoryId={
             personModal.kind === 'agency'
               ? suggestedAgencyCategoryId
               : suggestedClientCategoryId
           }
           onSaved={(message, person) => void handlePersonSaved(message, person)}
+          onUseExistingPerson={
+            personModal.kind === 'client' || personModal.kind === 'client-temp'
+              ? handleUseExistingClient
+              : undefined
+          }
         />
       ) : null}
+
+      <Dialog open={linkClientOpen} onOpenChange={setLinkClientOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Vincular cliente já cadastrado</DialogTitle>
+            <DialogDescription>
+              Busque o cliente definitivo para substituir os dados temporários do lead.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            <CrmPersonPicker
+              selected={linkClientSelected}
+              onSelect={setLinkClientSelected}
+              categorySlug="cliente"
+              placeholder="Buscar cliente por nome, CPF/CNPJ ou e-mail..."
+              createLabel="Cadastrar novo cliente"
+              onCreateNew={() => {
+                setLinkClientOpen(false);
+                setPersonModal({ kind: 'client-temp', person: null });
+              }}
+            />
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLinkClientOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={!linkClientSelected}
+              onClick={() => {
+                if (!linkClientSelected) return;
+                void linkExistingClient(linkClientSelected.id)
+                  .then(() => {
+                    setLinkClientOpen(false);
+                    setLinkClientSelected(null);
+                  })
+                  .catch((caughtError) => setError(getErrorMessage(caughtError)));
+              }}
+            >
+              <Link2 className="size-4" />
+              Vincular ao lead
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <VenueFormModal
         open={venueModalOpen}

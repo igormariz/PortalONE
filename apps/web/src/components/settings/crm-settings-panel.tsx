@@ -101,8 +101,16 @@ type StageFormState = {
   name: string;
   color: string;
   sortOrder: string;
-  stageKind: 'NORMAL' | 'CLOSING' | 'LOST';
+  stageKind: 'TRIAGE' | 'NORMAL' | 'CLOSING' | 'WON' | 'LOST';
   isActive: boolean;
+  autoAdvanceOnComplete: boolean;
+  autoAdvanceTrigger:
+    | 'ON_OWNER_ASSIGNED'
+    | 'MANUAL_COMPLETE'
+    | 'ON_BUDGET_UPLOAD'
+    | 'ON_BUDGET_APPROVED'
+    | 'ON_SIGNED_CONTRACT_UPLOAD'
+    | 'NONE';
   autoTaskEnabled: boolean;
   autoTaskTitle: string;
   autoTaskInstructions: string;
@@ -120,6 +128,8 @@ function emptyStageForm(nextOrder: number): StageFormState {
     sortOrder: String(nextOrder),
     stageKind: 'NORMAL',
     isActive: true,
+    autoAdvanceOnComplete: true,
+    autoAdvanceTrigger: 'MANUAL_COMPLETE',
     autoTaskEnabled: true,
     autoTaskTitle: 'FOLLOW-UP DA ETAPA',
     autoTaskInstructions: '',
@@ -138,6 +148,8 @@ function stageToForm(stage: CrmStage): StageFormState {
     sortOrder: String(stage.sortOrder),
     stageKind: stage.stageKind,
     isActive: stage.isActive,
+    autoAdvanceOnComplete: stage.autoAdvanceOnComplete,
+    autoAdvanceTrigger: stage.autoAdvanceTrigger,
     autoTaskEnabled: stage.autoTaskEnabled,
     autoTaskTitle: stage.autoTaskTitle,
     autoTaskInstructions: stage.autoTaskInstructions ?? '',
@@ -190,6 +202,8 @@ function StageFormDialog({
         sortOrder: Number(form.sortOrder || 0),
         stageKind: form.stageKind,
         isActive: form.isActive,
+        autoAdvanceOnComplete: form.autoAdvanceOnComplete,
+        autoAdvanceTrigger: form.autoAdvanceTrigger,
         autoTaskEnabled: form.autoTaskEnabled,
         autoTaskTitle: form.autoTaskTitle.trim(),
         autoTaskInstructions: form.autoTaskInstructions.trim() || null,
@@ -210,6 +224,8 @@ function StageFormDialog({
           sortOrder: Number(form.sortOrder || 0),
           stageKind: form.stageKind,
           isActive: form.isActive,
+          autoAdvanceOnComplete: form.autoAdvanceOnComplete,
+          autoAdvanceTrigger: form.autoAdvanceTrigger,
           autoTaskEnabled: form.autoTaskEnabled,
           autoTaskTitle: form.autoTaskTitle.trim(),
           autoTaskInstructions: form.autoTaskInstructions.trim() || null,
@@ -236,7 +252,7 @@ function StageFormDialog({
         <DialogHeader>
           <DialogTitle>{stage ? 'Editar etapa' : 'Nova etapa'}</DialogTitle>
           <DialogDescription>
-            Configure a tarefa automática e as travas de avanço desta etapa.
+            Configure tarefa automática, travas e gatilho de avanço desta etapa.
           </DialogDescription>
         </DialogHeader>
 
@@ -291,8 +307,10 @@ function StageFormDialog({
                     })
                   }
                 >
+                  <option value="TRIAGE">Triagem</option>
                   <option value="NORMAL">Normal</option>
                   <option value="CLOSING">Fechamento</option>
+                  <option value="WON">Ganho</option>
                   <option value="LOST">Perda</option>
                 </Select>
               </div>
@@ -335,6 +353,48 @@ function StageFormDialog({
                 />
               </div>
             </div>
+
+            <section className="space-y-4 rounded-xl border border-border/70 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">Avanço automático</p>
+                  <p className="text-xs text-muted-foreground">
+                    Move o lead para a próxima etapa quando o gatilho acontecer.
+                  </p>
+                </div>
+                <Switch
+                  checked={form.autoAdvanceOnComplete}
+                  onCheckedChange={(checked) =>
+                    patch({ autoAdvanceOnComplete: checked })
+                  }
+                  aria-label="Avanço automático habilitado"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="stage-auto-trigger">Gatilho de avanço</Label>
+                <Select
+                  id="stage-auto-trigger"
+                  value={form.autoAdvanceTrigger}
+                  onChange={(event) =>
+                    patch({
+                      autoAdvanceTrigger: event.target
+                        .value as StageFormState['autoAdvanceTrigger'],
+                    })
+                  }
+                  disabled={!form.autoAdvanceOnComplete}
+                >
+                  <option value="NONE">Nenhum</option>
+                  <option value="ON_OWNER_ASSIGNED">Produtor atribuído</option>
+                  <option value="MANUAL_COMPLETE">Concluir tarefa da etapa</option>
+                  <option value="ON_BUDGET_UPLOAD">Orçamento anexado</option>
+                  <option value="ON_BUDGET_APPROVED">Orçamento aprovado</option>
+                  <option value="ON_SIGNED_CONTRACT_UPLOAD">
+                    PDF do contrato assinado enviado
+                  </option>
+                </Select>
+              </div>
+            </section>
 
             <section className="space-y-4 rounded-xl border border-border/70 p-4">
               <div className="flex items-center justify-between">

@@ -2,7 +2,21 @@ import { z } from 'zod';
 import { personPhoneSchema } from './people.js';
 import { slugSchema } from './settings.js';
 
-export const crmStageKindSchema = z.enum(['NORMAL', 'CLOSING', 'LOST']);
+export const crmStageKindSchema = z.enum([
+  'TRIAGE',
+  'NORMAL',
+  'CLOSING',
+  'WON',
+  'LOST',
+]);
+export const crmAutoAdvanceTriggerSchema = z.enum([
+  'ON_OWNER_ASSIGNED',
+  'MANUAL_COMPLETE',
+  'ON_BUDGET_UPLOAD',
+  'ON_BUDGET_APPROVED',
+  'ON_SIGNED_CONTRACT_UPLOAD',
+  'NONE',
+]);
 export const crmContractPartyTypeSchema = z.enum(['PF', 'PJ']);
 export const crmDocumentKindSchema = z.enum(['BUDGET', 'PROJECT']);
 export const crmActivityTypeSchema = z.enum(['STAGE_TASK', 'USER_TASK', 'NOTE']);
@@ -40,6 +54,8 @@ export const crmStageSchema = z.object({
   sortOrder: z.number().int(),
   stageKind: crmStageKindSchema,
   isActive: z.boolean(),
+  autoAdvanceOnComplete: z.boolean(),
+  autoAdvanceTrigger: crmAutoAdvanceTriggerSchema,
   autoTaskEnabled: z.boolean(),
   autoTaskTitle: z.string().min(1),
   autoTaskInstructions: z.string().nullable(),
@@ -72,6 +88,8 @@ export const crmStageCreateRequestSchema = z.object({
   sortOrder: z.number().int().min(0).max(10_000).default(0),
   stageKind: crmStageKindSchema.default('NORMAL'),
   isActive: z.boolean().default(true),
+  autoAdvanceOnComplete: z.boolean().default(true),
+  autoAdvanceTrigger: crmAutoAdvanceTriggerSchema.default('MANUAL_COMPLETE'),
   autoTaskEnabled: z.boolean().default(true),
   autoTaskTitle: z
     .string()
@@ -97,6 +115,8 @@ export const crmStageUpdateRequestSchema = z
     sortOrder: z.number().int().min(0).max(10_000).optional(),
     stageKind: crmStageKindSchema.optional(),
     isActive: z.boolean().optional(),
+    autoAdvanceOnComplete: z.boolean().optional(),
+    autoAdvanceTrigger: crmAutoAdvanceTriggerSchema.optional(),
     autoTaskEnabled: z.boolean().optional(),
     autoTaskTitle: z
       .string()
@@ -232,6 +252,7 @@ export const crmBoardQuerySchema = z
       .optional()
       .transform((value) => (value ? value : undefined)),
     ownerUserId: z.uuid().optional(),
+    scope: z.enum(['ALL', 'MINE', 'COLLAB']).default('ALL'),
     leadSourceId: z.uuid().optional(),
     eventTypeId: z.uuid().optional(),
     stageId: z.uuid().optional(),
@@ -250,6 +271,9 @@ export const crmActiveContractSchema = z.object({
   latestVersionId: z.uuid().nullable(),
   latestVersionNumber: z.number().int().positive().nullable(),
   hasOpenDraft: z.boolean(),
+  approvedForSignatureAt: z.iso.datetime().nullable(),
+  hasSignedPdf: z.boolean(),
+  signedAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -258,17 +282,24 @@ export const crmBoardCardSchema = z.object({
   stageId: z.uuid(),
   eventName: z.string().min(1),
   client: crmPersonSummarySchema.nullable(),
+  tempClientName: z.string().nullable(),
+  tempClientPhone: z.string().nullable(),
+  tempClientEmail: z.string().nullable(),
+  clientBudgetCents: z.number().int().nullable(),
   agency: crmPersonSummarySchema.nullable(),
   clientPendingViaAgency: z.boolean(),
   expectedEventAt: z.iso.datetime().nullable(),
   estimatedValueCents: z.number().int().nullable(),
   latestBudgetAmountCents: z.number().int().nullable(),
-  owner: crmUserSummarySchema,
+  owner: crmUserSummarySchema.nullable(),
+  collaborators: z.array(crmUserSummarySchema),
+  canEdit: z.boolean(),
   taskStatus: crmBoardTaskStatusSchema,
   taskDueAt: z.iso.datetime().nullable(),
   pendingChecklistItems: z.number().int().min(0),
   activeContract: crmActiveContractSchema.nullable(),
   isLost: z.boolean(),
+  wonAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -345,19 +376,24 @@ export const crmLeadSchema = z.object({
   id: z.uuid(),
   stage: crmStageRefSchema,
   previousStageId: z.uuid().nullable(),
-  owner: crmUserSummarySchema,
+  owner: crmUserSummarySchema.nullable(),
   eventName: z.string().min(1),
   leadSource: crmReferenceItemSchema.nullable(),
   eventType: crmReferenceItemSchema.nullable(),
   agency: crmPersonSummarySchema.nullable(),
   client: crmPersonSummarySchema.nullable(),
   clientPendingViaAgency: z.boolean(),
+  tempClientName: z.string().nullable(),
+  tempClientPhone: z.string().nullable(),
+  tempClientEmail: z.string().nullable(),
+  clientBudgetCents: z.number().int().nullable(),
   contractPartyType: crmContractPartyTypeSchema.nullable(),
   venue: crmVenueSummarySchema.nullable(),
   expectedEventAt: z.iso.datetime().nullable(),
   eventDurationMinutes: z.number().int().nullable(),
   estimatedValueCents: z.number().int().nullable(),
   notes: z.string().nullable(),
+  wonAt: z.iso.datetime().nullable(),
   lostAt: z.iso.datetime().nullable(),
   lossReason: crmReferenceItemSchema.nullable(),
   lossNotes: z.string().nullable(),
@@ -365,6 +401,8 @@ export const crmLeadSchema = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   eventLines: z.array(crmReferenceItemSchema),
+  collaborators: z.array(crmUserSummarySchema),
+  canEdit: z.boolean(),
   documents: z.object({
     budgets: z.array(crmLeadDocumentSchema),
     projects: z.array(crmLeadDocumentSchema),
@@ -374,40 +412,77 @@ export const crmLeadSchema = z.object({
   activeContract: crmActiveContractSchema.nullable(),
 });
 
-export const crmLeadCreateRequestSchema = z.object({
-  stageId: z.uuid().optional(),
-  ownerUserId: z.uuid(),
-  eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200),
-  leadSourceId: z.uuid().nullable().default(null),
-  eventTypeId: z.uuid().nullable().default(null),
-  agencyPersonId: z.uuid().nullable().default(null),
-  clientPersonId: z.uuid().nullable().default(null),
-  clientPendingViaAgency: z.boolean().default(false),
-  contractPartyType: crmContractPartyTypeSchema.nullable().default(null),
-  venueId: z.uuid().nullable().default(null),
-  expectedEventAt: z.iso.datetime().nullable().default(null),
-  eventDurationMinutes: z.number().int().positive().nullable().default(null),
-  notes: nullableText(5_000).default(null),
-  eventLineIds: z
-    .array(z.uuid())
-    .default([])
-    .transform((ids) => [...new Set(ids)]),
-});
+export const crmLeadCreateRequestSchema = z
+  .object({
+    stageId: z.uuid().optional(),
+    ownerUserId: z.uuid().nullable().default(null),
+    eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200),
+    leadSourceId: z.uuid().nullable().default(null),
+    eventTypeId: z.uuid('Informe o tipo do evento.'),
+    agencyPersonId: z.uuid().nullable().default(null),
+    clientPersonId: z.uuid().nullable().default(null),
+    clientPendingViaAgency: z.boolean().default(false),
+    tempClientName: nullableText(200).default(null),
+    tempClientPhone: nullableText(30).default(null),
+    tempClientEmail: nullableText(320).default(null),
+    clientBudgetCents: z.number().int().min(0).nullable().default(null),
+    contractPartyType: crmContractPartyTypeSchema.nullable().default(null),
+    venueId: z.uuid().nullable().default(null),
+    expectedEventAt: z.iso.datetime().nullable().default(null),
+    eventDurationMinutes: z.number().int().positive().nullable().default(null),
+    notes: nullableText(5_000).default(null),
+    collaboratorUserIds: z
+      .array(z.uuid())
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+    eventLineIds: z
+      .array(z.uuid())
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .superRefine((value, context) => {
+    if (value.clientPendingViaAgency && !value.agencyPersonId) {
+      context.addIssue({
+        code: 'custom',
+        path: ['agencyPersonId'],
+        message: 'Informe a assessoria quando o lead não possuir dados do cliente.',
+      });
+    }
+
+    if (!value.clientPendingViaAgency && !value.clientPersonId) {
+      if (!value.tempClientName || (!value.tempClientPhone && !value.tempClientEmail)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['clientPersonId'],
+          message:
+            'Vincule um cliente cadastrado ou informe nome temporário e telefone/e-mail do cliente.',
+        });
+      }
+    }
+  });
 
 export const crmLeadUpdateRequestSchema = z
   .object({
-    ownerUserId: z.uuid().optional(),
+    ownerUserId: z.uuid().nullable().optional(),
     eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200).optional(),
     leadSourceId: z.uuid().nullable().optional(),
-    eventTypeId: z.uuid().nullable().optional(),
+    eventTypeId: z.uuid().optional(),
     agencyPersonId: z.uuid().nullable().optional(),
     clientPersonId: z.uuid().nullable().optional(),
     clientPendingViaAgency: z.boolean().optional(),
+    tempClientName: nullableText(200).optional(),
+    tempClientPhone: nullableText(30).optional(),
+    tempClientEmail: nullableText(320).optional(),
+    clientBudgetCents: z.number().int().min(0).nullable().optional(),
     contractPartyType: crmContractPartyTypeSchema.nullable().optional(),
     venueId: z.uuid().nullable().optional(),
     expectedEventAt: z.iso.datetime().nullable().optional(),
     eventDurationMinutes: z.number().int().positive().nullable().optional(),
     notes: nullableText(5_000).optional(),
+    collaboratorUserIds: z
+      .array(z.uuid())
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
     eventLineIds: z
       .array(z.uuid())
       .transform((ids) => [...new Set(ids)])
@@ -478,6 +553,7 @@ export const crmDocumentDownloadQuerySchema = z.object({
 });
 
 export type CrmStageKind = z.infer<typeof crmStageKindSchema>;
+export type CrmAutoAdvanceTrigger = z.infer<typeof crmAutoAdvanceTriggerSchema>;
 export type CrmContractPartyType = z.infer<typeof crmContractPartyTypeSchema>;
 export type CrmDocumentKind = z.infer<typeof crmDocumentKindSchema>;
 export type CrmActivityType = z.infer<typeof crmActivityTypeSchema>;
