@@ -5,6 +5,7 @@ import {
   check,
   index,
   integer,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -15,6 +16,14 @@ import {
 import { people } from './people.js';
 import { users } from './auth.js';
 import { venues } from './venues.js';
+
+export const crmLeadNumberSequence = pgSequence('crm_leads_lead_number_seq', {
+  startWith: 1,
+});
+
+export const crmLeadActivitySequence = pgSequence('crm_lead_activities_seq_seq', {
+  startWith: 1,
+});
 
 export const crmStages = pgTable(
   'crm_stages',
@@ -118,6 +127,9 @@ export const crmLeads = pgTable(
   'crm_leads',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    leadNumber: integer('lead_number')
+      .notNull()
+      .default(sql`nextval('crm_leads_lead_number_seq')`),
     stageId: uuid('stage_id')
       .notNull()
       .references(() => crmStages.id, { onDelete: 'restrict' }),
@@ -175,6 +187,7 @@ export const crmLeads = pgTable(
       sql`${table.clientBudgetCents} is null or ${table.clientBudgetCents} >= 0`,
     ),
     index('crm_leads_stage_id_idx').on(table.stageId),
+    uniqueIndex('crm_leads_lead_number_unique').on(table.leadNumber),
     index('crm_leads_owner_user_id_idx').on(table.ownerUserId),
     index('crm_leads_expected_event_at_idx').on(table.expectedEventAt),
     index('crm_leads_client_person_id_idx').on(table.clientPersonId),
@@ -263,6 +276,9 @@ export const crmLeadActivities = pgTable(
     leadId: uuid('lead_id')
       .notNull()
       .references(() => crmLeads.id, { onDelete: 'cascade' }),
+    seq: bigint('seq', { mode: 'number' })
+      .notNull()
+      .default(sql`nextval('crm_lead_activities_seq_seq')`),
     activityType: text('activity_type').notNull(),
     stageId: uuid('stage_id').references(() => crmStages.id, {
       onDelete: 'set null',
@@ -292,6 +308,10 @@ export const crmLeadActivities = pgTable(
     index('crm_lead_activities_lead_created_idx').on(
       table.leadId,
       table.createdAt.desc(),
+    ),
+    index('crm_lead_activities_lead_seq_idx').on(
+      table.leadId,
+      table.seq.desc(),
     ),
     index('crm_lead_activities_open_stage_task_idx')
       .on(table.leadId, table.activityType, table.stageId)

@@ -624,7 +624,7 @@ export function ContractDetailPage() {
     <div className="min-w-0 space-y-5">
       <PageHeader
         title={contract.contractNumber}
-        description={`${contract.lead.eventName} · ${
+        description={`${contract.lead.leadCode} · ${contract.lead.eventName} · ${
           contract.lead.clientName ?? 'Cliente não vinculado'
         } · ${contract.partyType}`}
         actions={
@@ -657,6 +657,12 @@ export function ContractDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant="outline"
+                className="font-mono text-[11px] tracking-tight"
+              >
+                {contract.lead.leadCode}
+              </Badge>
               <h2 className="text-lg font-semibold">{contract.title}</h2>
               <ContractStatusBadge status={contract.status} />
               <Badge variant="outline">{contract.partyType}</Badge>

@@ -337,6 +337,8 @@ export const contractVersionSchema = contractVersionSummarySchema.extend({
 
 export const contractLeadSummarySchema = z.object({
   id: z.uuid(),
+  leadNumber: z.number().int().positive(),
+  leadCode: z.string().min(1),
   eventName: z.string().min(1),
   partyType: z.enum(['PF', 'PJ']).nullable(),
   clientName: z.string().nullable(),
@@ -354,6 +356,8 @@ export const contractListItemSchema = z.object({
   status: contractStatusSchema,
   partyType: z.enum(['PF', 'PJ']),
   leadId: z.uuid(),
+  leadNumber: z.number().int().positive(),
+  leadCode: z.string().min(1),
   eventName: z.string().min(1),
   clientName: z.string().nullable(),
   owner: contractUserRefSchema,

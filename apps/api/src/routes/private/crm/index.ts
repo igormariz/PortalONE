@@ -33,8 +33,8 @@ import {
   moveLeadStage,
   reopenLead,
   updateLead,
-  applyBudgetApprovalAutomation,
-  applyBudgetUploadAutomation,
+  applyDocumentApprovalAutomation,
+  applyDocumentUploadAutomation,
 } from '../../../modules/crm/crm-leads.service.js';
 import {
   assertCanEditLead,
@@ -420,7 +420,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         uploadedBy: auth.user.id,
       });
 
-      await applyBudgetUploadAutomation(id, document, actor);
+      await applyDocumentUploadAutomation(id, document, actor);
 
       await recordAudit(
         {
@@ -463,7 +463,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         params.docId,
         auth.user.id,
       );
-      await applyBudgetApprovalAutomation(params.id, document, actor);
+      await applyDocumentApprovalAutomation(params.id, document, actor);
 
       await recordAudit(
         {

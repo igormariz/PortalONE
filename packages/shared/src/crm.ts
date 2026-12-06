@@ -42,6 +42,10 @@ const nullableText = (max: number) =>
       message: `Use no máximo ${max} caracteres.`,
     });
 
+export function formatLeadCode(leadNumber: number): string {
+  return `#${String(leadNumber).padStart(4, '0')}`;
+}
+
 // ---------------------------------------------------------------------------
 // Kanban configuration
 // ---------------------------------------------------------------------------
@@ -279,6 +283,8 @@ export const crmActiveContractSchema = z.object({
 
 export const crmBoardCardSchema = z.object({
   id: z.uuid(),
+  leadNumber: z.number().int().positive(),
+  leadCode: z.string().min(1),
   stageId: z.uuid(),
   eventName: z.string().min(1),
   client: crmPersonSummarySchema.nullable(),
@@ -341,6 +347,7 @@ export const crmLeadDocumentSchema = z.object({
 export const crmLeadActivitySchema = z.object({
   id: z.uuid(),
   leadId: z.uuid(),
+  seq: z.number().int().positive(),
   activityType: crmActivityTypeSchema,
   stageId: z.uuid().nullable(),
   stageName: z.string().nullable(),
@@ -374,6 +381,8 @@ export const crmContractReadinessSchema = z.object({
 
 export const crmLeadSchema = z.object({
   id: z.uuid(),
+  leadNumber: z.number().int().positive(),
+  leadCode: z.string().min(1),
   stage: crmStageRefSchema,
   previousStageId: z.uuid().nullable(),
   owner: crmUserSummarySchema.nullable(),
@@ -586,6 +595,24 @@ export type CrmContractReadinessItem = z.infer<
 export type CrmLead = z.infer<typeof crmLeadSchema>;
 export type CrmLeadCreateRequest = z.infer<typeof crmLeadCreateRequestSchema>;
 export type CrmLeadUpdateRequest = z.infer<typeof crmLeadUpdateRequestSchema>;
+
+export function getCrmAutoAdvanceHint(
+  trigger: CrmAutoAdvanceTrigger,
+): string | null {
+  switch (trigger) {
+    case 'ON_OWNER_ASSIGNED':
+      return 'Atribua um produtor responsável para avançar automaticamente.';
+    case 'ON_BUDGET_UPLOAD':
+      return 'Anexe o primeiro orçamento para avançar automaticamente.';
+    case 'ON_BUDGET_APPROVED':
+      return 'Aprove um orçamento para avançar automaticamente.';
+    case 'ON_SIGNED_CONTRACT_UPLOAD':
+      return 'Envie o PDF assinado após a aprovação para avançar automaticamente.';
+    default:
+      return null;
+  }
+}
+
 export type CrmMoveStageRequest = z.infer<typeof crmMoveStageRequestSchema>;
 export type CrmLoseLeadRequest = z.infer<typeof crmLoseLeadRequestSchema>;
 export type CrmActivityCreateRequest = z.infer<

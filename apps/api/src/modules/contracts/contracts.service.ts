@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import {
+  formatLeadCode,
   getPersonDisplayName,
   type ContractDetail,
   type ContractLeadSummary,
@@ -297,6 +298,8 @@ async function loadLeadSummary(leadId: string): Promise<ContractLeadSummary> {
 
   return {
     id: lead.id,
+    leadNumber: lead.leadNumber,
+    leadCode: formatLeadCode(lead.leadNumber),
     eventName: lead.eventName,
     partyType:
       lead.contractPartyType === 'PF' || lead.contractPartyType === 'PJ'
@@ -646,6 +649,7 @@ export async function listContracts(
       .select({
         contract: contracts,
         leadId: crmLeads.id,
+        leadNumber: crmLeads.leadNumber,
         eventName: crmLeads.eventName,
         clientName: client.name,
         clientTradeName: client.tradeName,
@@ -746,6 +750,8 @@ export async function listContracts(
       status: row.contract.status as ContractStatus,
       partyType: row.contract.partyType as 'PF' | 'PJ',
       leadId: row.leadId,
+      leadNumber: row.leadNumber,
+      leadCode: formatLeadCode(row.leadNumber),
       eventName: row.eventName,
       clientName,
       owner: { id: row.ownerUserId, name: ownerName },
@@ -1706,6 +1712,7 @@ export async function uploadSignedContractPdf(
             isNull(crmLeadActivities.completedAt),
           ),
         )
+        .orderBy(desc(crmLeadActivities.seq))
         .limit(1);
 
       if (openStageTask) {

@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import type {
-  CrmContractReadinessItem,
-  CrmLead,
-  CrmLeadActivity,
-  CrmLeadDocument,
-  CrmOptionsResponse,
-  CrmPersonSummary,
-  CrmVenueSummary,
-  Person,
-  PersonCategory,
-  PersonListItem,
-  Venue,
-  VenueType,
+import {
+  getCrmAutoAdvanceHint,
+  type CrmContractReadinessItem,
+  type CrmLead,
+  type CrmLeadActivity,
+  type CrmLeadDocument,
+  type CrmOptionsResponse,
+  type CrmPersonSummary,
+  type CrmVenueSummary,
+  type Person,
+  type PersonCategory,
+  type PersonListItem,
+  type Venue,
+  type VenueType,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -207,10 +208,12 @@ function taskStatusBadge(activity: CrmLeadActivity) {
 function ActivityCard({
   activity,
   canManage,
+  automationHint,
   onComplete,
 }: {
   activity: CrmLeadActivity;
   canManage: boolean;
+  automationHint: string | null;
   onComplete: (activity: CrmLeadActivity, notes: string | null) => Promise<void>;
 }) {
   const [notes, setNotes] = useState('');
@@ -304,6 +307,14 @@ function ActivityCard({
           {activity.completionNotes ? (
             <p className="whitespace-pre-line">{activity.completionNotes}</p>
           ) : null}
+        </div>
+      ) : automationHint ? (
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+          <ArrowRight className="mt-0.5 size-4 shrink-0" />
+          <div>
+            <p className="font-medium">Conclusão automática</p>
+            <p className="mt-0.5">{automationHint}</p>
+          </div>
         </div>
       ) : canManage && !isNote ? (
         <div className="mt-3 space-y-2">
@@ -529,22 +540,33 @@ function DocumentsManager({
     kind === 'BUDGET'
       ? 'Versões da proposta comercial. A aprovação atualiza o valor estimado do lead.'
       : 'Versões do projeto técnico. A aprovação destaca a versão vigente.';
+  const Icon = kind === 'BUDGET' ? FileCheck2 : FileText;
 
   return (
     <section className="space-y-3">
-      <SectionHeading
-        icon={kind === 'BUDGET' ? FileCheck2 : FileText}
-        title={title}
-        description={description}
-        action={
-          canManage ? (
-            <Button type="button" variant="outline" size="sm" onClick={onUpload}>
-              <Upload className="size-4" />
-              {kind === 'BUDGET' ? 'Anexar Orçamento' : 'Anexar Projeto'}
-            </Button>
-          ) : null
-        }
-      />
+      <div className="flex flex-col gap-3 border-b border-border/70 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+            <Icon className="size-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold">{title}</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          </div>
+        </div>
+        {canManage ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0 self-start sm:self-center"
+            onClick={onUpload}
+          >
+            <Upload className="size-4" />
+            {kind === 'BUDGET' ? 'Anexar Orçamento' : 'Anexar Projeto'}
+          </Button>
+        ) : null}
+      </div>
 
       {documents.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/10 p-6 text-center">
@@ -702,6 +724,8 @@ export function LeadDetailModal({
   const [linkClientSelected, setLinkClientSelected] = useState<
     PersonListItem | CrmPersonSummary | null
   >(null);
+  const [linkClientBusy, setLinkClientBusy] = useState(false);
+  const [linkClientError, setLinkClientError] = useState<string | null>(null);
   const [signedPdfBusy, setSignedPdfBusy] = useState(false);
   const [signedPdfError, setSignedPdfError] = useState<string | null>(null);
   const [approveContractBusy, setApproveContractBusy] = useState(false);
@@ -911,6 +935,29 @@ export function LeadDetailModal({
     });
     applyLead(updated, true);
     setNotice('Cliente existente vinculado ao lead.');
+  }
+
+  async function handleLinkClientSelected(
+    person: PersonListItem | CrmPersonSummary | null,
+  ) {
+    setLinkClientSelected(person);
+    setLinkClientError(null);
+
+    if (!person) {
+      return;
+    }
+
+    setLinkClientBusy(true);
+
+    try {
+      await linkExistingClient(person.id);
+      setLinkClientOpen(false);
+      setLinkClientSelected(null);
+    } catch (caughtError) {
+      setLinkClientError(getErrorMessage(caughtError));
+    } finally {
+      setLinkClientBusy(false);
+    }
   }
 
   async function handleUseExistingClient(personId: string) {
@@ -1375,6 +1422,35 @@ export function LeadDetailModal({
       (item) => item.category === 'CLIENT' && !item.satisfied,
     ) ?? false;
 
+  const hasTempClient = Boolean(
+    lead &&
+      !lead.client &&
+      (lead.tempClientName || lead.tempClientPhone || lead.tempClientEmail),
+  );
+
+  const orderedActivities = useMemo(() => {
+    if (!lead) {
+      return [];
+    }
+
+    const sorted = [...lead.activities].sort((a, b) => b.seq - a.seq);
+    const currentStageTask = sorted.find(
+      (activity) =>
+        activity.activityType === 'STAGE_TASK' &&
+        activity.stageId === lead.stage.id &&
+        !activity.completedAt,
+    );
+
+    if (!currentStageTask) {
+      return sorted;
+    }
+
+    return [
+      currentStageTask,
+      ...sorted.filter((activity) => activity.id !== currentStageTask.id),
+    ];
+  }, [lead]);
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1389,6 +1465,12 @@ export function LeadDetailModal({
               </DialogTitle>
               {lead ? (
                 <>
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 font-mono text-[11px] tracking-tight"
+                  >
+                    {lead.leadCode}
+                  </Badge>
                   <span
                     className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
                     style={{
@@ -1810,7 +1892,7 @@ export function LeadDetailModal({
 
                       <div className="space-y-2 sm:col-span-2">
                         <Label htmlFor="crm-client-budget">
-                          Valor previsto pelo cliente (Raio-X)
+                          Valor previsto pelo cliente
                         </Label>
                         <div className="relative">
                           <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
@@ -1952,6 +2034,8 @@ export function LeadDetailModal({
                             size="sm"
                             onClick={() => {
                               setLinkClientSelected(null);
+                              setLinkClientError(null);
+                              setLinkClientBusy(false);
                               setLinkClientOpen(true);
                             }}
                             disabled={!lead.canEdit}
@@ -1963,57 +2047,61 @@ export function LeadDetailModal({
                       </div>
                     ) : null}
 
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
-                      <div>
-                        <p className="text-sm font-medium">
-                          Lead veio por assessoria (sem dados do cliente)
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Marque quando a assessoria ainda não enviou o cadastro do cliente.
-                        </p>
-                      </div>
-                      <Switch
-                        checked={form.clientPendingViaAgency}
-                        onCheckedChange={(checked) =>
-                          patchForm({ clientPendingViaAgency: checked })
-                        }
-                        disabled={!canEdit}
-                        aria-label="Cliente pendente via assessoria"
-                      />
-                    </div>
+                    {!hasTempClient ? (
+                      <>
+                        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
+                          <div>
+                            <p className="text-sm font-medium">
+                              Lead veio por assessoria (sem dados do cliente)
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Marque quando a assessoria ainda não enviou o cadastro do cliente.
+                            </p>
+                          </div>
+                          <Switch
+                            checked={form.clientPendingViaAgency}
+                            onCheckedChange={(checked) =>
+                              patchForm({ clientPendingViaAgency: checked })
+                            }
+                            disabled={!canEdit}
+                            aria-label="Cliente pendente via assessoria"
+                          />
+                        </div>
 
-                    <CrmPersonPicker
-                      selected={clientSelected}
-                      onSelect={(person) => {
-                        setClientSelected(person);
-                        patchForm({
-                          clientPersonId: person?.id ?? '',
-                          contractPartyType: '',
-                        });
-                      }}
-                      categorySlug="cliente"
-                      placeholder="Buscar cliente..."
-                      emptyMessage="Nenhum cliente encontrado."
-                      createLabel="Novo Cliente"
-                      onCreateNew={() => openCreatePerson('client')}
-                      disabled={!canEdit}
-                    />
+                        <CrmPersonPicker
+                          selected={clientSelected}
+                          onSelect={(person) => {
+                            setClientSelected(person);
+                            patchForm({
+                              clientPersonId: person?.id ?? '',
+                              contractPartyType: '',
+                            });
+                          }}
+                          categorySlug="cliente"
+                          placeholder="Buscar cliente..."
+                          emptyMessage="Nenhum cliente encontrado."
+                          createLabel="Novo Cliente"
+                          onCreateNew={() => openCreatePerson('client')}
+                          disabled={!canEdit}
+                        />
 
-                    {lead.client ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void openEditClient()}
-                        disabled={personLoading}
-                      >
-                        {personLoading ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Pencil className="size-4" />
-                        )}
-                        Editar cadastro do cliente
-                      </Button>
+                        {lead.client ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void openEditClient()}
+                            disabled={personLoading}
+                          >
+                            {personLoading ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <Pencil className="size-4" />
+                            )}
+                            Editar cadastro do cliente
+                          </Button>
+                        ) : null}
+                      </>
                     ) : null}
 
                     {lead.client?.isPf && lead.client?.isPj ? (
@@ -2479,14 +2567,28 @@ export function LeadDetailModal({
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {lead.activities.map((activity) => (
-                        <ActivityCard
-                          key={activity.id}
-                          activity={activity}
-                          canManage={canEdit}
-                          onComplete={handleCompleteActivity}
-                        />
-                      ))}
+                      {orderedActivities.map((activity) => {
+                        const activityStage = activity.stageId
+                          ? options.stages.find((stage) => stage.id === activity.stageId)
+                          : undefined;
+                        const automationHint =
+                          activity.activityType === 'STAGE_TASK' &&
+                          activityStage &&
+                          activityStage.autoAdvanceTrigger !== 'MANUAL_COMPLETE'
+                            ? (getCrmAutoAdvanceHint(activityStage.autoAdvanceTrigger) ??
+                              'Esta tarefa é concluída automaticamente pela ação da etapa.')
+                            : null;
+
+                        return (
+                          <ActivityCard
+                            key={activity.id}
+                            activity={activity}
+                            canManage={canEdit}
+                            automationHint={automationHint}
+                            onComplete={handleCompleteActivity}
+                          />
+                        );
+                      })}
                     </div>
                   )}
                 </section>
@@ -2702,7 +2804,7 @@ export function LeadDetailModal({
           <DialogBody className="space-y-3">
             <CrmPersonPicker
               selected={linkClientSelected}
-              onSelect={setLinkClientSelected}
+              onSelect={(person) => void handleLinkClientSelected(person)}
               categorySlug="cliente"
               placeholder="Buscar cliente por nome, CPF/CNPJ ou e-mail..."
               createLabel="Cadastrar novo cliente"
@@ -2710,31 +2812,26 @@ export function LeadDetailModal({
                 setLinkClientOpen(false);
                 setPersonModal({ kind: 'client-temp', person: null });
               }}
+              disabled={linkClientBusy}
             />
+            {linkClientBusy ? (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                Vinculando cliente ao lead...
+              </p>
+            ) : null}
+            {linkClientError ? (
+              <p className="text-xs text-red-600">{linkClientError}</p>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
               onClick={() => setLinkClientOpen(false)}
+              disabled={linkClientBusy}
             >
               Cancelar
-            </Button>
-            <Button
-              type="button"
-              disabled={!linkClientSelected}
-              onClick={() => {
-                if (!linkClientSelected) return;
-                void linkExistingClient(linkClientSelected.id)
-                  .then(() => {
-                    setLinkClientOpen(false);
-                    setLinkClientSelected(null);
-                  })
-                  .catch((caughtError) => setError(getErrorMessage(caughtError)));
-              }}
-            >
-              <Link2 className="size-4" />
-              Vincular ao lead
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -177,18 +177,6 @@ export async function saveLeadDocument(input: {
         throw new Error('Unable to create CRM document');
       }
 
-      await tx.insert(crmLeadActivities).values({
-        leadId: input.leadId,
-        activityType: 'NOTE',
-        title:
-          input.kind === 'BUDGET'
-            ? `Orçamento Versão ${String(inserted.versionNumber).padStart(2, '0')} anexado`
-            : `Projeto Versão ${String(inserted.versionNumber).padStart(2, '0')} anexado`,
-        description: input.notes,
-        dueAt: null,
-        createdBy: input.uploadedBy,
-      });
-
       return inserted;
     });
 
@@ -211,7 +199,7 @@ export async function saveLeadDocument(input: {
 export async function approveLeadDocument(
   leadId: string,
   documentId: string,
-  actorUserId: string,
+  _actorUserId: string,
 ): Promise<CrmLeadDocument> {
   let approvedDocument: typeof crmLeadDocuments.$inferSelect | null = null;
 
@@ -259,24 +247,6 @@ export async function approveLeadDocument(
         })
         .where(eq(crmLeads.id, leadId));
     }
-
-    await tx.insert(crmLeadActivities).values({
-      leadId,
-      activityType: 'NOTE',
-      title:
-        document.kind === 'BUDGET'
-          ? `Orçamento Versão ${String(document.versionNumber).padStart(2, '0')} aprovado`
-          : `Projeto Versão ${String(document.versionNumber).padStart(2, '0')} aprovado`,
-      description:
-        document.kind === 'BUDGET' && document.amountCents !== null
-          ? `Valor aprovado: ${(document.amountCents / 100).toLocaleString('pt-BR', {
-              style: 'currency',
-              currency: 'BRL',
-            })}`
-          : null,
-      dueAt: null,
-      createdBy: actorUserId,
-    });
   });
 
   if (!approvedDocument) {

@@ -243,8 +243,16 @@ export function ContractsPage() {
                     <p className="mt-1 line-clamp-2 text-sm font-semibold">
                       {contract.eventName}
                     </p>
-                    <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                      {contract.clientName ?? 'Cliente não vinculado'}
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 font-mono text-[10px] tracking-tight"
+                      >
+                        {contract.leadCode}
+                      </Badge>
+                      <span className="line-clamp-1">
+                        {contract.clientName ?? 'Cliente não vinculado'}
+                      </span>
                     </p>
                   </div>
                   <ContractStatusBadge status={contract.status} />
@@ -331,7 +339,15 @@ export function ContractsPage() {
                       </p>
                     </TableCell>
                     <TableCell className="align-top">
-                      <p className="font-medium">{contract.eventName}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 font-mono text-[10px] tracking-tight"
+                        >
+                          {contract.leadCode}
+                        </Badge>
+                        <p className="font-medium">{contract.eventName}</p>
+                      </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {contract.clientName ?? 'Cliente não vinculado'}
                       </p>

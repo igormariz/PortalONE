@@ -119,7 +119,17 @@ function LeadCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="line-clamp-2 text-sm font-semibold">{card.eventName}</p>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Badge
+              variant="outline"
+              className="shrink-0 font-mono text-[10px] tracking-tight"
+            >
+              {card.leadCode}
+            </Badge>
+            <p className="line-clamp-2 min-w-0 text-sm font-semibold">
+              {card.eventName}
+            </p>
+          </div>
           <p className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
             <UserRound className="mt-0.5 size-3.5 shrink-0" />
             {card.client?.displayName ? (
