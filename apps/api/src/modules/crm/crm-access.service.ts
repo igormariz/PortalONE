@@ -1,5 +1,5 @@
 import type { CrmUserSummary } from '@portalone/shared';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, exists, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   crmLeadCollaborators,
@@ -27,6 +27,43 @@ export function isCrmAdmin(actor: CrmActor): boolean {
 
 export function hasCrmManage(actor: CrmActor): boolean {
   return isCrmAdmin(actor) || actor.permissions.includes('crm:manage');
+}
+
+export function hasCrmViewAll(actor: CrmActor): boolean {
+  return actor.permissions.includes('crm:view_all');
+}
+
+export function canViewLead(
+  actor: CrmActor,
+  lead: Pick<typeof crmLeads.$inferSelect, 'ownerUserId'>,
+  collaboratorUserIds: string[],
+): boolean {
+  return (
+    hasCrmViewAll(actor) ||
+    lead.ownerUserId === actor.userId ||
+    collaboratorUserIds.includes(actor.userId)
+  );
+}
+
+export function leadVisibilityCondition(actor: CrmActor): SQL | undefined {
+  if (hasCrmViewAll(actor)) {
+    return undefined;
+  }
+
+  return or(
+    eq(crmLeads.ownerUserId, actor.userId),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(crmLeadCollaborators)
+        .where(
+          and(
+            eq(crmLeadCollaborators.leadId, crmLeads.id),
+            eq(crmLeadCollaborators.userId, actor.userId),
+          ),
+        ),
+    ),
+  );
 }
 
 export function canEditLead(
@@ -66,6 +103,14 @@ export async function getLeadAccess(
   }
 
   const collaboratorIds = await getLeadCollaboratorIds(leadId);
+
+  if (!canViewLead(actor, lead, collaboratorIds)) {
+    throw new HttpError(
+      403,
+      'CRM_LEAD_FORBIDDEN',
+      'Você não possui acesso a este lead. Ele pertence a outro produtor e você não é colaborador.',
+    );
+  }
 
   return {
     lead,

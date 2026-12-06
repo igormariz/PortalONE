@@ -12,7 +12,6 @@ import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { LoginPage } from '@/pages/login-page';
 import { PeoplePage } from '@/pages/people-page';
-import { RolesPage } from '@/pages/roles-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
@@ -96,18 +95,14 @@ export function App() {
               <Route
                 path="usuarios"
                 element={
-                  <RequirePermission permission="users:read">
+                  <RequirePermission anyOf={['users:read', 'roles:read']}>
                     <UsersPage />
                   </RequirePermission>
                 }
               />
               <Route
                 path="perfis"
-                element={
-                  <RequirePermission permission="roles:read">
-                    <RolesPage />
-                  </RequirePermission>
-                }
+                element={<Navigate to="/usuarios?tab=perfis" replace />}
               />
               <Route
                 path="configuracoes"

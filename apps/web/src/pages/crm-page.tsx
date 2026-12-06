@@ -18,10 +18,8 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Settings2,
   UserRound,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
 import {
@@ -49,7 +47,6 @@ import {
   listCrmBoard,
   listPersonCategories,
   listVenueTypes,
-  moveCrmLeadStage,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -95,28 +92,13 @@ function TaskBadge({ card }: { card: CrmBoardCard }) {
 
 function LeadCard({
   card,
-  canManage,
   onOpen,
-  onDragStart,
 }: {
   card: CrmBoardCard;
-  canManage: boolean;
   onOpen: () => void;
-  onDragStart: (card: CrmBoardCard) => void;
 }) {
   return (
-    <article
-      draggable={canManage}
-      onDragStart={(event) => {
-        event.dataTransfer.setData('text/plain', card.id);
-        event.dataTransfer.effectAllowed = 'move';
-        onDragStart(card);
-      }}
-      className={cn(
-        'rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-shadow',
-        canManage && 'cursor-grab active:cursor-grabbing hover:shadow-md',
-      )}
-    >
+    <article className="rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -273,7 +255,7 @@ function StageColumnHeader({
 export function CrmPage() {
   const { user } = useAuth();
   const canManage = usePermission('crm:manage');
-  const canManageSettings = usePermission('settings:manage');
+  const canViewAll = usePermission('crm:view_all');
 
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [categories, setCategories] = useState<PersonCategory[]>([]);
@@ -292,7 +274,6 @@ export function CrmPage() {
   const [newLeadOpen, setNewLeadOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLeadId, setDetailLeadId] = useState<string | null>(null);
-  const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
 
   const loadOptions = useCallback(async () => {
     const crmOptions = await getCrmOptions();
@@ -363,32 +344,6 @@ export function CrmPage() {
     void loadBoard();
   }
 
-  async function handleDrop(stageId: string, event: React.DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setDragOverStageId(null);
-    const leadId = event.dataTransfer.getData('text/plain');
-
-    if (!leadId) {
-      return;
-    }
-
-    const card = board?.cards.find((item) => item.id === leadId);
-
-    if (!card || card.stageId === stageId) {
-      return;
-    }
-
-    setActionError(null);
-
-    try {
-      const updated = await moveCrmLeadStage(leadId, stageId);
-      setNotice(`Lead movido para ${updated.stage.name}.`);
-      await loadBoard();
-    } catch (caughtError) {
-      setActionError(getErrorMessage(caughtError));
-    }
-  }
-
   const cardsByStage = useMemo(() => {
     const map = new Map<string, CrmBoardCard[]>();
 
@@ -417,14 +372,6 @@ export function CrmPage() {
         description="Kanban comercial com avanço automático, Colab, checklist de contrato e assinatura."
         actions={
           <div className="flex flex-wrap gap-2">
-            {canManageSettings ? (
-              <Button asChild variant="outline">
-                <Link to="/configuracoes?tab=crm">
-                  <Settings2 className="size-4" />
-                  Configurar Kanban
-                </Link>
-              </Button>
-            ) : null}
             {canManage ? (
               <Button onClick={() => setNewLeadOpen(true)}>
                 <Plus className="size-4" />
@@ -473,7 +420,12 @@ export function CrmPage() {
       ) : null}
 
       <Card className="gap-0 p-3">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div
+          className={cn(
+            'grid gap-3 md:grid-cols-2',
+            canViewAll ? 'xl:grid-cols-4' : 'xl:grid-cols-3',
+          )}
+        >
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -485,22 +437,26 @@ export function CrmPage() {
             onChange={(event) => setScope(event.target.value as CrmBoardQuery['scope'])}
             aria-label="Filtrar por escopo"
           >
-            <option value="ALL">Todos os leads</option>
-            <option value="MINE">Meus leads</option>
-            <option value="COLLAB">Leads que sou Colab</option>
+            <option value="ALL">
+              {canViewAll ? 'Todos os leads' : 'Todos os meus leads'}
+            </option>
+            <option value="MINE">Sou dono</option>
+            <option value="COLLAB">Sou Colab</option>
           </Select>
-          <Select
-            value={ownerFilter}
-            onChange={(event) => setOwnerFilter(event.target.value)}
-            aria-label="Filtrar por produtor"
-          >
-            <option value="">Todos os produtores</option>
-            {(board?.owners ?? options?.owners ?? []).map((owner) => (
-              <option key={owner.id} value={owner.id}>
-                {owner.name}
-              </option>
-            ))}
-          </Select>
+          {canViewAll ? (
+            <Select
+              value={ownerFilter}
+              onChange={(event) => setOwnerFilter(event.target.value)}
+              aria-label="Filtrar por produtor"
+            >
+              <option value="">Todos os produtores</option>
+              {(board?.owners ?? options?.owners ?? []).map((owner) => (
+                <option key={owner.id} value={owner.id}>
+                  {owner.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
           <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3">
             <span className="text-sm text-muted-foreground">Mostrar Perdidos</span>
             <Switch
@@ -587,9 +543,7 @@ export function CrmPage() {
                     <LeadCard
                       key={card.id}
                       card={card}
-                      canManage={card.canEdit}
                       onOpen={() => openLead(card.id)}
-                      onDragStart={() => undefined}
                     />
                   ))
                 )}
@@ -605,38 +559,20 @@ export function CrmPage() {
               return (
                 <div
                   key={stage.id}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    setDragOverStageId(stage.id);
-                  }}
-                  onDragLeave={() =>
-                    setDragOverStageId((current) =>
-                      current === stage.id ? null : current,
-                    )
-                  }
-                  onDrop={(event) => void handleDrop(stage.id, event)}
-                  className={cn(
-                    'flex max-h-[calc(100dvh-17rem)] w-[320px] min-w-[320px] flex-col overflow-hidden rounded-xl border bg-muted/20',
-                    dragOverStageId === stage.id
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border/70',
-                  )}
+                  className="flex max-h-[calc(100dvh-17rem)] w-[320px] min-w-[320px] flex-col overflow-hidden rounded-xl border border-border/70 bg-muted/20"
                 >
                   <StageColumnHeader stage={stage} cards={cards} />
                   <div className="min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
                     {cards.length === 0 ? (
                       <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                        Arraste um lead para cá.
+                        Nenhum lead nesta etapa.
                       </div>
                     ) : (
                       cards.map((card) => (
                         <LeadCard
                           key={card.id}
                           card={card}
-                          canManage={card.canEdit}
                           onOpen={() => openLead(card.id)}
-                          onDragStart={() => setDragOverStageId(null)}
                         />
                       ))
                     )}
@@ -656,6 +592,7 @@ export function CrmPage() {
             options={options}
             categories={categories}
             currentUserId={user?.id ?? ''}
+            lockOwnerToCurrentUser={!canViewAll}
             onCreated={handleCreated}
           />
           <LeadDetailModal

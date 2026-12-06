@@ -96,6 +96,13 @@ export const PERMISSION_CATALOG = [
     description: 'Cria e movimenta leads, tarefas e documentos comerciais.',
   },
   {
+    code: 'crm:view_all',
+    module: 'crm',
+    name: 'Ver leads e eventos de outras pessoas',
+    description:
+      'Permite visualizar no Kanban, nos detalhes e em contratos os leads e eventos em que o usuário não é produtor responsável nem colaborador (inclui leads em Triagem sem produtor).',
+  },
+  {
     code: 'contracts:read',
     module: 'contracts',
     name: 'Ler contratos',

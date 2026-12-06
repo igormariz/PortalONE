@@ -33,6 +33,7 @@ type NavItem = {
   to: string;
   icon: LucideIcon;
   permission?: string;
+  permissions?: string[];
   end?: boolean;
 };
 
@@ -66,12 +67,11 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Administração',
     items: [
-      { label: 'Usuários', to: '/usuarios', icon: Users, permission: 'users:read' },
       {
-        label: 'Perfis e permissões',
-        to: '/perfis',
-        icon: ShieldCheck,
-        permission: 'roles:read',
+        label: 'Usuários',
+        to: '/usuarios',
+        icon: Users,
+        permissions: ['users:read', 'roles:read'],
       },
       {
         label: 'Configurações',
@@ -92,7 +92,6 @@ const PAGE_TITLES: Record<string, string> = {
   '/pessoas': 'Pessoas',
   '/locais': 'Locais de eventos',
   '/usuarios': 'Usuários',
-  '/perfis': 'Perfis e permissões',
   '/configuracoes': 'Configurações',
   '/auditoria': 'Auditoria',
 };
@@ -107,9 +106,13 @@ function SidebarContent({
   const { hasPermission } = useAuth();
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item) => !item.permission || hasPermission(item.permission),
-    ),
+    items: group.items.filter((item) => {
+      if (item.permissions) {
+        return item.permissions.some((permission) => hasPermission(permission));
+      }
+
+      return !item.permission || hasPermission(item.permission);
+    }),
   })).filter((group) => group.items.length > 0);
 
   return (
@@ -222,11 +225,15 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const pageTitle = location.pathname.startsWith('/modelos-contrato')
-    ? 'Modelos de Contrato'
-    : location.pathname.startsWith('/contratos')
-      ? 'Contratos'
-      : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+  const pageTitle =
+    location.pathname === '/usuarios' &&
+    new URLSearchParams(location.search).get('tab') === 'perfis'
+      ? 'Perfis e permissões'
+      : location.pathname.startsWith('/modelos-contrato')
+        ? 'Modelos de Contrato'
+        : location.pathname.startsWith('/contratos')
+          ? 'Contratos'
+          : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);

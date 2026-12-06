@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ShieldX } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { useAuth } from '@/auth/auth-context';
 import { Button } from '@/components/ui/button';
 
 export function AccessDenied() {
@@ -26,11 +26,17 @@ export function AccessDenied() {
 
 export function RequirePermission({
   permission,
+  anyOf,
   children,
 }: {
-  permission: string;
+  permission?: string;
+  anyOf?: string[];
   children: ReactNode;
 }) {
-  const allowed = usePermission(permission);
+  const { hasPermission } = useAuth();
+  const allowed =
+    (permission ? hasPermission(permission) : false) ||
+    (anyOf?.some((code) => hasPermission(code)) ?? false);
+
   return allowed ? children : <AccessDenied />;
 }

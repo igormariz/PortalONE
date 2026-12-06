@@ -64,7 +64,6 @@ function actorFrom(request: FastifyRequest): ContractServiceActor {
     permissions: auth.permissions,
     canAdmin,
     canManage,
-    canRead: canManage || auth.permissions.includes('contracts:read'),
   };
 }
 

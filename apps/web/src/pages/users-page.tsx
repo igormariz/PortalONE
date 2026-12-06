@@ -5,16 +5,19 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  ShieldCheck,
   UserPlus,
   UserRound,
   UsersRound,
   X,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { ProfileBadges } from '@/components/people/profile-badge';
+import { RolesPage } from '@/pages/roles-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -40,10 +43,29 @@ import {
 
 export function UsersPage() {
   const { user: currentUser, refreshProfile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canReadUsers = usePermission('users:read');
   const canCreate = usePermission('users:create');
   const canUpdate = usePermission('users:update');
   const canReadRoles = usePermission('roles:read');
   const canManagePeople = usePermission('people:manage');
+
+  const tabs = [
+    ...(canReadUsers
+      ? [{ id: 'usuarios' as const, label: 'Usuários' }]
+      : []),
+    ...(canReadRoles
+      ? [{ id: 'perfis' as const, label: 'Perfis e permissões' }]
+      : []),
+  ];
+  const defaultTab: 'usuarios' | 'perfis' = canReadUsers ? 'usuarios' : 'perfis';
+  const requestedTab = searchParams.get('tab');
+  const activeTab =
+    requestedTab === 'perfis' && canReadRoles
+      ? 'perfis'
+      : requestedTab === 'usuarios' && canReadUsers
+        ? 'usuarios'
+        : defaultTab;
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -64,7 +86,7 @@ export function UsersPage() {
     setError(null);
 
     try {
-      const userList = await listUsers();
+      const userList = canReadUsers ? await listUsers() : [];
       const roleList = canReadRoles ? await listRoles() : [];
       const categoryList = canManagePeople ? await listPersonCategories() : [];
       setUsers(userList);
@@ -75,11 +97,21 @@ export function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [canReadRoles, canManagePeople]);
+  }, [canReadUsers, canReadRoles, canManagePeople]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (requestedTab !== activeTab) {
+      setSearchParams({ tab: activeTab }, { replace: true });
+    }
+  }, [activeTab, requestedTab, setSearchParams]);
+
+  function switchTab(tab: 'usuarios' | 'perfis') {
+    setSearchParams({ tab }, { replace: true });
+  }
 
   function openCreateDialog() {
     setEditingUser(null);
@@ -158,10 +190,14 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Usuários"
-        description="Gerencie quem acessa o PortalONE, o status de cada conta e os perfis atribuídos."
+        title={activeTab === 'perfis' ? 'Perfis e permissões' : 'Usuários'}
+        description={
+          activeTab === 'perfis'
+            ? 'Combine permissões granulares em perfis. Alterações valem imediatamente para todas as sessões vinculadas.'
+            : 'Gerencie quem acessa o PortalONE, o status de cada conta e os perfis atribuídos.'
+        }
         actions={
-          canCreate ? (
+          activeTab === 'usuarios' && canCreate ? (
             <Button onClick={openCreateDialog}>
               <UserPlus className="size-4" />
               Novo usuário
@@ -170,7 +206,47 @@ export function UsersPage() {
         }
       />
 
-      {error ? (
+      {tabs.length > 1 ? (
+        <div
+          role="tablist"
+          aria-label="Seções de usuários e permissões"
+          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
+        >
+          {tabs.map((tab) => {
+            const selected = activeTab === tab.id;
+
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => switchTab(tab.id)}
+                className={
+                  selected
+                    ? 'min-h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm sm:flex-none'
+                    : 'min-h-11 flex-1 rounded-lg px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none'
+                }
+              >
+                {tab.id === 'perfis' ? (
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <ShieldCheck className="size-4" />
+                    {tab.label}
+                  </span>
+                ) : (
+                  tab.label
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {activeTab === 'perfis' ? (
+        <RolesPage embedded />
+      ) : (
+        <>
+          {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
@@ -513,6 +589,8 @@ export function UsersPage() {
           handlePersonUpdated();
         }}
       />
+        </>
+      )}
     </div>
   );
 }

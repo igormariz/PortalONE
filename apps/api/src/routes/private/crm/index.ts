@@ -67,23 +67,8 @@ async function canReadLeadOrThrow(
   request: FastifyRequest,
   leadId: string,
 ): Promise<CrmActor> {
-  const auth = getAuthContext(request);
   const actor = actorFrom(request);
-
-  if (auth.permissions.includes('crm:read')) {
-    return actor;
-  }
-
-  const access = await getLeadAccess(leadId, actor);
-
-  if (!access.canEdit) {
-    throw new HttpError(
-      403,
-      'CRM_LEAD_FORBIDDEN',
-      'Você não possui acesso a este lead.',
-    );
-  }
-
+  await getLeadAccess(leadId, actor);
   return actor;
 }
 

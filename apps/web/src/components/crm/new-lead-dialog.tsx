@@ -43,6 +43,7 @@ type NewLeadDialogProps = {
   options: CrmOptionsResponse;
   categories: PersonCategory[];
   currentUserId: string;
+  lockOwnerToCurrentUser?: boolean;
   onCreated: (lead: CrmLead) => void;
 };
 
@@ -80,6 +81,7 @@ export function NewLeadDialog({
   options,
   categories,
   currentUserId,
+  lockOwnerToCurrentUser = false,
   onCreated,
 }: NewLeadDialogProps) {
   const [eventName, setEventName] = useState('');
@@ -117,7 +119,11 @@ export function NewLeadDialog({
 
     setEventName('');
     setOwnerUserId(
-      owners.some((owner) => owner.id === currentUserId) ? currentUserId : '',
+      lockOwnerToCurrentUser
+        ? currentUserId
+        : owners.some((owner) => owner.id === currentUserId)
+          ? currentUserId
+          : '',
     );
     setLeadSourceId('');
     setEventTypeId('');
@@ -132,7 +138,7 @@ export function NewLeadDialog({
     setPersonModalKind(null);
     setError(null);
     setSubmitting(false);
-  }, [open, owners, currentUserId]);
+  }, [open, owners, currentUserId, lockOwnerToCurrentUser]);
 
   async function handlePersonSaved(_message: string, person: Person) {
     const kind = personModalKind;
@@ -293,8 +299,11 @@ export function NewLeadDialog({
                     id="crm-new-owner"
                     value={ownerUserId}
                     onChange={(event) => setOwnerUserId(event.target.value)}
+                    disabled={lockOwnerToCurrentUser}
                   >
-                    <option value="">Sem produtor (enviar para Triagem / Etapa 0)</option>
+                    {!lockOwnerToCurrentUser ? (
+                      <option value="">Sem produtor (enviar para Triagem / Etapa 0)</option>
+                    ) : null}
                     {owners.map((owner) => (
                       <option key={owner.id} value={owner.id}>
                         {owner.name}
@@ -305,6 +314,11 @@ export function NewLeadDialog({
                     <p className="text-xs text-muted-foreground">
                       O lead ficará em Triagem e avançará automaticamente quando um
                       produtor for atribuído.
+                    </p>
+                  ) : lockOwnerToCurrentUser ? (
+                    <p className="text-xs text-muted-foreground">
+                      Você será o produtor responsável. A permissão para criar leads
+                      para outras pessoas exige “Ver leads e eventos de outras pessoas”.
                     </p>
                   ) : null}
                 </div>

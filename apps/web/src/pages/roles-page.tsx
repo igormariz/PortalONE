@@ -16,6 +16,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
   Dialog,
   DialogBody,
   DialogContent,
@@ -28,7 +36,7 @@ import { getErrorMessage, moduleLabel } from '@/lib/format';
 import { deleteRole, listPermissionGroups, listRoles } from '@/lib/resources';
 import { ApiError } from '@/lib/api';
 
-export function RolesPage() {
+export function RolesPage({ embedded = false }: { embedded?: boolean }) {
   const canManage = usePermission('roles:manage');
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissionGroups, setPermissionGroups] = useState<
@@ -104,19 +112,34 @@ export function RolesPage() {
   }
 
   return (
-    <div className="space-y-7">
-      <PageHeader
-        title="Perfis e permissões"
-        description="Combine permissões granulares em perfis. Alterações valem imediatamente para todas as sessões vinculadas."
-        actions={
-          canManage ? (
+    <div className={embedded ? 'space-y-5' : 'space-y-7'}>
+      {embedded ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            {roles.length} perfi{roles.length === 1 ? 'l' : 's'} cadastrado
+            {roles.length === 1 ? '' : 's'}
+          </p>
+          {canManage ? (
             <Button onClick={openCreateDialog}>
               <Plus className="size-4" />
               Novo perfil
             </Button>
-          ) : null
-        }
-      />
+          ) : null}
+        </div>
+      ) : (
+        <PageHeader
+          title="Perfis e permissões"
+          description="Combine permissões granulares em perfis. Alterações valem imediatamente para todas as sessões vinculadas."
+          actions={
+            canManage ? (
+              <Button onClick={openCreateDialog}>
+                <Plus className="size-4" />
+                Novo perfil
+              </Button>
+            ) : null
+          }
+        />
+      )}
 
       {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
@@ -146,8 +169,9 @@ export function RolesPage() {
           Carregando perfis...
         </div>
       ) : (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {roles.map((role) => (
+        <>
+          <div className="space-y-3 md:hidden">
+            {roles.map((role) => (
             <Card
               key={role.id}
               className={
@@ -237,7 +261,103 @@ export function RolesPage() {
               </div>
             </Card>
           ))}
-        </div>
+          </div>
+
+          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="min-w-56 pl-4">Perfil</TableHead>
+                  <TableHead className="min-w-64">Permissões</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead className="pr-4 text-right">Ações</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {roles.map((role) => (
+                  <TableRow key={role.id}>
+                    <TableCell className="pl-4 align-top">
+                      <div className="flex items-center gap-2">
+                        {role.slug === 'admin' ? (
+                          <LockKeyhole className="size-4 text-muted-foreground" />
+                        ) : (
+                          <ShieldCheck className="size-4 text-muted-foreground" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold">{role.name}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {role.slug}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="mt-1 max-w-80 text-xs text-muted-foreground">
+                        {role.description || 'Sem descrição.'}
+                      </p>
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <div className="flex flex-wrap gap-1">
+                        {role.permissions.slice(0, 4).map((permission) => (
+                          <Badge key={permission.id} variant="muted">
+                            {permission.code}
+                          </Badge>
+                        ))}
+                        {role.permissions.length > 4 ? (
+                          <Badge variant="outline">
+                            +{role.permissions.length - 4}
+                          </Badge>
+                        ) : null}
+                        {role.permissions.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">
+                            Nenhuma permissão
+                          </span>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <Badge variant={role.isSystem ? 'outline' : 'secondary'}>
+                        {role.isSystem ? 'Padrão' : 'Customizado'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="pr-4 text-right align-top">
+                      {canManage ? (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => openEditDialog(role)}
+                            aria-label={`Editar ${role.name}`}
+                            title="Editar perfil"
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          {!role.isSystem ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setRoleToDelete(role);
+                              }}
+                              aria-label={`Excluir ${role.name}`}
+                              title="Excluir perfil"
+                              className="text-muted-foreground hover:text-red-600"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </>
       )}
 
       <section>

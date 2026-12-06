@@ -66,6 +66,7 @@ import { renderContractVersionPdf } from './contract-pdf.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
 import {
   getLeadAccess,
+  leadVisibilityCondition,
   type CrmActor,
 } from '../crm/crm-access.service.js';
 import {
@@ -77,7 +78,6 @@ export type ContractServiceActor = {
   permissions: string[];
   canAdmin: boolean;
   canManage: boolean;
-  canRead: boolean;
 };
 
 
@@ -116,15 +116,6 @@ async function assertCanManageContract(
   }
 
   return allowed;
-}
-
-async function canReadContract(
-  contract: ContractRow,
-  actor: ContractServiceActor,
-): Promise<boolean> {
-  if (actor.canRead || actor.canManage) return true;
-  const access = await getLeadAccess(contract.leadId, toCrmActor(actor));
-  return access.canEdit;
 }
 
 function safeSignedPdfPath(relativePath: string): string {
@@ -501,16 +492,8 @@ export async function getContractDetail(
   requestedVersionId?: string,
 ): Promise<ContractDetail> {
   const contract = await loadContractRow(contractId);
-
-  if (!(await canReadContract(contract, actor))) {
-    throw new HttpError(
-      403,
-      'CONTRACT_FORBIDDEN',
-      'Você não possui acesso a este contrato.',
-    );
-  }
-
   const leadAccess = await getLeadAccess(contract.leadId, toCrmActor(actor));
+
   const effectiveActor: ContractServiceActor = {
     ...actor,
     canManage: actor.canManage || leadAccess.canEdit,
@@ -610,12 +593,16 @@ export async function listContracts(
   query: ContractListQuery,
   actor: ContractServiceActor,
 ): Promise<ContractListResponse> {
-  void actor;
   const client = alias(people, 'contract_client');
   const ownerUser = alias(users, 'contract_owner_user');
   const ownerPerson = alias(people, 'contract_owner_person');
 
   const conditions = [];
+  const visibility = leadVisibilityCondition(toCrmActor(actor));
+
+  if (visibility) {
+    conditions.push(visibility);
+  }
 
   if (query.status !== 'ALL') {
     conditions.push(eq(contracts.status, query.status));
@@ -1542,14 +1529,7 @@ export async function assertCanAccessContract(
   actor: ContractServiceActor,
 ): Promise<void> {
   const contract = await loadContractRow(contractId);
-
-  if (!(await canReadContract(contract, actor))) {
-    throw new HttpError(
-      403,
-      'CONTRACT_FORBIDDEN',
-      'Você não possui acesso a este contrato.',
-    );
-  }
+  await getLeadAccess(contract.leadId, toCrmActor(actor));
 }
 
 export async function approveContractForSignature(
@@ -1768,14 +1748,7 @@ export async function getSignedContractPdfFile(
   mimeType: string;
 }> {
   const contract = await loadContractRow(contractId);
-
-  if (!(await canReadContract(contract, actor))) {
-    throw new HttpError(
-      403,
-      'CONTRACT_FORBIDDEN',
-      'Você não possui acesso a este contrato.',
-    );
-  }
+  await getLeadAccess(contract.leadId, toCrmActor(actor));
 
   if (!contract.signedPdfStoragePath) {
     throw new HttpError(

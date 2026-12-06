@@ -67,6 +67,8 @@ import {
   canEditLead,
   getLeadCollaboratorIds,
   getLeadCollaborators,
+  hasCrmViewAll,
+  leadVisibilityCondition,
   setLeadCollaborators,
   type CrmActor,
 } from './crm-access.service.js';
@@ -1189,6 +1191,11 @@ export async function getCrmBoard(
   const boardAgency = alias(people, 'board_agency');
 
   const conditions: SQL[] = [];
+  const visibility = leadVisibilityCondition(actor);
+
+  if (visibility) {
+    conditions.push(visibility);
+  }
 
   if (!includeLost) {
     conditions.push(ne(crmStages.stageKind, 'LOST'), isNull(crmLeads.lostAt));
@@ -1216,7 +1223,10 @@ export async function getCrmBoard(
     conditions.push(eq(crmLeads.stageId, query.stageId));
   }
 
-  if (query.ownerUserId) {
+  if (
+    query.ownerUserId &&
+    (hasCrmViewAll(actor) || query.ownerUserId === actor.userId)
+  ) {
     conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
   }
 
@@ -1519,7 +1529,21 @@ export async function createLead(
   input: CrmLeadCreateRequest,
   actor: CrmActor,
 ): Promise<CrmLead> {
-  if (input.ownerUserId) await assertUserExists(input.ownerUserId);
+  let ownerUserId = input.ownerUserId;
+
+  if (!hasCrmViewAll(actor)) {
+    if (ownerUserId && ownerUserId !== actor.userId) {
+      throw new HttpError(
+        403,
+        'CRM_LEAD_OWNER_FORBIDDEN',
+        'Sem a permissão "Ver leads e eventos de outras pessoas", você só pode criar leads atribuídos a você mesmo.',
+      );
+    }
+
+    ownerUserId = actor.userId;
+  }
+
+  if (ownerUserId) await assertUserExists(ownerUserId);
 
   if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
   await assertEventTypeExists(input.eventTypeId);
@@ -1527,7 +1551,7 @@ export async function createLead(
   await assertEventLinesExist(input.eventLineIds);
 
   const [stage, client] = await Promise.all([
-    resolveInitialStage(Boolean(input.ownerUserId)),
+    resolveInitialStage(Boolean(ownerUserId)),
     loadPersonCore(input.clientPersonId),
   ]);
 
@@ -1575,7 +1599,7 @@ export async function createLead(
       .insert(crmLeads)
       .values({
         stageId: stage.id,
-        ownerUserId: input.ownerUserId,
+        ownerUserId,
         eventName: input.eventName,
         leadSourceId: input.leadSourceId,
         eventTypeId: input.eventTypeId,
@@ -1623,15 +1647,15 @@ export async function createLead(
   await db.transaction(async (tx) => {
     await addSystemNote(
       createdLeadId,
-      input.ownerUserId ? 'Lead criado' : 'Lead criado em Triagem',
-      input.ownerUserId
+      ownerUserId ? 'Lead criado' : 'Lead criado em Triagem',
+      ownerUserId
         ? `Lead criado na etapa ${stage.name} com produtor responsável.`
         : 'Lead recebido sem produtor responsável. Aguardando atribuição para avançar automaticamente.',
       actor.userId,
       tx,
     );
 
-    if (input.ownerUserId) {
+    if (ownerUserId) {
       await createStageTask(createdLeadId, stage, actor.userId, tx);
     }
   });
