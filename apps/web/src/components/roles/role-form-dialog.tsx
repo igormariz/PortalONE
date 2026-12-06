@@ -271,9 +271,11 @@ export function RoleFormDialog({
                               <span className="block text-sm font-medium">
                                 {permission.name}
                               </span>
-                              <span className="block font-mono text-[10px] text-muted-foreground">
-                                {permission.code}
-                              </span>
+                              {permission.description ? (
+                                <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                                  {permission.description}
+                                </span>
+                              ) : null}
                             </span>
                           </label>
                         ))}

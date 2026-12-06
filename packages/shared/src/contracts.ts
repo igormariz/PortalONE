@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const contractVisibilitySchema = z.enum(['PUBLIC', 'PRIVATE']);
-export const contractPartyTypeSchema = z.enum(['PF', 'PJ', 'BOTH']);
+export const contractPartyTypeSchema = z.enum(['PF', 'PJ']);
+export const contractPartyTypeFilterSchema = z.enum(['ALL', 'PF', 'PJ']);
 export const contractAssetKindSchema = z.enum([
   'BACKGROUND',
   'INLINE_IMAGE',
@@ -114,7 +115,7 @@ export const contractTemplatesQuerySchema = z.object({
     .optional()
     .transform((value) => (value ? value : undefined)),
   visibility: z.enum(['ALL', 'PUBLIC', 'PRIVATE']).default('ALL'),
-  partyType: contractPartyTypeSchema.optional(),
+  partyType: contractPartyTypeFilterSchema.optional(),
   eventLineId: z.uuid().optional(),
   eventTypeId: z.uuid().optional(),
   isActive: z
@@ -135,7 +136,7 @@ export const contractTemplateCreateRequestSchema = z.object({
     .optional(),
   description: nullableText(1_000).default(null),
   visibility: contractVisibilitySchema.default('PUBLIC'),
-  partyType: contractPartyTypeSchema.default('BOTH'),
+  partyType: contractPartyTypeSchema.default('PJ'),
   isDefault: z.boolean().default(false),
   isActive: z.boolean().default(true),
   bodyHtml: z.string().max(500_000).default('<p></p>'),
@@ -410,7 +411,7 @@ export const contractListQuerySchema = z.object({
     .optional()
     .transform((value) => (value ? value : undefined)),
   status: z.enum(['ALL', 'DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']).default('ALL'),
-  partyType: z.enum(['PF', 'PJ']).optional(),
+  partyType: contractPartyTypeFilterSchema.optional(),
   ownerUserId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

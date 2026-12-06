@@ -57,7 +57,7 @@ function StatusRow({
   detail,
 }: StatusRowProps) {
   return (
-    <div className="flex gap-4 border-b border-border/70 p-5 last:border-b-0 sm:border-b-0 sm:border-l sm:p-6 sm:first:border-l-0">
+    <div className="flex min-w-0 gap-4 border-b border-border/70 p-5 last:border-b-0 sm:border-b-0 sm:border-l sm:p-6 sm:first:border-l-0">
       <div
         className={cn(
           'flex size-11 shrink-0 items-center justify-center rounded-xl border',
@@ -68,8 +68,8 @@ function StatusRow({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <p className="font-medium">{title}</p>
             <p className="text-sm text-muted-foreground">{description}</p>
           </div>

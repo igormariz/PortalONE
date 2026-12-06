@@ -1317,6 +1317,10 @@ export function LeadDetailModal({
 
   async function handleDownloadContractPdf() {
     if (!lead?.activeContract) return;
+    if (!lead.activeContract.canView) {
+      setError('Você não possui acesso ao contrato deste lead.');
+      return;
+    }
     const contract = lead.activeContract;
     const versionId = contract.currentVersionId ?? contract.latestVersionId;
 
@@ -1345,6 +1349,10 @@ export function LeadDetailModal({
 
   async function handleApproveContract() {
     if (!lead?.activeContract) return;
+    if (!lead.activeContract.canView) {
+      setError('Você não possui acesso ao contrato deste lead.');
+      return;
+    }
 
     setApproveContractBusy(true);
     setError(null);
@@ -1363,6 +1371,10 @@ export function LeadDetailModal({
 
   async function handleSignedPdfSelected(files: FileList | null) {
     if (!lead?.activeContract || !files?.[0]) return;
+    if (!lead.activeContract.canView) {
+      setSignedPdfError('Você não possui acesso ao contrato deste lead.');
+      return;
+    }
 
     setSignedPdfBusy(true);
     setSignedPdfError(null);
@@ -1384,6 +1396,10 @@ export function LeadDetailModal({
 
   async function handleDownloadSignedPdf() {
     if (!lead?.activeContract) return;
+    if (!lead.activeContract.canView) {
+      setError('Você não possui acesso ao contrato deste lead.');
+      return;
+    }
 
     setContractPdfBusy(true);
     setError(null);
@@ -1615,7 +1631,8 @@ export function LeadDetailModal({
                       Pronto para criação do Evento (próxima fase).
                       {lead.wonAt ? ` Ganho em ${formatDateTime(lead.wonAt)}.` : ''}
                     </p>
-                    {lead.activeContract?.hasSignedPdf ? (
+                    {lead.activeContract?.canView &&
+                    lead.activeContract.hasSignedPdf ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -2311,8 +2328,10 @@ export function LeadDetailModal({
                           </p>
                         ) : null}
 
-                        {lead.activeContract.status === 'ACTIVE' &&
-                        lead.activeContract.currentVersionId ? (
+                        {lead.activeContract.canView ? (
+                          <>
+                            {lead.activeContract.status === 'ACTIVE' &&
+                            lead.activeContract.currentVersionId ? (
                           lead.activeContract.approvedForSignatureAt ? (
                             lead.activeContract.hasSignedPdf ? (
                               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
@@ -2422,7 +2441,14 @@ export function LeadDetailModal({
                               Baixar PDF Atual
                             </Button>
                           ) : null}
-                        </div>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="rounded-lg border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
+                            Você pode acompanhar o status deste contrato, mas não possui
+                            permissão para abrir ou baixar o arquivo.
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <div className="mt-4 space-y-2">

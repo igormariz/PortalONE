@@ -1100,7 +1100,7 @@ export async function getLeadDetail(
     loadEventLines(row.id),
     listLeadDocuments(row.id),
     loadActivities(row.id),
-    getActiveContractSummaries([row.id]),
+    getActiveContractSummaries([row.id], actor),
     getLeadCollaboratorIds(row.id),
   ]);
 
@@ -1356,7 +1356,7 @@ export async function getCrmBoard(
             )
             .orderBy(desc(crmLeadActivities.seq))
         : Promise.resolve([]),
-      getActiveContractSummaries(leadIds),
+      getActiveContractSummaries(leadIds, actor),
       getLeadCollaborators(leadIds),
     ]);
 
@@ -1905,7 +1905,7 @@ export async function moveLeadStage(
   }
 
   if (target.stageKind === 'WON') {
-    const activeContracts = await getActiveContractSummaries([leadId]);
+    const activeContracts = await getActiveContractSummaries([leadId], actor);
     const activeContract = activeContracts.get(leadId);
 
     if (!activeContract?.hasSignedPdf) {

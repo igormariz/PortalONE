@@ -114,13 +114,7 @@ function TemplateCard({
           ) : null}
           {template.visibility === 'PRIVATE' ? 'Privado' : 'Público'}
         </Badge>
-        <Badge variant="outline">
-          {template.partyType === 'BOTH'
-            ? 'PF + PJ'
-            : template.partyType === 'PF'
-              ? 'PF'
-              : 'PJ'}
-        </Badge>
+        <Badge variant="outline">{template.partyType}</Badge>
         {template.eventLines.map((line) => (
           <Badge key={`line-${line.id}`} variant="muted">
             {line.name}
@@ -206,6 +200,10 @@ export function ContractTemplatePickerDialog({
     const term = search.trim().toLocaleLowerCase('pt-BR');
 
     return templates.filter((template) => {
+      if (lead.partyType && template.partyType !== lead.partyType) {
+        return false;
+      }
+
       if (visibility !== 'ALL' && template.visibility !== visibility) {
         return false;
       }
@@ -229,13 +227,11 @@ export function ContractTemplatePickerDialog({
 
       return true;
     });
-  }, [templates, visibility, eventLineId, eventTypeId, search]);
+  }, [templates, visibility, eventLineId, eventTypeId, search, lead.partyType]);
 
   function isRecommended(template: ContractTemplateListItem): boolean {
     const partyMatch =
-      !lead.partyType ||
-      template.partyType === 'BOTH' ||
-      template.partyType === lead.partyType;
+      !lead.partyType || template.partyType === lead.partyType;
     const sharedLine = template.eventLines.some((line) =>
       lead.eventLineIds.includes(line.id),
     );

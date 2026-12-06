@@ -61,7 +61,7 @@ export const contractTemplates = pgTable(
     slug: text('slug').notNull().unique(),
     description: text('description'),
     visibility: text('visibility').notNull().default('PUBLIC'),
-    partyType: text('party_type').notNull().default('BOTH'),
+    partyType: text('party_type').notNull().default('PJ'),
     isDefault: boolean('is_default').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     bodyHtml: text('body_html').notNull(),
@@ -80,7 +80,7 @@ export const contractTemplates = pgTable(
     ),
     check(
       'contract_templates_party_type_check',
-      sql`${table.partyType} in ('PF', 'PJ', 'BOTH')`,
+      sql`${table.partyType} in ('PF', 'PJ')`,
     ),
     index('contract_templates_visibility_created_by_idx').on(
       table.visibility,

@@ -343,7 +343,7 @@ export async function listContractTemplates(
     if (search) conditions.push(search);
   }
 
-  if (query.partyType) {
+  if (query.partyType && query.partyType !== 'ALL') {
     conditions.push(eq(contractTemplates.partyType, query.partyType));
   }
 

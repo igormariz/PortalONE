@@ -72,7 +72,7 @@ export function ContractTemplateEditorPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<ContractVisibility>('PUBLIC');
-  const [partyType, setPartyType] = useState<ContractPartyType>('BOTH');
+  const [partyType, setPartyType] = useState<ContractPartyType>('PJ');
   const [isActive, setIsActive] = useState(true);
   const [eventLineIds, setEventLineIds] = useState<string[]>([]);
   const [eventTypeIds, setEventTypeIds] = useState<string[]>([]);
@@ -99,7 +99,7 @@ export function ContractTemplateEditorPage() {
       setName('');
       setDescription('');
       setVisibility('PUBLIC');
-      setPartyType('BOTH');
+      setPartyType('PJ');
       setIsActive(true);
       setEventLineIds([]);
       setEventTypeIds([]);
@@ -339,9 +339,8 @@ export function ContractTemplateEditorPage() {
               }
               disabled={readOnly}
             >
-              <option value="BOTH">PF + PJ</option>
-              <option value="PF">Pessoa Física</option>
-              <option value="PJ">Pessoa Jurídica</option>
+              <option value="PF">Pessoa Física (PF)</option>
+              <option value="PJ">Pessoa Jurídica (PJ)</option>
             </Select>
           </div>
 

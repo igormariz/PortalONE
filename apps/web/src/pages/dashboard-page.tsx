@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { HealthCard } from '@/components/dashboard/health-card';
 import { Badge } from '@/components/ui/badge';
 import { formatDateTime, initials } from '@/lib/format';
 
@@ -80,35 +79,33 @@ export function DashboardPage() {
           Olá, {user.name.split(' ')[0]}.
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Acompanhe a saúde da infraestrutura e os atalhos do seu perfil.
+          Acompanhe sua conta e os atalhos disponíveis para o seu perfil.
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,1fr)]">
-        <HealthCard />
+      <section className="rounded-xl border border-border/70 bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex items-start justify-between">
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+            Sua conta
+          </p>
+          <Badge variant={user.isActive ? 'success' : 'muted'}>
+            {user.isActive ? 'Ativa' : 'Inativa'}
+          </Badge>
+        </div>
 
-        <section className="flex flex-col rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-              Sua conta
-            </p>
-            <Badge variant={user.isActive ? 'success' : 'muted'}>
-              {user.isActive ? 'Ativa' : 'Inativa'}
-            </Badge>
-          </div>
-
-          <div className="mt-5 flex items-center gap-3">
-            <div className="flex size-12 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
-              {initials(user.name)}
+        <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
+          <div>
+            <div className="flex items-center gap-3">
+              <div className="flex size-12 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                {initials(user.name)}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-semibold">{user.name}</p>
+                <p className="truncate text-sm text-muted-foreground">{user.email}</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{user.name}</p>
-              <p className="truncate text-sm text-muted-foreground">{user.email}</p>
-            </div>
-          </div>
 
-          <div className="mt-5 space-y-3 border-t border-border/70 pt-4">
-            <div>
+            <div className="mt-5">
               <p className="text-xs text-muted-foreground">Perfis vinculados</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {roles.length > 0 ? (
@@ -123,6 +120,13 @@ export function DashboardPage() {
               </div>
             </div>
 
+            <div className="mt-5 flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
+              <KeyRound className="mt-0.5 size-3.5 shrink-0" />
+              Sua sessão usa access token em memória e refresh token em cookie HttpOnly.
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Permissões efetivas</span>
               <span className="font-medium">{permissions.length}</span>
@@ -142,13 +146,8 @@ export function DashboardPage() {
               </span>
             </div>
           </div>
-
-          <div className="mt-5 flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
-            <KeyRound className="mt-0.5 size-3.5 shrink-0" />
-            Sua sessão usa access token em memória e refresh token em cookie HttpOnly.
-          </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       {allowedQuickLinks.length > 0 ? (
         <section>

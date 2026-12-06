@@ -68,7 +68,8 @@ export function ContractTemplatesPage() {
   const debouncedSearch = useDebouncedValue(search);
   const [visibility, setVisibility] =
     useState<ContractTemplatesQuery['visibility']>('ALL');
-  const [partyType, setPartyType] = useState('');
+  const [partyType, setPartyType] =
+    useState<ContractTemplatesQuery['partyType']>('ALL');
   const [eventLineId, setEventLineId] = useState('');
   const [eventTypeId, setEventTypeId] = useState('');
   const [status, setStatus] = useState('');
@@ -87,9 +88,7 @@ export function ContractTemplatesPage() {
       const data = await listContractTemplates({
         q: debouncedSearch.trim() || undefined,
         visibility,
-        partyType: partyType
-          ? (partyType as ContractTemplatesQuery['partyType'])
-          : undefined,
+        partyType,
         eventLineId: eventLineId || undefined,
         eventTypeId: eventTypeId || undefined,
         isActive:
@@ -249,13 +248,14 @@ export function ContractTemplatesPage() {
           </Select>
           <Select
             value={partyType}
-            onChange={(event) => setPartyType(event.target.value)}
+            onChange={(event) =>
+              setPartyType(event.target.value as ContractTemplatesQuery['partyType'])
+            }
             aria-label="Filtrar por tipo de parte"
           >
-            <option value="">PF, PJ e Ambos</option>
-            <option value="PF">Pessoa Física</option>
-            <option value="PJ">Pessoa Jurídica</option>
-            <option value="BOTH">Ambos</option>
+            <option value="ALL">Ambos (PF e PJ)</option>
+            <option value="PF">Pessoa Física (PF)</option>
+            <option value="PJ">Pessoa Jurídica (PJ)</option>
           </Select>
           <Select
             value={eventLineId}
@@ -348,13 +348,7 @@ export function ContractTemplatesPage() {
                   ) : null}
                   {template.visibility === 'PRIVATE' ? 'Privado' : 'Público'}
                 </Badge>
-                <Badge variant="outline">
-                  {template.partyType === 'BOTH'
-                    ? 'PF + PJ'
-                    : template.partyType === 'PF'
-                      ? 'PF'
-                      : 'PJ'}
-                </Badge>
+                <Badge variant="outline">{template.partyType}</Badge>
                 {!template.isActive ? <Badge variant="muted">Inativo</Badge> : null}
               </div>
 
@@ -516,9 +510,7 @@ export function ContractTemplatesPage() {
                           ) : null}
                           {template.visibility === 'PRIVATE' ? 'Privado' : 'Público'}
                         </Badge>
-                        <Badge variant="outline">
-                          {template.partyType === 'BOTH' ? 'PF + PJ' : template.partyType}
-                        </Badge>
+                        <Badge variant="outline">{template.partyType}</Badge>
                         {!template.isActive ? (
                           <Badge variant="muted">Inativo</Badge>
                         ) : null}

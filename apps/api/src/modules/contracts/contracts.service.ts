@@ -64,11 +64,11 @@ import {
 } from './contract-context.service.js';
 import { renderContractVersionPdf } from './contract-pdf.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
+import type { CrmActor } from '../crm/crm-access.service.js';
 import {
-  getLeadAccess,
-  leadVisibilityCondition,
-  type CrmActor,
-} from '../crm/crm-access.service.js';
+  contractVisibilityCondition,
+  getContractLeadAccess,
+} from './contract-access.service.js';
 import {
   validatePdfFile,
 } from '../crm/crm-documents.service.js';
@@ -104,7 +104,16 @@ async function assertCanManageContract(
   contract: ContractRow,
   actor: ContractServiceActor,
 ): Promise<boolean> {
-  const access = await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const access = await getContractLeadAccess(contract.leadId, toCrmActor(actor));
+
+  if (!access.canView) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
+
   const allowed = actor.canManage || access.canEdit;
 
   if (!allowed) {
@@ -492,7 +501,15 @@ export async function getContractDetail(
   requestedVersionId?: string,
 ): Promise<ContractDetail> {
   const contract = await loadContractRow(contractId);
-  const leadAccess = await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const leadAccess = await getContractLeadAccess(contract.leadId, toCrmActor(actor));
+
+  if (!leadAccess.canView) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
 
   const effectiveActor: ContractServiceActor = {
     ...actor,
@@ -598,7 +615,7 @@ export async function listContracts(
   const ownerPerson = alias(people, 'contract_owner_person');
 
   const conditions = [];
-  const visibility = leadVisibilityCondition(toCrmActor(actor));
+  const visibility = contractVisibilityCondition(toCrmActor(actor));
 
   if (visibility) {
     conditions.push(visibility);
@@ -608,7 +625,7 @@ export async function listContracts(
     conditions.push(eq(contracts.status, query.status));
   }
 
-  if (query.partyType) {
+  if (query.partyType && query.partyType !== 'ALL') {
     conditions.push(eq(contracts.partyType, query.partyType));
   }
 
@@ -881,7 +898,15 @@ export async function createContract(
   actor: ContractServiceActor,
 ): Promise<ContractDetail> {
   const crmActor = toCrmActor(actor);
-  const leadAccess = await getLeadAccess(input.leadId, crmActor);
+  const leadAccess = await getContractLeadAccess(input.leadId, crmActor);
+
+  if (!leadAccess.canView) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
 
   if (!actor.canManage && !leadAccess.canEdit) {
     throw new HttpError(
@@ -942,6 +967,14 @@ export async function createContract(
       409,
       'CONTRACT_TEMPLATE_INACTIVE',
       'O modelo selecionado está inativo.',
+    );
+  }
+
+  if (template.partyType !== partyType) {
+    throw new HttpError(
+      400,
+      'CONTRACT_TEMPLATE_PARTY_TYPE_MISMATCH',
+      `O modelo selecionado é ${template.partyType}, mas o contrato deste lead é ${partyType}. Escolha um modelo compatível.`,
     );
   }
 
@@ -1130,6 +1163,14 @@ export async function createContractVersion(
         409,
         'CONTRACT_TEMPLATE_INACTIVE',
         'O modelo selecionado está inativo.',
+      );
+    }
+
+    if (template.partyType !== contract.partyType) {
+      throw new HttpError(
+        400,
+        'CONTRACT_TEMPLATE_PARTY_TYPE_MISMATCH',
+        `O modelo selecionado é ${template.partyType}, mas este contrato é ${contract.partyType}. Escolha um modelo compatível.`,
       );
     }
 
@@ -1529,7 +1570,15 @@ export async function assertCanAccessContract(
   actor: ContractServiceActor,
 ): Promise<void> {
   const contract = await loadContractRow(contractId);
-  await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const access = await getContractLeadAccess(contract.leadId, toCrmActor(actor));
+
+  if (!access.canView) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
 }
 
 export async function approveContractForSignature(
@@ -1748,7 +1797,15 @@ export async function getSignedContractPdfFile(
   mimeType: string;
 }> {
   const contract = await loadContractRow(contractId);
-  await getLeadAccess(contract.leadId, toCrmActor(actor));
+  const access = await getContractLeadAccess(contract.leadId, toCrmActor(actor));
+
+  if (!access.canView) {
+    throw new HttpError(
+      403,
+      'CONTRACT_FORBIDDEN',
+      'Você não possui acesso a este contrato.',
+    );
+  }
 
   if (!contract.signedPdfStoragePath) {
     throw new HttpError(

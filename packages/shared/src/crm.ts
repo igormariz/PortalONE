@@ -270,6 +270,7 @@ export const crmActiveContractSchema = z.object({
   id: z.uuid(),
   contractNumber: z.string().min(1),
   status: z.enum(['DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']),
+  canView: z.boolean(),
   currentVersionId: z.uuid().nullable(),
   currentVersionNumber: z.number().int().positive().nullable(),
   latestVersionId: z.uuid().nullable(),

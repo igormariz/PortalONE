@@ -52,7 +52,7 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Contratos',
         to: '/contratos',
         icon: FileSignature,
-        permission: 'contracts:read',
+        permissions: ['contracts:read', 'contracts:manage', 'contracts:view_all'],
       },
       {
         label: 'Modelos de Contrato',

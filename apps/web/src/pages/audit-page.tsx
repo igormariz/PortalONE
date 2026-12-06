@@ -8,6 +8,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
+import { HealthCard } from '@/components/audit/health-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -19,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatDateTime, getErrorMessage, initials } from '@/lib/format';
+import { formatDateTime, getErrorMessage, initials, moduleLabel } from '@/lib/format';
 import { listAuditLogs } from '@/lib/resources';
 
 const PAGE_SIZE = 25;
@@ -66,6 +67,8 @@ export function AuditPage() {
           </Button>
         }
       />
+
+      <HealthCard />
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -123,7 +126,7 @@ export function AuditPage() {
                   </div>
                   <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 border-t border-border/60 pt-3 text-xs">
                     <div className="min-w-0">
-                      <p className="font-mono">{log.resource}</p>
+                      <p className="font-medium">{moduleLabel(log.resource)}</p>
                       {log.resourceId ? (
                         <p className="truncate font-mono text-[10px] text-muted-foreground">
                           {log.resourceId}
@@ -180,7 +183,7 @@ export function AuditPage() {
 
                     <TableCell>
                       <div className="max-w-52">
-                        <p className="font-mono text-xs">{log.resource}</p>
+                        <p className="text-xs font-medium">{moduleLabel(log.resource)}</p>
                         {log.resourceId ? (
                           <p
                             className="truncate font-mono text-[10px] text-muted-foreground"

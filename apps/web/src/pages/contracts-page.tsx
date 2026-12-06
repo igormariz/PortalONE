@@ -66,7 +66,8 @@ export function ContractsPage() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] = useState<ContractListQuery['status']>('ALL');
-  const [partyType, setPartyType] = useState('');
+  const [partyType, setPartyType] =
+    useState<ContractListQuery['partyType']>('ALL');
   const [ownerUserId, setOwnerUserId] = useState('');
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,7 +82,7 @@ export function ContractsPage() {
       const result = await listContracts({
         q: debouncedSearch.trim() || undefined,
         status,
-        partyType: partyType ? (partyType as 'PF' | 'PJ') : undefined,
+        partyType,
         ownerUserId: ownerUserId || undefined,
         page,
         pageSize: PAGE_SIZE,
@@ -182,12 +183,14 @@ export function ContractsPage() {
           </Select>
           <Select
             value={partyType}
-            onChange={(event) => setPartyType(event.target.value)}
+            onChange={(event) =>
+              setPartyType(event.target.value as ContractListQuery['partyType'])
+            }
             aria-label="Filtrar por tipo de parte"
           >
-            <option value="">PF e PJ</option>
-            <option value="PF">Pessoa Física</option>
-            <option value="PJ">Pessoa Jurídica</option>
+            <option value="ALL">Ambos (PF e PJ)</option>
+            <option value="PF">Pessoa Física (PF)</option>
+            <option value="PJ">Pessoa Jurídica (PJ)</option>
           </Select>
           <Select
             value={ownerUserId}

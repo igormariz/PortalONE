@@ -51,6 +51,7 @@ const MAX_PHOTOS_PER_REQUEST = 10;
 const readPermission = requireAnyPermission([
   'contracts:read',
   'contracts:manage',
+  'contracts:view_all',
   'settings:read',
   'settings:manage',
 ]);

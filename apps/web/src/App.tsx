@@ -55,7 +55,9 @@ export function App() {
               <Route
                 path="contratos"
                 element={
-                  <RequirePermission permission="contracts:read">
+                  <RequirePermission
+                    anyOf={['contracts:read', 'contracts:manage', 'contracts:view_all']}
+                  >
                     <ContractsPage />
                   </RequirePermission>
                 }
@@ -63,7 +65,9 @@ export function App() {
               <Route
                 path="contratos/:id"
                 element={
-                  <RequirePermission permission="contracts:read">
+                  <RequirePermission
+                    anyOf={['contracts:read', 'contracts:manage', 'contracts:view_all']}
+                  >
                     <ContractDetailPage />
                   </RequirePermission>
                 }
