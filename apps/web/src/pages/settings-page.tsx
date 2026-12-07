@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Settings2,
   Tags,
   Trash2,
 } from 'lucide-react';
@@ -42,12 +41,23 @@ type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
 
+const SETTINGS_TABS: readonly TabId[] = [
+  'person-categories',
+  'venue-types',
+  'crm',
+];
+
+function resolveSettingsTab(value: string | null): TabId {
+  return SETTINGS_TABS.includes(value as TabId)
+    ? (value as TabId)
+    : 'person-categories';
+}
+
 export function SettingsPage() {
   const canManage = usePermission('settings:manage');
-  const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState<TabId>(
-    searchParams.get('tab') === 'crm' ? 'crm' : 'person-categories',
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const tab = resolveSettingsTab(requestedTab);
   const [categories, setCategories] = useState<PersonCategory[]>([]);
   const [venueTypes, setVenueTypes] = useState<VenueType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +68,16 @@ export function SettingsPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (requestedTab && requestedTab !== tab) {
+      setSearchParams({ tab }, { replace: true });
+    }
+  }, [requestedTab, tab, setSearchParams]);
+
+  function selectTab(nextTab: TabId) {
+    setSearchParams({ tab: nextTab }, { replace: true });
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -162,10 +182,10 @@ export function SettingsPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-card p-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-card p-2 sm:grid-cols-3">
         <button
           type="button"
-          onClick={() => setTab('person-categories')}
+          onClick={() => selectTab('person-categories')}
           className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
             tab === 'person-categories'
               ? 'bg-primary text-primary-foreground shadow-sm'
@@ -177,7 +197,7 @@ export function SettingsPage() {
         </button>
         <button
           type="button"
-          onClick={() => setTab('venue-types')}
+          onClick={() => selectTab('venue-types')}
           className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
             tab === 'venue-types'
               ? 'bg-primary text-primary-foreground shadow-sm'
@@ -189,7 +209,7 @@ export function SettingsPage() {
         </button>
         <button
           type="button"
-          onClick={() => setTab('crm')}
+          onClick={() => selectTab('crm')}
           className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
             tab === 'crm'
               ? 'bg-primary text-primary-foreground shadow-sm'
@@ -198,16 +218,6 @@ export function SettingsPage() {
         >
           <Kanban className="size-4" />
           CRM / Kanban
-        </button>
-        <button
-          type="button"
-          disabled
-          className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground/50"
-          title="Disponível em uma próxima fase"
-        >
-          <Settings2 className="size-4" />
-          Contratos
-          <Badge variant="muted">em breve</Badge>
         </button>
       </div>
 
