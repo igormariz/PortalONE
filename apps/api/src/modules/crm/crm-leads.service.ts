@@ -455,6 +455,25 @@ async function getLostStage(): Promise<CrmStage> {
   return toCrmStage(row);
 }
 
+async function getWonStage(): Promise<CrmStage> {
+  const [row] = await db
+    .select()
+    .from(crmStages)
+    .where(and(eq(crmStages.isActive, true), eq(crmStages.stageKind, 'WON')))
+    .orderBy(asc(crmStages.sortOrder), asc(crmStages.name))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      409,
+      'CRM_WITHOUT_WON_STAGE',
+      'Nenhuma etapa de Ganho ativa foi configurada no Kanban.',
+    );
+  }
+
+  return toCrmStage(row);
+}
+
 async function findOpenStageTask(
   leadId: string,
   stageId: string,
@@ -1856,6 +1875,88 @@ async function blockForwardMove(leadId: string, current: CrmStage): Promise<void
   }
 }
 
+export async function winLead(leadId: string, actor: CrmActor): Promise<CrmLead> {
+  const access = await assertCanEditLead(leadId, actor);
+  const current = await getStageById(access.lead.stageId);
+
+  if (current.stageKind === 'WON') {
+    throw new HttpError(
+      409,
+      'CRM_LEAD_ALREADY_WON',
+      'Este lead já foi concluído e enviado para Ganho.',
+    );
+  }
+
+  if (current.stageKind !== 'CLOSING') {
+    throw new HttpError(
+      409,
+      'CRM_LEAD_NOT_IN_CLOSING',
+      'O lead precisa chegar à etapa de Fechamento para ser concluído e enviado para Ganho.',
+    );
+  }
+
+  const detail = await getLeadDetail(leadId, actor);
+
+  if (!detail.contractReadiness.isReady) {
+    const missingItems = detail.contractReadiness.items
+      .filter((item) => !item.satisfied)
+      .map((item) => item.label);
+
+    throw new HttpError(
+      400,
+      'CRM_WIN_CHECKLIST_INCOMPLETE',
+      missingItems.length > 0
+        ? `Checklist incompleto para enviar o lead ao Ganho: ${missingItems.join('; ')}.`
+        : 'O checklist obrigatório do lead ainda não está completo.',
+      { pendingItems: missingItems },
+    );
+  }
+
+  const wonStage = await getWonStage();
+
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(crmLeads)
+      .set({
+        stageId: wonStage.id,
+        previousStageId: null,
+        wonAt: sql`coalesce(${crmLeads.wonAt}, now())`,
+        lostAt: null,
+        lossReasonId: null,
+        lossNotes: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(crmLeads.id, leadId), eq(crmLeads.stageId, current.id)))
+      .returning({ id: crmLeads.id });
+
+    if (!updated) {
+      throw new HttpError(
+        409,
+        'CRM_LEAD_STAGE_CHANGED',
+        'A etapa do lead mudou durante a conclusão. Atualize a página e tente novamente.',
+      );
+    }
+
+    await completeOpenStageTask(
+      leadId,
+      current.id,
+      actor.userId,
+      'Checklist completo. Lead concluído e enviado para Ganho.',
+      tx,
+    );
+
+    await addSystemNote(
+      leadId,
+      'Lead concluído e enviado para Ganho',
+      'Lead concluído pelo comercial e enviado para Ganho. Liberado para criação de contrato no Adm/Financeiro.',
+      actor.userId,
+      tx,
+    );
+  });
+
+  return getLeadDetail(leadId, actor);
+}
+
 export async function moveLeadStage(
   leadId: string,
   targetStageId: string,
@@ -1905,16 +2006,11 @@ export async function moveLeadStage(
   }
 
   if (target.stageKind === 'WON') {
-    const activeContracts = await getActiveContractSummaries([leadId], actor);
-    const activeContract = activeContracts.get(leadId);
-
-    if (!activeContract?.hasSignedPdf) {
-      throw new HttpError(
-        409,
-        'CRM_SIGNED_CONTRACT_REQUIRED',
-        'Para mover o lead para Ganho, envie o PDF do contrato assinado na Etapa 5.',
-      );
-    }
+    throw new HttpError(
+      409,
+      'CRM_WIN_REQUIRES_CHECKLIST',
+      "Não mova o lead manualmente para Ganho. Na etapa de Fechamento, use a ação 'Concluir lead e enviar para Ganho' após completar o checklist.",
+    );
   }
 
   const isForward = target.sortOrder > current.sortOrder;
@@ -2122,6 +2218,14 @@ export async function completeLeadActivity(
     stageRow = row ?? null;
 
     if (stageRow && stageRow.autoAdvanceTrigger !== 'MANUAL_COMPLETE') {
+      if (stageRow.autoAdvanceTrigger === 'NONE') {
+        throw new HttpError(
+          409,
+          'CRM_STAGE_TASK_MANUAL_WIN_REQUIRED',
+          "Esta tarefa é concluída pela ação 'Concluir lead e enviar para Ganho' após o checklist obrigatório.",
+        );
+      }
+
       const hint = getCrmAutoAdvanceHint(
         stageRow.autoAdvanceTrigger as CrmAutoAdvanceTrigger,
       );

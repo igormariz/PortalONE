@@ -201,6 +201,19 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
     ],
   },
   {
+    slug: 'adm-financeiro',
+    name: 'Adm/Financeiro',
+    description:
+      'Gerencia contratos e modelos após o lead ser concluído e enviado para Ganho.',
+    permissionCodes: [
+      'dashboard:view',
+      'people:read',
+      'contracts:read',
+      'contracts:manage',
+      'contracts:view_all',
+    ],
+  },
+  {
     slug: 'comercial',
     name: 'Comercial',
     description: 'Gerencia pessoas, locais, CRM e contratos comerciais.',

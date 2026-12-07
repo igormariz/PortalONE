@@ -35,6 +35,7 @@ import {
   updateLead,
   applyDocumentApprovalAutomation,
   applyDocumentUploadAutomation,
+  winLead,
 } from '../../../modules/crm/crm-leads.service.js';
 import {
   assertCanEditLead,
@@ -231,6 +232,31 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       return crmLeadResponseSchema.parse({ lead });
     },
   );
+
+  app.post('/leads/:id/win', async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    const lead = await winLead(id, actorFrom(request));
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'crm_lead.win',
+        resource: 'crm_leads',
+        resourceId: id,
+        metadata: {
+          stageId: lead.stage.id,
+          stageName: lead.stage.name,
+          wonAt: lead.wonAt,
+        },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    return crmLeadResponseSchema.parse({ lead });
+  });
 
   app.post(
     '/leads/:id/move-stage',

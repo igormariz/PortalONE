@@ -929,6 +929,14 @@ export async function createContract(
 
   const lead = await getLeadDetail(input.leadId, crmActor);
 
+  if (lead.stage.stageKind !== 'WON') {
+    throw new HttpError(
+      409,
+      'CONTRACT_LEAD_NOT_WON',
+      'O lead precisa ser concluído e enviado para Ganho no CRM antes da emissão do contrato pelo Adm/Financeiro.',
+    );
+  }
+
   if (!lead.contractReadiness.isReady) {
     const pending = lead.contractReadiness.items
       .filter((item) => !item.satisfied)
@@ -1707,7 +1715,6 @@ export async function uploadSignedContractPdf(
     );
   }
 
-  const version = await loadVersionRow(contractId, contract.currentVersionId);
   const relativePath = `contracts/${contractId}/signed/${randomUUID()}.pdf`;
   const absolutePath = safeSignedPdfPath(relativePath);
 
@@ -1732,8 +1739,12 @@ export async function uploadSignedContractPdf(
         .where(eq(contracts.id, contractId));
 
       const [lead] = await tx
-        .select()
+        .select({
+          lead: crmLeads,
+          stageKind: crmStages.stageKind,
+        })
         .from(crmLeads)
+        .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
         .where(eq(crmLeads.id, contract.leadId))
         .limit(1);
 
@@ -1741,52 +1752,53 @@ export async function uploadSignedContractPdf(
         throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
       }
 
-      const [openStageTask] = await tx
-        .select()
-        .from(crmLeadActivities)
-        .where(
-          and(
-            eq(crmLeadActivities.leadId, contract.leadId),
-            eq(crmLeadActivities.activityType, 'STAGE_TASK'),
-            eq(crmLeadActivities.stageId, lead.stageId),
-            isNull(crmLeadActivities.completedAt),
-          ),
-        )
-        .orderBy(desc(crmLeadActivities.seq))
-        .limit(1);
+      if (lead.stageKind !== 'WON') {
+        const [openStageTask] = await tx
+          .select()
+          .from(crmLeadActivities)
+          .where(
+            and(
+              eq(crmLeadActivities.leadId, contract.leadId),
+              eq(crmLeadActivities.activityType, 'STAGE_TASK'),
+              eq(crmLeadActivities.stageId, lead.lead.stageId),
+              isNull(crmLeadActivities.completedAt),
+            ),
+          )
+          .orderBy(desc(crmLeadActivities.seq))
+          .limit(1);
 
-      if (openStageTask) {
+        if (openStageTask) {
+          await tx
+            .update(crmLeadActivities)
+            .set({
+              completedAt: new Date(),
+              completedBy: actor.userId,
+              completionNotes:
+                'PDF do contrato assinado enviado pelo Adm/Financeiro.',
+              updatedAt: new Date(),
+            })
+            .where(eq(crmLeadActivities.id, openStageTask.id));
+        }
+
         await tx
-          .update(crmLeadActivities)
+          .update(crmLeads)
           .set({
-            completedAt: new Date(),
-            completedBy: actor.userId,
-            completionNotes: 'PDF do contrato assinado enviado.',
+            stageId: wonStage.id,
+            previousStageId: null,
+            wonAt: lead.lead.wonAt ?? new Date(),
+            lostAt: null,
+            lossReasonId: null,
+            lossNotes: null,
             updatedAt: new Date(),
           })
-          .where(eq(crmLeadActivities.id, openStageTask.id));
+          .where(eq(crmLeads.id, contract.leadId));
       }
-
-      await tx
-        .update(crmLeads)
-        .set({
-          stageId: wonStage.id,
-          previousStageId: null,
-          wonAt: new Date(),
-          lostAt: null,
-          lossReasonId: null,
-          lossNotes: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(crmLeads.id, contract.leadId));
 
       await tx.insert(crmLeadActivities).values({
         leadId: contract.leadId,
         activityType: 'NOTE',
         title: `Contrato ${contract.contractNumber} assinado`,
-        description: `PDF do contrato assinado enviado. Lead movido automaticamente para ${wonStage.name} (pronto para criação do Evento). Versão v${String(
-          version.versionNumber,
-        ).padStart(2, '0')}.`,
+        description: `PDF do contrato assinado enviado pelo Adm/Financeiro (Contrato ${contract.contractNumber}).`,
         dueAt: null,
         createdBy: actor.userId,
       });

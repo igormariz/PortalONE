@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   KeyRound,
   Kanban,
+  Landmark,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -48,10 +49,13 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'CRM / Pipeline',
         to: '/crm',
         icon: Kanban,
+        permissions: ['crm:read', 'crm:manage', 'crm:view_all'],
+      },
+      {
+        label: 'Adm/Financeiro',
+        to: '/adm-financeiro',
+        icon: Landmark,
         permissions: [
-          'crm:read',
-          'crm:manage',
-          'crm:view_all',
           'contracts:read',
           'contracts:manage',
           'contracts:view_all',
@@ -84,6 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/crm': 'CRM / Pipeline',
+  '/adm-financeiro': 'Adm/Financeiro',
   '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
   '/pessoas': 'Pessoas',
@@ -217,17 +222,21 @@ export function AppLayout() {
 
   const searchTab = new URLSearchParams(location.search).get('tab');
   const pageTitle =
-    location.pathname === '/crm' && searchTab === 'modelos'
+    location.pathname === '/adm-financeiro' && searchTab === 'modelos'
       ? 'Modelos de contrato'
-      : location.pathname === '/crm' && searchTab === 'contratos'
+      : location.pathname === '/adm-financeiro' && searchTab === 'contratos'
         ? 'Contratos'
-        : location.pathname === '/usuarios' && searchTab === 'perfis'
-          ? 'Perfis e permissões'
-          : location.pathname.startsWith('/modelos-contrato')
-            ? 'Modelos de Contrato'
-            : location.pathname.startsWith('/contratos')
-              ? 'Contratos'
-              : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+        : location.pathname === '/crm' && searchTab === 'modelos'
+          ? 'Modelos de contrato'
+          : location.pathname === '/crm' && searchTab === 'contratos'
+            ? 'Contratos'
+            : location.pathname === '/usuarios' && searchTab === 'perfis'
+              ? 'Perfis e permissões'
+              : location.pathname.startsWith('/modelos-contrato')
+                ? 'Modelos de Contrato'
+                : location.pathname.startsWith('/contratos')
+                  ? 'Contratos'
+                  : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);

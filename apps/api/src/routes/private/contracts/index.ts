@@ -6,6 +6,8 @@ import {
   contractListQuerySchema,
   contractListResponseSchema,
   contractPdfQuerySchema,
+  contractPendingLeadQuerySchema,
+  contractPendingLeadsResponseSchema,
   contractPhotoUpdateRequestSchema,
   contractVersionCreateRequestSchema,
   contractVersionQuerySchema,
@@ -42,6 +44,7 @@ import {
   removeUnreferencedContractAsset,
   saveContractAsset,
 } from '../../../modules/contracts/contract-assets.service.js';
+import { listPendingContractLeads } from '../../../modules/contracts/contract-pending.service.js';
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
@@ -53,6 +56,17 @@ const readPermission = requireAnyPermission([
   'contracts:manage',
   'contracts:view_all',
   'settings:read',
+  'settings:manage',
+]);
+
+const pendingLeadsPermission = requireAnyPermission([
+  'contracts:read',
+  'contracts:manage',
+  'contracts:view_all',
+]);
+
+const writePermission = requireAnyPermission([
+  'contracts:manage',
   'settings:manage',
 ]);
 
@@ -169,7 +183,18 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     );
   });
 
-  app.post('/', async (request, reply) => {
+  app.get(
+    '/pending-leads',
+    { preHandler: pendingLeadsPermission },
+    async (request) => {
+      const query = parseInput(contractPendingLeadQuerySchema, request.query);
+      return contractPendingLeadsResponseSchema.parse(
+        await listPendingContractLeads(query, actorFrom(request)),
+      );
+    },
+  );
+
+  app.post('/', { preHandler: writePermission }, async (request, reply) => {
     const auth = getAuthContext(request);
     const input = parseInput(contractCreateRequestSchema, request.body);
     const metadata = getRequestMetadata(request);
@@ -207,6 +232,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions',
+    { preHandler: writePermission },
         async (request, reply) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
@@ -239,6 +265,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch(
     '/:id/versions/:versionId',
+    { preHandler: writePermission },
         async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -275,6 +302,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions/:versionId/finalize',
+    { preHandler: writePermission },
         async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -310,6 +338,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/versions/:versionId/photos',
+    { preHandler: writePermission },
         async (request, reply) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -368,6 +397,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch(
     '/:id/versions/:versionId/photos/:photoId',
+    { preHandler: writePermission },
         async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -409,6 +439,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/:id/versions/:versionId/photos/:photoId',
+    { preHandler: writePermission },
         async (request) => {
       const auth = getAuthContext(request);
       const params = parseInput(
@@ -447,6 +478,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/approve-for-signature',
+    { preHandler: writePermission },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
@@ -474,6 +506,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/:id/signed-pdf',
+    { preHandler: writePermission },
     async (request, reply) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
@@ -529,7 +562,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     return reply.send(createReadStream(file.absolutePath));
   });
 
-  app.post('/:id/sign', async (request) => {
+  app.post('/:id/sign', { preHandler: writePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
     const metadata = getRequestMetadata(request);
@@ -553,7 +586,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     return contractDetailResponseSchema.parse({ contract });
   });
 
-  app.post('/:id/cancel', async (request) => {
+  app.post('/:id/cancel', { preHandler: writePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
     const metadata = getRequestMetadata(request);

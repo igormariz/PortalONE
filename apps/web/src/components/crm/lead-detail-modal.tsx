@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   getCrmAutoAdvanceHint,
   type CrmContractReadinessItem,
@@ -25,7 +25,6 @@ import {
   Download,
   Eye,
   FileCheck2,
-  FileSignature,
   FileText,
   History,
   Link2,
@@ -49,8 +48,7 @@ import { usePermission } from '@/auth/use-permission';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
-import { ContractStatusBadge, versionLabel } from '@/components/contracts/contract-status-badge';
-import { ContractTemplatePickerDialog } from '@/components/contracts/contract-template-picker-dialog';
+import { ContractStatusBadge } from '@/components/contracts/contract-status-badge';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { VenueFormModal } from '@/components/venues/venue-form-modal';
 import { Badge } from '@/components/ui/badge';
@@ -84,13 +82,10 @@ import {
 } from '@/lib/masks';
 import { collectFormIssues } from '@/lib/form-validation';
 import {
-  approveContractForSignature,
   approveCrmLeadDocument,
   completeCrmLeadActivity,
-  createContract,
   createCrmLeadActivity,
   deleteCrmLeadDocument,
-  fetchContractVersionPdfBlob,
   fetchCrmLeadDocumentBlob,
   fetchSignedContractPdfBlob,
   getCrmLead,
@@ -100,7 +95,7 @@ import {
   reopenCrmLead,
   updateCrmLead,
   uploadCrmLeadDocument,
-  uploadSignedContractPdf,
+  winCrmLead,
 } from '@/lib/resources';
 import { downloadBlob } from '@/lib/download';
 
@@ -211,11 +206,13 @@ function ActivityCard({
   activity,
   canManage,
   automationHint,
+  automationHintTitle = 'Conclusão automática',
   onComplete,
 }: {
   activity: CrmLeadActivity;
   canManage: boolean;
   automationHint: string | null;
+  automationHintTitle?: string;
   onComplete: (activity: CrmLeadActivity, notes: string | null) => Promise<void>;
 }) {
   const validation = useFormValidation();
@@ -325,7 +322,7 @@ function ActivityCard({
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
           <ArrowRight className="mt-0.5 size-4 shrink-0" />
           <div>
-            <p className="font-medium">Conclusão automática</p>
+            <p className="font-medium">{automationHintTitle}</p>
             <p className="mt-0.5">{automationHint}</p>
           </div>
         </div>
@@ -729,6 +726,12 @@ export function LeadDetailModal({
   onChanged,
 }: LeadDetailModalProps) {
   const canManage = usePermission('crm:manage');
+  const hasContractsRead = usePermission('contracts:read');
+  const hasContractsManage = usePermission('contracts:manage');
+  const hasContractsViewAll = usePermission('contracts:view_all');
+  const canAccessContracts =
+    hasContractsRead || hasContractsManage || hasContractsViewAll;
+  const canManageContracts = hasContractsManage;
   const navigate = useNavigate();
   const validation = useFormValidation();
   const [lead, setLead] = useState<CrmLead | null>(null);
@@ -767,10 +770,7 @@ export function LeadDetailModal({
   >(null);
   const [linkClientBusy, setLinkClientBusy] = useState(false);
   const [linkClientError, setLinkClientError] = useState<string | null>(null);
-  const [signedPdfBusy, setSignedPdfBusy] = useState(false);
-  const [signedPdfError, setSignedPdfError] = useState<string | null>(null);
-  const [approveContractBusy, setApproveContractBusy] = useState(false);
-  const signedPdfInputRef = useRef<HTMLInputElement>(null);
+  const [winBusy, setWinBusy] = useState(false);
   const [personLoading, setPersonLoading] = useState(false);
   const [venueModalOpen, setVenueModalOpen] = useState(false);
   const [uploadKind, setUploadKind] = useState<DocumentKind | null>(null);
@@ -782,9 +782,6 @@ export function LeadDetailModal({
   const [lossReasonId, setLossReasonId] = useState('');
   const [lossNotes, setLossNotes] = useState('');
   const [losing, setLosing] = useState(false);
-  const [contractPickerOpen, setContractPickerOpen] = useState(false);
-  const [contractBusy, setContractBusy] = useState(false);
-  const [contractError, setContractError] = useState<string | null>(null);
   const [contractPdfBusy, setContractPdfBusy] = useState(false);
 
   const [activityMode, setActivityMode] = useState<'NOTE' | 'USER_TASK' | null>(
@@ -825,11 +822,8 @@ export function LeadDetailModal({
     setUploadKind(null);
     setDeleteDocument(null);
     setLostOpen(false);
-    setContractPickerOpen(false);
-    setContractError(null);
     setLinkClientOpen(false);
     setLinkClientSelected(null);
-    setSignedPdfError(null);
     setActivityMode(null);
   }, [open]);
 
@@ -1396,121 +1390,34 @@ export function LeadDetailModal({
     }
   }
 
-  async function handleCreateContract(templateId: string) {
+  async function handleWinLead() {
     if (!lead) return;
 
-    setContractBusy(true);
-    setContractError(null);
-
-    try {
-      const created = await createContract({
-        leadId: lead.id,
-        templateId,
-      });
-      setContractPickerOpen(false);
-      navigate(`/contratos/${created.id}`);
-    } catch (caughtError) {
-      const validationShown = validation.showApiValidationError(caughtError);
-      setContractError(validationShown ? null : getErrorMessage(caughtError));
-    } finally {
-      setContractBusy(false);
-    }
-  }
-
-  async function handleDownloadContractPdf() {
-    if (!lead?.activeContract) return;
-    if (!lead.activeContract.canView) {
-      setError('Você não possui acesso ao contrato deste lead.');
-      return;
-    }
-    const contract = lead.activeContract;
-    const versionId = contract.currentVersionId ?? contract.latestVersionId;
-
-    if (!versionId) {
-      setError('O contrato ainda não possui uma versão para gerar PDF.');
-      return;
-    }
-
-    setContractPdfBusy(true);
-    setError(null);
-
-    try {
-      const blob = await fetchContractVersionPdfBlob(contract.id, versionId, true);
-      const versionNumber =
-        contract.currentVersionNumber ?? contract.latestVersionNumber ?? 1;
-      downloadBlob(
-        blob,
-        `${contract.contractNumber}-v${String(versionNumber).padStart(2, '0')}.pdf`,
-      );
-    } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
-    } finally {
-      setContractPdfBusy(false);
-    }
-  }
-
-  async function handleApproveContract() {
-    if (!lead?.activeContract) return;
-    if (!lead.activeContract.canView) {
-      setError('Você não possui acesso ao contrato deste lead.');
-      return;
-    }
-
-    setApproveContractBusy(true);
-    setError(null);
-
-    try {
-      await approveContractForSignature(lead.activeContract.id);
-      const refreshed = await getCrmLead(lead.id);
-      applyLead(refreshed, false);
-      setNotice('Contrato aprovado para assinatura. Aguardando upload do PDF assinado.');
-    } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
-    } finally {
-      setApproveContractBusy(false);
-    }
-  }
-
-  async function handleSignedPdfSelected(files: FileList | null) {
-    if (!lead?.activeContract || !files?.[0]) return;
-    if (!lead.activeContract.canView) {
-      setSignedPdfError('Você não possui acesso ao contrato deste lead.');
-      return;
-    }
-
-    const selectedFile = files[0];
-    if (
-      selectedFile.type !== 'application/pdf' &&
-      !selectedFile.name.toLowerCase().endsWith('.pdf')
-    ) {
+    if (!lead.contractReadiness.isReady) {
       validation.showIssues(
-        [
-          {
-            message: 'Selecione um arquivo PDF válido do contrato assinado.',
-          },
-        ],
-        { title: 'Arquivo inválido' },
+        lead.contractReadiness.items
+          .filter((item) => !item.satisfied)
+          .map((item) => ({ message: item.label })),
+        { title: 'Checklist pendente para enviar ao Ganho' },
       );
-      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
       return;
     }
 
-    setSignedPdfBusy(true);
-    setSignedPdfError(null);
+    setWinBusy(true);
+    setActionError(null);
+    setError(null);
 
     try {
-      await uploadSignedContractPdf(lead.activeContract.id, selectedFile);
-      const refreshed = await getCrmLead(lead.id);
-      applyLead(refreshed, false);
+      const updated = await winCrmLead(lead.id);
+      applyLead(updated, true);
       setNotice(
-        'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
+        'Lead concluído e enviado para Ganho. Liberado para criação de contrato no Adm/Financeiro.',
       );
     } catch (caughtError) {
       const validationShown = validation.showApiValidationError(caughtError);
-      setSignedPdfError(validationShown ? null : getErrorMessage(caughtError));
+      setActionError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
-      setSignedPdfBusy(false);
-      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
+      setWinBusy(false);
     }
   }
 
@@ -1745,25 +1652,75 @@ export function LeadDetailModal({
                   <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
                     <p className="flex items-center gap-2 font-medium">
                       <CheckCircle2 className="size-4" />
-                      Lead Ganho — Contrato Assinado
+                      Lead Ganho
                     </p>
                     <p className="mt-1 text-xs">
-                      Pronto para criação do Evento (próxima fase).
-                      {lead.wonAt ? ` Ganho em ${formatDateTime(lead.wonAt)}.` : ''}
+                      {lead.wonAt
+                        ? `Ganho em ${formatDateTime(lead.wonAt)}.`
+                        : 'Lead concluído pelo comercial.'}
                     </p>
-                    {lead.activeContract?.canView &&
-                    lead.activeContract.hasSignedPdf ? (
+
+                    {!lead.activeContract ? (
+                      <p className="mt-2 text-xs">
+                        Enviado para o setor Adm/Financeiro para elaboração do contrato.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold">
+                            {lead.activeContract.contractNumber}
+                          </span>
+                          <ContractStatusBadge status={lead.activeContract.status} />
+                        </div>
+                        {!lead.activeContract.canView ? (
+                          <p className="text-xs text-emerald-800">
+                            Status resumido do contrato. Você não possui acesso ao arquivo.
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+
+                    {!lead.activeContract && canManageContracts ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         className="mt-2 border-emerald-300 bg-white/70 text-emerald-800"
-                        onClick={() => void handleDownloadSignedPdf()}
-                        disabled={contractPdfBusy}
+                        onClick={() => navigate('/adm-financeiro?tab=contratos')}
                       >
-                        <Download className="size-4" />
-                        Baixar PDF Assinado
+                        <FileText className="size-4" />
+                        Ir para Adm/Financeiro
                       </Button>
+                    ) : null}
+
+                    {lead.activeContract?.canView && canAccessContracts ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="border-emerald-300 bg-white/70 text-emerald-800"
+                          onClick={() =>
+                            navigate('/adm-financeiro?tab=contratos')
+                          }
+                        >
+                          <FileText className="size-4" />
+                          Ver em Adm/Financeiro
+                        </Button>
+                        {lead.activeContract.hasSignedPdf ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="border-emerald-300 bg-white/70 text-emerald-800"
+                            onClick={() => void handleDownloadSignedPdf()}
+                            disabled={contractPdfBusy}
+                          >
+                            <Download className="size-4" />
+                            Baixar PDF Assinado
+                          </Button>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
@@ -1800,19 +1757,21 @@ export function LeadDetailModal({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => void handleMoveNext()}
-                    disabled={!canEdit || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
-                    title={advanceBlockedReason ?? undefined}
-                  >
-                    {actionBusy ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="size-4" />
-                    )}
-                    {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
-                  </Button>
+                  {lead.stage.stageKind !== 'CLOSING' ? (
+                    <Button
+                      type="button"
+                      onClick={() => void handleMoveNext()}
+                      disabled={!canEdit || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
+                      title={advanceBlockedReason ?? undefined}
+                    >
+                      {actionBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="size-4" />
+                      )}
+                      {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
+                    </Button>
+                  ) : null}
                   {!lead.lostAt && canEdit ? (
                     <Button
                       type="button"
@@ -1843,6 +1802,7 @@ export function LeadDetailModal({
                             (stage) =>
                               stage.isActive &&
                               stage.stageKind !== 'LOST' &&
+                              stage.stageKind !== 'WON' &&
                               stage.id !== lead.stage.id,
                           )
                           .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -2326,6 +2286,7 @@ export function LeadDetailModal({
                   mobileTab !== 'history' && 'hidden lg:block',
                 )}
               >
+                {lead.stage.stageKind !== 'WON' ? (
                 <section
                   className={cn(
                     'rounded-xl border p-4',
@@ -2347,11 +2308,19 @@ export function LeadDetailModal({
                           <ClipboardCheck className="size-4" />
                         </div>
                         <div>
-                          <h3 className="text-sm font-semibold">Dados para contrato</h3>
+                          <h3 className="text-sm font-semibold">
+                            {lead.stage.stageKind === 'CLOSING'
+                              ? 'Dados obrigatórios para fechamento / contrato'
+                              : 'Dados para contrato'}
+                          </h3>
                           <p className="mt-0.5 text-xs text-muted-foreground">
-                            {lead.contractReadiness.isReady
-                              ? 'Tudo pronto para emitir o contrato.'
-                              : `${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendência(s) para o contrato.`}
+                            {lead.stage.stageKind === 'CLOSING'
+                              ? lead.contractReadiness.isReady
+                                ? 'Checklist completo. Você já pode concluir o lead e enviar para Ganho.'
+                                : `${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendência(s) antes de enviar o lead ao Ganho.`
+                              : lead.contractReadiness.isReady
+                                ? 'Tudo pronto para o fechamento comercial.'
+                                : `${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendência(s) para o contrato.`}
                           </p>
                         </div>
                       </div>
@@ -2397,205 +2366,41 @@ export function LeadDetailModal({
                       </Button>
                     ) : null}
 
-                    {lead.activeContract ? (
-                      <div className="mt-4 space-y-3 rounded-xl border border-border/70 bg-background p-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-mono text-xs font-semibold tracking-tight text-muted-foreground">
-                              {lead.activeContract.contractNumber}
+                    {lead.stage.stageKind === 'CLOSING' ? (
+                      <div className="mt-4 space-y-3 rounded-lg border border-emerald-300 bg-white/70 p-3">
+                        {currentStage?.autoTaskInstructions ? (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
+                            <p className="font-semibold">
+                              Instrução da Etapa 5 — {currentStage.name}
                             </p>
-                            <p className="mt-1 text-sm font-semibold">
-                              Contrato do lead
+                            <p className="mt-1 whitespace-pre-line">
+                              {currentStage.autoTaskInstructions}
                             </p>
                           </div>
-                          <ContractStatusBadge status={lead.activeContract.status} />
-                        </div>
-
-                        <div className="flex flex-wrap gap-1">
-                          {lead.activeContract.currentVersionNumber ? (
-                            <Badge variant="success">
-                              {versionLabel(lead.activeContract.currentVersionNumber)} atual
-                            </Badge>
-                          ) : (
-                            <Badge variant="muted">Aguardando finalização</Badge>
-                          )}
-                          {lead.activeContract.hasOpenDraft ? (
-                            <Badge variant="warning">Rascunho em andamento</Badge>
-                          ) : null}
-                          {lead.activeContract.latestVersionNumber ? (
-                            <Badge variant="outline">
-                              Última {versionLabel(lead.activeContract.latestVersionNumber)}
-                            </Badge>
-                          ) : null}
-                        </div>
-
-                        <p className="text-[11px] text-muted-foreground">
-                          Atualizado em {formatDateTime(lead.activeContract.updatedAt)}
-                        </p>
-
-                        {lead.activeContract.hasOpenDraft ? (
-                          <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                            Existe um rascunho em edição que ainda não substitui o Contrato
-                            Atual.
-                          </p>
                         ) : null}
-
-                        {lead.activeContract.canView ? (
-                          <>
-                            {lead.activeContract.status === 'ACTIVE' &&
-                            lead.activeContract.currentVersionId ? (
-                          lead.activeContract.approvedForSignatureAt ? (
-                            lead.activeContract.hasSignedPdf ? (
-                              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                                <p className="font-medium">Contrato assinado</p>
-                                <p className="mt-1">
-                                  PDF assinado recebido
-                                  {lead.activeContract.signedAt
-                                    ? ` em ${formatDateTime(lead.activeContract.signedAt)}`
-                                    : ''}
-                                  .
-                                </p>
-                              </div>
-                            ) : (
-                              <div className="space-y-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
-                                <p className="font-medium">
-                                  Aprovado para assinatura em{' '}
-                                  {formatDateTime(
-                                    lead.activeContract.approvedForSignatureAt,
-                                  )}
-                                </p>
-                                <p>Envie o PDF assinado para concluir o Ganho do lead.</p>
-                                <input
-                                  ref={signedPdfInputRef}
-                                  type="file"
-                                  accept="application/pdf,.pdf"
-                                  className="sr-only"
-                                  onChange={(event) =>
-                                    void handleSignedPdfSelected(event.target.files)
-                                  }
-                                />
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => signedPdfInputRef.current?.click()}
-                                  disabled={signedPdfBusy || !canEdit}
-                                >
-                                  {signedPdfBusy ? (
-                                    <Loader2 className="size-4 animate-spin" />
-                                  ) : (
-                                    <Upload className="size-4" />
-                                  )}
-                                  {signedPdfBusy
-                                    ? 'Enviando...'
-                                    : 'Upload do PDF do Contrato Assinado'}
-                                </Button>
-                                {signedPdfError ? (
-                                  <p className="text-red-700">{signedPdfError}</p>
-                                ) : null}
-                              </div>
-                            )
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-                              onClick={() => void handleApproveContract()}
-                              disabled={approveContractBusy || !canEdit}
-                            >
-                              {approveContractBusy ? (
-                                <Loader2 className="size-4 animate-spin" />
-                              ) : (
-                                <FileSignature className="size-4" />
-                              )}
-                              Aprovar contrato para assinatura
-                            </Button>
-                          )
-                        ) : null}
-
-                        {lead.activeContract.hasSignedPdf ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleDownloadSignedPdf()}
-                            disabled={contractPdfBusy}
-                          >
-                            <Download className="size-4" />
-                            Baixar PDF Assinado
-                          </Button>
-                        ) : null}
-
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() =>
-                              navigate(`/contratos/${lead.activeContract?.id}`)
-                            }
-                          >
-                            <FileText className="size-4" />
-                            Abrir Contrato
-                          </Button>
-                          {lead.activeContract.currentVersionId ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={contractPdfBusy}
-                              onClick={() => void handleDownloadContractPdf()}
-                            >
-                              {contractPdfBusy ? (
-                                <Loader2 className="size-4 animate-spin" />
-                              ) : (
-                                <Download className="size-4" />
-                              )}
-                              Baixar PDF Atual
-                            </Button>
-                          ) : null}
-                            </div>
-                          </>
-                        ) : (
-                          <p className="rounded-lg border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
-                            Você pode acompanhar o status deste contrato, mas não possui
-                            permissão para abrir ou baixar o arquivo.
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="mt-4 space-y-2">
                         <Button
                           type="button"
-                          className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
-                          disabled={contractBusy}
-                          onClick={() => {
-                            if (!lead.contractReadiness.isReady) {
-                              validation.showIssues(
-                                lead.contractReadiness.items
-                                  .filter((item) => !item.satisfied)
-                                  .map((item) => ({ message: item.label })),
-                                { title: 'Pendências para criar o contrato' },
-                              );
-                              return;
-                            }
-                            setContractError(null);
-                            setContractPickerOpen(true);
-                          }}
+                          className="min-h-11 w-full bg-emerald-600 text-white hover:bg-emerald-700"
+                          onClick={() => void handleWinLead()}
+                          disabled={winBusy}
                         >
-                          <FileCheck2 className="size-4" />
-                          {lead.contractReadiness.isReady
-                            ? 'Criar Contrato'
-                            : `Criar Contrato (${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendências)`}
+                          {winBusy ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="size-4" />
+                          )}
+                          {winBusy ? 'Concluindo...' : 'Concluir lead e enviar para Ganho'}
                         </Button>
-                        {!lead.contractReadiness.isReady ? (
-                          <p className="text-center text-[11px] text-muted-foreground">
-                            Clique para ver as pendências que faltam para criar o contrato.
-                          </p>
-                        ) : null}
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          A ação conclui a tarefa do Fechamento e libera o lead ao setor
+                          Adm/Financeiro para elaboração do contrato.
+                        </p>
                       </div>
-                    )}
+                    ) : null}
+
                   </details>
                 </section>
+                ) : null}
 
                 <div className="flex flex-wrap items-center gap-2">
                   {canEdit ? (
@@ -2721,11 +2526,14 @@ export function LeadDetailModal({
                           : undefined;
                         const automationHint =
                           activity.activityType === 'STAGE_TASK' &&
-                          activityStage &&
-                          activityStage.autoAdvanceTrigger !== 'MANUAL_COMPLETE'
-                            ? (getCrmAutoAdvanceHint(activityStage.autoAdvanceTrigger) ??
-                              'Esta tarefa é concluída automaticamente pela ação da etapa.')
-                            : null;
+                          activityStage?.stageKind === 'CLOSING'
+                            ? "Complete todos os itens obrigatórios do checklist e clique em 'Concluir lead e enviar para Ganho'."
+                            : activity.activityType === 'STAGE_TASK' &&
+                                activityStage &&
+                                activityStage.autoAdvanceTrigger !== 'MANUAL_COMPLETE'
+                              ? (getCrmAutoAdvanceHint(activityStage.autoAdvanceTrigger) ??
+                                'Esta tarefa é concluída automaticamente pela ação da etapa.')
+                              : null;
 
                         return (
                           <ActivityCard
@@ -2733,6 +2541,11 @@ export function LeadDetailModal({
                             activity={activity}
                             canManage={canEdit}
                             automationHint={automationHint}
+                            automationHintTitle={
+                              activityStage?.stageKind === 'CLOSING'
+                                ? 'Ação de fechamento'
+                                : 'Conclusão automática'
+                            }
                             onComplete={handleCompleteActivity}
                           />
                         );
@@ -2904,30 +2717,6 @@ export function LeadDetailModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {lead ? (
-        <ContractTemplatePickerDialog
-          open={contractPickerOpen}
-          onOpenChange={(nextOpen) => {
-            setContractPickerOpen(nextOpen);
-            if (!nextOpen) setContractError(null);
-          }}
-          lead={{
-            partyType:
-              lead.contractReadiness.partyType ??
-              lead.contractPartyType ??
-              null,
-            eventLineIds: lead.eventLines.map((line) => line.id),
-            eventTypeId: lead.eventType?.id ?? null,
-          }}
-          title="Escolher modelo de contrato"
-          description={`Selecione o modelo que servirá de base para o contrato de ${lead.eventName}.`}
-          confirmLabel="Criar contrato"
-          busy={contractBusy}
-          externalError={contractError}
-          onConfirm={handleCreateContract}
-        />
-      ) : null}
 
       {personModal ? (
         <PersonFormModal

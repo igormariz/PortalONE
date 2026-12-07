@@ -628,7 +628,7 @@ export function ContractDetailPage() {
         <Button
           type="button"
           variant="outline"
-          onClick={() => navigate('/crm?tab=contratos')}
+          onClick={() => navigate('/adm-financeiro?tab=contratos')}
         >
           <ArrowLeft className="size-4" />
           Voltar para contratos
@@ -668,7 +668,7 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild type="button" variant="outline">
-              <Link to="/crm?tab=contratos">
+              <Link to="/adm-financeiro?tab=contratos">
                 <ArrowLeft className="size-4" />
                 Contratos
               </Link>

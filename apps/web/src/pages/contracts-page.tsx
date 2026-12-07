@@ -22,6 +22,7 @@ import {
   ContractStatusBadge,
   versionLabel,
 } from '@/components/contracts/contract-status-badge';
+import { PendingContractLeads } from '@/components/contracts/pending-contract-leads';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -175,6 +176,8 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
         />
       ) : null}
 
+      <PendingContractLeads />
+
       {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
@@ -296,7 +299,8 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
           <FileSignature className="size-9 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium">Nenhum contrato encontrado</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Contratos são criados a partir de um lead apto no CRM.
+            Contratos são criados a partir de um lead ganho na fila do
+            Adm/Financeiro.
           </p>
           <Button asChild variant="outline" size="sm" className="mt-4">
             <Link to="/crm">Abrir CRM</Link>

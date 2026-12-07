@@ -425,6 +425,47 @@ export const contractListResponseSchema = z.object({
   pageSize: z.number().int().positive(),
 });
 
+export const contractPendingLeadQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+  ownerUserId: z.uuid().optional(),
+});
+
+export const contractPendingLeadReadinessSchema = z.object({
+  isReady: z.boolean(),
+  missingItems: z.array(z.string()),
+});
+
+export const contractPendingLeadSchema = z.object({
+  leadId: z.uuid(),
+  leadNumber: z.number().int().positive(),
+  leadCode: z.string().min(1),
+  eventName: z.string().min(1),
+  partyType: contractPartyTypeSchema.nullable(),
+  clientDisplayName: z.string().min(1),
+  ownerName: z.string().nullable(),
+  wonAt: z.iso.datetime().nullable(),
+  expectedEventAt: z.iso.datetime().nullable(),
+  approvedValueCents: z.number().int().nonnegative(),
+  eventTypeId: z.uuid().nullable(),
+  eventTypeName: z.string().nullable(),
+  eventLines: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string().min(1),
+    }),
+  ),
+  contractReadiness: contractPendingLeadReadinessSchema,
+});
+
+export const contractPendingLeadsResponseSchema = z.object({
+  leads: z.array(contractPendingLeadSchema),
+});
+
 export const contractCreateRequestSchema = z.object({
   leadId: z.uuid(),
   templateId: z.uuid(),
@@ -496,6 +537,13 @@ export type ContractListItem = z.infer<typeof contractListItemSchema>;
 export type ContractDetail = z.infer<typeof contractDetailSchema>;
 export type ContractListQuery = z.infer<typeof contractListQuerySchema>;
 export type ContractListResponse = z.infer<typeof contractListResponseSchema>;
+export type ContractPendingLeadQuery = z.infer<
+  typeof contractPendingLeadQuerySchema
+>;
+export type ContractPendingLead = z.infer<typeof contractPendingLeadSchema>;
+export type ContractPendingLeadsResponse = z.infer<
+  typeof contractPendingLeadsResponseSchema
+>;
 export type ContractCreateRequest = z.infer<typeof contractCreateRequestSchema>;
 export type ContractVersionCreateRequest = z.infer<
   typeof contractVersionCreateRequestSchema

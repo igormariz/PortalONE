@@ -4,6 +4,7 @@ import {
   contractAssetResponseSchema,
   contractDetailResponseSchema,
   contractListResponseSchema,
+  contractPendingLeadsResponseSchema,
   contractTemplateMetaResponseSchema,
   contractTemplateResponseSchema,
   contractTemplatesResponseSchema,
@@ -46,6 +47,8 @@ import {
   type ContractDetail,
   type ContractListQuery,
   type ContractListResponse,
+  type ContractPendingLeadQuery,
+  type ContractPendingLeadsResponse,
   type ContractPhotoUpdateRequest,
   type ContractTemplate,
   type ContractTemplateCreateRequest,
@@ -675,6 +678,15 @@ export async function getCrmDashboard(
   });
 }
 
+export async function winCrmLead(id: string): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/win`, {
+    method: 'POST',
+    schema: crmLeadResponseSchema,
+  });
+
+  return response.lead;
+}
+
 export async function getCrmLead(id: string): Promise<CrmLead> {
   const response = await apiRequest(`/api/private/crm/leads/${id}`, {
     schema: crmLeadResponseSchema,
@@ -969,6 +981,19 @@ export async function listContracts(
 
   return apiRequest(`/api/private/contracts?${params.toString()}`, {
     schema: contractListResponseSchema,
+  });
+}
+
+export async function listPendingContractLeads(
+  query: ContractPendingLeadQuery,
+): Promise<ContractPendingLeadsResponse> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+
+  return apiRequest(`/api/private/contracts/pending-leads${suffix}`, {
+    schema: contractPendingLeadsResponseSchema,
   });
 }
 

@@ -71,6 +71,13 @@
       "when": 1796590931519,
       "tag": "0009_contract_template_party_type_pf_pj",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796669319435,
+      "tag": "0010_adm_financeiro_and_lead_win_flow",
+      "breakpoints": true
     }
   ]
 }

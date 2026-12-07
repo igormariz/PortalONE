@@ -9,6 +9,7 @@ import { AuthProvider } from '@/auth/auth-context';
 import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
 import { AppLayout } from '@/components/layout/app-layout';
+import { AdmFinanceiroPage } from '@/pages/adm-financeiro-page';
 import { AuditPage } from '@/pages/audit-page';
 import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
@@ -24,7 +25,24 @@ function ContractsRedirect() {
   const [searchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'modelos' ? 'modelos' : 'contratos';
 
-  return <Navigate to={`/crm?tab=${tab}`} replace />;
+  return <Navigate to={`/adm-financeiro?tab=${tab}`} replace />;
+}
+
+const CRM_PERMISSIONS = ['crm:read', 'crm:manage', 'crm:view_all'];
+
+function CrmRoute() {
+  const [searchParams] = useSearchParams();
+  const tab = searchParams.get('tab');
+
+  if (tab === 'contratos' || tab === 'modelos') {
+    return <Navigate to={`/adm-financeiro?tab=${tab}`} replace />;
+  }
+
+  return (
+    <RequirePermission anyOf={CRM_PERMISSIONS}>
+      <CrmPage />
+    </RequirePermission>
+  );
 }
 
 export function App() {
@@ -47,14 +65,12 @@ export function App() {
                   </RequirePermission>
                 }
               />
+              <Route path="crm" element={<CrmRoute />} />
               <Route
-                path="crm"
+                path="adm-financeiro"
                 element={
                   <RequirePermission
                     anyOf={[
-                      'crm:read',
-                      'crm:manage',
-                      'crm:view_all',
                       'contracts:read',
                       'contracts:manage',
                       'contracts:view_all',
@@ -62,13 +78,13 @@ export function App() {
                       'settings:manage',
                     ]}
                   >
-                    <CrmPage />
+                    <AdmFinanceiroPage />
                   </RequirePermission>
                 }
               />
               <Route
                 path="modelos-contrato"
-                element={<Navigate to="/crm?tab=modelos" replace />}
+                element={<Navigate to="/adm-financeiro?tab=modelos" replace />}
               />
               <Route path="contratos" element={<ContractsRedirect />} />
               <Route

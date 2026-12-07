@@ -20,7 +20,7 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
 import {
@@ -30,8 +30,6 @@ import {
 import { LeadDetailModal } from '@/components/crm/lead-detail-modal';
 import { NewLeadDialog } from '@/components/crm/new-lead-dialog';
 import { PageHeader } from '@/components/page-header';
-import { ContractTemplatesPage } from '@/pages/contract-templates-page';
-import { ContractsPage } from '@/pages/contracts-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -93,6 +91,24 @@ function TaskBadge({ card }: { card: CrmBoardCard }) {
   );
 }
 
+function WonContractBadge({ card }: { card: CrmBoardCard }) {
+  const contract = card.activeContract;
+
+  if (!contract) {
+    return <Badge variant="warning">Aguardando contrato</Badge>;
+  }
+
+  if (contract.status === 'SIGNED') {
+    return <Badge variant="success">Contrato assinado</Badge>;
+  }
+
+  if (contract.status === 'ACTIVE') {
+    return <Badge variant="success">Contrato pronto</Badge>;
+  }
+
+  return <Badge variant="secondary">Contrato em elaboração</Badge>;
+}
+
 function LeadCard({
   card,
   onOpen,
@@ -139,7 +155,7 @@ function LeadCard({
         {card.isLost ? (
           <Badge variant="destructive">Perdido</Badge>
         ) : card.wonAt ? (
-          <Badge variant="success">Contrato Assinado</Badge>
+          <WonContractBadge card={card} />
         ) : null}
       </div>
 
@@ -256,51 +272,49 @@ function StageColumnHeader({
 }
 
 export function CrmPage() {
-  const { user, hasPermission } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const canManage = usePermission('crm:manage');
-  const canViewAll = usePermission('crm:view_all');
+  const { hasPermission } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+
+  if (requestedTab === 'contratos' || requestedTab === 'modelos') {
+    return (
+      <Navigate
+        to={`/adm-financeiro?tab=${requestedTab}`}
+        replace
+      />
+    );
+  }
+
   const canAccessCrm = ['crm:read', 'crm:manage', 'crm:view_all'].some(
     (permission) => hasPermission(permission),
   );
-  const canAccessContracts = [
-    'contracts:read',
-    'contracts:manage',
-    'contracts:view_all',
-  ].some((permission) => hasPermission(permission));
-  const canAccessTemplates = [
-    'contracts:read',
-    'contracts:manage',
-    'contracts:view_all',
-    'settings:read',
-    'settings:manage',
-  ].some((permission) => hasPermission(permission));
-  const tabs = [
-    ...(canAccessCrm
-      ? [{ id: 'pipeline' as const, label: 'Pipeline' }]
-      : []),
-    ...(canAccessContracts
-      ? [{ id: 'contratos' as const, label: 'Contratos' }]
-      : []),
-    ...(canAccessTemplates
-      ? [{ id: 'modelos' as const, label: 'Modelos de contrato' }]
-      : []),
-  ];
-  const defaultTab: 'pipeline' | 'contratos' | 'modelos' = canAccessCrm
-    ? 'pipeline'
-    : canAccessContracts
-      ? 'contratos'
-      : 'modelos';
-  const requestedTab = searchParams.get('tab');
+
+  if (!canAccessCrm) {
+    const canAccessTemplates = [
+      'contracts:read',
+      'contracts:manage',
+      'contracts:view_all',
+      'settings:read',
+      'settings:manage',
+    ].some((permission) => hasPermission(permission));
+
+    return (
+      <Navigate
+        to={`/adm-financeiro?tab=${canAccessTemplates ? 'modelos' : 'contratos'}`}
+        replace
+      />
+    );
+  }
+
+  return <CrmWorkspacePage />;
+}
+
+function CrmWorkspacePage() {
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canManage = usePermission('crm:manage');
+  const canViewAll = usePermission('crm:view_all');
   const leadIdParam = searchParams.get('leadId');
-  const activeTab =
-    requestedTab === 'contratos' && canAccessContracts
-      ? 'contratos'
-      : requestedTab === 'modelos' && canAccessTemplates
-        ? 'modelos'
-        : requestedTab === 'pipeline' && canAccessCrm
-          ? 'pipeline'
-          : defaultTab;
 
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [categories, setCategories] = useState<PersonCategory[]>([]);
@@ -363,50 +377,21 @@ export function CrmPage() {
   }, [debouncedSearch, ownerFilter, includeLost, scope]);
 
   useEffect(() => {
-    if (activeTab !== 'pipeline' || !canAccessCrm) return;
-
     void loadOptions().catch((caughtError) =>
       setError(getErrorMessage(caughtError)),
     );
-  }, [activeTab, canAccessCrm, loadOptions]);
+  }, [loadOptions]);
 
   useEffect(() => {
-    if (activeTab !== 'pipeline' || !canAccessCrm) return;
-
     void loadBoard();
-  }, [activeTab, canAccessCrm, loadBoard]);
+  }, [loadBoard]);
 
   useEffect(() => {
-    if (requestedTab !== activeTab) {
-      const next = new URLSearchParams(searchParams);
-      next.set('tab', activeTab);
-      setSearchParams(next, { replace: true });
-    }
-  }, [activeTab, requestedTab, searchParams, setSearchParams]);
-
-  useEffect(() => {
-    if (!leadIdParam || !canAccessCrm) return;
-
-    if (activeTab !== 'pipeline') {
-      const next = new URLSearchParams(searchParams);
-      next.set('tab', 'pipeline');
-      setSearchParams(next, { replace: true });
-      return;
-    }
+    if (!leadIdParam) return;
 
     setDetailLeadId(leadIdParam);
     setDetailOpen(true);
-  }, [
-    activeTab,
-    canAccessCrm,
-    leadIdParam,
-    searchParams,
-    setSearchParams,
-  ]);
-
-  function switchTab(tab: 'pipeline' | 'contratos' | 'modelos') {
-    setSearchParams({ tab }, { replace: true });
-  }
+  }, [leadIdParam]);
 
   function openLead(leadId: string) {
     setDetailLeadId(leadId);
@@ -462,66 +447,21 @@ export function CrmPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={
-          activeTab === 'contratos'
-            ? 'Contratos'
-            : activeTab === 'modelos'
-              ? 'Modelos de contrato'
-              : 'CRM / Pipeline'
-        }
-        description={
-          activeTab === 'contratos'
-            ? 'Contratos versionados por lead, com status do contrato atual e rascunhos em andamento.'
-            : activeTab === 'modelos'
-              ? 'Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento.'
-              : 'Kanban comercial com avanço automático, Colab, checklist de contrato e assinatura.'
-        }
+        title="CRM / Pipeline"
+        description="Kanban comercial com avanço automático, Colab, checklist de fechamento e acompanhamento de contrato."
         actions={
-          activeTab === 'pipeline' ? (
-            <div className="flex flex-wrap gap-2">
-              {canManage ? (
-                <Button onClick={() => setNewLeadOpen(true)}>
-                  <Plus className="size-4" />
-                  Novo Lead
-                </Button>
-              ) : null}
-            </div>
-          ) : null
+          <div className="flex flex-wrap gap-2">
+            {canManage ? (
+              <Button onClick={() => setNewLeadOpen(true)}>
+                <Plus className="size-4" />
+                Novo Lead
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
-      {tabs.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="Seções do CRM"
-          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
-        >
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => switchTab(tab.id)}
-                className={
-                  selected
-                    ? 'min-h-11 min-w-0 flex-1 rounded-lg bg-primary px-2 text-xs font-medium text-primary-foreground shadow-sm sm:flex-none sm:px-4 sm:text-sm'
-                    : 'min-h-11 min-w-0 flex-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none sm:px-4 sm:text-sm'
-                }
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {activeTab === 'pipeline' ? (
-        <>
-          {error ? (
+      {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
@@ -722,14 +662,8 @@ export function CrmPage() {
           </div>
         </>
       )}
-        </>
-      ) : activeTab === 'contratos' ? (
-        <ContractsPage embedded />
-      ) : (
-        <ContractTemplatesPage embedded />
-      )}
 
-      {activeTab === 'pipeline' && options ? (
+      {options ? (
         <>
           <NewLeadDialog
             open={newLeadOpen}
