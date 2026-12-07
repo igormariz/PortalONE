@@ -18,6 +18,11 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
 import { getErrorMessage } from '@/lib/format';
+import {
+  collectFormIssues,
+  digitsOnly,
+} from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { createVenue, updateVenue } from '@/lib/resources';
 
 const EMPTY_ADDRESS: AddressValue = {
@@ -85,6 +90,7 @@ export function VenueFormModal({
   venueTypes,
   onSaved,
 }: VenueFormModalProps) {
+  const validation = useFormValidation();
   const [form, setForm] = useState<VenueFormState>(() => buildInitialState(venue));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -113,23 +119,58 @@ export function VenueFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'venue-name': 'Nome do local',
+        'venue-type': 'Tipo do local',
+        'address-street': 'Rua',
+        'address-neighborhood': 'Bairro',
+        'venue-maps': 'Link do Google Maps',
+      },
+      custom: [
+        ...(!form.address.stateId
+          ? [
+              {
+                fieldId: 'address-state',
+                message: 'Selecione o estado do local.',
+              },
+            ]
+          : []),
+        ...(!form.address.cityId
+          ? [
+              {
+                fieldId: 'address-city',
+                message: 'Selecione a cidade do local.',
+              },
+            ]
+          : []),
+        ...(form.address.zipCode.trim() &&
+        digitsOnly(form.address.zipCode).length !== 8
+          ? [
+              {
+                fieldId: 'address-zip',
+                message: 'Informe um CEP válido com 8 dígitos.',
+              },
+            ]
+          : []),
+        ...(form.googleMapsUrl.trim() && !isHttpUrl(form.googleMapsUrl)
+          ? [
+              {
+                fieldId: 'venue-maps',
+                message:
+                  'Informe um link válido começando com http:// ou https://.',
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setError(null);
-
-    if (!form.venueTypeId) {
-      setError('Selecione o tipo do local.');
-      return;
-    }
-
-    if (!form.address.stateId || !form.address.cityId) {
-      setError('Selecione o estado e a cidade.');
-      return;
-    }
-
-    if (!form.address.street.trim() || !form.address.neighborhood.trim()) {
-      setError('Informe a rua e o bairro.');
-      return;
-    }
-
     setSubmitting(true);
 
     try {
@@ -138,8 +179,8 @@ export function VenueFormModal({
         venueTypeId: form.venueTypeId,
         isActive: form.isActive,
         addressZipCode: form.address.zipCode.trim() || null,
-        addressStateId: form.address.stateId,
-        addressCityId: form.address.cityId,
+        addressStateId: form.address.stateId!,
+        addressCityId: form.address.cityId!,
         addressStreet: form.address.street.trim(),
         addressNumber: form.address.number.trim() || null,
         addressNeighborhood: form.address.neighborhood.trim(),
@@ -157,10 +198,25 @@ export function VenueFormModal({
 
       onOpenChange(false);
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          name: 'Nome do local',
+          venueTypeId: 'Tipo do local',
+          addressStateId: 'Estado',
+          addressCityId: 'Cidade',
+          addressStreet: 'Rua',
+          addressNeighborhood: 'Bairro',
+          addressZipCode: 'CEP',
+          googleMapsUrl: 'Link do Google Maps',
+        },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -182,6 +238,7 @@ export function VenueFormModal({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-6">
             {error ? (

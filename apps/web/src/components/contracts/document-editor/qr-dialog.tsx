@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useFormValidation } from '@/hooks/use-form-validation';
+import { collectFormIssues } from '@/lib/form-validation';
 import { cn } from '@/lib/utils';
 
 export type QrInsertOptions = {
@@ -30,6 +32,7 @@ export function QrInsertDialog({
   onOpenChange: (open: boolean) => void;
   onInsert: (options: QrInsertOptions) => void;
 }) {
+  const validation = useFormValidation();
   const [content, setContent] = useState('https://');
   const [caption, setCaption] = useState('');
   const [size, setSize] = useState('120');
@@ -47,22 +50,32 @@ export function QrInsertDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = content.trim();
-
-    if (!trimmed) {
-      setError('Informe o conteúdo do QR Code.');
-      return;
-    }
-
+    const form = event.currentTarget;
     const parsedSize = Number(size);
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        'contract-qr-content': 'Conteúdo do QR Code',
+        'contract-qr-size': 'Tamanho do QR Code',
+      },
+      custom: [
+        ...(!Number.isFinite(parsedSize) || parsedSize < 64 || parsedSize > 320
+          ? [
+              {
+                fieldId: 'contract-qr-size',
+                message: 'O tamanho deve estar entre 64 e 320 px.',
+              },
+            ]
+          : []),
+      ],
+    });
 
-    if (!Number.isFinite(parsedSize) || parsedSize < 64 || parsedSize > 320) {
-      setError('O tamanho deve estar entre 64 e 320 px.');
+    if (validation.showIssues(issues, { form })) {
       return;
     }
 
+    setError(null);
     onInsert({
-      content: trimmed,
+      content: content.trim(),
       caption: caption.trim(),
       size: parsedSize,
       align,
@@ -87,6 +100,7 @@ export function QrInsertDialog({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-4">
             {error ? (

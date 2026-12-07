@@ -29,6 +29,7 @@ import {
   listContractTemplates,
 } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/format';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { cn } from '@/lib/utils';
 
 export type ContractTemplatePickerLead = {
@@ -150,6 +151,7 @@ export function ContractTemplatePickerDialog({
   busy = false,
   externalError = null,
 }: ContractTemplatePickerDialogProps) {
+  const validation = useFormValidation();
   const [meta, setMeta] = useState<ContractTemplateMetaResponse | null>(null);
   const [templates, setTemplates] = useState<ContractTemplateListItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -252,7 +254,17 @@ export function ContractTemplatePickerDialog({
   const allOrdered = [...recommended, ...others];
 
   async function handleConfirm() {
-    if (!selectedId) return;
+    if (!selectedId) {
+      validation.showIssues(
+        [
+          {
+            message: 'Selecione um modelo de contrato para continuar.',
+          },
+        ],
+        { title: 'Selecione um modelo' },
+      );
+      return;
+    }
     await onConfirm(selectedId);
   }
 
@@ -399,7 +411,7 @@ export function ContractTemplatePickerDialog({
           <Button
             type="button"
             onClick={() => void handleConfirm()}
-            disabled={!selectedId || busy || loading}
+            disabled={busy || loading}
           >
             {busy ? (
               <Loader2 className="size-4 animate-spin" />

@@ -3,6 +3,8 @@ import { KeyRound } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { changePassword } from '@/lib/resources';
 import { getErrorMessage } from '@/lib/format';
+import { collectFormIssues } from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -22,6 +24,7 @@ type ChangePasswordDialogProps = {
 };
 
 export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialogProps) {
+  const validation = useFormValidation();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -42,19 +45,32 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
+    const custom = [
+      ...(newPassword && confirmPassword && newPassword !== confirmPassword
+        ? [
+            {
+              fieldId: 'confirm-password',
+              message: 'A confirmação da nova senha não confere.',
+            },
+          ]
+        : []),
+    ];
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        'current-password': 'Senha atual',
+        'new-password': 'Nova senha',
+        'confirm-password': 'Confirmação da nova senha',
+      },
+      custom,
+    });
+
+    if (validation.showIssues(issues, { form })) {
+      return;
+    }
+
     setError(null);
     setSuccess(false);
-
-    if (newPassword.length < 8) {
-      setError('A nova senha deve ter no mínimo 8 caracteres.');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setError('A confirmação da nova senha não confere.');
-      return;
-    }
-
     setSubmitting(true);
 
     try {
@@ -64,10 +80,19 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
       setNewPassword('');
       setConfirmPassword('');
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form,
+        fieldLabels: {
+          currentPassword: 'Senha atual',
+          newPassword: 'Nova senha',
+        },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -90,6 +115,7 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
         <form
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={handleSubmit}
+          noValidate
         >
           <DialogBody className="space-y-4">
             {success ? (

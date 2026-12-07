@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { PageHeader } from '@/components/page-header';
 import {
   ContractDocumentEditor,
@@ -30,6 +31,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { getErrorMessage, formatDateTime } from '@/lib/format';
+import { htmlHasContent } from '@/lib/form-validation';
 import {
   createContractTemplate,
   fetchContractTemplatePreviewBlob,
@@ -66,6 +68,7 @@ export function ContractTemplateEditorPage() {
   const { hasPermission } = useAuth();
   const canManage =
     hasPermission('contracts:manage') || hasPermission('settings:manage');
+  const validation = useFormValidation();
 
   const [meta, setMeta] = useState<ContractTemplateMetaResponse | null>(null);
   const [template, setTemplate] = useState<ContractTemplate | null>(null);
@@ -150,8 +153,37 @@ export function ContractTemplateEditorPage() {
   async function handleSave() {
     if (!canManage || readOnly) return;
 
-    if (!name.trim()) {
-      setError('Informe o nome do modelo de contrato.');
+    const marginEntries = [
+      ['marginTopMm', 'Margem superior', document.pageSettings.marginTopMm],
+      ['marginRightMm', 'Margem direita', document.pageSettings.marginRightMm],
+      ['marginBottomMm', 'Margem inferior', document.pageSettings.marginBottomMm],
+      ['marginLeftMm', 'Margem esquerda', document.pageSettings.marginLeftMm],
+    ] as const;
+    const issues = [
+      ...(name.trim().length < 2
+        ? [
+            {
+              fieldId: 'template-name',
+              message: 'Preencha o campo obrigatório: Nome do modelo.',
+            },
+          ]
+        : []),
+      ...(!htmlHasContent(document.bodyHtml)
+        ? [
+            {
+              message: 'O corpo do contrato é obrigatório.',
+            },
+          ]
+        : []),
+      ...marginEntries
+        .filter(([, , value]) => value < 5 || value > 50)
+        .map(([, label, value]) => ({
+          fieldId: 'template-name',
+          message: `${label} deve estar entre 5 e 50 mm (valor atual: ${value} mm).`,
+        })),
+    ];
+
+    if (validation.showIssues(issues, { title: 'Revise o modelo de contrato' })) {
       return;
     }
 
@@ -185,7 +217,15 @@ export function ContractTemplateEditorPage() {
         navigate(`/modelos-contrato/${created.id}`, { replace: true });
       }
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        fieldLabels: {
+          name: 'Nome do modelo',
+          partyType: 'Tipo de parte',
+          bodyHtml: 'Corpo do contrato',
+          pageSettings: 'Configurações da página',
+        },
+      });
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSaving(false);
     }

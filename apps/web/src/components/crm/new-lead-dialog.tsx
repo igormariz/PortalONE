@@ -34,6 +34,12 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { getErrorMessage } from '@/lib/format';
+import {
+  collectFormIssues,
+  isValidEmail,
+  isValidPhone,
+} from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { getPerson, createCrmLead } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -84,6 +90,7 @@ export function NewLeadDialog({
   lockOwnerToCurrentUser = false,
   onCreated,
 }: NewLeadDialogProps) {
+  const validation = useFormValidation();
   const [eventName, setEventName] = useState('');
   const [ownerUserId, setOwnerUserId] = useState('');
   const [leadSourceId, setLeadSourceId] = useState('');
@@ -164,45 +171,69 @@ export function NewLeadDialog({
     }
   }
 
-  function validate(): string | null {
-    if (!eventName.trim()) return 'Informe o nome do evento.';
-    if (!eventTypeId) return 'Informe o tipo do evento.';
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const custom = [];
 
     if (pendingViaAgency) {
       if (!agencySelected) {
-        return 'Informe a assessoria quando o lead não possuir dados do cliente.';
+        custom.push({
+          message:
+            'Selecione a assessoria quando o lead não possuir dados do cliente.',
+        });
       }
-      return null;
-    }
-
-    if (clientMode === 'EXISTING' && !clientSelected) {
-      return 'Selecione um cliente cadastrado.';
-    }
-
-    if (clientMode === 'TEMP') {
-      if (!tempClientName.trim()) return 'Informe o nome temporário do cliente.';
+    } else if (clientMode === 'EXISTING' && !clientSelected) {
+      custom.push({
+        message: 'Selecione um cliente cadastrado.',
+      });
+    } else if (clientMode === 'TEMP') {
+      if (!tempClientName.trim()) {
+        custom.push({
+          fieldId: 'crm-temp-name',
+          message: 'Preencha o campo obrigatório: Nome do cliente.',
+        });
+      }
       if (!tempClientPhone.trim() && !tempClientEmail.trim()) {
-        return 'Informe telefone ou e-mail do cliente.';
+        custom.push({
+          fieldId: 'crm-temp-phone',
+          message: 'Informe pelo menos telefone ou e-mail do cliente.',
+        });
       }
+      if (tempClientPhone.trim() && !isValidPhone(tempClientPhone)) {
+        custom.push({
+          fieldId: 'crm-temp-phone',
+          message: 'Telefone do cliente inválido. Informe DDD e 10 ou 11 dígitos.',
+        });
+      }
+      if (tempClientEmail.trim() && !isValidEmail(tempClientEmail)) {
+        custom.push({
+          fieldId: 'crm-temp-email',
+          message: 'E-mail do cliente inválido. Confira o endereço digitado.',
+        });
+      }
+    } else if (clientMode === 'NEW' && !clientSelected) {
+      custom.push({
+        message: 'Cadastre o cliente completo para continuar.',
+      });
     }
 
-    if (clientMode === 'NEW' && !clientSelected) {
-      return 'Cadastre o cliente completo para continuar.';
-    }
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'crm-new-event': 'Nome do evento',
+        'crm-new-type': 'Tipo do evento',
+        'crm-temp-name': 'Nome do cliente',
+        'crm-temp-phone': 'Telefone do cliente',
+        'crm-temp-email': 'E-mail do cliente',
+      },
+      custom,
+    });
 
-    return null;
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    const validation = validate();
-
-    if (validation) {
-      setError(validation);
+    if (validation.showIssues(issues, { form: formElement })) {
       return;
     }
 
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -232,7 +263,19 @@ export function NewLeadDialog({
       onCreated(lead);
       onOpenChange(false);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          eventName: 'Nome do evento',
+          eventTypeId: 'Tipo do evento',
+          agencyPersonId: 'Assessoria',
+          clientPersonId: 'Cliente',
+          tempClientName: 'Nome do cliente',
+          tempClientPhone: 'Telefone do cliente',
+          tempClientEmail: 'E-mail do cliente',
+        },
+      });
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSubmitting(false);
     }
@@ -253,6 +296,7 @@ export function NewLeadDialog({
           <form
             onSubmit={handleSubmit}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            noValidate
           >
             <DialogBody className="space-y-5">
               {error ? (

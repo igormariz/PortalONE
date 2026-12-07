@@ -35,6 +35,8 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { getErrorMessage, slugify } from '@/lib/format';
+import { collectFormIssues } from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import {
   createCrmEventLine,
   createCrmEventType,
@@ -173,6 +175,7 @@ function StageFormDialog({
   nextOrder: number;
   onSaved: (message: string) => void;
 }) {
+  const validation = useFormValidation();
   const [form, setForm] = useState<StageFormState>(() =>
     stage ? stageToForm(stage) : emptyStageForm(nextOrder),
   );
@@ -192,6 +195,59 @@ function StageFormDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'stage-name': 'Nome da etapa',
+        'stage-slug': 'Identificador da etapa',
+        'stage-task-title': 'Título da tarefa automática',
+        'stage-task-days': 'Prazo da tarefa automática',
+      },
+      custom: [
+        ...(form.name.trim().length > 0 && form.name.trim().length < 2
+          ? [
+              {
+                fieldId: 'stage-name',
+                message: 'O nome da etapa deve ter pelo menos 2 caracteres.',
+              },
+            ]
+          : []),
+        ...(!stage &&
+        form.slug.trim() &&
+        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(form.slug.trim())
+          ? [
+              {
+                fieldId: 'stage-slug',
+                message:
+                  'O identificador da etapa deve conter apenas letras minúsculas, números e hífens.',
+              },
+            ]
+          : []),
+        ...(form.autoTaskEnabled && !form.autoTaskTitle.trim()
+          ? [
+              {
+                fieldId: 'stage-task-title',
+                message: 'Informe o título da tarefa automática.',
+              },
+            ]
+          : []),
+        ...(form.autoTaskEnabled &&
+        (Number(form.autoTaskDeadlineDays) < 1 ||
+          Number(form.autoTaskDeadlineDays) > 365)
+          ? [
+              {
+                fieldId: 'stage-task-days',
+                message: 'O prazo da tarefa deve estar entre 1 e 365 dias.',
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
 
@@ -240,7 +296,18 @@ function StageFormDialog({
 
       onOpenChange(false);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          name: 'Nome da etapa',
+          slug: 'Identificador da etapa',
+          autoTaskTitle: 'Título da tarefa automática',
+          autoTaskDeadlineDays: 'Prazo da tarefa automática',
+        },
+      });
+      setError(
+        validationShown ? null : getErrorMessage(caughtError),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -259,6 +326,7 @@ function StageFormDialog({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-5">
             {error ? (
@@ -523,6 +591,7 @@ function ReferenceFormDialog({
   onSaved: (message: string) => void;
 }) {
   const config = SECTION_CONFIG[kind];
+  const validation = useFormValidation();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
@@ -542,6 +611,40 @@ function ReferenceFormDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'ref-name': 'Nome',
+        'ref-slug': 'Identificador',
+        'ref-order': 'Ordem',
+      },
+      custom: [
+        ...(name.trim().length > 0 && name.trim().length < 2
+          ? [
+              {
+                fieldId: 'ref-name',
+                message: 'O nome deve ter pelo menos 2 caracteres.',
+              },
+            ]
+          : []),
+        ...(!item &&
+        slug.trim() &&
+        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim())
+          ? [
+              {
+                fieldId: 'ref-slug',
+                message:
+                  'O identificador deve conter apenas letras minúsculas, números e hífens.',
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
 
@@ -567,7 +670,17 @@ function ReferenceFormDialog({
 
       onOpenChange(false);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          name: 'Nome',
+          slug: 'Identificador',
+          sortOrder: 'Ordem',
+        },
+      });
+      setError(
+        validationShown ? null : getErrorMessage(caughtError),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -585,6 +698,7 @@ function ReferenceFormDialog({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-4">
             {error ? (

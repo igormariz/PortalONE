@@ -16,6 +16,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
 import { getErrorMessage, slugify } from '@/lib/format';
+import { collectFormIssues } from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import {
   createPersonCategory,
   createVenueType,
@@ -43,6 +45,7 @@ export function SettingFormModal({
 }: SettingFormModalProps) {
   const isCategory = kind === 'person-category';
   const label = isCategory ? 'classificação' : 'tipo de local';
+  const validation = useFormValidation();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
@@ -74,13 +77,20 @@ export function SettingFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    const form = event.currentTarget;
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        'setting-name': 'Nome',
+        'setting-slug': 'Identificador',
+        'setting-order': 'Ordem',
+      },
+    });
 
-    if (!item && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      setError('O identificador deve conter letras minúsculas, números e hífens.');
+    if (validation.showIssues(issues, { form })) {
       return;
     }
 
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -123,10 +133,20 @@ export function SettingFormModal({
       );
       onOpenChange(false);
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form,
+        fieldLabels: {
+          name: 'Nome',
+          slug: 'Identificador',
+          sortOrder: 'Ordem',
+        },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -150,6 +170,7 @@ export function SettingFormModal({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-4">
             {error ? (

@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
 import { ContractStatusBadge, versionLabel } from '@/components/contracts/contract-status-badge';
@@ -81,6 +82,7 @@ import {
   digitsOnly,
   isoFromDateTimeInput,
 } from '@/lib/masks';
+import { collectFormIssues } from '@/lib/form-validation';
 import {
   approveContractForSignature,
   approveCrmLeadDocument,
@@ -216,6 +218,7 @@ function ActivityCard({
   automationHint: string | null;
   onComplete: (activity: CrmLeadActivity, notes: string | null) => Promise<void>;
 }) {
+  const validation = useFormValidation();
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,7 +230,16 @@ function ActivityCard({
     setError(null);
 
     if (activity.requireObservation && !notes.trim()) {
-      setError('Escreva uma observação/feedback antes de concluir esta tarefa.');
+      validation.showIssues(
+        [
+          {
+            fieldId: `activity-notes-${activity.id}`,
+            message:
+              'Escreva uma observação/feedback antes de concluir esta tarefa.',
+          },
+        ],
+        { title: 'Preencha a observação da tarefa' },
+      );
       return;
     }
 
@@ -236,7 +248,8 @@ function ActivityCard({
     try {
       await onComplete(activity, notes.trim() || null);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSubmitting(false);
     }
@@ -372,6 +385,7 @@ function DocumentUploadDialog({
   onOpenChange: (open: boolean) => void;
   onUploaded: (lead: CrmLead) => void;
 }) {
+  const validation = useFormValidation();
   const [file, setFile] = useState<File | null>(null);
   const [amountCents, setAmountCents] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
@@ -392,18 +406,40 @@ function DocumentUploadDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
+    const isPdf =
+      file &&
+      (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'crm-doc-file': 'Arquivo PDF',
+        'crm-doc-amount': 'Valor do contrato',
+      },
+      custom: [
+        ...(file && !isPdf
+          ? [
+              {
+                fieldId: 'crm-doc-file',
+                message: 'Selecione um arquivo PDF válido.',
+              },
+            ]
+          : []),
+        ...(kind === 'BUDGET' && (!amountCents || amountCents <= 0)
+          ? [
+              {
+                fieldId: 'crm-doc-amount',
+                message: 'Informe o valor do contrato.',
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setError(null);
-
-    if (!file) {
-      setError('Selecione o arquivo PDF.');
-      return;
-    }
-
-    if (kind === 'BUDGET' && (!amountCents || amountCents <= 0)) {
-      setError('Informe o valor do contrato.');
-      return;
-    }
-
     setSubmitting(true);
 
     try {
@@ -411,12 +447,15 @@ function DocumentUploadDialog({
         kind,
         amountCents,
         notes: notes.trim() || null,
-        file,
+        file: file!,
       });
       onUploaded(result.lead);
       onOpenChange(false);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+      });
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSubmitting(false);
     }
@@ -437,6 +476,7 @@ function DocumentUploadDialog({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-4">
             {error ? (
@@ -690,6 +730,7 @@ export function LeadDetailModal({
 }: LeadDetailModalProps) {
   const canManage = usePermission('crm:manage');
   const navigate = useNavigate();
+  const validation = useFormValidation();
   const [lead, setLead] = useState<CrmLead | null>(null);
   const canEdit = canManage || Boolean(lead?.canEdit);
   const [form, setForm] = useState<LeadFormState | null>(null);
@@ -1031,6 +1072,19 @@ export function LeadDetailModal({
       return;
     }
 
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'crm-lead-event-name': 'Nome do evento',
+        'crm-client-budget': 'Orçamento previsto pelo cliente',
+        'crm-lead-expected-at': 'Data prevista do evento',
+      },
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -1068,7 +1122,19 @@ export function LeadDetailModal({
           : 'Dados do lead salvos.',
       );
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          eventName: 'Nome do evento',
+          eventTypeId: 'Tipo do evento',
+          ownerUserId: 'Produtor responsável',
+          clientPersonId: 'Cliente',
+          agencyPersonId: 'Assessoria',
+          expectedEventAt: 'Data prevista do evento',
+          eventDurationMinutes: 'Duração do evento',
+        },
+      });
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSaving(false);
     }
@@ -1118,6 +1184,19 @@ export function LeadDetailModal({
       return;
     }
 
+    if (!lossReasonId) {
+      validation.showIssues(
+        [
+          {
+            fieldId: 'crm-loss-reason',
+            message: 'Selecione o motivo da perda.',
+          },
+        ],
+        { title: 'Informe o motivo da perda' },
+      );
+      return;
+    }
+
     setLosing(true);
     setActionError(null);
 
@@ -1132,7 +1211,10 @@ export function LeadDetailModal({
       setLossNotes('');
       setNotice('Lead marcado como perdido.');
     } catch (caughtError) {
-      setActionError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setActionError(
+        validationShown ? null : getErrorMessage(caughtError),
+      );
     } finally {
       setLosing(false);
     }
@@ -1164,6 +1246,18 @@ export function LeadDetailModal({
       return;
     }
 
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'crm-activity-title': 'Título',
+        'crm-activity-due': 'Prazo',
+      },
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
+      return;
+    }
+
     setActivitySubmitting(true);
     setActivityError(null);
 
@@ -1188,7 +1282,14 @@ export function LeadDetailModal({
           : 'Anotação registrada.',
       );
     } catch (caughtError) {
-      setActivityError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        fieldLabels: {
+          title: 'Título',
+          dueAt: 'Prazo',
+        },
+      });
+      setActivityError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setActivitySubmitting(false);
     }
@@ -1309,7 +1410,8 @@ export function LeadDetailModal({
       setContractPickerOpen(false);
       navigate(`/contratos/${created.id}`);
     } catch (caughtError) {
-      setContractError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setContractError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setContractBusy(false);
     }
@@ -1376,18 +1478,36 @@ export function LeadDetailModal({
       return;
     }
 
+    const selectedFile = files[0];
+    if (
+      selectedFile.type !== 'application/pdf' &&
+      !selectedFile.name.toLowerCase().endsWith('.pdf')
+    ) {
+      validation.showIssues(
+        [
+          {
+            message: 'Selecione um arquivo PDF válido do contrato assinado.',
+          },
+        ],
+        { title: 'Arquivo inválido' },
+      );
+      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
+      return;
+    }
+
     setSignedPdfBusy(true);
     setSignedPdfError(null);
 
     try {
-      await uploadSignedContractPdf(lead.activeContract.id, files[0]);
+      await uploadSignedContractPdf(lead.activeContract.id, selectedFile);
       const refreshed = await getCrmLead(lead.id);
       applyLead(refreshed, false);
       setNotice(
         'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
       );
     } catch (caughtError) {
-      setSignedPdfError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setSignedPdfError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSignedPdfBusy(false);
       if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
@@ -1770,6 +1890,7 @@ export function LeadDetailModal({
                   id="lead-data-form"
                   onSubmit={handleSave}
                   className="space-y-6"
+                  noValidate
                 >
                   <section className="space-y-4">
                     <SectionHeading
@@ -2446,8 +2567,17 @@ export function LeadDetailModal({
                         <Button
                           type="button"
                           className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
-                          disabled={!lead.contractReadiness.isReady || contractBusy}
+                          disabled={contractBusy}
                           onClick={() => {
+                            if (!lead.contractReadiness.isReady) {
+                              validation.showIssues(
+                                lead.contractReadiness.items
+                                  .filter((item) => !item.satisfied)
+                                  .map((item) => ({ message: item.label })),
+                                { title: 'Pendências para criar o contrato' },
+                              );
+                              return;
+                            }
                             setContractError(null);
                             setContractPickerOpen(true);
                           }}
@@ -2459,7 +2589,7 @@ export function LeadDetailModal({
                         </Button>
                         {!lead.contractReadiness.isReady ? (
                           <p className="text-center text-[11px] text-muted-foreground">
-                            Resolva as pendências acima para liberar a criação do contrato.
+                            Clique para ver as pendências que faltam para criar o contrato.
                           </p>
                         ) : null}
                       </div>
@@ -2504,6 +2634,7 @@ export function LeadDetailModal({
                   <form
                     onSubmit={handleActivitySubmit}
                     className="space-y-3 rounded-xl border border-border/70 bg-card p-4"
+                    noValidate
                   >
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-semibold">
@@ -2721,8 +2852,9 @@ export function LeadDetailModal({
           </DialogHeader>
           <DialogBody className="space-y-4">
             <div className="space-y-2">
-              <Label>Motivo da perda</Label>
+              <Label htmlFor="crm-loss-reason">Motivo da perda</Label>
               <Select
+                id="crm-loss-reason"
                 value={lossReasonId}
                 onChange={(event) => setLossReasonId(event.target.value)}
               >

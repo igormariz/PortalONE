@@ -16,12 +16,17 @@ export class ApiError extends Error {
   readonly code: string;
   readonly field?: string;
   readonly existingPerson?: PersonDocumentLookup;
+  readonly payload?: unknown;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    options?: { field?: string; existingPerson?: PersonDocumentLookup },
+    options?: {
+      field?: string;
+      existingPerson?: PersonDocumentLookup;
+      payload?: unknown;
+    },
   ) {
     super(message);
     this.name = 'ApiError';
@@ -29,6 +34,7 @@ export class ApiError extends Error {
     this.code = code;
     this.field = options?.field;
     this.existingPerson = options?.existingPerson;
+    this.payload = options?.payload;
   }
 }
 
@@ -125,6 +131,7 @@ async function toApiError(response: Response): Promise<ApiError> {
     return new ApiError(response.status, parsed.data.error.code, parsed.data.error.message, {
       field: parsed.data.error.field,
       existingPerson: parsed.data.error.existingPerson,
+      payload,
     });
   }
 

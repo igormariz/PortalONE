@@ -47,10 +47,29 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
 }) {
+  const handleInteractOutside: React.ComponentProps<
+    typeof DialogPrimitive.Content
+  >['onInteractOutside'] = (event) => {
+    onInteractOutside?.(event);
+
+    if (event.defaultPrevented) return;
+
+    const target = event.detail.originalEvent.target;
+    if (
+      target instanceof Element &&
+      target.closest('[data-floating-alert="true"]')
+    ) {
+      // The validation alert is intentionally rendered in a body portal above
+      // dialogs. Interacting with it must not dismiss the dialog underneath.
+      event.preventDefault();
+    }
+  };
+
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -60,6 +79,7 @@ function DialogContent({
           'fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border/70 bg-background p-0 shadow-xl duration-200 outline-none sm:max-h-[92dvh] sm:w-[calc(100%-2rem)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
           className,
         )}
+        onInteractOutside={handleInteractOutside}
         {...props}
       >
         {children}

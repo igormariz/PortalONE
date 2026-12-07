@@ -28,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { PageHeader } from '@/components/page-header';
 import {
   ContractStatusBadge,
@@ -124,6 +125,7 @@ export function ContractDetailPage() {
   const params = useParams<{ id: string }>();
   const contractId = params.id;
   const navigate = useNavigate();
+  const validation = useFormValidation();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [contract, setContract] = useState<ContractDetail | null>(null);
@@ -240,7 +242,14 @@ export function ContractDetailPage() {
         'Rascunho salvo. Esta versão continua como Rascunho e não substitui o Contrato Atual.',
       );
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError, {
+        fieldLabels: {
+          bodyHtml: 'Corpo do contrato',
+          technicalSpecs: 'Ficha Técnica',
+          pageSettings: 'Configurações da página',
+        },
+      });
+      setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSaving(false);
     }
@@ -279,12 +288,16 @@ export function ContractDetailPage() {
 
     if (!hasPhotos || !hasSpecs) {
       setTab('photos');
-      setError(
-        !hasPhotos && !hasSpecs
-          ? 'Anexe pelo menos uma foto do projeto e preencha a Ficha Técnica antes de finalizar.'
-          : !hasPhotos
-            ? 'Anexe pelo menos uma foto do projeto antes de finalizar.'
-            : 'Preencha a Ficha Técnica antes de finalizar.',
+      validation.showIssues(
+        [
+          ...(!hasPhotos
+            ? [{ message: 'Anexe pelo menos uma foto do projeto antes de finalizar.' }]
+            : []),
+          ...(!hasSpecs
+            ? [{ message: 'Preencha a Ficha Técnica antes de finalizar.' }]
+            : []),
+        ],
+        { title: 'Pendências para finalizar a versão' },
       );
       return;
     }
@@ -321,7 +334,8 @@ export function ContractDetailPage() {
         )} finalizada e definida como Contrato Atual. A edição foi travada.`,
       );
     } catch (caughtError) {
-      setFinalizeError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setFinalizeError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setVersionBusy(false);
     }
@@ -348,18 +362,36 @@ export function ContractDetailPage() {
 
   async function handleSignedPdfSelected(files: FileList | null) {
     if (!contract || !files?.[0]) return;
+    const selectedFile = files[0];
+
+    if (
+      selectedFile.type !== 'application/pdf' &&
+      !selectedFile.name.toLowerCase().endsWith('.pdf')
+    ) {
+      validation.showIssues(
+        [
+          {
+            message: 'Selecione um arquivo PDF válido do contrato assinado.',
+          },
+        ],
+        { title: 'Arquivo inválido' },
+      );
+      if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
+      return;
+    }
 
     setSignedPdfBusy(true);
     setSignedPdfError(null);
 
     try {
-      const updated = await uploadSignedContractPdf(contract.id, files[0]);
+      const updated = await uploadSignedContractPdf(contract.id, selectedFile);
       applyContract(updated, true);
       setNotice(
         'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
       );
     } catch (caughtError) {
-      setSignedPdfError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setSignedPdfError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSignedPdfBusy(false);
       if (signedPdfInputRef.current) signedPdfInputRef.current.value = '';
@@ -431,7 +463,8 @@ export function ContractDetailPage() {
         )} criada como rascunho. O Contrato Atual permanece inalterado até a finalização.`,
       );
     } catch (caughtError) {
-      setNewVersionError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setNewVersionError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setVersionBusy(false);
     }
@@ -460,7 +493,8 @@ export function ContractDetailPage() {
         )} criada a partir de um modelo, em rascunho.`,
       );
     } catch (caughtError) {
-      setNewVersionError(getErrorMessage(caughtError));
+      const validationShown = validation.showApiValidationError(caughtError);
+      setNewVersionError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setVersionBusy(false);
     }

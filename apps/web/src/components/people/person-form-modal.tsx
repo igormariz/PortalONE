@@ -6,7 +6,6 @@ import type {
   PersonDocumentLookup,
   PersonPixKey,
 } from '@portalone/shared';
-import { isValidCnpj, isValidCpf } from '@portalone/shared';
 import {
   BadgeCheck,
   Building2,
@@ -41,6 +40,14 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '@/lib/api';
 import { getErrorMessage } from '@/lib/format';
+import {
+  collectFormIssues,
+  isValidCnpj,
+  isValidCpf,
+  isValidEmail,
+  isValidPhone,
+} from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import {
   digitsOnly,
   formatCep,
@@ -314,6 +321,7 @@ export function PersonFormModal({
   onUseExistingPerson,
   onOpenExistingPerson,
 }: PersonFormModalProps) {
+  const validation = useFormValidation();
   const [form, setForm] = useState<PersonFormState>(() => buildInitialState(person));
   const [error, setError] = useState<string | null>(null);
   const [modeFeedback, setModeFeedback] = useState<string | null>(null);
@@ -478,18 +486,144 @@ export function PersonFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    const formElement = event.currentTarget;
+    const custom = [];
 
-    if (form.isPf && !form.name.trim()) {
-      setError('Informe o nome da pessoa física.');
-      return;
+    if (!form.isPf && !form.isPj) {
+      custom.push({
+        message: 'Selecione ao menos Pessoa Física ou Pessoa Jurídica.',
+      });
     }
 
     if (form.isPj && !form.tradeName.trim() && !form.legalName.trim()) {
-      setError('Informe o nome fantasia ou a razão social da pessoa jurídica.');
+      custom.push({
+        fieldId: 'person-trade-name',
+        message: 'Informe o nome fantasia ou a razão social da pessoa jurídica.',
+      });
+    }
+
+    if (form.isPf && form.cpf.trim() && !isValidCpf(form.cpf)) {
+      custom.push({
+        fieldId: 'person-cpf',
+        message: 'CPF inválido. Confira os números digitados.',
+      });
+    }
+
+    if (form.isPj && form.cnpj.trim() && !isValidCnpj(form.cnpj)) {
+      custom.push({
+        fieldId: 'person-cnpj',
+        message: 'CNPJ inválido. Confira os números digitados.',
+      });
+    }
+
+    if (
+      form.isPj &&
+      form.legalRepCpf.trim() &&
+      !isValidCpf(form.legalRepCpf)
+    ) {
+      custom.push({
+        fieldId: 'legal-cpf',
+        message: 'CPF do representante legal inválido. Confira os números digitados.',
+      });
+    }
+
+    if (form.isPj && form.legalRepEmail.trim() && !isValidEmail(form.legalRepEmail)) {
+      custom.push({
+        fieldId: 'legal-email',
+        message: 'E-mail do representante legal inválido.',
+      });
+    }
+
+    if (form.isPj && form.legalRepPhone.trim() && !isValidPhone(form.legalRepPhone)) {
+      custom.push({
+        fieldId: 'legal-phone',
+        message: 'Telefone do representante legal inválido.',
+      });
+    }
+
+    form.phones.forEach((phone, index) => {
+      if (phone.number.trim() && !isValidPhone(phone.number)) {
+        custom.push({
+          message: `Telefone ${index + 1} inválido. Informe DDD e 10 ou 11 dígitos.`,
+        });
+      }
+    });
+
+    form.extraContacts.forEach((contact, contactIndex) => {
+      contact.phones.forEach((phone, phoneIndex) => {
+        if (phone.number.trim() && !isValidPhone(phone.number)) {
+          custom.push({
+            message: `Telefone ${phoneIndex + 1} do contato ${
+              contactIndex + 1
+            } está inválido.`,
+          });
+        }
+      });
+    });
+
+    if (form.email.trim() && !isValidEmail(form.email)) {
+      custom.push({
+        fieldId: 'person-email',
+        message: 'E-mail inválido. Confira o endereço digitado.',
+      });
+    }
+
+    if (
+      form.address.zipCode.trim() &&
+      digitsOnly(form.address.zipCode).length !== 8
+    ) {
+      custom.push({
+        fieldId: 'address-zip',
+        message: 'Informe um CEP válido com 8 dígitos.',
+      });
+    }
+
+    if (form.address.stateId && !form.address.cityId) {
+      custom.push({
+        fieldId: 'address-city',
+        message: 'Selecione a cidade do endereço.',
+      });
+    }
+
+    if (!form.address.stateId && form.address.cityId) {
+      custom.push({
+        fieldId: 'address-state',
+        message: 'Selecione o estado do endereço.',
+      });
+    }
+
+    if (
+      (form.address.street.trim() || form.address.neighborhood.trim()) &&
+      (!form.address.stateId || !form.address.cityId)
+    ) {
+      custom.push({
+        fieldId: 'address-state',
+        message: 'Selecione estado e cidade para completar o endereço.',
+      });
+    }
+
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'person-name': 'Nome completo',
+        'person-trade-name': 'Nome fantasia',
+        'person-legal-name': 'Razão social',
+        'person-cpf': 'CPF',
+        'person-cnpj': 'CNPJ',
+        'legal-cpf': 'CPF do representante legal',
+        'legal-email': 'E-mail do representante legal',
+        'legal-phone': 'Telefone do representante legal',
+        'person-email': 'E-mail',
+        'person-birth': 'Data de nascimento',
+        'address-zip': 'CEP',
+      },
+      custom,
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) {
       return;
     }
 
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -577,10 +711,31 @@ export function PersonFormModal({
         });
         setError(null);
       } else {
+        const validationShown = validation.showApiValidationError(caughtError, {
+          form: formElement,
+          fieldLabels: {
+            name: 'Nome completo',
+            tradeName: 'Nome fantasia',
+            legalName: 'Razão social',
+            cpf: 'CPF',
+            cnpj: 'CNPJ',
+            legalRepCpf: 'CPF do representante legal',
+            legalRepEmail: 'E-mail do representante legal',
+            legalRepPhone: 'Telefone do representante legal',
+            email: 'E-mail',
+            addressStateId: 'Estado',
+            addressCityId: 'Cidade',
+            addressZipCode: 'CEP',
+            addressStreet: 'Rua',
+            addressNeighborhood: 'Bairro',
+          },
+        });
         setError(
-          caughtError instanceof ApiError
-            ? caughtError.message
-            : getErrorMessage(caughtError),
+          validationShown
+            ? null
+            : caughtError instanceof ApiError
+              ? caughtError.message
+              : getErrorMessage(caughtError),
         );
       }
     } finally {
@@ -601,6 +756,7 @@ export function PersonFormModal({
         <form
           onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
         >
           <DialogBody className="space-y-6">
             {error ? (

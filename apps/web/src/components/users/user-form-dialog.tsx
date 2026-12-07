@@ -7,6 +7,8 @@ import type {
 } from '@portalone/shared';
 import { Loader2, Pencil, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
+import { useFormValidation } from '@/hooks/use-form-validation';
+import { collectFormIssues } from '@/lib/form-validation';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { ProfileBadges } from '@/components/people/profile-badge';
 import { PersonPicker, type PersonPickerValue } from '@/components/users/person-picker';
@@ -61,6 +63,7 @@ export function UserFormDialog({
   onPersonUpdated,
 }: UserFormDialogProps) {
   const { refreshProfile } = useAuth();
+  const validation = useFormValidation();
   const isEditing = Boolean(user);
   const [linkedPerson, setLinkedPerson] = useState<PersonPickerValue | null>(null);
   const [email, setEmail] = useState('');
@@ -145,13 +148,36 @@ export function UserFormDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    const form = event.currentTarget;
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        'user-email': 'E-mail de acesso',
+        'user-password': 'Senha',
+      },
+      custom: [
+        ...(!isEditing && !linkedPerson
+          ? [
+              {
+                message: 'Selecione a pessoa vinculada a este usuário.',
+              },
+            ]
+          : []),
+        ...(canAssignRoles && roles.length > 0 && roleIds.length === 0
+          ? [
+              {
+                fieldId: 'user-roles',
+                message: 'Selecione pelo menos um perfil de acesso.',
+              },
+            ]
+          : []),
+      ],
+    });
 
-    if (!isEditing && !linkedPerson) {
-      setError('Selecione a pessoa vinculada a este usuário.');
+    if (validation.showIssues(issues, { form })) {
       return;
     }
 
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -176,10 +202,21 @@ export function UserFormDialog({
 
       onOpenChange(false);
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form,
+        fieldLabels: {
+          email: 'E-mail de acesso',
+          password: 'Senha',
+          personId: 'Pessoa vinculada',
+          roleIds: 'Perfis de acesso',
+        },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -202,6 +239,7 @@ export function UserFormDialog({
           <form
             onSubmit={handleSubmit}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            noValidate
           >
             <DialogBody className="space-y-6">
               {error ? (
@@ -364,7 +402,11 @@ export function UserFormDialog({
                       </p>
                     </div>
 
-                    <div className="grid gap-2 rounded-lg border border-border/70 p-3 sm:grid-cols-2">
+                    <div
+                      id="user-roles"
+                      tabIndex={-1}
+                      className="grid gap-2 rounded-lg border border-border/70 p-3 outline-none sm:grid-cols-2"
+                    >
                       {roles.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
                           Nenhum perfil disponível.
@@ -412,7 +454,7 @@ export function UserFormDialog({
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={submitting || (!isEditing && !linkedPerson)}>
+              <Button type="submit" disabled={submitting}>
                 {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
                 {submitting
                   ? 'Salvando...'

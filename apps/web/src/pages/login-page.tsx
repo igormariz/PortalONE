@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { apiConfig } from '@/lib/env';
 import { getErrorMessage } from '@/lib/format';
+import { collectFormIssues } from '@/lib/form-validation';
 
 type LoginLocationState = {
   from?: {
@@ -44,6 +46,7 @@ const FEATURES = [
 
 export function LoginPage() {
   const { login } = useAuth();
+  const validation = useFormValidation();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
@@ -57,6 +60,18 @@ export function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        email: 'E-mail',
+        password: 'Senha',
+      },
+    });
+
+    if (validation.showIssues(issues, { form })) {
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
 
@@ -64,10 +79,16 @@ export function LoginPage() {
       await login({ email, password });
       navigate(redirectTo, { replace: true });
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form,
+        fieldLabels: { email: 'E-mail', password: 'Senha' },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -165,7 +186,7 @@ export function LoginPage() {
               </div>
             ) : null}
 
-            <form className="mt-7 space-y-5" onSubmit={handleSubmit}>
+            <form className="mt-7 space-y-5" onSubmit={handleSubmit} noValidate>
               <div className="space-y-2">
                 <Label htmlFor="email">E-mail</Label>
                 <div className="relative">

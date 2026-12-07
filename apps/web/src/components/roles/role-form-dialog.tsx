@@ -17,6 +17,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError } from '@/lib/api';
 import { getErrorMessage, moduleLabel, slugify } from '@/lib/format';
+import { collectFormIssues } from '@/lib/form-validation';
+import { useFormValidation } from '@/hooks/use-form-validation';
 import { createRole, updateRole } from '@/lib/resources';
 
 type RoleFormDialogProps = {
@@ -36,6 +38,7 @@ export function RoleFormDialog({
 }: RoleFormDialogProps) {
   const isEditing = Boolean(role);
   const isAdminRole = role?.slug === 'admin';
+  const validation = useFormValidation();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
@@ -102,13 +105,19 @@ export function RoleFormDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    const form = event.currentTarget;
+    const issues = collectFormIssues(form, {
+      fieldLabels: {
+        'role-name': 'Nome do perfil',
+        'role-slug': 'Identificador',
+      },
+    });
 
-    if (!isEditing && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      setError('O identificador deve conter apenas letras minúsculas, números e hífens.');
+    if (validation.showIssues(issues, { form })) {
       return;
     }
 
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -131,10 +140,19 @@ export function RoleFormDialog({
 
       onOpenChange(false);
     } catch (caughtError) {
+      const validationShown = validation.showApiValidationError(caughtError, {
+        form,
+        fieldLabels: {
+          name: 'Nome do perfil',
+          slug: 'Identificador',
+        },
+      });
       setError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
+        validationShown
+          ? null
+          : caughtError instanceof ApiError
+            ? caughtError.message
+            : getErrorMessage(caughtError),
       );
     } finally {
       setSubmitting(false);
@@ -156,6 +174,7 @@ export function RoleFormDialog({
         <form
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={handleSubmit}
+          noValidate
         >
           <DialogBody className="space-y-5">
             {error ? (

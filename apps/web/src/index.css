@@ -234,3 +234,19 @@
   color: var(--muted-foreground);
   pointer-events: none;
 }
+
+
+@keyframes floating-alert-in {
+  from { opacity: 0; transform: translateY(-12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes floating-alert-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(0.98); }
+}
+
+@keyframes floating-alert-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
