@@ -1766,7 +1766,11 @@ export function LeadDetailModal({
                   </p>
                 ) : null}
 
-                <form onSubmit={handleSave} className="space-y-6">
+                <form
+                  id="lead-data-form"
+                  onSubmit={handleSave}
+                  className="space-y-6"
+                >
                   <section className="space-y-4">
                     <SectionHeading
                       icon={CalendarClock}
@@ -2167,19 +2171,6 @@ export function LeadDetailModal({
                       placeholder="Observações sobre o lead..."
                     />
                   </section>
-
-                  {canEdit ? (
-                    <div className="border-t border-border/70 pt-4">
-                      <Button type="submit" disabled={saving} className="w-full sm:w-auto">
-                        {saving ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Save className="size-4" />
-                        )}
-                        {saving ? 'Salvando...' : 'Salvar dados do lead'}
-                      </Button>
-                    </div>
-                  ) : null}
                 </form>
 
                 <DocumentsManager
@@ -2621,6 +2612,32 @@ export function LeadDetailModal({
               </div>
             </div>
           ) : null}
+
+          <DialogFooter className="shrink-0 border-t bg-background">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => onOpenChange(false)}
+            >
+              Fechar
+            </Button>
+            {lead && form && canEdit ? (
+              <Button
+                type="submit"
+                form="lead-data-form"
+                className="min-h-11"
+                disabled={saving}
+              >
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Save className="size-4" />
+                )}
+                {saving ? 'Salvando...' : 'Salvar dados do lead'}
+              </Button>
+            ) : null}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

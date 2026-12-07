@@ -1,6 +1,5 @@
 import {
   ArrowUpRight,
-  CheckCircle2,
   KeyRound,
   MapPin,
   ScrollText,
@@ -180,17 +179,6 @@ export function DashboardPage() {
           </div>
         </section>
       ) : null}
-
-      <section className="flex items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-4">
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-        <div>
-          <p className="text-sm font-medium text-emerald-900">Fundação segura em operação</p>
-          <p className="mt-0.5 text-xs leading-5 text-emerald-800/75">
-            Autenticação, sessões, RBAC e auditoria estão ativos. A autorização é sempre
-            revalidada no backend, mesmo que o token ainda não tenha expirado.
-          </p>
-        </div>
-      </section>
     </div>
   );
 }

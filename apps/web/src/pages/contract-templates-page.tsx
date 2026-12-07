@@ -53,7 +53,7 @@ import {
 } from '@/lib/resources';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 
-export function ContractTemplatesPage() {
+export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canManage =
@@ -188,18 +188,29 @@ export function ContractTemplatesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Modelos de Contrato"
-        description="Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento."
-        actions={
-          canManage ? (
+      {embedded ? (
+        canManage ? (
+          <div className="flex justify-end">
             <Button onClick={() => navigate('/modelos-contrato/novo')}>
               <Plus className="size-4" />
               Novo Modelo
             </Button>
-          ) : null
-        }
-      />
+          </div>
+        ) : null
+      ) : (
+        <PageHeader
+          title="Modelos de Contrato"
+          description="Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento."
+          actions={
+            canManage ? (
+              <Button onClick={() => navigate('/modelos-contrato/novo')}>
+                <Plus className="size-4" />
+                Novo Modelo
+              </Button>
+            ) : null
+          }
+        />
+      )}
 
       {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">

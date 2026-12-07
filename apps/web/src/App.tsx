@@ -6,7 +6,6 @@ import { AppLayout } from '@/components/layout/app-layout';
 import { AuditPage } from '@/pages/audit-page';
 import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
-import { ContractTemplatesPage } from '@/pages/contract-templates-page';
 import { ContractsPage } from '@/pages/contracts-page';
 import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
@@ -46,17 +45,19 @@ export function App() {
               />
               <Route
                 path="modelos-contrato"
-                element={
-                  <RequirePermission permission="contracts:read">
-                    <ContractTemplatesPage />
-                  </RequirePermission>
-                }
+                element={<Navigate to="/contratos?tab=modelos" replace />}
               />
               <Route
                 path="contratos"
                 element={
                   <RequirePermission
-                    anyOf={['contracts:read', 'contracts:manage', 'contracts:view_all']}
+                    anyOf={[
+                      'contracts:read',
+                      'contracts:manage',
+                      'contracts:view_all',
+                      'settings:read',
+                      'settings:manage',
+                    ]}
                   >
                     <ContractsPage />
                   </RequirePermission>
@@ -75,7 +76,14 @@ export function App() {
               <Route
                 path="modelos-contrato/novo"
                 element={
-                  <RequirePermission permission="contracts:read">
+                  <RequirePermission
+                    anyOf={[
+                      'contracts:read',
+                      'contracts:manage',
+                      'settings:read',
+                      'settings:manage',
+                    ]}
+                  >
                     <ContractTemplateEditorPage />
                   </RequirePermission>
                 }
@@ -83,7 +91,14 @@ export function App() {
               <Route
                 path="modelos-contrato/:id"
                 element={
-                  <RequirePermission permission="contracts:read">
+                  <RequirePermission
+                    anyOf={[
+                      'contracts:read',
+                      'contracts:manage',
+                      'settings:read',
+                      'settings:manage',
+                    ]}
+                  >
                     <ContractTemplateEditorPage />
                   </RequirePermission>
                 }

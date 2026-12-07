@@ -15,8 +15,10 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
+import { ContractTemplatesPage } from '@/pages/contract-templates-page';
 import {
   ContractStatusBadge,
   versionLabel,
@@ -60,6 +62,38 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 export function ContractsPage() {
+  const { hasPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canAccessContracts = [
+    'contracts:read',
+    'contracts:manage',
+    'contracts:view_all',
+  ].some((permission) => hasPermission(permission));
+  const canAccessTemplates = [
+    'contracts:read',
+    'contracts:manage',
+    'settings:read',
+    'settings:manage',
+  ].some((permission) => hasPermission(permission));
+  const tabs = [
+    ...(canAccessContracts
+      ? [{ id: 'contratos' as const, label: 'Contratos' }]
+      : []),
+    ...(canAccessTemplates
+      ? [{ id: 'modelos' as const, label: 'Modelos de contrato' }]
+      : []),
+  ];
+  const defaultTab: 'contratos' | 'modelos' = canAccessContracts
+    ? 'contratos'
+    : 'modelos';
+  const requestedTab = searchParams.get('tab');
+  const activeTab =
+    requestedTab === 'modelos' && canAccessTemplates
+      ? 'modelos'
+      : requestedTab === 'contratos' && canAccessContracts
+        ? 'contratos'
+        : defaultTab;
+
   const [contracts, setContracts] = useState<ContractListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -97,18 +131,32 @@ export function ContractsPage() {
   }, [debouncedSearch, status, partyType, ownerUserId, page]);
 
   useEffect(() => {
+    if (!canAccessContracts) return;
+
     void getCrmOptions()
       .then(setOptions)
       .catch(() => undefined);
-  }, []);
+  }, [canAccessContracts]);
 
   useEffect(() => {
+    if (activeTab !== 'contratos' || !canAccessContracts) return;
     void load();
-  }, [load]);
+  }, [activeTab, canAccessContracts, load]);
 
   useEffect(() => {
+    if (activeTab !== 'contratos') return;
     setPage(1);
-  }, [debouncedSearch, status, partyType, ownerUserId]);
+  }, [debouncedSearch, status, partyType, ownerUserId, activeTab]);
+
+  useEffect(() => {
+    if (requestedTab !== activeTab) {
+      setSearchParams({ tab: activeTab }, { replace: true });
+    }
+  }, [activeTab, requestedTab, setSearchParams]);
+
+  function switchTab(tab: 'contratos' | 'modelos') {
+    setSearchParams({ tab }, { replace: true });
+  }
 
   async function handleDownload(contract: ContractListItem) {
     const versionId = contract.currentVersionId ?? contract.latestVersionId;
@@ -136,11 +184,48 @@ export function ContractsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Contratos"
-        description="Contratos versionados por lead, com status do contrato atual e rascunhos em andamento."
+        title={activeTab === 'modelos' ? 'Modelos de contrato' : 'Contratos'}
+        description={
+          activeTab === 'modelos'
+            ? 'Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento.'
+            : 'Contratos versionados por lead, com status do contrato atual e rascunhos em andamento.'
+        }
       />
 
-      {error ? (
+      {tabs.length > 1 ? (
+        <div
+          role="tablist"
+          aria-label="Seções de contratos e modelos"
+          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
+        >
+          {tabs.map((tab) => {
+            const selected = activeTab === tab.id;
+
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => switchTab(tab.id)}
+                className={
+                  selected
+                    ? 'min-h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm sm:flex-none'
+                    : 'min-h-11 flex-1 rounded-lg px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none'
+                }
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {activeTab === 'modelos' ? (
+        <ContractTemplatesPage embedded />
+      ) : (
+        <>
+          {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
@@ -449,6 +534,8 @@ export function ContractsPage() {
           </div>
         </div>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

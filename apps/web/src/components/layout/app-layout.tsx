@@ -8,11 +8,9 @@ import {
   Menu,
   ScrollText,
   Settings2,
-  ShieldCheck,
   Users,
   UsersRound,
   FileSignature,
-  FileText,
   X,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -52,13 +50,13 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Contratos',
         to: '/contratos',
         icon: FileSignature,
-        permissions: ['contracts:read', 'contracts:manage', 'contracts:view_all'],
-      },
-      {
-        label: 'Modelos de Contrato',
-        to: '/modelos-contrato',
-        icon: FileText,
-        permission: 'contracts:read',
+        permissions: [
+          'contracts:read',
+          'contracts:manage',
+          'contracts:view_all',
+          'settings:read',
+          'settings:manage',
+        ],
       },
       { label: 'Pessoas', to: '/pessoas', icon: UsersRound, permission: 'people:read' },
       { label: 'Locais', to: '/locais', icon: MapPin, permission: 'venues:read' },
@@ -156,14 +154,7 @@ function SidebarContent({
         ))}
       </nav>
 
-      {footer ?? (
-        <div className="shrink-0 border-t border-border/70 p-4">
-          <p className="text-xs font-medium text-muted-foreground">PortalONE v0.1.0</p>
-          <p className="mt-1 text-[11px] text-muted-foreground/70">
-            Acesso protegido por RBAC
-          </p>
-        </div>
-      )}
+      {footer}
     </div>
   );
 }
@@ -229,11 +220,14 @@ export function AppLayout() {
     location.pathname === '/usuarios' &&
     new URLSearchParams(location.search).get('tab') === 'perfis'
       ? 'Perfis e permissões'
-      : location.pathname.startsWith('/modelos-contrato')
-        ? 'Modelos de Contrato'
-        : location.pathname.startsWith('/contratos')
-          ? 'Contratos'
-          : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+      : location.pathname === '/contratos' &&
+          new URLSearchParams(location.search).get('tab') === 'modelos'
+        ? 'Modelos de contrato'
+        : location.pathname.startsWith('/modelos-contrato')
+          ? 'Modelos de Contrato'
+          : location.pathname.startsWith('/contratos')
+            ? 'Contratos'
+            : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -338,16 +332,6 @@ export function AppLayout() {
             <Outlet />
           </div>
         </main>
-
-        <footer className="shrink-0 border-t border-border/60 bg-background px-4 py-4 text-xs text-muted-foreground sm:px-6">
-          <div className="mx-auto flex max-w-7xl flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <span>PortalONE · monorepo TypeScript</span>
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="size-3.5 text-emerald-600" />
-              Segurança aplicada no backend
-            </span>
-          </div>
-        </footer>
       </div>
 
       <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
