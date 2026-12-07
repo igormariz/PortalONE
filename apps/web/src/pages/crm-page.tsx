@@ -292,6 +292,7 @@ export function CrmPage() {
       ? 'contratos'
       : 'modelos';
   const requestedTab = searchParams.get('tab');
+  const leadIdParam = searchParams.get('leadId');
   const activeTab =
     requestedTab === 'contratos' && canAccessContracts
       ? 'contratos'
@@ -377,9 +378,31 @@ export function CrmPage() {
 
   useEffect(() => {
     if (requestedTab !== activeTab) {
-      setSearchParams({ tab: activeTab }, { replace: true });
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', activeTab);
+      setSearchParams(next, { replace: true });
     }
-  }, [activeTab, requestedTab, setSearchParams]);
+  }, [activeTab, requestedTab, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!leadIdParam || !canAccessCrm) return;
+
+    if (activeTab !== 'pipeline') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'pipeline');
+      setSearchParams(next, { replace: true });
+      return;
+    }
+
+    setDetailLeadId(leadIdParam);
+    setDetailOpen(true);
+  }, [
+    activeTab,
+    canAccessCrm,
+    leadIdParam,
+    searchParams,
+    setSearchParams,
+  ]);
 
   function switchTab(tab: 'pipeline' | 'contratos' | 'modelos') {
     setSearchParams({ tab }, { replace: true });
@@ -388,6 +411,19 @@ export function CrmPage() {
   function openLead(leadId: string) {
     setDetailLeadId(leadId);
     setDetailOpen(true);
+  }
+
+  function handleDetailOpenChange(open: boolean) {
+    setDetailOpen(open);
+
+    if (!open) {
+      setDetailLeadId(null);
+      if (searchParams.has('leadId')) {
+        const next = new URLSearchParams(searchParams);
+        next.delete('leadId');
+        setSearchParams(next, { replace: true });
+      }
+    }
   }
 
   function handleChanged(lead: CrmLead) {
@@ -706,7 +742,7 @@ export function CrmPage() {
           />
           <LeadDetailModal
             open={detailOpen}
-            onOpenChange={setDetailOpen}
+            onOpenChange={handleDetailOpenChange}
             leadId={detailLeadId}
             options={options}
             categories={categories}

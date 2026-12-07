@@ -45,25 +45,30 @@ export function canViewLead(
   );
 }
 
+export function leadOwnerCondition(actor: CrmActor): SQL {
+  return eq(crmLeads.ownerUserId, actor.userId);
+}
+
+export function leadCollaboratorCondition(actor: CrmActor): SQL {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(crmLeadCollaborators)
+      .where(
+        and(
+          eq(crmLeadCollaborators.leadId, crmLeads.id),
+          eq(crmLeadCollaborators.userId, actor.userId),
+        ),
+      ),
+  );
+}
+
 export function leadVisibilityCondition(actor: CrmActor): SQL | undefined {
   if (hasCrmViewAll(actor)) {
     return undefined;
   }
 
-  return or(
-    eq(crmLeads.ownerUserId, actor.userId),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(crmLeadCollaborators)
-        .where(
-          and(
-            eq(crmLeadCollaborators.leadId, crmLeads.id),
-            eq(crmLeadCollaborators.userId, actor.userId),
-          ),
-        ),
-    ),
-  );
+  return or(leadOwnerCondition(actor), leadCollaboratorCondition(actor));
 }
 
 export function canEditLead(

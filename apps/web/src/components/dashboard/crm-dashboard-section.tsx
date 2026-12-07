@@ -1,0 +1,665 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type {
+  CrmDashboardQuery,
+  CrmDashboardResponse,
+  DashboardPeriod,
+  DashboardScope,
+} from '@portalone/shared';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  CircleDollarSign,
+  Filter,
+  Loader2,
+  Percent,
+  RefreshCw,
+  Target,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '@/auth/auth-context';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import {
+  ChannelAnalysisCard,
+  FunnelCard,
+  TimelineCard,
+} from '@/components/dashboard/crm-dashboard-charts';
+import {
+  LeadsPivotTable,
+  PriorityQueueTable,
+} from '@/components/dashboard/crm-dashboard-tables';
+import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
+import { getCrmDashboard } from '@/lib/resources';
+import { cn } from '@/lib/utils';
+
+const PERIOD_OPTIONS: Array<{ value: DashboardPeriod; label: string }> = [
+  { value: '7D', label: '7 dias' },
+  { value: '30D', label: '30 dias' },
+  { value: '90D', label: '90 dias' },
+  { value: 'THIS_MONTH', label: 'Este mês' },
+  { value: 'THIS_YEAR', label: 'Este ano' },
+  { value: 'ALL', label: 'Tudo' },
+  { value: 'CUSTOM', label: 'Personalizado' },
+];
+
+const SCOPE_OPTIONS: Array<{ value: DashboardScope; label: string }> = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'MINE', label: 'Meus leads' },
+  { value: 'COLLAB', label: 'Em colab' },
+];
+
+function formatPercent(value: number | null): string {
+  if (value === null) return '—';
+  return `${value.toLocaleString('pt-BR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  })}%`;
+}
+
+function toDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function defaultCustomRange(): { from: string; to: string } {
+  const today = new Date();
+  const from = new Date(today);
+  from.setDate(from.getDate() - 29);
+  return { from: toDateInput(from), to: toDateInput(today) };
+}
+
+function KpiCard({
+  label,
+  value,
+  detail,
+  icon,
+  tone,
+}: {
+  label: string;
+  value: string;
+  detail: ReactNode;
+  icon: React.ReactNode;
+  tone?: 'default' | 'success' | 'warning' | 'danger';
+}) {
+  return (
+    <Card
+      className={cn(
+        'min-w-0 gap-2 p-4 shadow-sm',
+        tone === 'success' && 'border-emerald-200/80',
+        tone === 'warning' && 'border-amber-200/80',
+        tone === 'danger' && 'border-red-200/80',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <span
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground',
+            tone === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-700',
+            tone === 'warning' && 'border-amber-200 bg-amber-50 text-amber-700',
+            tone === 'danger' && 'border-red-200 bg-red-50 text-red-600',
+          )}
+        >
+          {icon}
+        </span>
+      </div>
+      <p className="min-w-0 text-xl font-semibold tracking-tight break-words tabular-nums sm:text-2xl">
+        {value}
+      </p>
+      <div className="min-w-0 text-xs leading-5 text-muted-foreground">{detail}</div>
+    </Card>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <Card key={index} className="h-32 animate-pulse bg-muted/30" />
+      ))}
+    </div>
+  );
+}
+
+export function CrmDashboardSection() {
+  const { hasPermission } = useAuth();
+  const [period, setPeriod] = useState<DashboardPeriod>('30D');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [scope, setScope] = useState<DashboardScope>('ALL');
+  const [ownerUserId, setOwnerUserId] = useState('');
+  const [sourceId, setSourceId] = useState('');
+  const [eventTypeId, setEventTypeId] = useState('');
+  const [eventLineId, setEventLineId] = useState('');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [stageFilter, setStageFilter] = useState<string | null>(null);
+  const [data, setData] = useState<CrmDashboardResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const canViewAll = data?.meta.canViewAll ?? hasPermission('crm:view_all');
+  const hasActiveFilters =
+    period !== '30D' ||
+    scope !== 'ALL' ||
+    Boolean(stageFilter) ||
+    Boolean(ownerUserId || sourceId || eventTypeId || eventLineId);
+
+  useEffect(() => {
+    if (period === 'CUSTOM' && (!dateFrom || !dateTo)) return;
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const query: CrmDashboardQuery = {
+      period,
+      scope,
+      dateFrom: period === 'CUSTOM' ? dateFrom : undefined,
+      dateTo: period === 'CUSTOM' ? dateTo : undefined,
+      ownerUserId: ownerUserId || undefined,
+      sourceId: sourceId || undefined,
+      eventTypeId: eventTypeId || undefined,
+      eventLineId: eventLineId || undefined,
+    };
+
+    void getCrmDashboard(query)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((caughtError) => {
+        if (!cancelled) setError(getErrorMessage(caughtError));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    period,
+    dateFrom,
+    dateTo,
+    scope,
+    ownerUserId,
+    sourceId,
+    eventTypeId,
+    eventLineId,
+    reloadKey,
+  ]);
+
+  useEffect(() => {
+    if (
+      stageFilter &&
+      data &&
+      !data.funnelByStage.some((stage) => stage.stageId === stageFilter)
+    ) {
+      setStageFilter(null);
+    }
+  }, [data, stageFilter]);
+
+  function handlePeriodChange(nextPeriod: DashboardPeriod) {
+    setPeriod(nextPeriod);
+    if (nextPeriod === 'CUSTOM' && (!dateFrom || !dateTo)) {
+      const range = defaultCustomRange();
+      setDateFrom(range.from);
+      setDateTo(range.to);
+    }
+  }
+
+  function handleScopeChange(nextScope: DashboardScope) {
+    setScope(nextScope);
+    if (canViewAll && nextScope !== 'ALL') {
+      setOwnerUserId('');
+    }
+  }
+
+  function handleOwnerChange(nextOwnerUserId: string) {
+    setOwnerUserId(nextOwnerUserId);
+    if (nextOwnerUserId) {
+      setScope('ALL');
+    }
+  }
+
+  function handleProducerSelect(userId: string) {
+    setOwnerUserId(userId);
+    setScope('ALL');
+    document
+      .getElementById('crm-dashboard-filters')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleStageSelect(stageId: string) {
+    setStageFilter(stageId);
+    document
+      .getElementById('leads-pivot')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function clearFilters() {
+    setPeriod('30D');
+    setDateFrom('');
+    setDateTo('');
+    setScope('ALL');
+    setOwnerUserId('');
+    setSourceId('');
+    setEventTypeId('');
+    setEventLineId('');
+    setStageFilter(null);
+  }
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (period !== '30D') count += 1;
+    if (scope !== 'ALL') count += 1;
+    if (stageFilter) count += 1;
+    if (ownerUserId) count += 1;
+    if (sourceId) count += 1;
+    if (eventTypeId) count += 1;
+    if (eventLineId) count += 1;
+    return count;
+  }, [
+    period,
+    scope,
+    stageFilter,
+    ownerUserId,
+    sourceId,
+    eventTypeId,
+    eventLineId,
+  ]);
+
+  return (
+    <section id="comercial-crm" className="scroll-mt-24 space-y-5">
+      <div className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-card p-5 shadow-sm sm:p-6 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+            Seção comercial
+          </p>
+          <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">
+            Comercial & CRM
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Acompanhe leads, tarefas, conversão e receita fechada do seu recorte
+            comercial. Os gráficos e a tabela reagem aos mesmos filtros.
+          </p>
+        </div>
+        <Button asChild variant="outline" className="min-h-11 w-full shrink-0 sm:w-auto">
+          <Link to="/crm?tab=pipeline">
+            Ir para o Pipeline
+            <ArrowRight className="size-4" />
+          </Link>
+        </Button>
+      </div>
+
+      <Card id="crm-dashboard-filters" className="scroll-mt-24 gap-0 p-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor="dashboard-period"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Período
+            </label>
+            <Select
+              id="dashboard-period"
+              value={period}
+              onChange={(event) =>
+                handlePeriodChange(event.target.value as DashboardPeriod)
+              }
+            >
+              {PERIOD_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="min-w-0 space-y-1.5 md:col-span-2">
+            <p className="text-xs font-medium text-muted-foreground">Escopo</p>
+            <div
+              role="group"
+              aria-label="Escopo do dashboard"
+              className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1"
+            >
+              {SCOPE_OPTIONS.map((option) => {
+                const selected = scope === option.value;
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleScopeChange(option.value)}
+                    className={cn(
+                      'min-h-11 rounded-lg px-2 text-xs font-medium transition-colors sm:text-sm',
+                      selected
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {canViewAll ? (
+            <div className="min-w-0 space-y-1.5">
+              <label
+                htmlFor="dashboard-owner"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Produtor
+              </label>
+              <Select
+                id="dashboard-owner"
+                value={ownerUserId}
+                onChange={(event) => handleOwnerChange(event.target.value)}
+              >
+                <option value="">Todos os produtores</option>
+                {(data?.meta.producers ?? []).map((producer) => (
+                  <option key={producer.id} value={producer.id}>
+                    {producer.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+        </div>
+
+        {period === 'CUSTOM' ? (
+          <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dashboard-date-from"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Data inicial
+              </label>
+              <Input
+                id="dashboard-date-from"
+                type="date"
+                value={dateFrom}
+                onChange={(event) => setDateFrom(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dashboard-date-to"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Data final
+              </label>
+              <Input
+                id="dashboard-date-to"
+                type="date"
+                value={dateTo}
+                onChange={(event) => setDateTo(event.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMoreFilters((current) => !current)}
+            aria-expanded={showMoreFilters}
+          >
+            <Filter className="size-4" />
+            Mais filtros
+            {showMoreFilters ? (
+              <ChevronUp className="size-4" />
+            ) : (
+              <ChevronDown className="size-4" />
+            )}
+            {activeFilterCount > 0 ? (
+              <Badge variant="secondary">{activeFilterCount}</Badge>
+            ) : null}
+          </Button>
+
+          <div className="flex items-center gap-2">
+            {loading ? (
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                Atualizando
+              </span>
+            ) : null}
+            {hasActiveFilters ? (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Limpar filtros
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {showMoreFilters ? (
+          <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 md:grid-cols-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dashboard-source"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Origem
+              </label>
+              <Select
+                id="dashboard-source"
+                value={sourceId}
+                onChange={(event) => setSourceId(event.target.value)}
+              >
+                <option value="">Todas as origens</option>
+                {(data?.meta.sources ?? []).map((source) => (
+                  <option key={source.id} value={source.id}>
+                    {source.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dashboard-event-type"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Tipo de evento
+              </label>
+              <Select
+                id="dashboard-event-type"
+                value={eventTypeId}
+                onChange={(event) => setEventTypeId(event.target.value)}
+              >
+                <option value="">Todos os tipos</option>
+                {(data?.meta.eventTypes ?? []).map((eventType) => (
+                  <option key={eventType.id} value={eventType.id}>
+                    {eventType.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dashboard-event-line"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Linha do evento
+              </label>
+              <Select
+                id="dashboard-event-line"
+                value={eventLineId}
+                onChange={(event) => setEventLineId(event.target.value)}
+              >
+                <option value="">Todas as linhas</option>
+                {(data?.meta.eventLines ?? []).map((line) => (
+                  <option key={line.id} value={line.id}>
+                    {line.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        ) : null}
+      </Card>
+
+      {error ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+          <span className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {error}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-red-200 bg-white/70"
+            onClick={() => setReloadKey((current) => current + 1)}
+          >
+            <RefreshCw className="size-4" />
+            Tentar novamente
+          </Button>
+        </div>
+      ) : null}
+
+      {!data ? (
+        loading ? (
+          <DashboardSkeleton />
+        ) : null
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <KpiCard
+              label="Pipeline Ativo"
+              value={formatCurrencyCents(data.kpis.activePipelineCents)}
+              icon={<Target className="size-4" />}
+              detail={
+                <span>
+                  <strong className="font-semibold text-foreground">
+                    {data.kpis.activeLeadsCount}
+                  </strong>{' '}
+                  lead{data.kpis.activeLeadsCount === 1 ? '' : 's'} em etapas abertas
+                </span>
+              }
+            />
+            <KpiCard
+              label="Ganhos / Receita Fechada"
+              value={formatCurrencyCents(data.kpis.wonRevenueCents)}
+              icon={<CircleDollarSign className="size-4" />}
+              tone="success"
+              detail={
+                <span>
+                  <strong className="font-semibold text-foreground">
+                    {data.kpis.wonInPeriodCount}
+                  </strong>{' '}
+                  ganho{data.kpis.wonInPeriodCount === 1 ? '' : 's'} · ticket médio{' '}
+                  {formatCurrencyCents(data.kpis.averageTicketCents)}
+                </span>
+              }
+            />
+            <KpiCard
+              label="Taxa de Conversão"
+              value={formatPercent(data.kpis.conversionRatePct)}
+              icon={<Percent className="size-4" />}
+              tone="warning"
+              detail={
+                <span>
+                  {data.kpis.wonInPeriodCount} ganho
+                  {data.kpis.wonInPeriodCount === 1 ? '' : 's'} ×{' '}
+                  {data.kpis.lostInPeriodCount} perdido
+                  {data.kpis.lostInPeriodCount === 1 ? '' : 's'}
+                  {data.kpis.averageClosingDays !== null
+                    ? ` · ciclo médio ${data.kpis.averageClosingDays.toLocaleString(
+                        'pt-BR',
+                        { maximumFractionDigits: 1 },
+                      )} dia${data.kpis.averageClosingDays === 1 ? '' : 's'}`
+                    : ''}
+                </span>
+              }
+            />
+            <KpiCard
+              label="Agenda & Follow-ups"
+              value={`${data.kpis.overdueTasksCount + data.kpis.dueSoonTasksCount}`}
+              icon={<CalendarClock className="size-4" />}
+              tone={data.kpis.overdueTasksCount > 0 ? 'danger' : 'default'}
+              detail={
+                <span className="flex flex-wrap gap-1">
+                  <Badge
+                    variant={
+                      data.kpis.overdueTasksCount > 0 ? 'destructive' : 'muted'
+                    }
+                  >
+                    {data.kpis.overdueTasksCount} atrasada
+                    {data.kpis.overdueTasksCount === 1 ? '' : 's'}
+                  </Badge>
+                  <Badge variant="warning">
+                    {data.kpis.dueSoonTasksCount} em breve
+                  </Badge>
+                </span>
+              }
+            />
+          </div>
+
+          {data.meta.canViewAll && data.kpis.triageUnassignedCount > 0 ? (
+            <Link
+              to="/crm?tab=pipeline"
+              className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 transition-colors hover:bg-amber-100"
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="size-4 shrink-0" />
+                {data.kpis.triageUnassignedCount} lead
+                {data.kpis.triageUnassignedCount === 1 ? '' : 's'} em Triagem
+                aguardando produtor
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs font-medium">
+                Ver no pipeline
+                <ArrowRight className="size-3.5" />
+              </span>
+            </Link>
+          ) : null}
+
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            <FunnelCard
+              items={data.funnelByStage}
+              activeStageId={stageFilter}
+              onSelectStage={handleStageSelect}
+              onClearStage={() => setStageFilter(null)}
+            />
+            <TimelineCard items={data.timelineSeries} />
+          </div>
+
+          <ChannelAnalysisCard
+            bySource={data.bySource}
+            byEventType={data.byEventType}
+            byEventLine={data.byEventLine}
+            byLossReason={data.byLossReason}
+          />
+
+          <PriorityQueueTable items={data.priorityQueue} />
+
+          <LeadsPivotTable
+            data={data}
+            stageFilter={stageFilter}
+            onStageFilterChange={setStageFilter}
+            onSelectProducer={handleProducerSelect}
+          />
+        </>
+      )}
+
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <BarChart3 className="size-3.5" />
+        Dados do CRM calculados no servidor com a mesma visibilidade do Pipeline.
+      </p>
+    </section>
+  );
+}

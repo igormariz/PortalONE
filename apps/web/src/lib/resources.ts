@@ -8,6 +8,7 @@ import {
   contractTemplateResponseSchema,
   contractTemplatesResponseSchema,
   crmBoardResponseSchema,
+  crmDashboardResponseSchema,
   crmDocumentResponseSchema,
   crmEventLineResponseSchema,
   crmEventLinesResponseSchema,
@@ -59,6 +60,8 @@ import {
   type CrmActivityCreateRequest,
   type CrmBoardQuery,
   type CrmBoardResponse,
+  type CrmDashboardQuery,
+  type CrmDashboardResponse,
   type CrmDocumentKind,
   type CrmLead,
   type CrmLeadCreateRequest,
@@ -649,6 +652,26 @@ export async function listCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespon
 export async function getCrmOptions(): Promise<CrmOptionsResponse> {
   return apiRequest('/api/private/crm/options', {
     schema: crmOptionsResponseSchema,
+  });
+}
+
+export async function getCrmDashboard(
+  query: CrmDashboardQuery,
+): Promise<CrmDashboardResponse> {
+  const params = new URLSearchParams({
+    period: query.period,
+    scope: query.scope,
+  });
+
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  if (query.sourceId) params.set('sourceId', query.sourceId);
+  if (query.eventTypeId) params.set('eventTypeId', query.eventTypeId);
+  if (query.eventLineId) params.set('eventLineId', query.eventLineId);
+
+  return apiRequest(`/api/private/dashboard/crm?${params.toString()}`, {
+    schema: crmDashboardResponseSchema,
   });
 }
 
