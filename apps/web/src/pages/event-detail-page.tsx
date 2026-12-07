@@ -575,20 +575,6 @@ export function EventDetailPage() {
             )}
 
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canEdit}
-                onClick={() =>
-                  setLogisticsForm({
-                    departure: toDateTimeLocal(event.eventStartAt),
-                    return: toDateTimeLocal(event.eventEndAt),
-                  })
-                }
-              >
-                Usar datas do evento como base
-              </Button>
               <Button type="submit" size="sm" disabled={!canEdit || logisticsSaving}>
                 {logisticsSaving ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -602,7 +588,7 @@ export function EventDetailPage() {
         </Card>
 
         <Card className="gap-0 p-4">
-          <h2 className="text-base font-semibold">Contrato e projeto</h2>
+          <h2 className="text-base font-semibold">Contrato e projeto de venda</h2>
           <div className="mt-3 space-y-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">Lead {event.leadSummary.leadCode}</Badge>
@@ -641,10 +627,14 @@ export function EventDetailPage() {
             )}
 
             <div className="border-t border-border/60 pt-2">
-              <p className="text-xs font-medium">Projetos técnicos</p>
+              <p className="text-xs font-medium">Projeto de venda (CRM)</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Arquivos de projeto comercial anexados na etapa de venda (CRM). O
+                projeto técnico operacional será gerenciado em fluxo próprio.
+              </p>
               {event.projectDocuments.length === 0 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Nenhum projeto técnico anexado no lead.
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Nenhum projeto de venda anexado no CRM.
                 </p>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -666,7 +656,7 @@ export function EventDetailPage() {
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Baixar ${document.originalFilename}`}
+                        aria-label={`Baixar projeto de venda ${document.originalFilename}`}
                         onClick={() =>
                           void handleDownloadProject(
                             document.id,

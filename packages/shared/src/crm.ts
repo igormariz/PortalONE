@@ -313,6 +313,7 @@ export const crmBoardCardSchema = z.object({
   pendingChecklistItems: z.number().int().min(0),
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
+  isLockedWon: z.boolean(),
   isLost: z.boolean(),
   wonAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime(),
@@ -429,6 +430,7 @@ export const crmLeadSchema = z.object({
   contractReadiness: crmContractReadinessSchema,
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
+  isLockedWon: z.boolean(),
 });
 
 export const crmLeadCreateRequestSchema = z

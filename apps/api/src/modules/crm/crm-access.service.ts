@@ -4,6 +4,7 @@ import { db } from '../../db/client.js';
 import {
   crmLeadCollaborators,
   crmLeads,
+  crmStages,
   people,
   users,
 } from '../../db/schema/index.js';
@@ -17,6 +18,7 @@ export type CrmActor = {
 
 export type LeadAccess = {
   lead: typeof crmLeads.$inferSelect;
+  stageKind: string | null;
   collaboratorIds: string[];
   canEdit: boolean;
 };
@@ -97,16 +99,18 @@ export async function getLeadAccess(
   leadId: string,
   actor: CrmActor,
 ): Promise<LeadAccess> {
-  const [lead] = await db
-    .select()
+  const [row] = await db
+    .select({ lead: crmLeads, stageKind: crmStages.stageKind })
     .from(crmLeads)
+    .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
     .where(eq(crmLeads.id, leadId))
     .limit(1);
 
-  if (!lead) {
+  if (!row) {
     throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
   }
 
+  const { lead, stageKind } = row;
   const collaboratorIds = await getLeadCollaboratorIds(leadId);
 
   if (!canViewLead(actor, lead, collaboratorIds)) {
@@ -119,9 +123,32 @@ export async function getLeadAccess(
 
   return {
     lead,
+    stageKind,
     collaboratorIds,
-    canEdit: canEditLead(actor, lead, collaboratorIds),
+    canEdit:
+      stageKind === 'WON'
+        ? false
+        : canEditLead(actor, lead, collaboratorIds),
   };
+}
+
+type LeadStageLockInput =
+  | { stageKind?: string | null }
+  | string
+  | null
+  | undefined;
+
+export function assertLeadNotWonLocked(leadStage: LeadStageLockInput): void {
+  const stageKind =
+    typeof leadStage === 'string' ? leadStage : leadStage?.stageKind;
+
+  if (stageKind === 'WON') {
+    throw new HttpError(
+      409,
+      'CRM_LEAD_WON_LOCKED',
+      'Este lead foi concluído como Ganho e está bloqueado para edição. Faça todas as alterações no Evento correspondente.',
+    );
+  }
 }
 
 export async function assertCanEditLead(
@@ -129,6 +156,7 @@ export async function assertCanEditLead(
   actor: CrmActor,
 ): Promise<LeadAccess> {
   const access = await getLeadAccess(leadId, actor);
+  assertLeadNotWonLocked(access.stageKind);
 
   if (!access.canEdit) {
     throw new HttpError(

@@ -577,7 +577,7 @@ function DocumentsManager({
   const description =
     kind === 'BUDGET'
       ? 'Versões da proposta comercial. A aprovação atualiza o valor estimado do lead.'
-      : 'Versões do projeto técnico. A aprovação destaca a versão vigente.';
+      : 'Versões do projeto de venda. A aprovação destaca a versão vigente.';
   const Icon = kind === 'BUDGET' ? FileCheck2 : FileText;
 
   return (
@@ -738,7 +738,9 @@ export function LeadDetailModal({
   const navigate = useNavigate();
   const validation = useFormValidation();
   const [lead, setLead] = useState<CrmLead | null>(null);
-  const canEdit = canManage || Boolean(lead?.canEdit);
+  const isWonLocked =
+    Boolean(lead?.isLockedWon) || lead?.stage.stageKind === 'WON';
+  const canEdit = !isWonLocked && (canManage || Boolean(lead?.canEdit));
   const [form, setForm] = useState<LeadFormState | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1065,7 +1067,7 @@ export function LeadDetailModal({
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!lead || !form) {
+    if (!lead || !form || !canEdit) {
       return;
     }
 
@@ -1138,7 +1140,7 @@ export function LeadDetailModal({
   }
 
   async function handleMoveNext() {
-    if (!lead || !nextStage) {
+    if (!lead || !nextStage || !canEdit) {
       return;
     }
 
@@ -1177,7 +1179,7 @@ export function LeadDetailModal({
   }
 
   async function handleLose() {
-    if (!lead) {
+    if (!lead || !canEdit) {
       return;
     }
 
@@ -1218,7 +1220,7 @@ export function LeadDetailModal({
   }
 
   async function handleReopen() {
-    if (!lead) {
+    if (!lead || !canEdit) {
       return;
     }
 
@@ -1239,7 +1241,7 @@ export function LeadDetailModal({
   async function handleActivitySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!lead || !activityMode) {
+    if (!lead || !activityMode || !canEdit) {
       return;
     }
 
@@ -1662,6 +1664,11 @@ export function LeadDetailModal({
                         ? `Ganho em ${formatDateTime(lead.wonAt)}.`
                         : 'Lead concluído pelo comercial.'}
                     </p>
+                    <p className="mt-2 rounded-lg border border-emerald-200 bg-white/60 p-2 text-xs font-medium text-emerald-900">
+                      Lead concluído como Ganho — bloqueado para edição. Todas
+                      as alterações a partir de agora devem ser feitas no
+                      Evento.
+                    </p>
 
                     {lead.linkedEvent ? (
                       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
@@ -1679,7 +1686,7 @@ export function LeadDetailModal({
                               navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
                             }
                           >
-                            Abrir Evento
+                            Abrir Evento ({lead.linkedEvent.eventCode})
                             <ArrowRight className="size-4" />
                           </Button>
                         ) : null}
@@ -1783,7 +1790,7 @@ export function LeadDetailModal({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {lead.stage.stageKind !== 'CLOSING' ? (
+                  {lead.stage.stageKind !== 'CLOSING' && !isWonLocked ? (
                     <Button
                       type="button"
                       onClick={() => void handleMoveNext()}
@@ -1878,6 +1885,10 @@ export function LeadDetailModal({
                   className="space-y-6"
                   noValidate
                 >
+                  <fieldset
+                    disabled={!canEdit}
+                    className="m-0 min-w-0 space-y-6 border-0 p-0"
+                  >
                   <section className="space-y-4">
                     <SectionHeading
                       icon={CalendarClock}
@@ -2278,6 +2289,7 @@ export function LeadDetailModal({
                       placeholder="Observações sobre o lead..."
                     />
                   </section>
+                  </fieldset>
                 </form>
 
                 <DocumentsManager
@@ -2461,7 +2473,7 @@ export function LeadDetailModal({
                   ) : null}
                 </div>
 
-                {activityMode ? (
+                {activityMode && canEdit ? (
                   <form
                     onSubmit={handleActivitySubmit}
                     className="space-y-3 rounded-xl border border-border/70 bg-card p-4"

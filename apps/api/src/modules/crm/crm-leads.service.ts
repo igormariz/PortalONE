@@ -1193,7 +1193,8 @@ export async function getLeadDetail(
     updatedAt: row.updatedAt.toISOString(),
     eventLines,
     collaborators,
-    canEdit: canEditLead(actor, row, collaboratorIds),
+    canEdit: stage.stageKind !== 'WON' && canEditLead(actor, row, collaboratorIds),
+    isLockedWon: stage.stageKind === 'WON',
     documents: {
       budgets: documents.filter((document) => document.kind === 'BUDGET'),
       projects: documents.filter((document) => document.kind === 'PROJECT'),
@@ -1483,11 +1484,14 @@ export async function getCrmBoard(
         null,
       owner: owner ? toUserSummary(owner) : null,
       collaborators,
-      canEdit: canEditLead(
-        actor,
-        { ownerUserId: row.ownerUserId },
-        collaborators.map((collaborator) => collaborator.id),
-      ),
+      canEdit:
+        row.stageKind !== 'WON' &&
+        canEditLead(
+          actor,
+          { ownerUserId: row.ownerUserId },
+          collaborators.map((collaborator) => collaborator.id),
+        ),
+      isLockedWon: row.stageKind === 'WON',
       taskStatus,
       taskDueAt,
       pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
