@@ -20,6 +20,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
+  requireAnyPermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import {
@@ -149,7 +150,15 @@ async function readMultipartDocument(
 export const crmRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/options',
-    { preHandler: requirePermission('crm:read') },
+    {
+      preHandler: requireAnyPermission([
+        'crm:read',
+        'crm:manage',
+        'crm:view_all',
+        'events:read',
+        'events:manage',
+      ]),
+    },
     async () => {
       return crmOptionsResponseSchema.parse(await getCrmOptions());
     },

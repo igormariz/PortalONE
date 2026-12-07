@@ -5,6 +5,7 @@ export * from './common.js';
 export * from './contracts.js';
 export * from './crm.js';
 export * from './dashboard.js';
+export * from './events.js';
 export * from './health.js';
 export * from './locations.js';
 export * from './people.js';

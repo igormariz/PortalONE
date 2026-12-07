@@ -17,6 +17,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarCheck,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -732,6 +733,8 @@ export function LeadDetailModal({
   const canAccessContracts =
     hasContractsRead || hasContractsManage || hasContractsViewAll;
   const canManageContracts = hasContractsManage;
+  const canAccessEvents =
+    usePermission('events:read') || usePermission('events:manage');
   const navigate = useNavigate();
   const validation = useFormValidation();
   const [lead, setLead] = useState<CrmLead | null>(null);
@@ -1659,6 +1662,29 @@ export function LeadDetailModal({
                         ? `Ganho em ${formatDateTime(lead.wonAt)}.`
                         : 'Lead concluído pelo comercial.'}
                     </p>
+
+                    {lead.linkedEvent ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
+                        <CalendarCheck className="size-4 text-emerald-700" />
+                        <span className="font-mono text-xs font-semibold">
+                          {lead.linkedEvent.eventCode}
+                        </span>
+                        <Badge variant="outline">{lead.linkedEvent.status}</Badge>
+                        {canAccessEvents ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="ml-auto"
+                            onClick={() =>
+                              navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
+                            }
+                          >
+                            Abrir Evento
+                            <ArrowRight className="size-4" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     {!lead.activeContract ? (
                       <p className="mt-2 text-xs">

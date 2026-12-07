@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  CalendarCheck,
   KeyRound,
   Kanban,
   Landmark,
@@ -52,6 +53,12 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ['crm:read', 'crm:manage', 'crm:view_all'],
       },
       {
+        label: 'Eventos',
+        to: '/eventos',
+        icon: CalendarCheck,
+        permissions: ['events:read', 'events:manage'],
+      },
+      {
         label: 'Adm/Financeiro',
         to: '/adm-financeiro',
         icon: Landmark,
@@ -88,6 +95,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/crm': 'CRM / Pipeline',
+  '/eventos': 'Eventos',
   '/adm-financeiro': 'Adm/Financeiro',
   '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
@@ -232,7 +240,9 @@ export function AppLayout() {
             ? 'Contratos'
             : location.pathname === '/usuarios' && searchTab === 'perfis'
               ? 'Perfis e permissões'
-              : location.pathname.startsWith('/modelos-contrato')
+              : location.pathname.startsWith('/eventos')
+                ? 'Eventos'
+                : location.pathname.startsWith('/modelos-contrato')
                 ? 'Modelos de Contrato'
                 : location.pathname.startsWith('/contratos')
                   ? 'Contratos'

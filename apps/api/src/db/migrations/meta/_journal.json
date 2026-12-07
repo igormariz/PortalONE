@@ -78,6 +78,13 @@
       "when": 1796669319435,
       "tag": "0010_adm_financeiro_and_lead_win_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796679677502,
+      "tag": "0011_events_module",
+      "breakpoints": true
     }
   ]
 }

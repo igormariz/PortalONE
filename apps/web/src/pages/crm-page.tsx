@@ -11,6 +11,7 @@ import type {
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarCheck,
   CalendarClock,
   ClipboardList,
   FileSignature,
@@ -20,7 +21,7 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { usePermission } from '@/auth/use-permission';
 import {
@@ -116,6 +117,9 @@ function LeadCard({
   card: CrmBoardCard;
   onOpen: () => void;
 }) {
+  const canOpenEvents =
+    usePermission('events:read') || usePermission('events:manage');
+
   return (
     <article className="rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
       <div className="flex items-start justify-between gap-2">
@@ -214,6 +218,22 @@ function LeadCard({
               {card.activeContract.hasOpenDraft ? ' · rascunho' : ''}
             </span>
           </Badge>
+        ) : null}
+        {card.linkedEvent ? (
+          canOpenEvents ? (
+            <Link
+              to={`/eventos/${card.linkedEvent.id}`}
+              className="inline-flex min-h-7 items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+            >
+              <CalendarCheck className="size-3" />
+              {card.linkedEvent.eventCode}
+            </Link>
+          ) : (
+            <Badge variant="outline" className="gap-1">
+              <CalendarCheck className="size-3" />
+              {card.linkedEvent.eventCode}
+            </Badge>
+          )
         ) : null}
       </div>
 

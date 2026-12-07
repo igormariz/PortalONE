@@ -23,6 +23,8 @@ import {
   crmOptionsResponseSchema,
   crmStageResponseSchema,
   crmStagesResponseSchema,
+  eventListResponseSchema,
+  eventResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -79,6 +81,13 @@ import {
   type CrmStageCreateRequest,
   type CrmStageReorderRequest,
   type CrmStageUpdateRequest,
+  type EventActivityCreateRequest,
+  type EventDetail,
+  type EventListQuery,
+  type EventListResponse,
+  type EventLogisticsWindowRequest,
+  type EventStatusChangeRequest,
+  type EventUpdateRequest,
   type PeopleQuery,
   type PeopleResponse,
   type PermissionGroupsResponse,
@@ -1189,5 +1198,103 @@ export async function fetchContractVersionPdfBlob(
     `/api/private/contracts/${contractId}/versions/${versionId}/pdf${
       download ? '?download=1' : ''
     }`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+export async function listEvents(
+  query: EventListQuery,
+): Promise<EventListResponse> {
+  const params = new URLSearchParams({
+    scope: query.scope,
+    status: query.status,
+    contractStatus: query.contractStatus,
+    logisticsWindow: query.logisticsWindow,
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+
+  if (query.q) params.set('q', query.q);
+  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+
+  return apiRequest(`/api/private/events?${params.toString()}`, {
+    schema: eventListResponseSchema,
+  });
+}
+
+export async function getEvent(id: string): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/events/${id}`, {
+    schema: eventResponseSchema,
+  });
+
+  return response.event;
+}
+
+export async function updateEvent(
+  id: string,
+  input: EventUpdateRequest,
+): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/events/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: eventResponseSchema,
+  });
+
+  return response.event;
+}
+
+export async function updateEventLogisticsWindow(
+  id: string,
+  input: EventLogisticsWindowRequest,
+): Promise<EventDetail> {
+  const response = await apiRequest(
+    `/api/private/events/${id}/logistics-window`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: eventResponseSchema,
+    },
+  );
+
+  return response.event;
+}
+
+export async function changeEventStatus(
+  id: string,
+  input: EventStatusChangeRequest,
+): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/events/${id}/status`, {
+    method: 'POST',
+    body: input,
+    schema: eventResponseSchema,
+  });
+
+  return response.event;
+}
+
+export async function createEventActivity(
+  id: string,
+  input: EventActivityCreateRequest,
+): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/events/${id}/activities`, {
+    method: 'POST',
+    body: input,
+    schema: eventResponseSchema,
+  });
+
+  return response.event;
+}
+
+export async function fetchEventProjectDocumentBlob(
+  eventId: string,
+  documentId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/events/${eventId}/project-documents/${documentId}/file`,
   );
 }

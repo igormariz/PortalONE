@@ -136,14 +136,16 @@ export const PERMISSION_CATALOG = [
   {
     code: 'events:read',
     module: 'events',
-    name: 'Ler eventos',
-    description: 'Consulta eventos e suas informações.',
+    name: 'Visualizar eventos',
+    description:
+      'Permite acessar a página de Eventos e visualizar os eventos em que o usuário é dono, colaborador ou todos (se possuir a permissão de ver leads e eventos de outras pessoas).',
   },
   {
     code: 'events:manage',
     module: 'events',
-    name: 'Gerenciar eventos',
-    description: 'Cria, edita e exclui eventos.',
+    name: 'Gerenciar eventos e agenda logística',
+    description:
+      'Permite editar dados operacionais, colaboradores, janela de saída/retorno do armazém e avançar o status de eventos.',
   },
   {
     code: 'reservations:read',
@@ -229,6 +231,7 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'contracts:manage',
       'equipment:read',
       'events:read',
+      'events:manage',
       'reservations:read',
     ],
   },

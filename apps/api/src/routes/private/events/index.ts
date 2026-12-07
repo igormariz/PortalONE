@@ -1,0 +1,209 @@
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
+import {
+  eventActivityCreateRequestSchema,
+  eventListQuerySchema,
+  eventListResponseSchema,
+  eventLogisticsWindowRequestSchema,
+  eventResponseSchema,
+  eventStatusChangeRequestSchema,
+  eventUpdateRequestSchema,
+  idParamSchema,
+} from '@portalone/shared';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { recordAudit } from '../../../auth/audit.js';
+import {
+  getAuthContext,
+  requireAnyPermission,
+} from '../../../auth/rbac.js';
+import { HttpError } from '../../../lib/http-error.js';
+import { getRequestMetadata } from '../../../lib/request-meta.js';
+import { parseInput } from '../../../lib/validation.js';
+import { getLeadDocumentFile } from '../../../modules/crm/crm-documents.service.js';
+import {
+  assertCanViewEvent,
+  type EventActor,
+} from '../../../modules/events/event-access.service.js';
+import {
+  addEventActivity,
+  changeEventStatus,
+  getEventDetail,
+  listEvents,
+  updateEvent,
+  updateLogisticsWindow,
+} from '../../../modules/events/events.service.js';
+
+function actorFrom(request: FastifyRequest): EventActor {
+  const auth = getAuthContext(request);
+  return {
+    userId: auth.user.id,
+    permissions: auth.permissions,
+  };
+}
+
+function sanitizeFilename(filename: string): string {
+  return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+}
+
+const readPermission = requireAnyPermission(['events:read', 'events:manage']);
+
+export const eventRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(eventListQuerySchema, request.query);
+    return eventListResponseSchema.parse(await listEvents(query, actorFrom(request)));
+  });
+
+  app.get('/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return eventResponseSchema.parse({
+      event: await getEventDetail(id, actorFrom(request)),
+    });
+  });
+
+  app.patch('/:id', { preHandler: readPermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(eventUpdateRequestSchema, request.body);
+    const metadata = getRequestMetadata(request);
+    const event = await updateEvent(id, input, actorFrom(request));
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'event.update',
+        resource: 'events',
+        resourceId: id,
+        metadata: { fields: Object.keys(input) },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    return eventResponseSchema.parse({ event });
+  });
+
+  app.patch(
+    '/:id/logistics-window',
+    { preHandler: readPermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(eventLogisticsWindowRequestSchema, request.body);
+      const metadata = getRequestMetadata(request);
+      const event = await updateLogisticsWindow(id, input, actorFrom(request));
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'event.logistics_window.update',
+          resource: 'events',
+          resourceId: id,
+          metadata: {
+            logisticsDepartureAt: input.logisticsDepartureAt,
+            logisticsReturnAt: input.logisticsReturnAt,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return eventResponseSchema.parse({ event });
+    },
+  );
+
+  app.post('/:id/status', { preHandler: readPermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(eventStatusChangeRequestSchema, request.body);
+    const metadata = getRequestMetadata(request);
+    const event = await changeEventStatus(id, input, actorFrom(request));
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'event.status.change',
+        resource: 'events',
+        resourceId: id,
+        metadata: { status: input.status, reason: input.reason ?? null },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    return eventResponseSchema.parse({ event });
+  });
+
+  app.post(
+    '/:id/activities',
+    { preHandler: readPermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(eventActivityCreateRequestSchema, request.body);
+      const metadata = getRequestMetadata(request);
+      const event = await addEventActivity(id, input.body, actorFrom(request));
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'event.activity.create',
+          resource: 'events',
+          resourceId: id,
+          metadata: { kind: 'NOTE' },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return eventResponseSchema.parse({ event });
+    },
+  );
+
+  app.get(
+    '/:id/project-documents/:docId/file',
+    { preHandler: readPermission },
+    async (request, reply) => {
+      const params = parseInput(
+        idParamSchema.extend({ docId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const eventAccess = await assertCanViewEvent(params.id, actorFrom(request));
+      const { document, absolutePath } = await getLeadDocumentFile(
+        eventAccess.event.leadId,
+        params.docId,
+      );
+
+      if (document.kind !== 'PROJECT') {
+        throw new HttpError(
+          404,
+          'EVENT_PROJECT_DOCUMENT_NOT_FOUND',
+          'Projeto técnico não encontrado.',
+        );
+      }
+
+      try {
+        await access(absolutePath);
+      } catch {
+        throw new HttpError(
+          404,
+          'EVENT_PROJECT_DOCUMENT_FILE_NOT_FOUND',
+          'Arquivo do projeto técnico não encontrado.',
+        );
+      }
+
+      const asciiName = sanitizeFilename(document.originalFilename);
+      reply
+        .header('Content-Type', 'application/pdf')
+        .header(
+          'Content-Disposition',
+          `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(
+            document.originalFilename,
+          )}`,
+        )
+        .header('Cache-Control', 'private, no-store')
+        .header('X-Content-Type-Options', 'nosniff');
+
+      return reply.send(createReadStream(absolutePath));
+    },
+  );
+};

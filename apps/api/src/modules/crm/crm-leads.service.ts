@@ -62,6 +62,11 @@ import { HttpError } from '../../lib/http-error.js';
 import { toCrmStage } from './crm-settings.service.js';
 import { listLeadDocuments } from './crm-documents.service.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
+import { createEventFromWonLead } from '../events/event-create.service.js';
+import {
+  getLinkedEventForLead,
+  getLinkedEventSummaries,
+} from '../events/event-lookup.service.js';
 import {
   assertCanEditLead,
   canEditLead,
@@ -1112,6 +1117,7 @@ export async function getLeadDetail(
     activities,
     activeContracts,
     collaboratorIds,
+    linkedEvent,
   ] = await Promise.all([
     loadUserCores(row.ownerUserId ? [row.ownerUserId] : []),
     loadPersonCore(row.clientPersonId),
@@ -1121,6 +1127,7 @@ export async function getLeadDetail(
     loadActivities(row.id),
     getActiveContractSummaries([row.id], actor),
     getLeadCollaboratorIds(row.id),
+    getLinkedEventForLead(row.id),
   ]);
 
   const owner = row.ownerUserId ? (ownerMap.get(row.ownerUserId) ?? null) : null;
@@ -1194,6 +1201,7 @@ export async function getLeadDetail(
     activities,
     contractReadiness,
     activeContract: activeContracts.get(row.id) ?? null,
+    linkedEvent,
   };
 }
 
@@ -1336,6 +1344,7 @@ export async function getCrmBoard(
     stageTasks,
     activeContracts,
     collaboratorMap,
+    linkedEvents,
   ] = await Promise.all([
       loadPersonCores(personIds),
       loadUserCores(
@@ -1377,6 +1386,7 @@ export async function getCrmBoard(
         : Promise.resolve([]),
       getActiveContractSummaries(leadIds, actor),
       getLeadCollaborators(leadIds),
+      getLinkedEventSummaries(leadIds),
     ]);
 
   const documentsByLead = new Map<string, DocumentSummary[]>();
@@ -1482,6 +1492,7 @@ export async function getCrmBoard(
       taskDueAt,
       pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
       activeContract: activeContracts.get(row.id) ?? null,
+      linkedEvent: linkedEvents.get(row.id) ?? null,
       isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',
       wonAt: row.wonAt?.toISOString() ?? null,
       updatedAt: row.updatedAt.toISOString(),
@@ -1945,10 +1956,12 @@ export async function winLead(leadId: string, actor: CrmActor): Promise<CrmLead>
       tx,
     );
 
+    const event = await createEventFromWonLead(tx, access.lead, actor.userId);
+
     await addSystemNote(
       leadId,
       'Lead concluído e enviado para Ganho',
-      'Lead concluído pelo comercial e enviado para Ganho. Liberado para criação de contrato no Adm/Financeiro.',
+      `Lead concluído pelo comercial e enviado para Ganho. Evento ${event.eventCode} criado automaticamente e lead liberado para elaboração de contrato no Adm/Financeiro.`,
       actor.userId,
       tx,
     );

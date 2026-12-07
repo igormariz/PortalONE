@@ -15,6 +15,8 @@ import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
 import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
+import { EventDetailPage } from '@/pages/event-detail-page';
+import { EventsPage } from '@/pages/events-page';
 import { LoginPage } from '@/pages/login-page';
 import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
@@ -66,6 +68,22 @@ export function App() {
                 }
               />
               <Route path="crm" element={<CrmRoute />} />
+              <Route
+                path="eventos"
+                element={
+                  <RequirePermission anyOf={['events:read', 'events:manage']}>
+                    <EventsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="eventos/:id"
+                element={
+                  <RequirePermission anyOf={['events:read', 'events:manage']}>
+                    <EventDetailPage />
+                  </RequirePermission>
+                }
+              />
               <Route
                 path="adm-financeiro"
                 element={

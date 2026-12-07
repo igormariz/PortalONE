@@ -1,0 +1,1060 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import type {
+  CrmOptionsResponse,
+  EventDetail,
+  EventStatus,
+  Venue,
+} from '@portalone/shared';
+import {
+  ArrowLeft,
+  CalendarCheck,
+  CalendarRange,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FileText,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Save,
+  Truck,
+} from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '@/auth/auth-context';
+import { PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useFormValidation } from '@/hooks/use-form-validation';
+import { collectFormIssues } from '@/lib/form-validation';
+import {
+  changeEventStatus,
+  createEventActivity,
+  fetchEventProjectDocumentBlob,
+  getCrmOptions,
+  getEvent,
+  listVenues,
+  updateEvent,
+  updateEventLogisticsWindow,
+} from '@/lib/resources';
+import {
+  formatCurrencyCents,
+  formatDateTime,
+  getErrorMessage,
+} from '@/lib/format';
+
+const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+  PLANEJAMENTO: 'Planejamento',
+  CONFIRMADO: 'Confirmado',
+  EM_EXECUCAO: 'Em execução',
+  FINALIZADO: 'Finalizado',
+  CANCELADO: 'Cancelado',
+};
+
+function statusVariant(status: EventStatus) {
+  if (status === 'FINALIZADO') return 'success' as const;
+  if (status === 'CANCELADO') return 'destructive' as const;
+  if (status === 'EM_EXECUCAO') return 'warning' as const;
+  if (status === 'CONFIRMADO') return 'default' as const;
+  return 'secondary' as const;
+}
+
+function toDateTimeLocal(value: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromDateTimeLocal(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function EventDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const validation = useFormValidation();
+  const { hasPermission } = useAuth();
+  const canViewAll =
+    hasPermission('crm:view_all') || hasPermission('settings:manage');
+  const canReadCrm = ['crm:read', 'crm:manage', 'crm:view_all'].some(
+    (permission) => hasPermission(permission),
+  );
+
+  const [event, setEvent] = useState<EventDetail | null>(null);
+  const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [logisticsSaving, setLogisticsSaving] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<EventStatus | null>(null);
+  const [statusReason, setStatusReason] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    name: '',
+    eventStartAt: '',
+    eventEndAt: '',
+    venueId: '',
+    eventTypeId: '',
+    eventLineIds: [] as string[],
+    ownerUserId: '',
+    collaboratorUserIds: [] as string[],
+    operationalNotes: '',
+  });
+  const [logisticsForm, setLogisticsForm] = useState({
+    departure: '',
+    return: '',
+  });
+
+  const load = async () => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const detail = await getEvent(id);
+      setEvent(detail);
+      setForm({
+        name: detail.name,
+        eventStartAt: toDateTimeLocal(detail.eventStartAt),
+        eventEndAt: toDateTimeLocal(detail.eventEndAt),
+        venueId: detail.venue.id,
+        eventTypeId: detail.eventType.id,
+        eventLineIds: detail.eventLines.map((line) => line.id),
+        ownerUserId: detail.owner.id,
+        collaboratorUserIds: detail.collaborators.map((collaborator) => collaborator.id),
+        operationalNotes: detail.operationalNotes ?? '',
+      });
+      setLogisticsForm({
+        departure: toDateTimeLocal(detail.logisticsDepartureAt),
+        return: toDateTimeLocal(detail.logisticsReturnAt),
+      });
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, [id]);
+
+  useEffect(() => {
+    if (!canReadCrm) return;
+    void getCrmOptions().then(setOptions).catch(() => undefined);
+  }, [canReadCrm]);
+
+  useEffect(() => {
+    void listVenues({ page: 1, pageSize: 100, q: undefined, isActive: true })
+      .then((response) => setVenues(response.items))
+      .catch(() => undefined);
+  }, []);
+
+  const isTerminal = event?.status === 'FINALIZADO' || event?.status === 'CANCELADO';
+  const canEdit = Boolean(event?.canEdit) && !isTerminal;
+
+  const ownerOptions = options?.owners ?? [];
+  const eventTypes = options?.eventTypes ?? [];
+  const eventLines = options?.eventLines ?? [];
+  const collaboratorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const owner of ownerOptions) map.set(owner.id, owner.name);
+    for (const collaborator of event?.collaborators ?? []) {
+      map.set(collaborator.id, collaborator.name);
+    }
+    return map;
+  }, [ownerOptions, event]);
+
+  async function handleSaveDetails(formElement: HTMLFormElement) {
+    if (!event || !canEdit) return;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        name: 'Nome do evento',
+        eventStartAt: 'Início do evento',
+        eventEndAt: 'Término do evento',
+        venueId: 'Local',
+        eventTypeId: 'Tipo do evento',
+      },
+    });
+    const start = fromDateTimeLocal(form.eventStartAt);
+    const end = fromDateTimeLocal(form.eventEndAt);
+
+    if (!start || !end) {
+      issues.push({ message: 'Informe início e término do evento.' });
+    } else if (new Date(end) <= new Date(start)) {
+      issues.push({ message: 'O término do evento deve ser posterior ao início.' });
+    }
+
+    if (validation.showIssues(issues, { form: formElement, title: 'Revise os dados do evento' })) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const updated = await updateEvent(event.id, {
+        name: form.name.trim(),
+        eventStartAt: start!,
+        eventEndAt: end!,
+        venueId: form.venueId,
+        eventTypeId: form.eventTypeId,
+        eventLineIds: form.eventLineIds,
+        collaboratorUserIds: form.collaboratorUserIds,
+        operationalNotes: form.operationalNotes.trim() || null,
+        ...(canViewAll ? { ownerUserId: form.ownerUserId } : {}),
+      });
+      setEvent(updated);
+      setNotice('Dados operacionais do evento atualizados.');
+    } catch (caughtError) {
+      const shown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        title: 'Não foi possível salvar o evento',
+      });
+      if (!shown) setError(getErrorMessage(caughtError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveLogistics(formElement: HTMLFormElement) {
+    if (!event || !canEdit) return;
+    const issues = collectFormIssues(formElement);
+    const departure = fromDateTimeLocal(logisticsForm.departure);
+    const returnAt = fromDateTimeLocal(logisticsForm.return);
+
+    if ((departure === null) !== (returnAt === null)) {
+      issues.push({
+        message: 'Informe saída e retorno juntos, ou limpe os dois campos.',
+      });
+    } else if (departure && returnAt && new Date(returnAt) <= new Date(departure)) {
+      issues.push({ message: 'O retorno ao armazém deve ser posterior à saída.' });
+    }
+
+    if (validation.showIssues(issues, { form: formElement, title: 'Janela logística inválida' })) {
+      return;
+    }
+
+    setLogisticsSaving(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const updated = await updateEventLogisticsWindow(event.id, {
+        logisticsDepartureAt: departure,
+        logisticsReturnAt: returnAt,
+      });
+      setEvent(updated);
+      setNotice(
+        departure && returnAt
+          ? 'Janela logística atualizada.'
+          : 'Janela logística limpa.',
+      );
+    } catch (caughtError) {
+      const shown = validation.showApiValidationError(caughtError, {
+        form: formElement,
+        title: 'Não foi possível salvar a janela logística',
+      });
+      if (!shown) setError(getErrorMessage(caughtError));
+    } finally {
+      setLogisticsSaving(false);
+    }
+  }
+
+  async function handleStatusChange() {
+    if (!event || !statusTarget) return;
+    if (statusTarget === 'CANCELADO' && !statusReason.trim()) {
+      validation.showIssues(
+        [{ fieldId: 'event-status-reason', message: 'Informe o motivo do cancelamento.' }],
+        { title: 'Motivo obrigatório' },
+      );
+      return;
+    }
+
+    setStatusBusy(true);
+    setError(null);
+
+    try {
+      const updated = await changeEventStatus(event.id, {
+        status: statusTarget,
+        reason: statusReason.trim() || null,
+      });
+      setEvent(updated);
+      setStatusTarget(null);
+      setStatusReason('');
+      setNotice(`Status alterado para ${EVENT_STATUS_LABELS[statusTarget]}.`);
+    } catch (caughtError) {
+      const shown = validation.showApiValidationError(caughtError, {
+        title: 'Não foi possível alterar o status',
+      });
+      if (!shown) setError(getErrorMessage(caughtError));
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  async function handleAddNote(formElement: HTMLFormElement) {
+    if (!event || !canEdit) return;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: { note: 'Anotação operacional' },
+    });
+    if (note.trim().length < 2) {
+      issues.push({ fieldId: 'event-note', message: 'Escreva a anotação operacional.' });
+    }
+    if (validation.showIssues(issues, { form: formElement, title: 'Anotação inválida' })) {
+      return;
+    }
+
+    setNoteBusy(true);
+    setError(null);
+
+    try {
+      const updated = await createEventActivity(event.id, { body: note.trim() });
+      setEvent(updated);
+      setNote('');
+      setNotice('Anotação operacional adicionada à timeline.');
+    } catch (caughtError) {
+      const shown = validation.showApiValidationError(caughtError);
+      if (!shown) setError(getErrorMessage(caughtError));
+    } finally {
+      setNoteBusy(false);
+    }
+  }
+
+  async function handleDownloadProject(documentId: string, filename: string) {
+    if (!event) return;
+    setDownloadBusy(documentId);
+    setError(null);
+
+    try {
+      const blob = await fetchEventProjectDocumentBlob(event.id, documentId);
+      downloadBlob(blob, filename);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setDownloadBusy(null);
+    }
+  }
+
+  function toggleLine(lineId: string) {
+    setForm((current) => ({
+      ...current,
+      eventLineIds: current.eventLineIds.includes(lineId)
+        ? current.eventLineIds.filter((id) => id !== lineId)
+        : [...current.eventLineIds, lineId],
+    }));
+  }
+
+  function addCollaborator(userId: string) {
+    if (!userId) return;
+    setForm((current) => ({
+      ...current,
+      collaboratorUserIds: current.collaboratorUserIds.includes(userId)
+        ? current.collaboratorUserIds
+        : [...current.collaboratorUserIds, userId],
+    }));
+  }
+
+  if (loading && !event) {
+    return (
+      <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        Carregando evento...
+      </div>
+    );
+  }
+
+  if (!event) {
+    return (
+      <Card className="items-center justify-center py-12 text-center">
+        <p className="text-sm font-medium">Evento não encontrado</p>
+        <Button variant="outline" size="sm" className="mt-4" onClick={() => navigate('/eventos')}>
+          <ArrowLeft className="size-4" />
+          Voltar para Eventos
+        </Button>
+      </Card>
+    );
+  }
+
+  const contract = event.contractSummary;
+  const leadCanOpen = ['crm:read', 'crm:manage', 'crm:view_all'].some((permission) =>
+    hasPermission(permission),
+  );
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={event.name}
+        description={`${event.eventCode} · ${event.eventType.name} · ${event.leadSummary.leadCode}`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => navigate('/eventos')}>
+              <ArrowLeft className="size-4" />
+              Voltar
+            </Button>
+            {leadCanOpen ? (
+              <Button asChild variant="outline">
+                <Link to={`/crm?leadId=${event.leadId}`}>
+                  <ExternalLink className="size-4" />
+                  Abrir lead
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+
+      {error ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-4" />
+            Recarregar
+          </Button>
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {notice}
+        </div>
+      ) : null}
+      {isTerminal ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Este evento está {EVENT_STATUS_LABELS[event.status]} e não pode mais ser editado.
+        </div>
+      ) : null}
+
+      <Card className="gap-0 p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="font-mono">
+              {event.eventCode}
+            </Badge>
+            <Badge variant={statusVariant(event.status)}>
+              {EVENT_STATUS_LABELS[event.status]}
+            </Badge>
+            {contract ? (
+              <Badge
+                variant={
+                  contract.status === 'SIGNED' || contract.status === 'ACTIVE'
+                    ? 'success'
+                    : 'warning'
+                }
+              >
+                Contrato {contract.contractNumber}
+              </Badge>
+            ) : (
+              <Badge variant="warning">Aguardando contrato</Badge>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {event.allowedNextStatuses.map((nextStatus) => (
+              <Button
+                key={nextStatus}
+                type="button"
+                size="sm"
+                variant={nextStatus === 'CANCELADO' ? 'destructive' : 'default'}
+                onClick={() => {
+                  setStatusTarget(nextStatus);
+                  setStatusReason('');
+                }}
+                disabled={!canEdit}
+              >
+                {nextStatus === 'CANCELADO'
+                  ? 'Cancelar evento'
+                  : nextStatus === 'FINALIZADO'
+                    ? 'Finalizar evento'
+                    : `Mover para ${EVENT_STATUS_LABELS[nextStatus]}`}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Card className="gap-0 p-4 xl:col-span-2">
+          <div className="flex items-center gap-2">
+            <Truck className="size-4 text-amber-600" />
+            <h2 className="text-base font-semibold">Janela logística</h2>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Saída e retorno do armazém definidos pela Logística. A reserva física de
+            equipamentos será conectada a esta janela nas próximas fases.
+          </p>
+
+          <form
+            className="mt-4 space-y-3"
+            noValidate
+            onSubmit={(formEvent: FormEvent<HTMLFormElement>) => {
+              formEvent.preventDefault();
+              void handleSaveLogistics(formEvent.currentTarget);
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="event-logistics-departure">Saída do armazém</Label>
+                <Input
+                  id="event-logistics-departure"
+                  type="datetime-local"
+                  value={logisticsForm.departure}
+                  onChange={(event) =>
+                    setLogisticsForm((current) => ({
+                      ...current,
+                      departure: event.target.value,
+                    }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="event-logistics-return">Retorno ao armazém</Label>
+                <Input
+                  id="event-logistics-return"
+                  type="datetime-local"
+                  value={logisticsForm.return}
+                  onChange={(event) =>
+                    setLogisticsForm((current) => ({
+                      ...current,
+                      return: event.target.value,
+                    }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+            </div>
+
+            {event.logisticsDepartureAt && event.logisticsReturnAt ? (
+              <p className="text-xs text-muted-foreground">
+                Janela atual: {formatDateTime(event.logisticsDepartureAt)} →{' '}
+                {formatDateTime(event.logisticsReturnAt)}
+                {event.logisticsWindowUpdatedBy
+                  ? ` · Atualizada por ${event.logisticsWindowUpdatedBy.name}`
+                  : ''}
+                {event.logisticsWindowUpdatedAt
+                  ? ` em ${formatDateTime(event.logisticsWindowUpdatedAt)}`
+                  : ''}
+              </p>
+            ) : (
+              <Badge variant="warning">Aguardando definição pela Logística</Badge>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canEdit}
+                onClick={() =>
+                  setLogisticsForm({
+                    departure: toDateTimeLocal(event.eventStartAt),
+                    return: toDateTimeLocal(event.eventEndAt),
+                  })
+                }
+              >
+                Usar datas do evento como base
+              </Button>
+              <Button type="submit" size="sm" disabled={!canEdit || logisticsSaving}>
+                {logisticsSaving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Save className="size-4" />
+                )}
+                Salvar janela logística
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card className="gap-0 p-4">
+          <h2 className="text-base font-semibold">Contrato e projeto</h2>
+          <div className="mt-3 space-y-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">Lead {event.leadSummary.leadCode}</Badge>
+              {event.leadSummary.approvedBudgetValueCents !== null ? (
+                <Badge variant="secondary">
+                  {formatCurrencyCents(event.leadSummary.approvedBudgetValueCents)}
+                </Badge>
+              ) : null}
+            </div>
+            {contract ? (
+              <div className="space-y-1">
+                <p className="font-mono text-xs">{contract.contractNumber}</p>
+                <p className="text-xs text-muted-foreground">
+                  Status: {contract.status}
+                  {contract.signedAt
+                    ? ` · assinado em ${formatDateTime(contract.signedAt)}`
+                    : contract.approvedForSignatureAt
+                      ? ` · aprovado para assinatura em ${formatDateTime(
+                          contract.approvedForSignatureAt,
+                        )}`
+                      : ''}
+                </p>
+                {contract.canView ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/contratos/${contract.id}`}>
+                      <FileText className="size-4" />
+                      Abrir contrato
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Aguardando contrato no Adm/Financeiro.
+              </p>
+            )}
+
+            <div className="border-t border-border/60 pt-2">
+              <p className="text-xs font-medium">Projetos técnicos</p>
+              {event.projectDocuments.length === 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Nenhum projeto técnico anexado no lead.
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {event.projectDocuments.map((document) => (
+                    <div
+                      key={document.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 p-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium">
+                          {document.originalFilename}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          v{String(document.versionNumber).padStart(2, '0')} ·{' '}
+                          {formatDateTime(document.createdAt)}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Baixar ${document.originalFilename}`}
+                        onClick={() =>
+                          void handleDownloadProject(
+                            document.id,
+                            document.originalFilename,
+                          )
+                        }
+                        disabled={downloadBusy === document.id}
+                      >
+                        {downloadBusy === document.id ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Download className="size-4" />
+                        )}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <Card className="gap-0 p-4">
+        <h2 className="text-base font-semibold">Dados operacionais</h2>
+        <form
+          className="mt-4 space-y-4"
+          noValidate
+          onSubmit={(formEvent: FormEvent<HTMLFormElement>) => {
+            formEvent.preventDefault();
+            void handleSaveDetails(formEvent.currentTarget);
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="event-name">Nome do evento *</Label>
+              <Input
+                id="event-name"
+                required
+                value={form.name}
+                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                disabled={!canEdit}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="event-start">Início do evento *</Label>
+              <Input
+                id="event-start"
+                type="datetime-local"
+                required
+                value={form.eventStartAt}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, eventStartAt: event.target.value }))
+                }
+                disabled={!canEdit}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="event-end">Término do evento *</Label>
+              <Input
+                id="event-end"
+                type="datetime-local"
+                required
+                value={form.eventEndAt}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, eventEndAt: event.target.value }))
+                }
+                disabled={!canEdit}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="event-venue">Local *</Label>
+              <Select
+                id="event-venue"
+                value={form.venueId}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, venueId: event.target.value }))
+                }
+                disabled={!canEdit}
+              >
+                <option value="">Selecione o local</option>
+                {venues.map((venue) => (
+                  <option key={venue.id} value={venue.id}>
+                    {venue.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="event-type">Tipo de evento *</Label>
+              <Select
+                id="event-type"
+                value={form.eventTypeId}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, eventTypeId: event.target.value }))
+                }
+                disabled={!canEdit}
+              >
+                <option value="">Selecione o tipo</option>
+                {eventTypes.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {canViewAll ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="event-owner">Produtor responsável</Label>
+                <Select
+                  id="event-owner"
+                  value={form.ownerUserId}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, ownerUserId: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                >
+                  <option value="">Selecione o produtor</option>
+                  {ownerOptions.map((owner) => (
+                    <option key={owner.id} value={owner.id}>
+                      {owner.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>Linhas do evento</Label>
+            <div className="flex flex-wrap gap-2">
+              {eventLines.map((line) => {
+                const selected = form.eventLineIds.includes(line.id);
+                return (
+                  <button
+                    key={line.id}
+                    type="button"
+                    onClick={() => toggleLine(line.id)}
+                    disabled={!canEdit}
+                    className={
+                      selected
+                        ? 'min-h-9 rounded-full border border-primary bg-primary/10 px-3 text-xs font-medium text-primary'
+                        : 'min-h-9 rounded-full border border-border px-3 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50'
+                    }
+                  >
+                    {line.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Colaboradores (Colab)</Label>
+            <div className="flex flex-wrap gap-2">
+              {form.collaboratorUserIds.map((userId) => (
+                <Badge key={userId} variant="outline" className="gap-1">
+                  {collaboratorMap.get(userId) ?? 'Colaborador'}
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      className="ml-1 text-muted-foreground hover:text-red-600"
+                      onClick={() =>
+                        setForm((current) => ({
+                          ...current,
+                          collaboratorUserIds: current.collaboratorUserIds.filter(
+                            (item) => item !== userId,
+                          ),
+                        }))
+                      }
+                      aria-label="Remover colaborador"
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </Badge>
+              ))}
+            </div>
+            {canEdit ? (
+              <Select
+                value=""
+                onChange={(event) => addCollaborator(event.target.value)}
+                aria-label="Adicionar colaborador"
+              >
+                <option value="">Adicionar colaborador...</option>
+                {ownerOptions
+                  .filter(
+                    (owner) =>
+                      owner.id !== form.ownerUserId &&
+                      !form.collaboratorUserIds.includes(owner.id),
+                  )
+                  .map((owner) => (
+                    <option key={owner.id} value={owner.id}>
+                      {owner.name}
+                    </option>
+                  ))}
+              </Select>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="event-notes">Observações operacionais / briefing técnico</Label>
+            <Textarea
+              id="event-notes"
+              rows={4}
+              maxLength={5000}
+              value={form.operationalNotes}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, operationalNotes: event.target.value }))
+              }
+              disabled={!canEdit}
+            />
+          </div>
+
+          {canEdit ? (
+            <div className="flex justify-end">
+              <Button type="submit" disabled={saving}>
+                {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                Salvar alterações
+              </Button>
+            </div>
+          ) : null}
+        </form>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Card className="gap-0 p-4 xl:col-span-2">
+          <h2 className="text-base font-semibold">Timeline do evento</h2>
+          <form
+            className="mt-3 space-y-2"
+            noValidate
+            onSubmit={(formEvent: FormEvent<HTMLFormElement>) => {
+              formEvent.preventDefault();
+              void handleAddNote(formEvent.currentTarget);
+            }}
+          >
+            <Label htmlFor="event-note">Nova anotação operacional</Label>
+            <Textarea
+              id="event-note"
+              rows={2}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              disabled={!canEdit}
+              placeholder="Recados entre produção e logística..."
+            />
+            {canEdit ? (
+              <div className="flex justify-end">
+                <Button type="submit" size="sm" disabled={noteBusy}>
+                  {noteBusy ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+                  Adicionar anotação
+                </Button>
+              </div>
+            ) : null}
+          </form>
+
+          <div className="mt-4 space-y-2">
+            {event.activities.map((activity) => (
+              <div key={activity.id} className="rounded-lg border border-border/60 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">{activity.title}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {activity.kind} · {formatDateTime(activity.createdAt)}
+                      {activity.createdBy ? ` · ${activity.createdBy.name}` : ''}
+                    </p>
+                  </div>
+                  <Badge variant="muted">#{activity.seq}</Badge>
+                </div>
+                {activity.body ? (
+                  <p className="mt-2 whitespace-pre-line text-xs text-muted-foreground">
+                    {activity.body}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="gap-0 p-4">
+          <h2 className="text-base font-semibold">Equipamentos & Logística</h2>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            A janela logística está configurada neste evento. A separação, reserva de
+            equipamentos, check-out e retorno serão conectados nas próximas fases dos
+            módulos <strong>Armazém</strong> e <strong>Logística</strong>.
+          </p>
+          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+            <p className="flex items-center gap-1.5">
+              <CalendarCheck className="size-3" />
+              Evento: {formatDateTime(event.eventStartAt)} → {formatDateTime(event.eventEndAt)}
+            </p>
+            <p className="flex items-center gap-1.5">
+              <Truck className="size-3" />
+              {event.logisticsDepartureAt && event.logisticsReturnAt
+                ? `Armazém: ${formatDateTime(event.logisticsDepartureAt)} → ${formatDateTime(
+                    event.logisticsReturnAt,
+                  )}`
+                : 'Janela logística pendente'}
+            </p>
+            <p className="flex items-center gap-1.5">
+              <MapPin className="size-3" />
+              {event.venue.name} · {event.venue.address.cityName}/{event.venue.address.stateUf}
+            </p>
+            <p className="flex items-center gap-1.5">
+              <CalendarRange className="size-3" />
+              {event.leadSummary.leadCode} · ganho em{' '}
+              {event.leadSummary.wonAt ? formatDateTime(event.leadSummary.wonAt) : '—'}
+            </p>
+          </div>
+          {event.venue.address.googleMapsUrl ? (
+            <Button asChild variant="outline" size="sm" className="mt-3">
+              <a
+                href={event.venue.address.googleMapsUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <MapPin className="size-4" />
+                Abrir no Google Maps
+              </a>
+            </Button>
+          ) : null}
+        </Card>
+      </div>
+
+      <Dialog
+        open={Boolean(statusTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setStatusTarget(null);
+            setStatusReason('');
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {statusTarget === 'CANCELADO'
+                ? 'Cancelar evento'
+                : statusTarget === 'FINALIZADO'
+                  ? 'Finalizar evento'
+                  : 'Alterar status do evento'}
+            </DialogTitle>
+            <DialogDescription>
+              {statusTarget
+                ? `O status será alterado de ${EVENT_STATUS_LABELS[event.status]} para ${
+                    EVENT_STATUS_LABELS[statusTarget]
+                  }.`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            {statusTarget === 'CANCELADO' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="event-status-reason">Motivo do cancelamento *</Label>
+                <Textarea
+                  id="event-status-reason"
+                  rows={3}
+                  value={statusReason}
+                  onChange={(event) => setStatusReason(event.target.value)}
+                  maxLength={2000}
+                />
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Confirme a transição de status deste evento.
+              </p>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setStatusTarget(null)}
+              disabled={statusBusy}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant={statusTarget === 'CANCELADO' ? 'destructive' : 'default'}
+              onClick={() => void handleStatusChange()}
+              disabled={statusBusy}
+            >
+              {statusBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+              Confirmar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,1002 @@
+import {
+  formatLeadCode,
+  getPersonDisplayName,
+  type EventActivity,
+  type EventContractSummary,
+  type EventDetail,
+  type EventListQuery,
+  type EventListResponse,
+  type EventListItem,
+  type EventStatus,
+  type EventStatusChangeRequest,
+  type EventUpdateRequest,
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '../../db/client.js';
+import {
+  cities,
+  contracts,
+  crmEventLines,
+  crmEventTypes,
+  crmLeadDocuments,
+  crmLeads,
+  eventActivities,
+  eventCollaborators,
+  eventEventLines,
+  events,
+  people,
+  states,
+  users,
+  venues,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
+import type { CrmActor } from '../crm/crm-access.service.js';
+import {
+  assertCanEditEvent,
+  assertCanViewEvent,
+  canEditEvent,
+  eventAllowedNextStatuses,
+  EVENT_STATUS_TRANSITIONS,
+  hasCrmViewAll,
+  isSettingsAdmin,
+  type EventActor,
+} from './event-access.service.js';
+import { formatEventCode } from './event-lookup.service.js';
+
+type UserSummary = { id: string; name: string; email: string };
+
+function toUserSummary(row: {
+  id: string;
+  email: string;
+  name: string | null;
+  tradeName: string | null;
+  legalName: string | null;
+  isPf: boolean;
+  isPj: boolean;
+}): UserSummary {
+  return {
+    id: row.id,
+    email: row.email,
+    name: getPersonDisplayName(row),
+  };
+}
+
+function toContractSummary(
+  contract:
+    | {
+        id: string;
+        contractNumber: string;
+        status: string;
+        hasSignedPdf: boolean;
+        canView: boolean;
+        approvedForSignatureAt: string | null;
+        signedAt: string | null;
+      }
+    | undefined,
+): EventContractSummary | null {
+  if (!contract) return null;
+
+  return {
+    id: contract.id,
+    contractNumber: contract.contractNumber,
+    status: contract.status as EventContractSummary['status'],
+    hasSignedPdf: contract.hasSignedPdf,
+    canView: contract.canView,
+    approvedForSignatureAt: contract.approvedForSignatureAt,
+    signedAt: contract.signedAt,
+  };
+}
+
+function venueCityUf(cityName: string | null, stateUf: string | null): string | null {
+  if (cityName && stateUf) return `${cityName}/${stateUf}`;
+  return cityName ?? stateUf ?? null;
+}
+
+function parseSearchNumber(value: string): number | null {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return null;
+  const number = Number(digits);
+  return Number.isSafeInteger(number) && number > 0 && number <= 2_147_483_647
+    ? number
+    : null;
+}
+
+async function loadEventLines(eventIds: string[]) {
+  const rows =
+    eventIds.length === 0
+      ? []
+      : await db
+          .select({
+            eventId: eventEventLines.eventId,
+            id: crmEventLines.id,
+            name: crmEventLines.name,
+          })
+          .from(eventEventLines)
+          .innerJoin(crmEventLines, eq(crmEventLines.id, eventEventLines.eventLineId))
+          .where(inArray(eventEventLines.eventId, eventIds))
+          .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name));
+
+  const map = new Map<string, Array<{ id: string; name: string }>>();
+  for (const row of rows) {
+    const list = map.get(row.eventId) ?? [];
+    list.push({ id: row.id, name: row.name });
+    map.set(row.eventId, list);
+  }
+  return map;
+}
+
+async function loadEventCollaborators(eventIds: string[]) {
+  if (eventIds.length === 0) return new Map<string, UserSummary[]>();
+
+  const rows = await db
+    .select({
+      eventId: eventCollaborators.eventId,
+      id: users.id,
+      email: users.email,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(eventCollaborators)
+    .innerJoin(users, eq(users.id, eventCollaborators.userId))
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(inArray(eventCollaborators.eventId, eventIds))
+    .orderBy(asc(people.name), asc(people.tradeName), asc(people.legalName));
+
+  const map = new Map<string, UserSummary[]>();
+  for (const row of rows) {
+    const list = map.get(row.eventId) ?? [];
+    list.push(toUserSummary(row));
+    map.set(row.eventId, list);
+  }
+  return map;
+}
+
+async function loadEventActivities(eventId: string): Promise<EventActivity[]> {
+  const rows = await db
+    .select({
+      activity: eventActivities,
+      authorName: people.name,
+      authorTradeName: people.tradeName,
+      authorLegalName: people.legalName,
+      authorIsPf: people.isPf,
+      authorIsPj: people.isPj,
+    })
+    .from(eventActivities)
+    .leftJoin(users, eq(users.id, eventActivities.createdBy))
+    .leftJoin(people, eq(people.id, users.personId))
+    .where(eq(eventActivities.eventId, eventId))
+    .orderBy(desc(eventActivities.seq), desc(eventActivities.createdAt));
+
+  return rows.map((row) => ({
+    id: row.activity.id,
+    seq: row.activity.seq,
+    kind: row.activity.kind as EventActivity['kind'],
+    title: row.activity.title,
+    body: row.activity.body,
+    createdBy:
+      row.activity.createdBy && row.authorName !== null
+        ? {
+            id: row.activity.createdBy,
+            name: getPersonDisplayName({
+              isPf: row.authorIsPf ?? false,
+              isPj: row.authorIsPj ?? false,
+              name: row.authorName,
+              tradeName: row.authorTradeName,
+              legalName: row.authorLegalName,
+            }),
+          }
+        : row.activity.createdBy
+          ? { id: row.activity.createdBy, name: 'Usuário' }
+          : null,
+    createdAt: row.activity.createdAt.toISOString(),
+  }));
+}
+
+function buildConditions(
+  actor: EventActor,
+  query: EventListQuery,
+  client: ReturnType<typeof alias>,
+  ownerPerson: ReturnType<typeof alias>,
+): SQL[] {
+  const conditions: SQL[] = [];
+
+  if (!hasCrmViewAll(actor)) {
+    conditions.push(
+      or(
+        eq(events.ownerUserId, actor.userId),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(eventCollaborators)
+            .where(
+              and(
+                eq(eventCollaborators.eventId, events.id),
+                eq(eventCollaborators.userId, actor.userId),
+              ),
+            ),
+        ),
+      )!,
+    );
+  }
+
+  if (query.scope === 'MINE') {
+    conditions.push(eq(events.ownerUserId, actor.userId));
+  } else if (query.scope === 'COLLAB') {
+    conditions.push(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(eventCollaborators)
+          .where(
+            and(
+              eq(eventCollaborators.eventId, events.id),
+              eq(eventCollaborators.userId, actor.userId),
+            ),
+          ),
+      ),
+    );
+  }
+
+  if (hasCrmViewAll(actor) && query.ownerUserId) {
+    conditions.push(eq(events.ownerUserId, query.ownerUserId));
+  }
+
+  if (query.status !== 'ALL') {
+    conditions.push(eq(events.status, query.status));
+  }
+
+  if (query.contractStatus === 'PENDING') {
+    conditions.push(isNull(contracts.id));
+  } else if (query.contractStatus !== 'ALL') {
+    conditions.push(eq(contracts.status, query.contractStatus));
+  }
+
+  if (query.logisticsWindow === 'PENDING') {
+    conditions.push(isNull(events.logisticsDepartureAt));
+  } else if (query.logisticsWindow === 'DEFINED') {
+    conditions.push(isNotNull(events.logisticsDepartureAt));
+  }
+
+  if (query.dateFrom) {
+    conditions.push(gte(events.eventStartAt, new Date(query.dateFrom)));
+  }
+  if (query.dateTo) {
+    conditions.push(lte(events.eventStartAt, new Date(query.dateTo)));
+  }
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    const numeric = parseSearchNumber(query.q);
+    const search = or(
+      ilike(events.name, pattern),
+      ilike(client.name, pattern),
+      ilike(client.tradeName, pattern),
+      ilike(client.legalName, pattern),
+      ilike(venues.name, pattern),
+      ilike(ownerPerson.name, pattern),
+      ...(numeric ? [eq(events.eventNumber, numeric), eq(crmLeads.leadNumber, numeric)] : []),
+    );
+    if (search) conditions.push(search);
+  }
+
+  return conditions;
+}
+
+export async function listEvents(
+  query: EventListQuery,
+  actor: EventActor,
+): Promise<EventListResponse> {
+  const client = alias(people, 'event_list_client');
+  const ownerUser = alias(users, 'event_list_owner_user');
+  const ownerPerson = alias(people, 'event_list_owner_person');
+
+  const conditions = buildConditions(actor, query, client, ownerPerson);
+  const where = and(...conditions);
+  const offset = (query.page - 1) * query.pageSize;
+
+  const [rows, totalRow, producerRows] = await Promise.all([
+    db
+      .select({
+        event: events,
+        leadNumber: crmLeads.leadNumber,
+        leadContractPartyType: crmLeads.contractPartyType,
+        client,
+        venue: venues,
+        cityName: cities.name,
+        stateUf: states.uf,
+        eventTypeName: crmEventTypes.name,
+        owner: {
+          id: ownerUser.id,
+          email: ownerUser.email,
+          name: ownerPerson.name,
+          tradeName: ownerPerson.tradeName,
+          legalName: ownerPerson.legalName,
+          isPf: ownerPerson.isPf,
+          isPj: ownerPerson.isPj,
+        },
+        contractId: contracts.id,
+        contractNumber: contracts.contractNumber,
+        contractStatus: contracts.status,
+      })
+      .from(events)
+      .innerJoin(crmLeads, eq(crmLeads.id, events.leadId))
+      .innerJoin(client, eq(client.id, events.clientPersonId))
+      .innerJoin(venues, eq(venues.id, events.venueId))
+      .innerJoin(cities, eq(cities.id, venues.addressCityId))
+      .innerJoin(states, eq(states.id, venues.addressStateId))
+      .innerJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+      .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
+      .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
+      .leftJoin(
+        contracts,
+        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELED')),
+      )
+      .where(where)
+      .orderBy(asc(events.eventStartAt), desc(events.eventNumber))
+      .limit(query.pageSize)
+      .offset(offset),
+    db
+      .select({ value: count() })
+      .from(events)
+      .innerJoin(crmLeads, eq(crmLeads.id, events.leadId))
+      .innerJoin(client, eq(client.id, events.clientPersonId))
+      .innerJoin(venues, eq(venues.id, events.venueId))
+      .innerJoin(cities, eq(cities.id, venues.addressCityId))
+      .innerJoin(states, eq(states.id, venues.addressStateId))
+      .innerJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+      .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
+      .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
+      .leftJoin(
+        contracts,
+        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELED')),
+      )
+      .where(where),
+    hasCrmViewAll(actor)
+      ? db
+          .select({
+            id: users.id,
+            email: users.email,
+            name: people.name,
+            tradeName: people.tradeName,
+            legalName: people.legalName,
+            isPf: people.isPf,
+            isPj: people.isPj,
+          })
+          .from(users)
+          .innerJoin(people, eq(people.id, users.personId))
+          .where(eq(users.isActive, true))
+          .orderBy(asc(people.name), asc(people.tradeName), asc(people.legalName))
+      : Promise.resolve([]),
+  ]);
+
+  const eventIds = rows.map((row) => row.event.id);
+  const leadIds = rows.map((row) => row.event.leadId);
+  const [linesByEvent, collaboratorsByEvent, contractSummaries] = await Promise.all([
+    loadEventLines(eventIds),
+    loadEventCollaborators(eventIds),
+    getActiveContractSummaries(leadIds, actor as CrmActor),
+  ]);
+
+  const items: EventListItem[] = rows.map((row) => {
+    const contract = contractSummaries.get(row.event.leadId);
+    const clientPartyType =
+      (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
+      (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
+
+    return {
+      id: row.event.id,
+      eventNumber: row.event.eventNumber,
+      eventCode: formatEventCode(row.event.eventNumber),
+      leadId: row.event.leadId,
+      leadCode: formatLeadCode(row.leadNumber),
+      name: row.event.name,
+      status: row.event.status as EventStatus,
+      eventStartAt: row.event.eventStartAt.toISOString(),
+      eventEndAt: row.event.eventEndAt.toISOString(),
+      logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
+      logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+      clientDisplayName: getPersonDisplayName(row.client),
+      clientPartyType,
+      venueName: row.venue.name,
+      venueCityUf: venueCityUf(row.cityName, row.stateUf),
+      owner: toUserSummary(row.owner),
+      collaborators: collaboratorsByEvent.get(row.event.id) ?? [],
+      eventTypeName: row.eventTypeName,
+      eventLines: linesByEvent.get(row.event.id) ?? [],
+      contractSummary: toContractSummary(contract),
+      canEdit: canEditEvent(
+        actor,
+        row.event,
+        (collaboratorsByEvent.get(row.event.id) ?? []).map((member) => member.id),
+      ),
+    };
+  });
+
+  return {
+    items,
+    total: totalRow[0]?.value ?? 0,
+    page: query.page,
+    pageSize: query.pageSize,
+    canViewAll: hasCrmViewAll(actor),
+    producers: producerRows.map(toUserSummary),
+  };
+}
+
+async function loadProjectDocuments(leadId: string) {
+  return db
+    .select({
+      id: crmLeadDocuments.id,
+      versionNumber: crmLeadDocuments.versionNumber,
+      originalFilename: crmLeadDocuments.originalFilename,
+      notes: crmLeadDocuments.notes,
+      isApproved: crmLeadDocuments.isApproved,
+      createdAt: crmLeadDocuments.createdAt,
+    })
+    .from(crmLeadDocuments)
+    .where(and(eq(crmLeadDocuments.leadId, leadId), eq(crmLeadDocuments.kind, 'PROJECT')))
+    .orderBy(desc(crmLeadDocuments.versionNumber));
+}
+
+async function loadApprovedBudgetValue(leadId: string): Promise<number | null> {
+  const [row] = await db
+    .select({ amountCents: crmLeadDocuments.amountCents })
+    .from(crmLeadDocuments)
+    .where(
+      and(
+        eq(crmLeadDocuments.leadId, leadId),
+        eq(crmLeadDocuments.kind, 'BUDGET'),
+        eq(crmLeadDocuments.isApproved, true),
+      ),
+    )
+    .orderBy(desc(crmLeadDocuments.versionNumber))
+    .limit(1);
+
+  return row?.amountCents ?? null;
+}
+
+export async function getEventDetail(
+  eventId: string,
+  actor: EventActor,
+): Promise<EventDetail> {
+  const access = await assertCanViewEvent(eventId, actor);
+  const event = access.event;
+
+  const client = alias(people, 'event_detail_client');
+  const agency = alias(people, 'event_detail_agency');
+  const ownerUser = alias(users, 'event_detail_owner');
+  const ownerPerson = alias(people, 'event_detail_owner_person');
+  const updaterUser = alias(users, 'event_detail_updater');
+  const updaterPerson = alias(people, 'event_detail_updater_person');
+
+  const [row] = await db
+    .select({
+      event: events,
+      client: {
+        id: client.id,
+        isPf: client.isPf,
+        isPj: client.isPj,
+        name: client.name,
+        tradeName: client.tradeName,
+        legalName: client.legalName,
+        email: client.email,
+        phones: client.phones,
+      },
+      agency: {
+        id: agency.id,
+        isPf: agency.isPf,
+        isPj: agency.isPj,
+        name: agency.name,
+        tradeName: agency.tradeName,
+        legalName: agency.legalName,
+      },
+      venue: venues,
+      cityName: cities.name,
+      stateUf: states.uf,
+      eventType: crmEventTypes,
+      leadNumber: crmLeads.leadNumber,
+      leadWonAt: crmLeads.wonAt,
+      leadContractPartyType: crmLeads.contractPartyType,
+      owner: {
+        id: ownerUser.id,
+        email: ownerUser.email,
+        name: ownerPerson.name,
+        tradeName: ownerPerson.tradeName,
+        legalName: ownerPerson.legalName,
+        isPf: ownerPerson.isPf,
+        isPj: ownerPerson.isPj,
+      },
+      updaterId: updaterUser.id,
+      updaterName: updaterPerson.name,
+      updaterTradeName: updaterPerson.tradeName,
+      updaterLegalName: updaterPerson.legalName,
+      updaterIsPf: updaterPerson.isPf,
+      updaterIsPj: updaterPerson.isPj,
+    })
+    .from(events)
+    .innerJoin(crmLeads, eq(crmLeads.id, events.leadId))
+    .innerJoin(client, eq(client.id, events.clientPersonId))
+    .leftJoin(agency, eq(agency.id, events.agencyPersonId))
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .innerJoin(cities, eq(cities.id, venues.addressCityId))
+    .innerJoin(states, eq(states.id, venues.addressStateId))
+    .innerJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+    .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
+    .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
+    .leftJoin(updaterUser, eq(updaterUser.id, events.logisticsWindowUpdatedBy))
+    .leftJoin(updaterPerson, eq(updaterPerson.id, updaterUser.personId))
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const [linesByEvent, collaboratorsByEvent, activities, documents, approvedBudget, contracts] =
+    await Promise.all([
+      loadEventLines([eventId]),
+      loadEventCollaborators([eventId]),
+      loadEventActivities(eventId),
+      loadProjectDocuments(event.leadId),
+      loadApprovedBudgetValue(event.leadId),
+      getActiveContractSummaries([event.leadId], actor as CrmActor),
+    ]);
+
+  const contract = contracts.get(event.leadId);
+  const clientPartyType =
+    (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
+    (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
+
+  const detail: EventDetail = {
+    id: row.event.id,
+    eventNumber: row.event.eventNumber,
+    eventCode: formatEventCode(row.event.eventNumber),
+    leadId: row.event.leadId,
+    name: row.event.name,
+    status: row.event.status as EventStatus,
+    eventStartAt: row.event.eventStartAt.toISOString(),
+    eventEndAt: row.event.eventEndAt.toISOString(),
+    logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
+    logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+    logisticsWindowUpdatedBy:
+      row.event.logisticsWindowUpdatedBy && row.updaterName
+        ? {
+            id: row.event.logisticsWindowUpdatedBy,
+            name: getPersonDisplayName({
+              isPf: row.updaterIsPf ?? false,
+              isPj: row.updaterIsPj ?? false,
+              name: row.updaterName,
+              tradeName: row.updaterTradeName,
+              legalName: row.updaterLegalName,
+            }),
+          }
+        : null,
+    logisticsWindowUpdatedAt:
+      row.event.logisticsWindowUpdatedAt?.toISOString() ?? null,
+    operationalNotes: row.event.operationalNotes,
+    cancellationReason: row.event.cancellationReason,
+    canceledAt: row.event.canceledAt?.toISOString() ?? null,
+    finishedAt: row.event.finishedAt?.toISOString() ?? null,
+    createdAt: row.event.createdAt.toISOString(),
+    updatedAt: row.event.updatedAt.toISOString(),
+    client: {
+      id: row.client.id,
+      displayName: getPersonDisplayName(row.client),
+      partyType: clientPartyType as 'PF' | 'PJ' | null,
+      email: row.client.email,
+      phones: row.client.phones.map((phone) => phone.number),
+    },
+    agency: row.agency
+      ? {
+          id: row.agency.id,
+          displayName: getPersonDisplayName(row.agency),
+        }
+      : null,
+    venue: {
+      id: row.venue.id,
+      name: row.venue.name,
+      address: {
+        zipCode: row.venue.addressZipCode,
+        street: row.venue.addressStreet,
+        number: row.venue.addressNumber,
+        complement: row.venue.addressComplement,
+        neighborhood: row.venue.addressNeighborhood,
+        cityName: row.cityName,
+        stateUf: row.stateUf,
+        googleMapsUrl: row.venue.googleMapsUrl,
+      },
+    },
+    owner: toUserSummary(row.owner),
+    collaborators: collaboratorsByEvent.get(eventId) ?? [],
+    eventType: { id: row.eventType.id, name: row.eventType.name },
+    eventLines: linesByEvent.get(eventId) ?? [],
+    leadSummary: {
+      id: row.event.leadId,
+      leadCode: formatLeadCode(row.leadNumber),
+      wonAt: row.leadWonAt?.toISOString() ?? null,
+      approvedBudgetValueCents: approvedBudget,
+    },
+    contractSummary: toContractSummary(contract),
+    projectDocuments: documents.map((document) => ({
+      id: document.id,
+      versionNumber: document.versionNumber,
+      originalFilename: document.originalFilename,
+      notes: document.notes,
+      isApproved: document.isApproved,
+      createdAt: document.createdAt.toISOString(),
+    })),
+    allowedNextStatuses: eventAllowedNextStatuses(row.event.status as EventStatus),
+    activities,
+    canEdit: access.canEdit,
+  };
+
+  return detail;
+}
+
+async function assertTerminalMutable(event: typeof events.$inferSelect) {
+  if (event.status === 'FINALIZADO' || event.status === 'CANCELADO') {
+    throw new HttpError(
+      409,
+      'EVENT_TERMINAL_STATUS',
+      'Eventos finalizados ou cancelados não podem ser editados.',
+    );
+  }
+}
+
+async function insertActivity(
+  eventId: string,
+  kind: 'SYSTEM' | 'NOTE' | 'STATUS_CHANGE' | 'LOGISTICS_WINDOW',
+  title: string,
+  body: string | null,
+  actorUserId: string,
+) {
+  await db.insert(eventActivities).values({
+    eventId,
+    kind,
+    title,
+    body,
+    createdBy: actorUserId,
+  });
+}
+
+export async function updateEvent(
+  eventId: string,
+  input: EventUpdateRequest,
+  actor: EventActor,
+): Promise<EventDetail> {
+  const access = await assertCanEditEvent(eventId, actor);
+  await assertTerminalMutable(access.event);
+
+  if (
+    input.ownerUserId &&
+    input.ownerUserId !== access.event.ownerUserId &&
+    !hasCrmViewAll(actor) &&
+    !isSettingsAdmin(actor)
+  ) {
+    throw new HttpError(
+      403,
+      'EVENT_OWNER_FORBIDDEN',
+      'Somente quem vê todos os eventos ou administra configurações pode alterar o produtor.',
+    );
+  }
+
+  const remainingOwnerId = input.ownerUserId ?? access.event.ownerUserId;
+  const remainingCollaboratorIds =
+    input.collaboratorUserIds ?? access.collaboratorIds;
+
+  if (
+    !hasCrmViewAll(actor) &&
+    remainingOwnerId !== actor.userId &&
+    !remainingCollaboratorIds.includes(actor.userId)
+  ) {
+    throw new HttpError(
+      409,
+      'EVENT_SELF_ACCESS_REMOVAL',
+      'Você não pode remover seu próprio acesso a este evento.',
+    );
+  }
+
+  const eventStartAt = input.eventStartAt
+    ? new Date(input.eventStartAt)
+    : access.event.eventStartAt;
+  const eventEndAt = input.eventEndAt
+    ? new Date(input.eventEndAt)
+    : access.event.eventEndAt;
+
+  if (eventEndAt <= eventStartAt) {
+    throw new HttpError(
+      400,
+      'EVENT_INVALID_PERIOD',
+      'O término do evento deve ser posterior ao início.',
+    );
+  }
+
+  if (input.venueId) {
+    const [venue] = await db
+      .select({ id: venues.id })
+      .from(venues)
+      .where(eq(venues.id, input.venueId))
+      .limit(1);
+    if (!venue) throw new HttpError(400, 'EVENT_VENUE_INVALID', 'Local inválido.');
+  }
+
+  if (input.eventTypeId) {
+    const [type] = await db
+      .select({ id: crmEventTypes.id })
+      .from(crmEventTypes)
+      .where(and(eq(crmEventTypes.id, input.eventTypeId), eq(crmEventTypes.isActive, true)))
+      .limit(1);
+    if (!type) {
+      throw new HttpError(400, 'EVENT_TYPE_INVALID', 'Tipo de evento inválido.');
+    }
+  }
+
+  if (input.ownerUserId) {
+    const [owner] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, input.ownerUserId), eq(users.isActive, true)))
+      .limit(1);
+    if (!owner) {
+      throw new HttpError(400, 'EVENT_OWNER_INVALID', 'Produtor inválido.');
+    }
+  }
+
+  if (input.eventLineIds && input.eventLineIds.length > 0) {
+    const lines = await db
+      .select({ id: crmEventLines.id })
+      .from(crmEventLines)
+      .where(inArray(crmEventLines.id, input.eventLineIds));
+    if (lines.length !== input.eventLineIds.length) {
+      throw new HttpError(400, 'EVENT_LINES_INVALID', 'Linha de evento inválida.');
+    }
+  }
+
+  if (input.collaboratorUserIds && input.collaboratorUserIds.length > 0) {
+    const collaborators = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          inArray(users.id, input.collaboratorUserIds),
+          eq(users.isActive, true),
+        ),
+      );
+    if (collaborators.length !== input.collaboratorUserIds.length) {
+      throw new HttpError(400, 'EVENT_COLLABORATORS_INVALID', 'Colaborador inválido.');
+    }
+  }
+
+  const changes: string[] = [];
+  if (input.name !== undefined && input.name !== access.event.name) changes.push('nome');
+  if (input.eventStartAt || input.eventEndAt) changes.push('datas');
+  if (input.venueId) changes.push('local');
+  if (input.eventTypeId) changes.push('tipo');
+  if (input.eventLineIds) changes.push('linhas do evento');
+  if (input.ownerUserId) changes.push('produtor');
+  if (input.collaboratorUserIds) changes.push('colaboradores');
+  if (input.operationalNotes !== undefined) changes.push('observações operacionais');
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(events)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        eventStartAt,
+        eventEndAt,
+        ...(input.venueId ? { venueId: input.venueId } : {}),
+        ...(input.eventTypeId ? { eventTypeId: input.eventTypeId } : {}),
+        ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}),
+        ...(input.operationalNotes !== undefined
+          ? { operationalNotes: input.operationalNotes }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(events.id, eventId));
+
+    if (input.eventLineIds !== undefined) {
+      await tx.delete(eventEventLines).where(eq(eventEventLines.eventId, eventId));
+      if (input.eventLineIds.length > 0) {
+        await tx.insert(eventEventLines).values(
+          input.eventLineIds.map((eventLineId) => ({ eventId, eventLineId })),
+        );
+      }
+    }
+
+    if (input.collaboratorUserIds !== undefined) {
+      await tx
+        .delete(eventCollaborators)
+        .where(eq(eventCollaborators.eventId, eventId));
+      if (input.collaboratorUserIds.length > 0) {
+        await tx.insert(eventCollaborators).values(
+          input.collaboratorUserIds.map((userId) => ({ eventId, userId })),
+        );
+      }
+    }
+
+    if (changes.length > 0) {
+      await tx.insert(eventActivities).values({
+        eventId,
+        kind: 'SYSTEM',
+        title: 'Evento atualizado',
+        body: `Campos alterados: ${changes.join(', ')}.`,
+        createdBy: actor.userId,
+      });
+    }
+  });
+
+  return getEventDetail(eventId, actor);
+}
+
+function formatWindowDate(value: Date): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'America/Sao_Paulo',
+  }).format(value);
+}
+
+export async function updateLogisticsWindow(
+  eventId: string,
+  input: { logisticsDepartureAt: string | null; logisticsReturnAt: string | null },
+  actor: EventActor,
+): Promise<EventDetail> {
+  const access = await assertCanEditEvent(eventId, actor);
+  await assertTerminalMutable(access.event);
+
+  const departure = input.logisticsDepartureAt
+    ? new Date(input.logisticsDepartureAt)
+    : null;
+  const ret = input.logisticsReturnAt ? new Date(input.logisticsReturnAt) : null;
+
+  if ((departure === null) !== (ret === null)) {
+    throw new HttpError(
+      400,
+      'EVENT_LOGISTICS_WINDOW_INCOMPLETE',
+      'Informe saída e retorno juntos, ou limpe os dois campos.',
+    );
+  }
+
+  if (departure && ret && ret <= departure) {
+    throw new HttpError(
+      400,
+      'EVENT_LOGISTICS_WINDOW_INVALID',
+      'O retorno ao armazém deve ser posterior à saída.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(events)
+      .set({
+        logisticsDepartureAt: departure,
+        logisticsReturnAt: ret,
+        logisticsWindowUpdatedBy: actor.userId,
+        logisticsWindowUpdatedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(events.id, eventId));
+
+    await tx.insert(eventActivities).values({
+      eventId,
+      kind: 'LOGISTICS_WINDOW',
+      title: departure && ret ? 'Janela logística definida' : 'Janela logística limpa',
+      body:
+        departure && ret
+          ? `Saída ${formatWindowDate(departure)} → Retorno ${formatWindowDate(ret)}.`
+          : null,
+      createdBy: actor.userId,
+    });
+  });
+
+  return getEventDetail(eventId, actor);
+}
+
+export async function changeEventStatus(
+  eventId: string,
+  input: EventStatusChangeRequest,
+  actor: EventActor,
+): Promise<EventDetail> {
+  const access = await assertCanEditEvent(eventId, actor);
+  const current = access.event.status as EventStatus;
+  const next = input.status;
+
+  if (!EVENT_STATUS_TRANSITIONS[current]?.includes(next)) {
+    throw new HttpError(
+      409,
+      'EVENT_INVALID_TRANSITION',
+      `Transição de ${current} para ${next} não permitida.`,
+    );
+  }
+
+  if (next === 'CANCELADO' && !input.reason) {
+    throw new HttpError(
+      400,
+      'EVENT_CANCELLATION_REASON_REQUIRED',
+      'Informe o motivo do cancelamento.',
+    );
+  }
+
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx
+      .update(events)
+      .set({
+        status: next,
+        ...(next === 'CANCELADO'
+          ? {
+              cancellationReason: input.reason,
+              canceledAt: now,
+              canceledBy: actor.userId,
+            }
+          : {}),
+        ...(next === 'FINALIZADO'
+          ? { finishedAt: now, finishedBy: actor.userId }
+          : {}),
+        ...(next === 'PLANEJAMENTO'
+          ? {
+              cancellationReason: null,
+              canceledAt: null,
+              canceledBy: null,
+            }
+          : {}),
+        updatedAt: now,
+      })
+      .where(eq(events.id, eventId));
+
+    await tx.insert(eventActivities).values({
+      eventId,
+      kind: 'STATUS_CHANGE',
+      title: `Status alterado: ${current} → ${next}`,
+      body:
+        next === 'CANCELADO'
+          ? `Motivo: ${input.reason}`
+          : next === 'FINALIZADO'
+            ? 'Evento finalizado.'
+            : null,
+      createdBy: actor.userId,
+    });
+  });
+
+  return getEventDetail(eventId, actor);
+}
+
+export async function addEventActivity(
+  eventId: string,
+  body: string,
+  actor: EventActor,
+): Promise<EventDetail> {
+  const access = await assertCanEditEvent(eventId, actor);
+  await assertTerminalMutable(access.event);
+
+  await insertActivity(
+    eventId,
+    'NOTE',
+    'Anotação operacional',
+    body,
+    actor.userId,
+  );
+
+  return getEventDetail(eventId, actor);
+}
