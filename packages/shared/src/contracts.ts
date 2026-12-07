@@ -412,6 +412,7 @@ export const contractListQuerySchema = z.object({
     .transform((value) => (value ? value : undefined)),
   status: z.enum(['ALL', 'DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']).default('ALL'),
   partyType: contractPartyTypeFilterSchema.optional(),
+  scope: z.enum(['ALL', 'MINE', 'COLLAB']).default('ALL'),
   ownerUserId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

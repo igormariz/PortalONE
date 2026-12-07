@@ -15,10 +15,9 @@ import {
   RefreshCw,
   UserRound,
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
-import { ContractTemplatesPage } from '@/pages/contract-templates-page';
 import {
   ContractStatusBadge,
   versionLabel,
@@ -50,6 +49,15 @@ import {
 
 const PAGE_SIZE = 20;
 
+const SCOPE_OPTIONS: Array<{
+  value: ContractListQuery['scope'];
+  label: string;
+}> = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'MINE', label: 'Meus contratos' },
+  { value: 'COLLAB', label: 'Contratos em colab' },
+];
+
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -61,38 +69,9 @@ function downloadBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function ContractsPage() {
+export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
   const { hasPermission } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const canAccessContracts = [
-    'contracts:read',
-    'contracts:manage',
-    'contracts:view_all',
-  ].some((permission) => hasPermission(permission));
-  const canAccessTemplates = [
-    'contracts:read',
-    'contracts:manage',
-    'settings:read',
-    'settings:manage',
-  ].some((permission) => hasPermission(permission));
-  const tabs = [
-    ...(canAccessContracts
-      ? [{ id: 'contratos' as const, label: 'Contratos' }]
-      : []),
-    ...(canAccessTemplates
-      ? [{ id: 'modelos' as const, label: 'Modelos de contrato' }]
-      : []),
-  ];
-  const defaultTab: 'contratos' | 'modelos' = canAccessContracts
-    ? 'contratos'
-    : 'modelos';
-  const requestedTab = searchParams.get('tab');
-  const activeTab =
-    requestedTab === 'modelos' && canAccessTemplates
-      ? 'modelos'
-      : requestedTab === 'contratos' && canAccessContracts
-        ? 'contratos'
-        : defaultTab;
+  const canViewAll = hasPermission('contracts:view_all');
 
   const [contracts, setContracts] = useState<ContractListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -102,6 +81,7 @@ export function ContractsPage() {
   const [status, setStatus] = useState<ContractListQuery['status']>('ALL');
   const [partyType, setPartyType] =
     useState<ContractListQuery['partyType']>('ALL');
+  const [scope, setScope] = useState<ContractListQuery['scope']>('ALL');
   const [ownerUserId, setOwnerUserId] = useState('');
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,6 +97,7 @@ export function ContractsPage() {
         q: debouncedSearch.trim() || undefined,
         status,
         partyType,
+        scope,
         ownerUserId: ownerUserId || undefined,
         page,
         pageSize: PAGE_SIZE,
@@ -128,34 +109,38 @@ export function ContractsPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, status, partyType, ownerUserId, page]);
+  }, [debouncedSearch, status, partyType, scope, ownerUserId, page]);
 
   useEffect(() => {
-    if (!canAccessContracts) return;
+    if (!canViewAll) return;
 
     void getCrmOptions()
       .then(setOptions)
       .catch(() => undefined);
-  }, [canAccessContracts]);
+  }, [canViewAll]);
 
   useEffect(() => {
-    if (activeTab !== 'contratos' || !canAccessContracts) return;
     void load();
-  }, [activeTab, canAccessContracts, load]);
+  }, [load]);
 
   useEffect(() => {
-    if (activeTab !== 'contratos') return;
     setPage(1);
-  }, [debouncedSearch, status, partyType, ownerUserId, activeTab]);
+  }, [debouncedSearch, status, partyType, scope, ownerUserId]);
 
-  useEffect(() => {
-    if (requestedTab !== activeTab) {
-      setSearchParams({ tab: activeTab }, { replace: true });
+  function handleScopeChange(nextScope: ContractListQuery['scope']) {
+    setScope(nextScope);
+
+    if (canViewAll && nextScope !== 'ALL') {
+      setOwnerUserId('');
     }
-  }, [activeTab, requestedTab, setSearchParams]);
+  }
 
-  function switchTab(tab: 'contratos' | 'modelos') {
-    setSearchParams({ tab }, { replace: true });
+  function handleOwnerChange(nextOwnerUserId: string) {
+    setOwnerUserId(nextOwnerUserId);
+
+    if (nextOwnerUserId) {
+      setScope('ALL');
+    }
   }
 
   async function handleDownload(contract: ContractListItem) {
@@ -183,49 +168,14 @@ export function ContractsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={activeTab === 'modelos' ? 'Modelos de contrato' : 'Contratos'}
-        description={
-          activeTab === 'modelos'
-            ? 'Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento.'
-            : 'Contratos versionados por lead, com status do contrato atual e rascunhos em andamento.'
-        }
-      />
-
-      {tabs.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="Seções de contratos e modelos"
-          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
-        >
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => switchTab(tab.id)}
-                className={
-                  selected
-                    ? 'min-h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm sm:flex-none'
-                    : 'min-h-11 flex-1 rounded-lg px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none'
-                }
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      {!embedded ? (
+        <PageHeader
+          title="Contratos"
+          description="Contratos versionados por lead, com status do contrato atual e rascunhos em andamento."
+        />
       ) : null}
 
-      {activeTab === 'modelos' ? (
-        <ContractTemplatesPage embedded />
-      ) : (
-        <>
-          {error ? (
+      {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
@@ -277,18 +227,55 @@ export function ContractsPage() {
             <option value="PF">Pessoa Física (PF)</option>
             <option value="PJ">Pessoa Jurídica (PJ)</option>
           </Select>
-          <Select
-            value={ownerUserId}
-            onChange={(event) => setOwnerUserId(event.target.value)}
-            aria-label="Filtrar por produtor"
-          >
-            <option value="">Todos os produtores</option>
-            {options?.owners.map((owner) => (
-              <option key={owner.id} value={owner.id}>
-                {owner.name}
-              </option>
-            ))}
-          </Select>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Escopo</p>
+            <div
+              role="group"
+              aria-label="Escopo dos contratos"
+              className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit"
+            >
+              {SCOPE_OPTIONS.map((option) => {
+                const selected = scope === option.value;
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleScopeChange(option.value)}
+                    className={
+                      selected
+                        ? 'min-h-11 rounded-lg bg-primary px-2 text-xs font-medium text-primary-foreground shadow-sm sm:px-3 sm:text-sm'
+                        : 'min-h-11 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:px-3 sm:text-sm'
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {canViewAll ? (
+            <div className="w-full space-y-1.5 lg:w-64">
+              <p className="text-xs font-medium text-muted-foreground">Produtor</p>
+              <Select
+                value={ownerUserId}
+                onChange={(event) => handleOwnerChange(event.target.value)}
+                aria-label="Filtrar por produtor"
+              >
+                <option value="">Todos os produtores</option>
+                {options?.owners.map((owner) => (
+                  <option key={owner.id} value={owner.id}>
+                    {owner.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
         </div>
       </Card>
 
@@ -534,8 +521,6 @@ export function ContractsPage() {
           </div>
         </div>
       ) : null}
-        </>
-      )}
     </div>
   );
 }

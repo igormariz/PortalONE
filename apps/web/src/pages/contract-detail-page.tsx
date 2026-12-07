@@ -591,7 +591,11 @@ export function ContractDetailPage() {
   if (!contract || !selectedVersion || !document) {
     return (
       <div className="space-y-4">
-        <Button type="button" variant="outline" onClick={() => navigate('/contratos')}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate('/crm?tab=contratos')}
+        >
           <ArrowLeft className="size-4" />
           Voltar para contratos
         </Button>
@@ -630,7 +634,7 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild type="button" variant="outline">
-              <Link to="/contratos">
+              <Link to="/crm?tab=contratos">
                 <ArrowLeft className="size-4" />
                 Contratos
               </Link>

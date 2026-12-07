@@ -240,7 +240,7 @@ export function ContractTemplateEditorPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => navigate('/contratos?tab=modelos')}
+              onClick={() => navigate('/crm?tab=modelos')}
             >
               <ArrowLeft className="size-4" />
               Voltar

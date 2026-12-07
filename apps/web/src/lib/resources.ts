@@ -937,6 +937,7 @@ export async function listContracts(
     page: String(query.page),
     pageSize: String(query.pageSize),
     status: query.status,
+    scope: query.scope,
   });
 
   if (query.q) params.set('q', query.q);

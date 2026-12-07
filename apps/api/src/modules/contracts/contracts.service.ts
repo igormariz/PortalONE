@@ -66,8 +66,11 @@ import { renderContractVersionPdf } from './contract-pdf.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
+  contractCollaboratorCondition,
+  contractOwnerCondition,
   contractVisibilityCondition,
   getContractLeadAccess,
+  hasContractsViewAll,
 } from './contract-access.service.js';
 import {
   validatePdfFile,
@@ -615,10 +618,18 @@ export async function listContracts(
   const ownerPerson = alias(people, 'contract_owner_person');
 
   const conditions = [];
-  const visibility = contractVisibilityCondition(toCrmActor(actor));
+  const crmActor = toCrmActor(actor);
+  const canViewAllContracts = hasContractsViewAll(crmActor);
 
-  if (visibility) {
-    conditions.push(visibility);
+  if (query.scope === 'MINE') {
+    conditions.push(contractOwnerCondition(crmActor));
+  } else if (query.scope === 'COLLAB') {
+    conditions.push(contractCollaboratorCondition(crmActor));
+  } else {
+    const visibility = contractVisibilityCondition(crmActor);
+    if (visibility) {
+      conditions.push(visibility);
+    }
   }
 
   if (query.status !== 'ALL') {
@@ -629,7 +640,7 @@ export async function listContracts(
     conditions.push(eq(contracts.partyType, query.partyType));
   }
 
-  if (query.ownerUserId) {
+  if (canViewAllContracts && query.ownerUserId) {
     conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
   }
 

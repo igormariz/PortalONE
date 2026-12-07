@@ -34,24 +34,32 @@ export function canViewContract(
   );
 }
 
+export function contractOwnerCondition(actor: CrmActor): SQL {
+  return eq(crmLeads.ownerUserId, actor.userId);
+}
+
+export function contractCollaboratorCondition(actor: CrmActor): SQL {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(crmLeadCollaborators)
+      .where(
+        and(
+          eq(crmLeadCollaborators.leadId, crmLeads.id),
+          eq(crmLeadCollaborators.userId, actor.userId),
+        ),
+      ),
+  );
+}
+
 export function contractVisibilityCondition(actor: CrmActor): SQL | undefined {
   if (hasContractsViewAll(actor)) {
     return undefined;
   }
 
   return or(
-    eq(crmLeads.ownerUserId, actor.userId),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(crmLeadCollaborators)
-        .where(
-          and(
-            eq(crmLeadCollaborators.leadId, crmLeads.id),
-            eq(crmLeadCollaborators.userId, actor.userId),
-          ),
-        ),
-    ),
+    contractOwnerCondition(actor),
+    contractCollaboratorCondition(actor),
   );
 }
 

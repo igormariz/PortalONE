@@ -1,4 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useSearchParams,
+} from 'react-router-dom';
 import { AuthProvider } from '@/auth/auth-context';
 import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
@@ -6,7 +12,6 @@ import { AppLayout } from '@/components/layout/app-layout';
 import { AuditPage } from '@/pages/audit-page';
 import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
-import { ContractsPage } from '@/pages/contracts-page';
 import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { LoginPage } from '@/pages/login-page';
@@ -14,6 +19,13 @@ import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
+
+function ContractsRedirect() {
+  const [searchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'modelos' ? 'modelos' : 'contratos';
+
+  return <Navigate to={`/crm?tab=${tab}`} replace />;
+}
 
 export function App() {
   return (
@@ -38,20 +50,11 @@ export function App() {
               <Route
                 path="crm"
                 element={
-                  <RequirePermission permission="crm:read">
-                    <CrmPage />
-                  </RequirePermission>
-                }
-              />
-              <Route
-                path="modelos-contrato"
-                element={<Navigate to="/contratos?tab=modelos" replace />}
-              />
-              <Route
-                path="contratos"
-                element={
                   <RequirePermission
                     anyOf={[
+                      'crm:read',
+                      'crm:manage',
+                      'crm:view_all',
                       'contracts:read',
                       'contracts:manage',
                       'contracts:view_all',
@@ -59,10 +62,15 @@ export function App() {
                       'settings:manage',
                     ]}
                   >
-                    <ContractsPage />
+                    <CrmPage />
                   </RequirePermission>
                 }
               />
+              <Route
+                path="modelos-contrato"
+                element={<Navigate to="/crm?tab=modelos" replace />}
+              />
+              <Route path="contratos" element={<ContractsRedirect />} />
               <Route
                 path="contratos/:id"
                 element={
@@ -80,6 +88,7 @@ export function App() {
                     anyOf={[
                       'contracts:read',
                       'contracts:manage',
+                      'contracts:view_all',
                       'settings:read',
                       'settings:manage',
                     ]}
@@ -95,6 +104,7 @@ export function App() {
                     anyOf={[
                       'contracts:read',
                       'contracts:manage',
+                      'contracts:view_all',
                       'settings:read',
                       'settings:manage',
                     ]}

@@ -10,7 +10,6 @@ import {
   Settings2,
   Users,
   UsersRound,
-  FileSignature,
   X,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -45,17 +44,17 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Operação',
     items: [
       { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
-      { label: 'CRM / Pipeline', to: '/crm', icon: Kanban, permission: 'crm:read' },
       {
-        label: 'Contratos',
-        to: '/contratos',
-        icon: FileSignature,
+        label: 'CRM / Pipeline',
+        to: '/crm',
+        icon: Kanban,
         permissions: [
+          'crm:read',
+          'crm:manage',
+          'crm:view_all',
           'contracts:read',
           'contracts:manage',
           'contracts:view_all',
-          'settings:read',
-          'settings:manage',
         ],
       },
       { label: 'Pessoas', to: '/pessoas', icon: UsersRound, permission: 'people:read' },
@@ -216,18 +215,19 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  const searchTab = new URLSearchParams(location.search).get('tab');
   const pageTitle =
-    location.pathname === '/usuarios' &&
-    new URLSearchParams(location.search).get('tab') === 'perfis'
-      ? 'Perfis e permissões'
-      : location.pathname === '/contratos' &&
-          new URLSearchParams(location.search).get('tab') === 'modelos'
-        ? 'Modelos de contrato'
-        : location.pathname.startsWith('/modelos-contrato')
-          ? 'Modelos de Contrato'
-          : location.pathname.startsWith('/contratos')
-            ? 'Contratos'
-            : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+    location.pathname === '/crm' && searchTab === 'modelos'
+      ? 'Modelos de contrato'
+      : location.pathname === '/crm' && searchTab === 'contratos'
+        ? 'Contratos'
+        : location.pathname === '/usuarios' && searchTab === 'perfis'
+          ? 'Perfis e permissões'
+          : location.pathname.startsWith('/modelos-contrato')
+            ? 'Modelos de Contrato'
+            : location.pathname.startsWith('/contratos')
+              ? 'Contratos'
+              : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);
