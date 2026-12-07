@@ -1,0 +1,656 @@
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
+import {
+  idParamSchema,
+  warehouseArchiveRequestSchema,
+  warehouseAssetBatchCreateRequestSchema,
+  warehouseAssetListQuerySchema,
+  warehouseAssetResponseSchema,
+  warehouseAssetUpdateRequestSchema,
+  warehouseAssetsBatchResponseSchema,
+  warehouseAssetsResponseSchema,
+  warehouseBundleCreateRequestSchema,
+  warehouseBundleListQuerySchema,
+  warehouseBundleResponseSchema,
+  warehouseBundlesResponseSchema,
+  warehouseBundleUpdateRequestSchema,
+  warehouseCaseBatchCreateRequestSchema,
+  warehouseCaseLinkAssetsRequestSchema,
+  warehouseCaseListQuerySchema,
+  warehouseCaseModelCreateRequestSchema,
+  warehouseCaseModelResponseSchema,
+  warehouseCaseModelsResponseSchema,
+  warehouseCaseModelUpdateRequestSchema,
+  warehouseCaseResponseSchema,
+  warehouseCasesBatchResponseSchema,
+  warehouseCasesResponseSchema,
+  warehouseCaseUpdateRequestSchema,
+  warehouseCategoriesResponseSchema,
+  warehouseCategoryCreateRequestSchema,
+  warehouseCategoryResponseSchema,
+  warehouseCategoryUpdateRequestSchema,
+  warehouseItemModelCreateRequestSchema,
+  warehouseItemModelResponseSchema,
+  warehouseItemModelsResponseSchema,
+  warehouseItemModelUpdateRequestSchema,
+  warehouseModelsQuerySchema,
+  warehouseStatusChangeRequestSchema,
+  warehouseSummaryResponseSchema,
+} from '@portalone/shared';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { recordAudit } from '../../../auth/audit.js';
+import {
+  getAuthContext,
+  requireAnyPermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
+import { HttpError } from '../../../lib/http-error.js';
+import { getRequestMetadata } from '../../../lib/request-meta.js';
+import { parseInput } from '../../../lib/validation.js';
+import {
+  createWarehouseAssetsBatch,
+  getWarehouseAssetDetail,
+  listWarehouseAssets,
+  updateWarehouseAsset,
+} from '../../../modules/warehouse/warehouse-assets.service.js';
+import {
+  createWarehouseBundle,
+  getWarehouseBundle,
+  listWarehouseBundles,
+  setWarehouseBundleActive,
+  updateWarehouseBundle,
+} from '../../../modules/warehouse/warehouse-bundles.service.js';
+import {
+  createWarehouseCasesBatch,
+  getWarehouseCaseDetail,
+  linkWarehouseAssetsToCase,
+  listWarehouseCases,
+  unlinkWarehouseAssetFromCase,
+  updateWarehouseCase,
+} from '../../../modules/warehouse/warehouse-cases.service.js';
+import {
+  createWarehouseCategory,
+  getWarehouseCategory,
+  listWarehouseCategories,
+  setWarehouseCategoryActive,
+  updateWarehouseCategory,
+} from '../../../modules/warehouse/warehouse-categories.service.js';
+import {
+  removeWarehouseImage,
+  resolveWarehouseMediaPath,
+  saveWarehouseImage,
+} from '../../../modules/warehouse/warehouse-media.service.js';
+import {
+  createWarehouseCaseModel,
+  createWarehouseItemModel,
+  getWarehouseCaseModel,
+  getWarehouseItemModel,
+  listWarehouseCaseModels,
+  listWarehouseItemModels,
+  setWarehouseCaseModelActive,
+  setWarehouseCaseModelImage,
+  setWarehouseItemModelActive,
+  setWarehouseItemModelImage,
+  updateWarehouseCaseModel,
+  updateWarehouseItemModel,
+} from '../../../modules/warehouse/warehouse-models.service.js';
+import {
+  changeAssetStatus,
+  changeCaseStatus,
+} from '../../../modules/warehouse/warehouse-state.service.js';
+import { getWarehouseSummary } from '../../../modules/warehouse/warehouse-summary.service.js';
+
+const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
+const managePermission = requirePermission('equipment:manage');
+const mediaParamsSchema = z.object({ filename: z.string().min(1) });
+
+async function readWarehouseImage(request: FastifyRequest) {
+  if (!request.isMultipart()) {
+    throw new HttpError(
+      400,
+      'MULTIPART_REQUIRED',
+      'Envie a imagem usando multipart/form-data.',
+    );
+  }
+
+  for await (const part of request.parts()) {
+    if (part.type !== 'file') continue;
+    if (part.fieldname !== 'file') {
+      part.file.resume();
+      continue;
+    }
+
+    return {
+      buffer: await part.toBuffer(),
+      originalFilename: part.filename,
+      mimeType: part.mimetype,
+    };
+  }
+
+  throw new HttpError(400, 'FILE_REQUIRED', 'Selecione uma imagem JPEG, PNG ou WebP.');
+}
+
+function actorFrom(request: FastifyRequest) {
+  const auth = getAuthContext(request);
+  return { userId: auth.user.id, permissions: auth.permissions };
+}
+
+async function audit(
+  request: FastifyRequest,
+  action: string,
+  resource: string,
+  resourceId: string,
+  metadata: Record<string, unknown>,
+) {
+  const auth = getAuthContext(request);
+  const requestMetadata = getRequestMetadata(request);
+  await recordAudit(
+    {
+      actorUserId: auth.user.id,
+      action,
+      resource,
+      resourceId,
+      metadata,
+      ipAddress: requestMetadata.ipAddress,
+    },
+    request.log,
+  );
+}
+
+export const warehouseRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/summary', { preHandler: readPermission }, async () => {
+    return warehouseSummaryResponseSchema.parse({
+      summary: await getWarehouseSummary(),
+    });
+  });
+
+  // Categorias
+  app.get('/categories', { preHandler: readPermission }, async () => {
+    return warehouseCategoriesResponseSchema.parse({
+      categories: await listWarehouseCategories(),
+    });
+  });
+
+  app.post(
+    '/categories',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const input = parseInput(warehouseCategoryCreateRequestSchema, request.body);
+      const category = await createWarehouseCategory(input);
+      await audit(request, 'warehouse.category.create', 'warehouse_categories', category.id, {
+        name: category.name,
+        prefix: category.prefix,
+      });
+      return reply
+        .code(201)
+        .send(warehouseCategoryResponseSchema.parse({ category }));
+    },
+  );
+
+  app.patch('/categories/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseCategoryUpdateRequestSchema, request.body);
+    const category = await updateWarehouseCategory(id, input);
+    await audit(request, 'warehouse.category.update', 'warehouse_categories', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseCategoryResponseSchema.parse({ category });
+  });
+
+  app.patch(
+    '/categories/:id/archive',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseArchiveRequestSchema, request.body);
+      const category = await setWarehouseCategoryActive(id, input.isActive);
+      await audit(
+        request,
+        input.isActive
+          ? 'warehouse.category.unarchive'
+          : 'warehouse.category.archive',
+        'warehouse_categories',
+        id,
+        { isActive: input.isActive },
+      );
+      return warehouseCategoryResponseSchema.parse({ category });
+    },
+  );
+
+  app.get('/categories/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseCategoryResponseSchema.parse({
+      category: await getWarehouseCategory(id),
+    });
+  });
+
+  // Modelos de item
+  app.get('/item-models', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(warehouseModelsQuerySchema, request.query);
+    return warehouseItemModelsResponseSchema.parse({
+      items: await listWarehouseItemModels(query),
+    });
+  });
+
+  app.post('/item-models', { preHandler: managePermission }, async (request, reply) => {
+    const input = parseInput(warehouseItemModelCreateRequestSchema, request.body);
+    const itemModel = await createWarehouseItemModel(input);
+    await audit(request, 'warehouse.item_model.create', 'warehouse_item_models', itemModel.id, {
+      name: itemModel.name,
+      categoryId: itemModel.categoryId,
+    });
+    return reply
+      .code(201)
+      .send(warehouseItemModelResponseSchema.parse({ itemModel }));
+  });
+
+  app.get('/item-models/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseItemModelResponseSchema.parse({
+      itemModel: await getWarehouseItemModel(id),
+    });
+  });
+
+  app.patch('/item-models/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseItemModelUpdateRequestSchema, request.body);
+    const itemModel = await updateWarehouseItemModel(id, input);
+    await audit(request, 'warehouse.item_model.update', 'warehouse_item_models', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseItemModelResponseSchema.parse({ itemModel });
+  });
+
+  app.patch(
+    '/item-models/:id/archive',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseArchiveRequestSchema, request.body);
+      const itemModel = await setWarehouseItemModelActive(id, input.isActive);
+      await audit(
+        request,
+        input.isActive
+          ? 'warehouse.item_model.unarchive'
+          : 'warehouse.item_model.archive',
+        'warehouse_item_models',
+        id,
+        { isActive: input.isActive },
+      );
+      return warehouseItemModelResponseSchema.parse({ itemModel });
+    },
+  );
+
+  app.post(
+    '/item-models/:id/image',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const existing = await getWarehouseItemModel(id);
+      const upload = await readWarehouseImage(request);
+      const image = await saveWarehouseImage(upload);
+
+      try {
+        const itemModel = await setWarehouseItemModelImage(
+          id,
+          image.imagePath,
+          image.thumbPath,
+        );
+        await removeWarehouseImage(existing.imagePath);
+        await removeWarehouseImage(existing.thumbPath);
+        await audit(request, 'warehouse.item_model.image.update', 'warehouse_item_models', id, {
+          imagePath: image.imagePath,
+        });
+        return warehouseItemModelResponseSchema.parse({ itemModel });
+      } catch (error) {
+        await removeWarehouseImage(image.imagePath);
+        await removeWarehouseImage(image.thumbPath);
+        throw error;
+      }
+    },
+  );
+
+  app.delete(
+    '/item-models/:id/image',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const existing = await getWarehouseItemModel(id);
+      const itemModel = await setWarehouseItemModelImage(id, null, null);
+      await removeWarehouseImage(existing.imagePath);
+      await removeWarehouseImage(existing.thumbPath);
+      await audit(request, 'warehouse.item_model.image.delete', 'warehouse_item_models', id, {});
+      return warehouseItemModelResponseSchema.parse({ itemModel });
+    },
+  );
+
+  // Modelos de case
+  app.get('/case-models', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(warehouseModelsQuerySchema, request.query);
+    return warehouseCaseModelsResponseSchema.parse({
+      items: await listWarehouseCaseModels(query),
+    });
+  });
+
+  app.post('/case-models', { preHandler: managePermission }, async (request, reply) => {
+    const input = parseInput(warehouseCaseModelCreateRequestSchema, request.body);
+    const caseModel = await createWarehouseCaseModel(input);
+    await audit(request, 'warehouse.case_model.create', 'warehouse_case_models', caseModel.id, {
+      name: caseModel.name,
+      categoryId: caseModel.categoryId,
+      itemCount: caseModel.items.length,
+    });
+    return reply
+      .code(201)
+      .send(warehouseCaseModelResponseSchema.parse({ caseModel }));
+  });
+
+  app.get('/case-models/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseCaseModelResponseSchema.parse({
+      caseModel: await getWarehouseCaseModel(id),
+    });
+  });
+
+  app.patch('/case-models/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseCaseModelUpdateRequestSchema, request.body);
+    const caseModel = await updateWarehouseCaseModel(id, input);
+    await audit(request, 'warehouse.case_model.update', 'warehouse_case_models', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseCaseModelResponseSchema.parse({ caseModel });
+  });
+
+  app.patch(
+    '/case-models/:id/archive',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseArchiveRequestSchema, request.body);
+      const caseModel = await setWarehouseCaseModelActive(id, input.isActive);
+      await audit(
+        request,
+        input.isActive
+          ? 'warehouse.case_model.unarchive'
+          : 'warehouse.case_model.archive',
+        'warehouse_case_models',
+        id,
+        { isActive: input.isActive },
+      );
+      return warehouseCaseModelResponseSchema.parse({ caseModel });
+    },
+  );
+
+  app.post(
+    '/case-models/:id/image',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const existing = await getWarehouseCaseModel(id);
+      const upload = await readWarehouseImage(request);
+      const image = await saveWarehouseImage(upload);
+
+      try {
+        const caseModel = await setWarehouseCaseModelImage(
+          id,
+          image.imagePath,
+          image.thumbPath,
+        );
+        await removeWarehouseImage(existing.imagePath);
+        await removeWarehouseImage(existing.thumbPath);
+        await audit(request, 'warehouse.case_model.image.update', 'warehouse_case_models', id, {
+          imagePath: image.imagePath,
+        });
+        return warehouseCaseModelResponseSchema.parse({ caseModel });
+      } catch (error) {
+        await removeWarehouseImage(image.imagePath);
+        await removeWarehouseImage(image.thumbPath);
+        throw error;
+      }
+    },
+  );
+
+  app.delete(
+    '/case-models/:id/image',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const existing = await getWarehouseCaseModel(id);
+      const caseModel = await setWarehouseCaseModelImage(id, null, null);
+      await removeWarehouseImage(existing.imagePath);
+      await removeWarehouseImage(existing.thumbPath);
+      await audit(request, 'warehouse.case_model.image.delete', 'warehouse_case_models', id, {});
+      return warehouseCaseModelResponseSchema.parse({ caseModel });
+    },
+  );
+
+  // Patrimônios
+  app.get('/assets', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(warehouseAssetListQuerySchema, request.query);
+    return warehouseAssetsResponseSchema.parse(await listWarehouseAssets(query));
+  });
+
+  app.post(
+    '/assets/batch',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const input = parseInput(warehouseAssetBatchCreateRequestSchema, request.body);
+      const actor = actorFrom(request);
+      const assets = await createWarehouseAssetsBatch(input, actor.userId);
+      await audit(request, 'warehouse.asset.batch_create', 'warehouse_assets', assets[0]?.id ?? 'batch', {
+        itemModelId: input.itemModelId,
+        quantity: input.quantity,
+        codes: assets.map((asset) => asset.assetCode),
+      });
+      return reply.code(201).send(warehouseAssetsBatchResponseSchema.parse({ assets }));
+    },
+  );
+
+  app.get('/assets/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseAssetResponseSchema.parse({
+      asset: await getWarehouseAssetDetail(id),
+    });
+  });
+
+  app.patch('/assets/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseAssetUpdateRequestSchema, request.body);
+    const actor = actorFrom(request);
+    const asset = await updateWarehouseAsset(id, input, actor.userId);
+    await audit(request, 'warehouse.asset.update', 'warehouse_assets', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseAssetResponseSchema.parse({ asset });
+  });
+
+  app.post(
+    '/assets/:id/status',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseStatusChangeRequestSchema, request.body);
+      const actor = actorFrom(request);
+      await changeAssetStatus(id, input, actor.userId);
+      const asset = await getWarehouseAssetDetail(id);
+      await audit(request, 'warehouse.asset.status.change', 'warehouse_assets', id, {
+        status: input.status,
+        reason: input.reason ?? null,
+      });
+      return warehouseAssetResponseSchema.parse({ asset });
+    },
+  );
+
+  // Cases físicos
+  app.get('/cases', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(warehouseCaseListQuerySchema, request.query);
+    return warehouseCasesResponseSchema.parse(await listWarehouseCases(query));
+  });
+
+  app.post(
+    '/cases/batch',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const input = parseInput(warehouseCaseBatchCreateRequestSchema, request.body);
+      const actor = actorFrom(request);
+      const cases = await createWarehouseCasesBatch(input, actor.userId);
+      await audit(request, 'warehouse.case.batch_create', 'warehouse_cases', cases[0]?.id ?? 'batch', {
+        caseModelId: input.caseModelId,
+        quantity: input.quantity,
+        autoCreateAssets: input.autoCreateAssets,
+        codes: cases.map((caseItem) => caseItem.caseCode),
+      });
+      return reply.code(201).send(warehouseCasesBatchResponseSchema.parse({ cases }));
+    },
+  );
+
+  app.get('/cases/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseCaseResponseSchema.parse({
+      case: await getWarehouseCaseDetail(id),
+    });
+  });
+
+  app.patch('/cases/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseCaseUpdateRequestSchema, request.body);
+    const actor = actorFrom(request);
+    const caseItem = await updateWarehouseCase(id, input, actor.userId);
+    await audit(request, 'warehouse.case.update', 'warehouse_cases', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseCaseResponseSchema.parse({ case: caseItem });
+  });
+
+  app.post(
+    '/cases/:id/status',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseStatusChangeRequestSchema, request.body);
+      const actor = actorFrom(request);
+      await changeCaseStatus(id, input, actor.userId);
+      const caseItem = await getWarehouseCaseDetail(id);
+      await audit(request, 'warehouse.case.status.change', 'warehouse_cases', id, {
+        status: input.status,
+        reason: input.reason ?? null,
+      });
+      return warehouseCaseResponseSchema.parse({ case: caseItem });
+    },
+  );
+
+  app.post(
+    '/cases/:id/assets',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseCaseLinkAssetsRequestSchema, request.body);
+      const actor = actorFrom(request);
+      const caseItem = await linkWarehouseAssetsToCase(id, input, actor.userId);
+      await audit(request, 'warehouse.case.asset.link', 'warehouse_cases', id, {
+        assetIds: input.assetIds,
+      });
+      return warehouseCaseResponseSchema.parse({ case: caseItem });
+    },
+  );
+
+  app.delete(
+    '/cases/:id/assets/:assetId',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        idParamSchema.extend({ assetId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const actor = actorFrom(request);
+      const caseItem = await unlinkWarehouseAssetFromCase(
+        params.id,
+        params.assetId,
+        actor.userId,
+      );
+      await audit(request, 'warehouse.case.asset.unlink', 'warehouse_cases', params.id, {
+        assetId: params.assetId,
+      });
+      return warehouseCaseResponseSchema.parse({ case: caseItem });
+    },
+  );
+
+  // Conjuntos
+  app.get('/bundles', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(warehouseBundleListQuerySchema, request.query);
+    return warehouseBundlesResponseSchema.parse({
+      bundles: await listWarehouseBundles(query),
+    });
+  });
+
+  app.post('/bundles', { preHandler: managePermission }, async (request, reply) => {
+    const input = parseInput(warehouseBundleCreateRequestSchema, request.body);
+    const bundle = await createWarehouseBundle(input);
+    await audit(request, 'warehouse.bundle.create', 'warehouse_bundles', bundle.id, {
+      name: bundle.name,
+      itemCount: bundle.items.length,
+    });
+    return reply.code(201).send(warehouseBundleResponseSchema.parse({ bundle }));
+  });
+
+  app.get('/bundles/:id', { preHandler: readPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return warehouseBundleResponseSchema.parse({
+      bundle: await getWarehouseBundle(id),
+    });
+  });
+
+  app.patch('/bundles/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(warehouseBundleUpdateRequestSchema, request.body);
+    const bundle = await updateWarehouseBundle(id, input);
+    await audit(request, 'warehouse.bundle.update', 'warehouse_bundles', id, {
+      fields: Object.keys(input),
+    });
+    return warehouseBundleResponseSchema.parse({ bundle });
+  });
+
+  app.patch(
+    '/bundles/:id/archive',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseArchiveRequestSchema, request.body);
+      const bundle = await setWarehouseBundleActive(id, input.isActive);
+      await audit(
+        request,
+        input.isActive
+          ? 'warehouse.bundle.unarchive'
+          : 'warehouse.bundle.archive',
+        'warehouse_bundles',
+        id,
+        { isActive: input.isActive },
+      );
+      return warehouseBundleResponseSchema.parse({ bundle });
+    },
+  );
+
+  // Mídia autenticada
+  app.get('/media/:filename', { preHandler: readPermission }, async (request, reply) => {
+    const { filename } = parseInput(mediaParamsSchema, request.params);
+    const absolutePath = resolveWarehouseMediaPath(filename);
+
+    try {
+      await access(absolutePath);
+    } catch {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_MEDIA_NOT_FOUND',
+        'Mídia não encontrada.',
+      );
+    }
+
+    reply
+      .header('Content-Type', 'image/webp')
+      .header('Cache-Control', 'private, max-age=3600')
+      .header('X-Content-Type-Options', 'nosniff');
+    return reply.send(createReadStream(absolutePath));
+  });
+};

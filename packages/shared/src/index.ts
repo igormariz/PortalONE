@@ -13,3 +13,4 @@ export * from './roles.js';
 export * from './settings.js';
 export * from './users.js';
 export * from './venues.js';
+export * from './warehouse.js';

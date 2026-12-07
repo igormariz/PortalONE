@@ -41,6 +41,21 @@ import {
   venueTypeResponseSchema,
   venueTypesResponseSchema,
   venuesResponseSchema,
+  warehouseAssetResponseSchema,
+  warehouseAssetsBatchResponseSchema,
+  warehouseAssetsResponseSchema,
+  warehouseBundleResponseSchema,
+  warehouseBundlesResponseSchema,
+  warehouseCaseModelResponseSchema,
+  warehouseCaseModelsResponseSchema,
+  warehouseCaseResponseSchema,
+  warehouseCasesBatchResponseSchema,
+  warehouseCasesResponseSchema,
+  warehouseCategoriesResponseSchema,
+  warehouseCategoryResponseSchema,
+  warehouseItemModelResponseSchema,
+  warehouseItemModelsResponseSchema,
+  warehouseSummaryResponseSchema,
   type AdminUser,
   type AuditLogsResponse,
   type CityItem,
@@ -113,6 +128,36 @@ import {
   type VenueUpdateRequest,
   type VenuesQuery,
   type VenuesResponse,
+  type WarehouseAsset,
+  type WarehouseArchiveRequest,
+  type WarehouseAssetBatchCreateRequest,
+  type WarehouseAssetDetail,
+  type WarehouseAssetListQuery,
+  type WarehouseAssetUpdateRequest,
+  type WarehouseAssetsResponse,
+  type WarehouseBundle,
+  type WarehouseBundleCreateRequest,
+  type WarehouseBundleListQuery,
+  type WarehouseBundleUpdateRequest,
+  type WarehouseCase,
+  type WarehouseCaseBatchCreateRequest,
+  type WarehouseCaseDetail,
+  type WarehouseCaseLinkAssetsRequest,
+  type WarehouseCaseListQuery,
+  type WarehouseCaseModel,
+  type WarehouseCaseModelCreateRequest,
+  type WarehouseCaseModelUpdateRequest,
+  type WarehouseCaseUpdateRequest,
+  type WarehouseCasesResponse,
+  type WarehouseCategory,
+  type WarehouseCategoryCreateRequest,
+  type WarehouseCategoryUpdateRequest,
+  type WarehouseItemModel,
+  type WarehouseItemModelCreateRequest,
+  type WarehouseItemModelUpdateRequest,
+  type WarehouseModelsQuery,
+  type WarehouseStatusChangeRequest,
+  type WarehouseSummary,
 } from '@portalone/shared';
 import { apiFetchBlob, apiRequest, apiUploadFormData } from '@/lib/api';
 
@@ -1296,5 +1341,418 @@ export async function fetchEventProjectDocumentBlob(
 ): Promise<Blob> {
   return apiFetchBlob(
     `/api/private/events/${eventId}/project-documents/${documentId}/file`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Warehouse / Armazém
+// ---------------------------------------------------------------------------
+
+export async function getWarehouseSummary(): Promise<WarehouseSummary> {
+  const response = await apiRequest('/api/private/warehouse/summary', {
+    schema: warehouseSummaryResponseSchema,
+  });
+  return response.summary;
+}
+
+export async function listWarehouseCategories(): Promise<WarehouseCategory[]> {
+  const response = await apiRequest('/api/private/warehouse/categories', {
+    schema: warehouseCategoriesResponseSchema,
+  });
+  return response.categories;
+}
+
+export async function createWarehouseCategory(
+  input: WarehouseCategoryCreateRequest,
+): Promise<WarehouseCategory> {
+  const response = await apiRequest('/api/private/warehouse/categories', {
+    method: 'POST',
+    body: input,
+    schema: warehouseCategoryResponseSchema,
+  });
+  return response.category;
+}
+
+export async function updateWarehouseCategory(
+  id: string,
+  input: WarehouseCategoryUpdateRequest,
+): Promise<WarehouseCategory> {
+  const response = await apiRequest(`/api/private/warehouse/categories/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseCategoryResponseSchema,
+  });
+  return response.category;
+}
+
+export async function setWarehouseCategoryActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseCategory> {
+  const response = await apiRequest(
+    `/api/private/warehouse/categories/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive } satisfies WarehouseArchiveRequest,
+      schema: warehouseCategoryResponseSchema,
+    },
+  );
+  return response.category;
+}
+
+export async function listWarehouseItemModels(
+  query: WarehouseModelsQuery,
+): Promise<WarehouseItemModel[]> {
+  const params = new URLSearchParams();
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.q) params.set('q', query.q);
+  if (query.includeArchived) params.set('includeArchived', 'true');
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/warehouse/item-models${suffix ? `?${suffix}` : ''}`,
+    { schema: warehouseItemModelsResponseSchema },
+  );
+  return response.items;
+}
+
+export async function createWarehouseItemModel(
+  input: WarehouseItemModelCreateRequest,
+): Promise<WarehouseItemModel> {
+  const response = await apiRequest('/api/private/warehouse/item-models', {
+    method: 'POST',
+    body: input,
+    schema: warehouseItemModelResponseSchema,
+  });
+  return response.itemModel;
+}
+
+export async function updateWarehouseItemModel(
+  id: string,
+  input: WarehouseItemModelUpdateRequest,
+): Promise<WarehouseItemModel> {
+  const response = await apiRequest(`/api/private/warehouse/item-models/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseItemModelResponseSchema,
+  });
+  return response.itemModel;
+}
+
+export async function setWarehouseItemModelActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseItemModel> {
+  const response = await apiRequest(
+    `/api/private/warehouse/item-models/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive },
+      schema: warehouseItemModelResponseSchema,
+    },
+  );
+  return response.itemModel;
+}
+
+export async function uploadWarehouseItemModelImage(
+  id: string,
+  file: File,
+): Promise<WarehouseItemModel> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await apiUploadFormData(
+    `/api/private/warehouse/item-models/${id}/image`,
+    form,
+    warehouseItemModelResponseSchema,
+  );
+  return response.itemModel;
+}
+
+export async function deleteWarehouseItemModelImage(
+  id: string,
+): Promise<WarehouseItemModel> {
+  const response = await apiRequest(
+    `/api/private/warehouse/item-models/${id}/image`,
+    { method: 'DELETE', schema: warehouseItemModelResponseSchema },
+  );
+  return response.itemModel;
+}
+
+export async function listWarehouseCaseModels(
+  query: WarehouseModelsQuery,
+): Promise<WarehouseCaseModel[]> {
+  const params = new URLSearchParams();
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.q) params.set('q', query.q);
+  if (query.includeArchived) params.set('includeArchived', 'true');
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/warehouse/case-models${suffix ? `?${suffix}` : ''}`,
+    { schema: warehouseCaseModelsResponseSchema },
+  );
+  return response.items;
+}
+
+export async function createWarehouseCaseModel(
+  input: WarehouseCaseModelCreateRequest,
+): Promise<WarehouseCaseModel> {
+  const response = await apiRequest('/api/private/warehouse/case-models', {
+    method: 'POST',
+    body: input,
+    schema: warehouseCaseModelResponseSchema,
+  });
+  return response.caseModel;
+}
+
+export async function updateWarehouseCaseModel(
+  id: string,
+  input: WarehouseCaseModelUpdateRequest,
+): Promise<WarehouseCaseModel> {
+  const response = await apiRequest(`/api/private/warehouse/case-models/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseCaseModelResponseSchema,
+  });
+  return response.caseModel;
+}
+
+export async function setWarehouseCaseModelActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseCaseModel> {
+  const response = await apiRequest(
+    `/api/private/warehouse/case-models/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive },
+      schema: warehouseCaseModelResponseSchema,
+    },
+  );
+  return response.caseModel;
+}
+
+export async function uploadWarehouseCaseModelImage(
+  id: string,
+  file: File,
+): Promise<WarehouseCaseModel> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await apiUploadFormData(
+    `/api/private/warehouse/case-models/${id}/image`,
+    form,
+    warehouseCaseModelResponseSchema,
+  );
+  return response.caseModel;
+}
+
+export async function deleteWarehouseCaseModelImage(
+  id: string,
+): Promise<WarehouseCaseModel> {
+  const response = await apiRequest(
+    `/api/private/warehouse/case-models/${id}/image`,
+    { method: 'DELETE', schema: warehouseCaseModelResponseSchema },
+  );
+  return response.caseModel;
+}
+
+export async function listWarehouseAssets(
+  query: WarehouseAssetListQuery,
+): Promise<WarehouseAssetsResponse> {
+  const params = new URLSearchParams({
+    status: query.status,
+    inCase: query.inCase,
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+  if (query.q) params.set('q', query.q);
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.itemModelId) params.set('itemModelId', query.itemModelId);
+
+  return apiRequest(`/api/private/warehouse/assets?${params.toString()}`, {
+    schema: warehouseAssetsResponseSchema,
+  });
+}
+
+export async function getWarehouseAsset(
+  id: string,
+): Promise<WarehouseAssetDetail> {
+  const response = await apiRequest(`/api/private/warehouse/assets/${id}`, {
+    schema: warehouseAssetResponseSchema,
+  });
+  return response.asset;
+}
+
+export async function createWarehouseAssetsBatch(
+  input: WarehouseAssetBatchCreateRequest,
+): Promise<WarehouseAsset[]> {
+  const response = await apiRequest('/api/private/warehouse/assets/batch', {
+    method: 'POST',
+    body: input,
+    schema: warehouseAssetsBatchResponseSchema,
+  });
+  return response.assets;
+}
+
+export async function updateWarehouseAsset(
+  id: string,
+  input: WarehouseAssetUpdateRequest,
+): Promise<WarehouseAssetDetail> {
+  const response = await apiRequest(`/api/private/warehouse/assets/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseAssetResponseSchema,
+  });
+  return response.asset;
+}
+
+export async function changeWarehouseAssetStatus(
+  id: string,
+  input: WarehouseStatusChangeRequest,
+): Promise<WarehouseAssetDetail> {
+  const response = await apiRequest(`/api/private/warehouse/assets/${id}/status`, {
+    method: 'POST',
+    body: input,
+    schema: warehouseAssetResponseSchema,
+  });
+  return response.asset;
+}
+
+export async function listWarehouseCases(
+  query: WarehouseCaseListQuery,
+): Promise<WarehouseCasesResponse> {
+  const params = new URLSearchParams({
+    status: query.status,
+    integrityStatus: query.integrityStatus,
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+  if (query.q) params.set('q', query.q);
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.caseModelId) params.set('caseModelId', query.caseModelId);
+
+  return apiRequest(`/api/private/warehouse/cases?${params.toString()}`, {
+    schema: warehouseCasesResponseSchema,
+  });
+}
+
+export async function getWarehouseCase(id: string): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(`/api/private/warehouse/cases/${id}`, {
+    schema: warehouseCaseResponseSchema,
+  });
+  return response.case;
+}
+
+export async function createWarehouseCasesBatch(
+  input: WarehouseCaseBatchCreateRequest,
+): Promise<WarehouseCase[]> {
+  const response = await apiRequest('/api/private/warehouse/cases/batch', {
+    method: 'POST',
+    body: input,
+    schema: warehouseCasesBatchResponseSchema,
+  });
+  return response.cases;
+}
+
+export async function updateWarehouseCase(
+  id: string,
+  input: WarehouseCaseUpdateRequest,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(`/api/private/warehouse/cases/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseCaseResponseSchema,
+  });
+  return response.case;
+}
+
+export async function changeWarehouseCaseStatus(
+  id: string,
+  input: WarehouseStatusChangeRequest,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(`/api/private/warehouse/cases/${id}/status`, {
+    method: 'POST',
+    body: input,
+    schema: warehouseCaseResponseSchema,
+  });
+  return response.case;
+}
+
+export async function linkWarehouseCaseAssets(
+  id: string,
+  input: WarehouseCaseLinkAssetsRequest,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(`/api/private/warehouse/cases/${id}/assets`, {
+    method: 'POST',
+    body: input,
+    schema: warehouseCaseResponseSchema,
+  });
+  return response.case;
+}
+
+export async function unlinkWarehouseCaseAsset(
+  id: string,
+  assetId: string,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(
+    `/api/private/warehouse/cases/${id}/assets/${assetId}`,
+    { method: 'DELETE', schema: warehouseCaseResponseSchema },
+  );
+  return response.case;
+}
+
+export async function listWarehouseBundles(
+  query: WarehouseBundleListQuery,
+): Promise<WarehouseBundle[]> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.includeArchived) params.set('includeArchived', 'true');
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/warehouse/bundles${suffix ? `?${suffix}` : ''}`,
+    { schema: warehouseBundlesResponseSchema },
+  );
+  return response.bundles;
+}
+
+export async function createWarehouseBundle(
+  input: WarehouseBundleCreateRequest,
+): Promise<WarehouseBundle> {
+  const response = await apiRequest('/api/private/warehouse/bundles', {
+    method: 'POST',
+    body: input,
+    schema: warehouseBundleResponseSchema,
+  });
+  return response.bundle;
+}
+
+export async function updateWarehouseBundle(
+  id: string,
+  input: WarehouseBundleUpdateRequest,
+): Promise<WarehouseBundle> {
+  const response = await apiRequest(`/api/private/warehouse/bundles/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: warehouseBundleResponseSchema,
+  });
+  return response.bundle;
+}
+
+export async function setWarehouseBundleActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseBundle> {
+  const response = await apiRequest(
+    `/api/private/warehouse/bundles/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive },
+      schema: warehouseBundleResponseSchema,
+    },
+  );
+  return response.bundle;
+}
+
+export async function fetchWarehouseMediaBlob(filename: string): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/warehouse/media/${encodeURIComponent(filename)}`,
   );
 }

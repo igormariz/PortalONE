@@ -1,0 +1,331 @@
+import type { WarehouseStatus } from '@portalone/shared';
+import { and, count, eq } from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import {
+  warehouseAssets,
+  warehouseCaseModelItems,
+  warehouseCases,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import {
+  addWarehouseHistory,
+  type WarehouseDb,
+} from './warehouse-shared.service.js';
+
+export const WAREHOUSE_STATUS_TRANSITIONS: Record<WarehouseStatus, WarehouseStatus[]> = {
+  DISPONIVEL: ['MANUTENCAO', 'AVARIADO', 'BAIXADO'],
+  MANUTENCAO: ['DISPONIVEL', 'AVARIADO', 'BAIXADO'],
+  AVARIADO: ['DISPONIVEL', 'MANUTENCAO', 'BAIXADO'],
+  BAIXADO: [],
+};
+
+export function assertWarehouseStatusTransition(
+  current: WarehouseStatus,
+  next: WarehouseStatus,
+): void {
+  if (current === 'BAIXADO') {
+    throw new HttpError(
+      409,
+      'WAREHOUSE_TERMINAL_STATUS',
+      'Este item está baixado e não pode mais ser alterado.',
+    );
+  }
+
+  if (current === next) return;
+
+  if (!WAREHOUSE_STATUS_TRANSITIONS[current].includes(next)) {
+    throw new HttpError(
+      409,
+      'WAREHOUSE_INVALID_STATUS_TRANSITION',
+      `Transição de ${current} para ${next} não permitida.`,
+    );
+  }
+}
+
+export function assertStatusReason(
+  next: WarehouseStatus,
+  reason: string | null,
+): string | null {
+  const normalized = reason?.trim() || null;
+
+  if (next !== 'DISPONIVEL' && !normalized) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_STATUS_REASON_REQUIRED',
+      'Informe o motivo da alteração de status.',
+    );
+  }
+
+  return normalized;
+}
+
+/**
+ * Ponto de extensão para a Fase 3 (Logística/Reservas).
+ * Quando existirem alocações ativas, esta função deverá bloquear baixa,
+ * manutenção e desvinculação de itens que estejam em campo.
+ */
+export async function assertNotAllocatedInField(
+  _executor: WarehouseDb,
+  _entityType: 'ASSET' | 'CASE',
+  _entityId: string,
+): Promise<void> {
+  return;
+}
+
+export async function recalculateCaseIntegrity(
+  executor: WarehouseDb,
+  caseId: string,
+): Promise<{ changed: boolean; integrityStatus: 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO' }> {
+  const [caseRow] = await executor
+    .select()
+    .from(warehouseCases)
+    .where(eq(warehouseCases.id, caseId))
+    .limit(1);
+
+  if (!caseRow) {
+    throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+  }
+
+  const composition = await executor
+    .select({
+      itemModelId: warehouseCaseModelItems.itemModelId,
+      expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+    })
+    .from(warehouseCaseModelItems)
+    .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId));
+
+  const linkedAssets = await executor
+    .select({ itemModelId: warehouseAssets.itemModelId, status: warehouseAssets.status })
+    .from(warehouseAssets)
+    .where(eq(warehouseAssets.caseId, caseId));
+
+  let integrityStatus: 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO';
+
+  if (
+    linkedAssets.some(
+      (asset) => asset.status === 'AVARIADO' || asset.status === 'MANUTENCAO',
+    )
+  ) {
+    integrityStatus = 'AVARIADO';
+  } else {
+    const availableCounts = new Map<string, number>();
+    for (const asset of linkedAssets) {
+      if (asset.status !== 'DISPONIVEL') continue;
+      availableCounts.set(
+        asset.itemModelId,
+        (availableCounts.get(asset.itemModelId) ?? 0) + 1,
+      );
+    }
+
+    integrityStatus =
+      composition.length > 0 &&
+      composition.every(
+        (line) => availableCounts.get(line.itemModelId) === line.expectedQuantity,
+      )
+        ? 'COMPLETO'
+        : 'INCOMPLETO';
+  }
+
+  const previous = caseRow.integrityStatus as 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO';
+
+  if (previous === integrityStatus) {
+    return { changed: false, integrityStatus };
+  }
+
+  await executor
+    .update(warehouseCases)
+    .set({ integrityStatus, updatedAt: new Date() })
+    .where(eq(warehouseCases.id, caseId));
+
+  await addWarehouseHistory(executor, {
+    entityType: 'CASE',
+    caseId,
+    action: 'INTEGRITY_CHANGED',
+    fromStatus: previous,
+    toStatus: integrityStatus,
+    notes: `Integridade recalculada de ${previous} para ${integrityStatus}.`,
+  });
+
+  return { changed: true, integrityStatus };
+}
+
+export async function changeAssetStatus(
+  assetId: string,
+  input: { status: WarehouseStatus; reason?: string | null },
+  actorUserId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [asset] = await tx
+      .select()
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.id, assetId))
+      .limit(1);
+
+    if (!asset) {
+      throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Patrimônio não encontrado.');
+    }
+
+    const current = asset.status as WarehouseStatus;
+    assertWarehouseStatusTransition(current, input.status);
+    const reason = assertStatusReason(input.status, input.reason ?? null);
+
+    if (input.status === 'BAIXADO' && asset.caseId) {
+      throw new HttpError(
+        409,
+        'ASSET_LINKED_TO_CASE',
+        'Desvincule o patrimônio do case antes de dar baixa.',
+      );
+    }
+
+    await assertNotAllocatedInField(tx, 'ASSET', assetId);
+
+    if (current === input.status) return;
+
+    const now = new Date();
+    await tx
+      .update(warehouseAssets)
+      .set({
+        status: input.status,
+        retiredAt: input.status === 'BAIXADO' ? now : null,
+        retiredReason: input.status === 'BAIXADO' ? reason : null,
+        updatedAt: now,
+      })
+      .where(eq(warehouseAssets.id, assetId));
+
+    await addWarehouseHistory(tx, {
+      entityType: 'ASSET',
+      assetId,
+      action: input.status === 'BAIXADO' ? 'RETIRED' : 'STATUS_CHANGED',
+      fromStatus: current,
+      toStatus: input.status,
+      relatedCaseId: asset.caseId,
+      notes: reason,
+      actorUserId,
+    });
+
+    if (asset.caseId) {
+      await recalculateCaseIntegrity(tx, asset.caseId);
+    }
+  });
+}
+
+export async function changeCaseStatus(
+  caseId: string,
+  input: { status: WarehouseStatus; reason?: string | null },
+  actorUserId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [caseRow] = await tx
+      .select()
+      .from(warehouseCases)
+      .where(eq(warehouseCases.id, caseId))
+      .limit(1);
+
+    if (!caseRow) {
+      throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+    }
+
+    const current = caseRow.status as WarehouseStatus;
+    assertWarehouseStatusTransition(current, input.status);
+    const reason = assertStatusReason(input.status, input.reason ?? null);
+
+    if (input.status === 'BAIXADO') {
+      const [linked] = await tx
+        .select({ value: count() })
+        .from(warehouseAssets)
+        .where(eq(warehouseAssets.caseId, caseId));
+
+      if ((linked?.value ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          'CASE_HAS_LINKED_ASSETS',
+          'Desvincule todos os patrimônios antes de dar baixa no case.',
+        );
+      }
+    }
+
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
+
+    if (current === input.status) return;
+
+    const now = new Date();
+    await tx
+      .update(warehouseCases)
+      .set({
+        status: input.status,
+        retiredAt: input.status === 'BAIXADO' ? now : null,
+        retiredReason: input.status === 'BAIXADO' ? reason : null,
+        updatedAt: now,
+      })
+      .where(eq(warehouseCases.id, caseId));
+
+    await addWarehouseHistory(tx, {
+      entityType: 'CASE',
+      caseId,
+      action: input.status === 'BAIXADO' ? 'RETIRED' : 'STATUS_CHANGED',
+      fromStatus: current,
+      toStatus: input.status,
+      notes: reason,
+      actorUserId,
+    });
+  });
+}
+
+export async function assertCaseNotTerminal(executor: WarehouseDb, caseId: string) {
+  const [caseRow] = await executor
+    .select({
+      id: warehouseCases.id,
+      status: warehouseCases.status,
+      integrityStatus: warehouseCases.integrityStatus,
+    })
+    .from(warehouseCases)
+    .where(eq(warehouseCases.id, caseId))
+    .limit(1);
+
+  if (!caseRow) {
+    throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+  }
+
+  if (caseRow.status === 'BAIXADO') {
+    throw new HttpError(
+      409,
+      'WAREHOUSE_TERMINAL_STATUS',
+      'Este case está baixado e não pode mais ser editado.',
+    );
+  }
+
+  return caseRow;
+}
+
+export async function assertAssetNotTerminal(executor: WarehouseDb, assetId: string) {
+  const [asset] = await executor
+    .select({ id: warehouseAssets.id, status: warehouseAssets.status })
+    .from(warehouseAssets)
+    .where(eq(warehouseAssets.id, assetId))
+    .limit(1);
+
+  if (!asset) {
+    throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Patrimônio não encontrado.');
+  }
+
+  if (asset.status === 'BAIXADO') {
+    throw new HttpError(
+      409,
+      'WAREHOUSE_TERMINAL_STATUS',
+      'Este patrimônio está baixado e não pode mais ser editado.',
+    );
+  }
+
+  return asset;
+}
+
+export async function getLinkedAssetCount(
+  executor: WarehouseDb,
+  caseId: string,
+): Promise<number> {
+  const [row] = await executor
+    .select({ value: count() })
+    .from(warehouseAssets)
+    .where(and(eq(warehouseAssets.caseId, caseId)));
+  return row?.value ?? 0;
+}

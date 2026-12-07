@@ -1,0 +1,664 @@
+import { z } from 'zod';
+
+export const warehouseStatusSchema = z.enum([
+  'DISPONIVEL',
+  'MANUTENCAO',
+  'AVARIADO',
+  'BAIXADO',
+]);
+
+export const warehouseIntegrityStatusSchema = z.enum([
+  'COMPLETO',
+  'INCOMPLETO',
+  'AVARIADO',
+]);
+
+export const warehouseItemKindSchema = z.enum(['EQUIPAMENTO', 'ACESSORIO']);
+
+export const warehouseHistoryActionSchema = z.enum([
+  'CREATED',
+  'UPDATED',
+  'STATUS_CHANGED',
+  'LINKED_TO_CASE',
+  'UNLINKED_FROM_CASE',
+  'RETIRED',
+  'INTEGRITY_CHANGED',
+]);
+
+const optionalText = (max: number) =>
+  z
+    .union([z.string().trim().max(max), z.null()])
+    .transform((value) => (value === null || value === '' ? null : value))
+    .optional();
+
+const nullableWeight = z
+  .union([z.number().min(0).max(999_999), z.string(), z.null()])
+  .transform((value) => {
+    if (value === null || value === '') return null;
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  })
+  .optional();
+
+const booleanQuery = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true')
+  .optional();
+
+const pageQuery = z.coerce.number().int().min(1).default(1);
+const pageSizeQuery = z.coerce.number().int().min(1).max(100).default(25);
+
+export const warehouseCategorySchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  prefix: z.string().min(2).max(8),
+  description: z.string().nullable(),
+  isActive: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseCategoryCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome da categoria.').max(120),
+  prefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^[A-Z0-9]{2,8}$/,
+      'Use de 2 a 8 caracteres alfanuméricos no prefixo (A-Z e 0-9).',
+    ),
+  description: optionalText(2_000),
+});
+
+export const warehouseCategoryUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    prefix: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(
+        /^[A-Z0-9]{2,8}$/,
+        'Use de 2 a 8 caracteres alfanuméricos no prefixo (A-Z e 0-9).',
+      )
+      .optional(),
+    description: optionalText(2_000),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseCategoriesResponseSchema = z.object({
+  categories: z.array(warehouseCategorySchema),
+});
+
+export const warehouseModelsQuerySchema = z.object({
+  categoryId: z.uuid().optional(),
+  q: z.string().trim().max(200).optional(),
+  includeArchived: booleanQuery,
+});
+
+export const warehouseBundleListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  includeArchived: booleanQuery,
+});
+
+export const warehouseCategoryResponseSchema = z.object({
+  category: warehouseCategorySchema,
+});
+
+export const warehouseArchiveRequestSchema = z.object({
+  isActive: z.boolean(),
+});
+
+export const warehouseAssetCountsSchema = z.object({
+  total: z.number().int().nonnegative(),
+  available: z.number().int().nonnegative(),
+  maintenance: z.number().int().nonnegative(),
+  damaged: z.number().int().nonnegative(),
+  retired: z.number().int().nonnegative(),
+});
+
+export const warehouseItemModelSchema = z.object({
+  id: z.uuid(),
+  categoryId: z.uuid(),
+  categoryName: z.string().min(1),
+  categoryPrefix: z.string().min(1),
+  name: z.string().min(1),
+  brand: z.string().nullable(),
+  modelCode: z.string().nullable(),
+  itemKind: warehouseItemKindSchema,
+  description: z.string().nullable(),
+  weightKg: z.number().nullable(),
+  powerWatts: z.number().int().nullable(),
+  imagePath: z.string().nullable(),
+  thumbPath: z.string().nullable(),
+  isActive: z.boolean(),
+  assetCounts: warehouseAssetCountsSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseItemModelsResponseSchema = z.object({
+  items: z.array(warehouseItemModelSchema),
+});
+
+export const warehouseItemModelResponseSchema = z.object({
+  itemModel: warehouseItemModelSchema,
+});
+
+export const warehouseItemModelCreateRequestSchema = z.object({
+  categoryId: z.uuid(),
+  name: z.string().trim().min(2, 'Informe o nome do modelo.').max(160),
+  brand: optionalText(120),
+  modelCode: optionalText(120),
+  itemKind: warehouseItemKindSchema.default('EQUIPAMENTO'),
+  description: optionalText(3_000),
+  weightKg: nullableWeight,
+  powerWatts: z
+    .union([z.number().int().min(0).max(10_000_000), z.string(), z.null()])
+    .transform((value) => {
+      if (value === null || value === '') return null;
+      const parsed = typeof value === 'number' ? value : Number(value);
+      return Number.isInteger(parsed) ? parsed : null;
+    })
+    .optional(),
+});
+
+export const warehouseItemModelUpdateRequestSchema = warehouseItemModelCreateRequestSchema
+  .partial()
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseCaseModelItemSchema = z.object({
+  id: z.uuid(),
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  itemModelKind: warehouseItemKindSchema,
+  expectedQuantity: z.number().int().positive(),
+});
+
+export const warehouseCaseCountsSchema = z.object({
+  total: z.number().int().nonnegative(),
+  available: z.number().int().nonnegative(),
+  maintenance: z.number().int().nonnegative(),
+  damaged: z.number().int().nonnegative(),
+  retired: z.number().int().nonnegative(),
+  complete: z.number().int().nonnegative(),
+  incomplete: z.number().int().nonnegative(),
+  integrityDamaged: z.number().int().nonnegative(),
+});
+
+export const warehouseCaseModelSchema = z.object({
+  id: z.uuid(),
+  categoryId: z.uuid(),
+  categoryName: z.string().min(1),
+  categoryPrefix: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  tareWeightKg: z.number().nullable(),
+  imagePath: z.string().nullable(),
+  thumbPath: z.string().nullable(),
+  isActive: z.boolean(),
+  items: z.array(warehouseCaseModelItemSchema),
+  caseCounts: warehouseCaseCountsSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseCaseModelsResponseSchema = z.object({
+  items: z.array(warehouseCaseModelSchema),
+});
+
+export const warehouseCaseModelResponseSchema = z.object({
+  caseModel: warehouseCaseModelSchema,
+});
+
+const compositionInputSchema = z.array(
+  z.object({
+    itemModelId: z.uuid(),
+    expectedQuantity: z.number().int().min(1).max(999),
+  }),
+);
+
+export const warehouseCaseModelCreateRequestSchema = z.object({
+  categoryId: z.uuid(),
+  name: z.string().trim().min(2, 'Informe o nome do modelo de case.').max(160),
+  description: optionalText(3_000),
+  tareWeightKg: nullableWeight,
+  items: compositionInputSchema.default([]),
+});
+
+export const warehouseCaseModelUpdateRequestSchema = z
+  .object({
+    categoryId: z.uuid().optional(),
+    name: z.string().trim().min(2).max(160).optional(),
+    description: optionalText(3_000),
+    tareWeightKg: nullableWeight,
+    items: compositionInputSchema.optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseAssetSchema = z.object({
+  id: z.uuid(),
+  assetCode: z.string().min(1),
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  itemModelKind: warehouseItemKindSchema,
+  categoryId: z.uuid(),
+  categoryName: z.string().min(1),
+  categoryPrefix: z.string().min(1),
+  caseId: z.uuid().nullable(),
+  caseCode: z.string().nullable(),
+  status: warehouseStatusSchema,
+  serialNumber: z.string().nullable(),
+  locationLabel: z.string().nullable(),
+  notes: z.string().nullable(),
+  retiredAt: z.iso.datetime().nullable(),
+  retiredReason: z.string().nullable(),
+  imagePath: z.string().nullable(),
+  thumbPath: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseAssetHistorySchema = z.object({
+  id: z.uuid(),
+  seq: z.number().int().positive(),
+  entityType: z.enum(['ASSET', 'CASE']),
+  assetId: z.uuid().nullable(),
+  caseId: z.uuid().nullable(),
+  action: warehouseHistoryActionSchema,
+  fromStatus: z.string().nullable(),
+  toStatus: z.string().nullable(),
+  relatedCaseId: z.uuid().nullable(),
+  relatedCaseCode: z.string().nullable(),
+  notes: z.string().nullable(),
+  actor: z
+    .object({ id: z.uuid(), name: z.string().min(1) })
+    .nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export const warehouseAssetListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  categoryId: z.uuid().optional(),
+  itemModelId: z.uuid().optional(),
+  status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
+  inCase: z.enum(['ALL', 'YES', 'NO']).default('ALL'),
+  page: pageQuery,
+  pageSize: pageSizeQuery,
+});
+
+export const warehouseAssetsResponseSchema = z.object({
+  items: z.array(warehouseAssetSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+
+export const warehouseAssetDetailSchema = warehouseAssetSchema.extend({
+  history: z.array(warehouseAssetHistorySchema),
+});
+
+export const warehouseAssetResponseSchema = z.object({
+  asset: warehouseAssetDetailSchema,
+});
+
+export const warehouseAssetBatchCreateRequestSchema = z
+  .object({
+    itemModelId: z.uuid(),
+    quantity: z.number().int().min(1).max(200).default(1),
+    locationLabel: optionalText(200),
+    notes: optionalText(3_000),
+    serialNumbers: z.array(z.string().trim().min(1).max(200)).max(1).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.serialNumbers && value.quantity !== 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['serialNumbers'],
+        message: 'Número de série só pode ser informado na criação de 1 unidade.',
+      });
+    }
+  });
+
+export const warehouseAssetsBatchResponseSchema = z.object({
+  assets: z.array(warehouseAssetSchema),
+});
+
+export const warehouseAssetUpdateRequestSchema = z
+  .object({
+    serialNumber: optionalText(200),
+    locationLabel: optionalText(200),
+    notes: optionalText(3_000),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseStatusChangeRequestSchema = z.object({
+  status: warehouseStatusSchema,
+  reason: optionalText(2_000),
+});
+
+export const warehouseCaseSchema = z.object({
+  id: z.uuid(),
+  caseCode: z.string().min(1),
+  caseModelId: z.uuid(),
+  caseModelName: z.string().min(1),
+  categoryId: z.uuid(),
+  categoryName: z.string().min(1),
+  categoryPrefix: z.string().min(1),
+  status: warehouseStatusSchema,
+  integrityStatus: warehouseIntegrityStatusSchema,
+  serialNumber: z.string().nullable(),
+  locationLabel: z.string().nullable(),
+  notes: z.string().nullable(),
+  retiredAt: z.iso.datetime().nullable(),
+  retiredReason: z.string().nullable(),
+  imagePath: z.string().nullable(),
+  thumbPath: z.string().nullable(),
+  linkedAssetCount: z.number().int().nonnegative(),
+  expectedItemCount: z.number().int().nonnegative(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseCaseCompositionLineSchema = z.object({
+  id: z.uuid(),
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  itemModelKind: warehouseItemKindSchema,
+  expectedQuantity: z.number().int().positive(),
+  linkedQuantity: z.number().int().nonnegative(),
+});
+
+export const warehouseCaseListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  categoryId: z.uuid().optional(),
+  caseModelId: z.uuid().optional(),
+  status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
+  integrityStatus: z
+    .enum(['ALL', 'COMPLETO', 'INCOMPLETO', 'AVARIADO'])
+    .default('ALL'),
+  page: pageQuery,
+  pageSize: pageSizeQuery,
+});
+
+export const warehouseCasesResponseSchema = z.object({
+  items: z.array(warehouseCaseSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+
+export const warehouseCaseDetailSchema = warehouseCaseSchema.extend({
+  expectedComposition: z.array(warehouseCaseCompositionLineSchema),
+  linkedAssets: z.array(warehouseAssetSchema),
+  compatibleAssets: z.array(warehouseAssetSchema),
+  history: z.array(warehouseAssetHistorySchema),
+});
+
+export const warehouseCaseResponseSchema = z.object({
+  case: warehouseCaseDetailSchema,
+});
+
+export const warehouseCaseBatchCreateRequestSchema = z
+  .object({
+    caseModelId: z.uuid(),
+    quantity: z.number().int().min(1).max(50).default(1),
+    locationLabel: optionalText(200),
+    notes: optionalText(3_000),
+    serialNumbers: z.array(z.string().trim().min(1).max(200)).max(1).optional(),
+    autoCreateAssets: z.boolean().default(false),
+  })
+  .superRefine((value, context) => {
+    if (value.serialNumbers && value.quantity !== 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['serialNumbers'],
+        message: 'Número de série só pode ser informado na criação de 1 case.',
+      });
+    }
+  });
+
+export const warehouseCasesBatchResponseSchema = z.object({
+  cases: z.array(warehouseCaseSchema),
+});
+
+export const warehouseCaseUpdateRequestSchema = z
+  .object({
+    serialNumber: optionalText(200),
+    locationLabel: optionalText(200),
+    notes: optionalText(3_000),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseCaseLinkAssetsRequestSchema = z.object({
+  assetIds: z.array(z.uuid()).min(1).max(200),
+});
+
+export const warehouseBundleItemSchema = z.object({
+  id: z.uuid(),
+  itemModelId: z.uuid().nullable(),
+  itemModelName: z.string().nullable(),
+  caseModelId: z.uuid().nullable(),
+  caseModelName: z.string().nullable(),
+  quantity: z.number().int().positive(),
+});
+
+export const warehouseBundleSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  isActive: z.boolean(),
+  items: z.array(warehouseBundleItemSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseBundlesResponseSchema = z.object({
+  bundles: z.array(warehouseBundleSchema),
+});
+
+export const warehouseBundleResponseSchema = z.object({
+  bundle: warehouseBundleSchema,
+});
+
+const bundleItemInputSchema = z.object({
+  itemModelId: z.uuid().nullable().default(null),
+  caseModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().min(1).max(999),
+});
+
+const bundleItemsInputSchema = z
+  .array(bundleItemInputSchema)
+  .superRefine((items, context) => {
+    const itemIds = new Set<string>();
+    const caseIds = new Set<string>();
+
+    for (const [index, item] of items.entries()) {
+      const filled = Number(Boolean(item.itemModelId)) + Number(Boolean(item.caseModelId));
+      if (filled !== 1) {
+        context.addIssue({
+          code: 'custom',
+          path: [index],
+          message: 'Cada linha deve referenciar um modelo de item ou um modelo de case.',
+        });
+      }
+      if (item.itemModelId) {
+        if (itemIds.has(item.itemModelId)) {
+          context.addIssue({
+            code: 'custom',
+            path: [index, 'itemModelId'],
+            message: 'Modelo de item repetido no conjunto.',
+          });
+        }
+        itemIds.add(item.itemModelId);
+      }
+      if (item.caseModelId) {
+        if (caseIds.has(item.caseModelId)) {
+          context.addIssue({
+            code: 'custom',
+            path: [index, 'caseModelId'],
+            message: 'Modelo de case repetido no conjunto.',
+          });
+        }
+        caseIds.add(item.caseModelId);
+      }
+    }
+  });
+
+export const warehouseBundleCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome do conjunto.').max(160),
+  description: optionalText(3_000),
+  items: bundleItemsInputSchema.default([]),
+});
+
+export const warehouseBundleUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    description: optionalText(3_000),
+    items: bundleItemsInputSchema.optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseSummarySchema = z.object({
+  categories: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+  }),
+  itemModels: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+  }),
+  caseModels: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+  }),
+  assets: z.object({
+    total: z.number().int().nonnegative(),
+    available: z.number().int().nonnegative(),
+    maintenance: z.number().int().nonnegative(),
+    damaged: z.number().int().nonnegative(),
+    retired: z.number().int().nonnegative(),
+  }),
+  cases: z.object({
+    total: z.number().int().nonnegative(),
+    available: z.number().int().nonnegative(),
+    maintenance: z.number().int().nonnegative(),
+    damaged: z.number().int().nonnegative(),
+    retired: z.number().int().nonnegative(),
+    complete: z.number().int().nonnegative(),
+    incomplete: z.number().int().nonnegative(),
+    integrityDamaged: z.number().int().nonnegative(),
+  }),
+  bundles: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+  }),
+});
+
+export const warehouseSummaryResponseSchema = z.object({
+  summary: warehouseSummarySchema,
+});
+
+export type WarehouseStatus = z.infer<typeof warehouseStatusSchema>;
+export type WarehouseIntegrityStatus = z.infer<typeof warehouseIntegrityStatusSchema>;
+export type WarehouseItemKind = z.infer<typeof warehouseItemKindSchema>;
+export type WarehouseCategory = z.infer<typeof warehouseCategorySchema>;
+export type WarehouseItemModel = z.infer<typeof warehouseItemModelSchema>;
+export type WarehouseCaseModel = z.infer<typeof warehouseCaseModelSchema>;
+export type WarehouseCaseModelItem = z.infer<typeof warehouseCaseModelItemSchema>;
+export type WarehouseAsset = z.infer<typeof warehouseAssetSchema>;
+export type WarehouseAssetDetail = z.infer<typeof warehouseAssetDetailSchema>;
+export type WarehouseAssetHistory = z.infer<typeof warehouseAssetHistorySchema>;
+export type WarehouseCase = z.infer<typeof warehouseCaseSchema>;
+export type WarehouseCaseDetail = z.infer<typeof warehouseCaseDetailSchema>;
+export type WarehouseCaseCompositionLine = z.infer<
+  typeof warehouseCaseCompositionLineSchema
+>;
+export type WarehouseBundle = z.infer<typeof warehouseBundleSchema>;
+export type WarehouseBundleItem = z.infer<typeof warehouseBundleItemSchema>;
+export type WarehouseSummary = z.infer<typeof warehouseSummarySchema>;
+export type WarehouseAssetsResponse = z.infer<typeof warehouseAssetsResponseSchema>;
+export type WarehouseAssetResponse = z.infer<typeof warehouseAssetResponseSchema>;
+export type WarehouseCasesResponse = z.infer<typeof warehouseCasesResponseSchema>;
+export type WarehouseCaseResponse = z.infer<typeof warehouseCaseResponseSchema>;
+export type WarehouseItemModelsResponse = z.infer<
+  typeof warehouseItemModelsResponseSchema
+>;
+export type WarehouseItemModelResponse = z.infer<
+  typeof warehouseItemModelResponseSchema
+>;
+export type WarehouseCaseModelsResponse = z.infer<
+  typeof warehouseCaseModelsResponseSchema
+>;
+export type WarehouseCaseModelResponse = z.infer<
+  typeof warehouseCaseModelResponseSchema
+>;
+export type WarehouseBundlesResponse = z.infer<typeof warehouseBundlesResponseSchema>;
+export type WarehouseBundleResponse = z.infer<typeof warehouseBundleResponseSchema>;
+export type WarehouseCategoriesResponse = z.infer<
+  typeof warehouseCategoriesResponseSchema
+>;
+export type WarehouseCategoryResponse = z.infer<typeof warehouseCategoryResponseSchema>;
+export type WarehouseSummaryResponse = z.infer<
+  typeof warehouseSummaryResponseSchema
+>;
+export type WarehouseAssetListQuery = z.infer<typeof warehouseAssetListQuerySchema>;
+export type WarehouseCaseListQuery = z.infer<typeof warehouseCaseListQuerySchema>;
+export type WarehouseModelsQuery = z.infer<typeof warehouseModelsQuerySchema>;
+export type WarehouseBundleListQuery = z.infer<typeof warehouseBundleListQuerySchema>;
+export type WarehouseCategoryCreateRequest = z.infer<
+  typeof warehouseCategoryCreateRequestSchema
+>;
+export type WarehouseCategoryUpdateRequest = z.infer<
+  typeof warehouseCategoryUpdateRequestSchema
+>;
+export type WarehouseItemModelCreateRequest = z.infer<
+  typeof warehouseItemModelCreateRequestSchema
+>;
+export type WarehouseItemModelUpdateRequest = z.infer<
+  typeof warehouseItemModelUpdateRequestSchema
+>;
+export type WarehouseCaseModelCreateRequest = z.infer<
+  typeof warehouseCaseModelCreateRequestSchema
+>;
+export type WarehouseCaseModelUpdateRequest = z.infer<
+  typeof warehouseCaseModelUpdateRequestSchema
+>;
+export type WarehouseAssetBatchCreateRequest = z.infer<
+  typeof warehouseAssetBatchCreateRequestSchema
+>;
+export type WarehouseAssetUpdateRequest = z.infer<
+  typeof warehouseAssetUpdateRequestSchema
+>;
+export type WarehouseCaseBatchCreateRequest = z.infer<
+  typeof warehouseCaseBatchCreateRequestSchema
+>;
+export type WarehouseCaseUpdateRequest = z.infer<
+  typeof warehouseCaseUpdateRequestSchema
+>;
+export type WarehouseCaseLinkAssetsRequest = z.infer<
+  typeof warehouseCaseLinkAssetsRequestSchema
+>;
+export type WarehouseStatusChangeRequest = z.infer<
+  typeof warehouseStatusChangeRequestSchema
+>;
+export type WarehouseBundleCreateRequest = z.infer<
+  typeof warehouseBundleCreateRequestSchema
+>;
+export type WarehouseBundleUpdateRequest = z.infer<
+  typeof warehouseBundleUpdateRequestSchema
+>;
+export type WarehouseArchiveRequest = z.infer<typeof warehouseArchiveRequestSchema>;

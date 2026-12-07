@@ -22,6 +22,7 @@ import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
+import { WarehousePage } from '@/pages/warehouse-page';
 
 function ContractsRedirect() {
   const [searchParams] = useSearchParams();
@@ -81,6 +82,14 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['events:read', 'events:manage']}>
                     <EventDetailPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="armazem"
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehousePage />
                   </RequirePermission>
                 }
               />

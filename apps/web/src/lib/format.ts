@@ -28,7 +28,7 @@ export const MODULE_LABELS: Record<string, string> = {
   contract_templates: 'Modelos de contrato',
   'contract-templates': 'Modelos de contrato',
   contract_assets: 'Arquivos de contrato',
-  equipment: 'Equipamentos',
+  equipment: 'Armazém (Equipamentos)',
   events: 'Eventos',
   reservations: 'Reservas',
 };

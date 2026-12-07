@@ -12,6 +12,7 @@ import {
   Settings2,
   Users,
   UsersRound,
+  Warehouse,
   X,
 } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -59,6 +60,12 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ['events:read', 'events:manage'],
       },
       {
+        label: 'Armazém',
+        to: '/armazem',
+        icon: Warehouse,
+        permissions: ['equipment:read', 'equipment:manage'],
+      },
+      {
         label: 'Adm/Financeiro',
         to: '/adm-financeiro',
         icon: Landmark,
@@ -96,6 +103,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/crm': 'CRM / Pipeline',
   '/eventos': 'Eventos',
+  '/armazem': 'Armazém',
   '/adm-financeiro': 'Adm/Financeiro',
   '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
@@ -242,7 +250,9 @@ export function AppLayout() {
               ? 'Perfis e permissões'
               : location.pathname.startsWith('/eventos')
                 ? 'Eventos'
-                : location.pathname.startsWith('/modelos-contrato')
+                : location.pathname.startsWith('/armazem')
+                  ? 'Armazém'
+                  : location.pathname.startsWith('/modelos-contrato')
                 ? 'Modelos de Contrato'
                 : location.pathname.startsWith('/contratos')
                   ? 'Contratos'

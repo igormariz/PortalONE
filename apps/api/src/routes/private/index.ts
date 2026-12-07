@@ -15,6 +15,7 @@ import { roleRoutes } from './roles/index.js';
 import { settingsRoutes } from './settings/index.js';
 import { userRoutes } from './users/index.js';
 import { venueRoutes } from './venues/index.js';
+import { warehouseRoutes } from './warehouse/index.js';
 
 /**
  * Every route registered below inherits the authentication hook. Permission
@@ -33,6 +34,7 @@ export const privateRoutes: FastifyPluginAsync = async (app) => {
   await app.register(venueRoutes, { prefix: '/venues' });
   await app.register(crmRoutes, { prefix: '/crm' });
   await app.register(eventRoutes, { prefix: '/events' });
+  await app.register(warehouseRoutes, { prefix: '/warehouse' });
   await app.register(dashboardRoutes, { prefix: '/dashboard' });
   await app.register(contractAssetRoutes, { prefix: '/contract-assets' });
   await app.register(contractTemplateRoutes, { prefix: '/contract-templates' });

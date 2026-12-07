@@ -7,3 +7,4 @@ export * from './locations.js';
 export * from './people.js';
 export * from './settings.js';
 export * from './venues.js';
+export * from './warehouse.js';

@@ -124,14 +124,16 @@ export const PERMISSION_CATALOG = [
   {
     code: 'equipment:read',
     module: 'equipment',
-    name: 'Ler equipamentos',
-    description: 'Consulta equipamentos e suas informações.',
+    name: 'Visualizar Armazém',
+    description:
+      'Permite consultar categorias, modelos, patrimônios, cases, conjuntos e histórico do armazém.',
   },
   {
     code: 'equipment:manage',
     module: 'equipment',
-    name: 'Gerenciar equipamentos',
-    description: 'Cria, edita e desativa equipamentos.',
+    name: 'Gerenciar Armazém',
+    description:
+      'Permite cadastrar, editar, arquivar, vincular cases, registrar manutenção/avaria e dar baixa em equipamentos do armazém.',
   },
   {
     code: 'events:read',
