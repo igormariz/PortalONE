@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseAssetDetail,
+  WarehouseLocation,
   WarehouseStatus,
 } from '@portalone/shared';
 import { History, Loader2, Save, ShieldAlert } from 'lucide-react';
@@ -39,19 +40,24 @@ import { WarehouseQrCode } from './warehouse-qr-code';
 import {
   itemModelOption,
   renderItemModelOption,
+  renderWarehouseLocationOption,
+  warehouseLocationOption,
 } from './warehouse-search-options';
 
 export function WarehouseAssetCreateDialog({
   open,
   onOpenChange,
+  warehouses,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  warehouses: WarehouseLocation[];
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const [itemModelId, setItemModelId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -63,6 +69,7 @@ export function WarehouseAssetCreateDialog({
   useEffect(() => {
     if (!open) return;
     setItemModelId('');
+    setWarehouseId('');
     setQuantity('1');
     setSerialNumber('');
     setLocationLabel('');
@@ -102,6 +109,7 @@ export function WarehouseAssetCreateDialog({
       const assets = await createWarehouseAssetsBatch({
         itemModelId,
         quantity: numericQuantity,
+        warehouseId: warehouseId || null,
         serialNumbers:
           numericQuantity === 1 && serialNumber.trim() ? [serialNumber.trim()] : undefined,
         locationLabel: locationLabel.trim() || null,
@@ -164,6 +172,24 @@ export function WarehouseAssetCreateDialog({
                 aria-label="Modelo de item"
                 invalid={attempted && !itemModelId}
                 required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="warehouse-asset-warehouse-select">Armazém</Label>
+              <SearchableSelect
+                id="warehouse-asset-warehouse-select"
+                value={warehouseId || null}
+                onChange={(value) => setWarehouseId(value ?? '')}
+                options={warehouses
+                  .filter((warehouse) => warehouse.isActive)
+                  .map(warehouseLocationOption)}
+                renderOption={renderWarehouseLocationOption}
+                placeholder="Sem armazém definido"
+                searchPlaceholder="Buscar armazém por nome ou cidade..."
+                allowClear
+                clearAriaLabel="Limpar armazém selecionado"
+                emptyMessage="Nenhum armazém ativo cadastrado."
+                aria-label="Armazém do patrimônio"
               />
             </div>
             <div className="space-y-1.5">
@@ -233,12 +259,14 @@ export function WarehouseAssetDetailDialog({
   assetId,
   open,
   onOpenChange,
+  warehouses,
   canManage,
   onSaved,
 }: {
   assetId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  warehouses: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
 }) {
@@ -246,6 +274,7 @@ export function WarehouseAssetDetailDialog({
   const [asset, setAsset] = useState<WarehouseAssetDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warehouseId, setWarehouseId] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -261,6 +290,7 @@ export function WarehouseAssetDetailDialog({
     try {
       const detail = await getWarehouseAsset(assetId);
       setAsset(detail);
+      setWarehouseId(detail.warehouseId ?? '');
       setSerialNumber(detail.serialNumber ?? '');
       setLocationLabel(detail.locationLabel ?? '');
       setNotes(detail.notes ?? '');
@@ -292,6 +322,7 @@ export function WarehouseAssetDetailDialog({
     setError(null);
     try {
       const updated = await updateWarehouseAsset(asset.id, {
+        warehouseId: warehouseId || null,
         serialNumber: serialNumber.trim() || null,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
@@ -385,6 +416,15 @@ export function WarehouseAssetDetailDialog({
                   <p><strong className="text-foreground">Modelo:</strong> {asset.itemModelName}</p>
                   <p><strong className="text-foreground">Categoria:</strong> {asset.categoryName}</p>
                   <p><strong className="text-foreground">Case:</strong> {asset.caseCode ?? 'Avulso'}</p>
+                  <p><strong className="text-foreground">Armazém:</strong> {asset.warehouse?.name ?? 'Sem armazém'}</p>
+                  {asset.warehouse ? (
+                    <p>
+                      {asset.warehouse.addressSummary}
+                      {asset.warehouse.contacts.length > 0
+                        ? ` · Contatos: ${asset.warehouse.contacts.map((contact) => contact.name).join(', ')}`
+                        : ''}
+                    </p>
+                  ) : null}
                   <p><strong className="text-foreground">Criado em:</strong> {formatDateTime(asset.createdAt)}</p>
                 </div>
               </div>
@@ -394,6 +434,42 @@ export function WarehouseAssetDetailDialog({
               <form onSubmit={handleSave} noValidate className="space-y-3 rounded-xl border border-border/70 p-3">
                 <p className="text-sm font-semibold">Dados cadastrais</p>
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="warehouse-asset-warehouse-edit">Armazém</Label>
+                    <SearchableSelect
+                      id="warehouse-asset-warehouse-edit"
+                      value={warehouseId || null}
+                      onChange={(value) => setWarehouseId(value ?? '')}
+                      options={[
+                        ...warehouses
+                          .filter(
+                            (warehouse) =>
+                              warehouse.isActive || warehouse.id === asset.warehouseId,
+                          )
+                          .map((warehouse) => {
+                            const option = warehouseLocationOption(warehouse);
+                            return warehouse.isActive
+                              ? option
+                              : {
+                                  ...option,
+                                  label: `${warehouse.name} (arquivado)`,
+                                };
+                          }),
+                      ]}
+                      renderOption={renderWarehouseLocationOption}
+                      placeholder="Sem armazém definido"
+                      searchPlaceholder="Buscar armazém por nome ou cidade..."
+                      allowClear
+                      clearAriaLabel="Limpar armazém selecionado"
+                      emptyMessage="Nenhum armazém ativo cadastrado."
+                      aria-label="Armazém do patrimônio"
+                      disabled={!canManage || terminal}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      A localização interna continua sendo prateleira, corredor ou
+                      setor dentro do armazém.
+                    </p>
+                  </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="warehouse-asset-serial-edit">Número de série</Label>
                     <Input

@@ -703,6 +703,12 @@ export function LogisticsAllocationDialog({
                     ? ` · ${unit.linkedAssetCount} patrimônio(s) no snapshot`
                     : ''}
                 </p>
+                {unit.warehouse ? (
+                  <p className="mt-1 text-muted-foreground">
+                    Armazém: {unit.warehouse.name} · {unit.warehouse.city}/
+                    {unit.warehouse.state}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 

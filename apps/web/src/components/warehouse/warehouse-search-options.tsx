@@ -3,6 +3,7 @@ import type {
   WarehouseCase,
   WarehouseCaseModel,
   WarehouseItemModel,
+  WarehouseLocation,
 } from '@portalone/shared';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
@@ -38,7 +39,7 @@ export function assetOption(asset: WarehouseAsset): SearchableSelectOption {
   return {
     value: asset.id,
     label: asset.assetCode,
-    searchText: `${asset.assetCode} ${asset.serialNumber ?? ''} ${asset.itemModelName} ${asset.locationLabel ?? ''}`,
+    searchText: `${asset.assetCode} ${asset.serialNumber ?? ''} ${asset.itemModelName} ${asset.locationLabel ?? ''} ${asset.warehouse?.name ?? ''}`,
     meta: asset,
   };
 }
@@ -47,9 +48,35 @@ export function caseOption(caseItem: WarehouseCase): SearchableSelectOption {
   return {
     value: caseItem.id,
     label: caseItem.caseCode,
-    searchText: `${caseItem.caseCode} ${caseItem.caseModelName} ${caseItem.locationLabel ?? ''}`,
+    searchText: `${caseItem.caseCode} ${caseItem.caseModelName} ${caseItem.locationLabel ?? ''} ${caseItem.warehouse?.name ?? ''}`,
     meta: caseItem,
   };
+}
+
+export function warehouseLocationOption(
+  warehouse: WarehouseLocation,
+): SearchableSelectOption {
+  return {
+    value: warehouse.id,
+    label: warehouse.name,
+    searchText: `${warehouse.name} ${warehouse.city} ${warehouse.state} ${warehouse.addressSummary}`,
+    meta: warehouse,
+  };
+}
+
+export function renderWarehouseLocationOption(option: SearchableSelectOption) {
+  const warehouse = option.meta as WarehouseLocation | undefined;
+  if (!warehouse) {
+    return <span className="truncate">{option.label}</span>;
+  }
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate font-medium">{warehouse.name}</span>
+      <span className="truncate text-[11px] text-muted-foreground">
+        {warehouse.city}/{warehouse.state} · {warehouse.addressSummary}
+      </span>
+    </span>
+  );
 }
 
 export function renderItemModelOption(option: SearchableSelectOption) {

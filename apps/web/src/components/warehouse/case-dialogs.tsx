@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseDetail,
   WarehouseCaseModel,
+  WarehouseLocation,
   WarehouseStatus,
 } from '@portalone/shared';
 import { History, Link2, Loader2, Save, ShieldAlert, Trash2 } from 'lucide-react';
@@ -48,20 +49,25 @@ import {
   caseModelOption,
   renderAssetOption,
   renderCaseModelOption,
+  renderWarehouseLocationOption,
+  warehouseLocationOption,
 } from './warehouse-search-options';
 
 export function WarehouseCaseCreateDialog({
   open,
   onOpenChange,
+  warehouses,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  warehouses: WarehouseLocation[];
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const [caseModelId, setCaseModelId] = useState('');
   const [selectedCaseModel, setSelectedCaseModel] = useState<WarehouseCaseModel | null>(null);
+  const [warehouseId, setWarehouseId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -75,6 +81,7 @@ export function WarehouseCaseCreateDialog({
     if (!open) return;
     setCaseModelId('');
     setSelectedCaseModel(null);
+    setWarehouseId('');
     setQuantity('1');
     setSerialNumber('');
     setLocationLabel('');
@@ -119,6 +126,7 @@ export function WarehouseCaseCreateDialog({
       const created = await createWarehouseCasesBatch({
         caseModelId,
         quantity: numericQuantity,
+        warehouseId: warehouseId || null,
         serialNumbers:
           numericQuantity === 1 && serialNumber.trim() ? [serialNumber.trim()] : undefined,
         locationLabel: locationLabel.trim() || null,
@@ -189,6 +197,27 @@ export function WarehouseCaseCreateDialog({
                 invalid={attempted && !caseModelId}
                 required
               />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="warehouse-case-warehouse-select">Armazém</Label>
+              <SearchableSelect
+                id="warehouse-case-warehouse-select"
+                value={warehouseId || null}
+                onChange={(value) => setWarehouseId(value ?? '')}
+                options={warehouses
+                  .filter((warehouse) => warehouse.isActive)
+                  .map(warehouseLocationOption)}
+                renderOption={renderWarehouseLocationOption}
+                placeholder="Sem armazém definido"
+                searchPlaceholder="Buscar armazém por nome ou cidade..."
+                allowClear
+                clearAriaLabel="Limpar armazém selecionado"
+                emptyMessage="Nenhum armazém ativo cadastrado."
+                aria-label="Armazém do case"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Os patrimônios gerados automaticamente herdam este armazém.
+              </p>
             </div>
             {selectedModel ? (
               <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
@@ -287,12 +316,14 @@ export function WarehouseCaseDetailDialog({
   caseId,
   open,
   onOpenChange,
+  warehouses,
   canManage,
   onSaved,
 }: {
   caseId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  warehouses: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
 }) {
@@ -300,6 +331,8 @@ export function WarehouseCaseDetailDialog({
   const [caseItem, setCaseItem] = useState<WarehouseCaseDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [syncLinkedAssetsWarehouse, setSyncLinkedAssetsWarehouse] = useState(false);
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -318,6 +351,8 @@ export function WarehouseCaseDetailDialog({
     try {
       const detail = await getWarehouseCase(caseId);
       setCaseItem(detail);
+      setWarehouseId(detail.warehouseId ?? '');
+      setSyncLinkedAssetsWarehouse(false);
       setSerialNumber(detail.serialNumber ?? '');
       setLocationLabel(detail.locationLabel ?? '');
       setNotes(detail.notes ?? '');
@@ -350,6 +385,8 @@ export function WarehouseCaseDetailDialog({
     setError(null);
     try {
       const updated = await updateWarehouseCase(caseItem.id, {
+        warehouseId: warehouseId || null,
+        syncLinkedAssetsWarehouse,
         serialNumber: serialNumber.trim() || null,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
@@ -482,6 +519,15 @@ export function WarehouseCaseDetailDialog({
                   <p><strong className="text-foreground">Modelo:</strong> {caseItem.caseModelName}</p>
                   <p><strong className="text-foreground">Categoria:</strong> {caseItem.categoryName}</p>
                   <p><strong className="text-foreground">Itens:</strong> {caseItemSummary(caseItem)}</p>
+                  <p><strong className="text-foreground">Armazém:</strong> {caseItem.warehouse?.name ?? 'Sem armazém'}</p>
+                  {caseItem.warehouse ? (
+                    <p>
+                      {caseItem.warehouse.addressSummary}
+                      {caseItem.warehouse.contacts.length > 0
+                        ? ` · Contatos: ${caseItem.warehouse.contacts.map((contact) => contact.name).join(', ')}`
+                        : ''}
+                    </p>
+                  ) : null}
                   <p><strong className="text-foreground">Local:</strong> {caseItem.locationLabel ?? '-'}</p>
                 </div>
               </div>
@@ -491,6 +537,55 @@ export function WarehouseCaseDetailDialog({
               <form onSubmit={handleSave} noValidate className="space-y-3 rounded-xl border border-border/70 p-3">
                 <p className="text-sm font-semibold">Dados cadastrais</p>
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="warehouse-case-warehouse-edit">Armazém</Label>
+                    <SearchableSelect
+                      id="warehouse-case-warehouse-edit"
+                      value={warehouseId || null}
+                      onChange={(value) => setWarehouseId(value ?? '')}
+                      options={warehouses
+                        .filter(
+                          (warehouse) =>
+                            warehouse.isActive || warehouse.id === caseItem.warehouseId,
+                        )
+                        .map((warehouse) => {
+                          const option = warehouseLocationOption(warehouse);
+                          return warehouse.isActive
+                            ? option
+                            : {
+                                ...option,
+                                label: `${warehouse.name} (arquivado)`,
+                              };
+                        })}
+                      renderOption={renderWarehouseLocationOption}
+                      placeholder="Sem armazém definido"
+                      searchPlaceholder="Buscar armazém por nome ou cidade..."
+                      allowClear
+                      clearAriaLabel="Limpar armazém selecionado"
+                      emptyMessage="Nenhum armazém ativo cadastrado."
+                      aria-label="Armazém do case"
+                      disabled={!canManage || terminal}
+                    />
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 p-3 sm:col-span-2">
+                    <Checkbox
+                      checked={syncLinkedAssetsWarehouse}
+                      onCheckedChange={(checked) =>
+                        setSyncLinkedAssetsWarehouse(checked === true)
+                      }
+                      disabled={!canManage || terminal}
+                      aria-label="Sincronizar o armazém dos patrimônios vinculados"
+                    />
+                    <span className="space-y-0.5 text-sm">
+                      <span className="block font-medium">
+                        Sincronizar o armazém dos patrimônios vinculados
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        Aplica o armazém deste case a todos os patrimônios
+                        vinculados que ainda não estão nele.
+                      </span>
+                    </span>
+                  </label>
                   <div className="space-y-1.5">
                     <Label htmlFor="warehouse-case-serial-edit">Número de série</Label>
                     <Input

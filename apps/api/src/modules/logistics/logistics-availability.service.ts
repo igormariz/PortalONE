@@ -15,13 +15,16 @@ import {
 } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  cities,
   logisticsAllocations,
   logisticsDemands,
+  states,
   warehouseAssets,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
@@ -29,6 +32,7 @@ import {
   assertLogisticsWindow,
   loadEventForLogistics,
 } from './logistics-shared.service.js';
+import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 
 function overlapCondition(departure: Date, ret: Date) {
   return sql`${logisticsAllocations.reservedPeriod} && tstzrange(${departure}::timestamptz, ${ret}::timestamptz, '[)')`;
@@ -80,6 +84,10 @@ export async function listLogisticsAvailableUnits(
         thumbPath: warehouseItemModels.thumbPath,
         serialNumber: warehouseAssets.serialNumber,
         locationLabel: warehouseAssets.locationLabel,
+        warehouse: warehouses,
+        cityName: cities.name,
+        stateUf: states.uf,
+        stateName: states.name,
       })
       .from(warehouseAssets)
       .innerJoin(
@@ -90,6 +98,9 @@ export async function listLogisticsAvailableUnits(
         warehouseCategories,
         eq(warehouseCategories.id, warehouseItemModels.categoryId),
       )
+      .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
+      .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+      .leftJoin(states, eq(states.id, warehouses.addressStateId))
       .where(
         and(
           eq(warehouseAssets.itemModelId, demand.itemModelId!),
@@ -135,6 +146,7 @@ export async function listLogisticsAvailableUnits(
       locationLabel: row.locationLabel,
       integrityStatus: null,
       linkedAssetCount: null,
+      warehouse: warehouseReferenceFromRow(row),
     }));
   }
 
@@ -150,6 +162,10 @@ export async function listLogisticsAvailableUnits(
       locationLabel: warehouseCases.locationLabel,
       integrityStatus: warehouseCases.integrityStatus,
       linkedAssetCount: sql<number>`coalesce((select count(*) from "warehouse_assets" "wa" where "wa"."case_id" = "warehouse_cases"."id"), 0)::int`,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(warehouseCases)
     .innerJoin(
@@ -160,6 +176,9 @@ export async function listLogisticsAvailableUnits(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(
       and(
         eq(warehouseCases.caseModelId, demand.caseModelId!),
@@ -223,5 +242,6 @@ export async function listLogisticsAvailableUnits(
     locationLabel: row.locationLabel,
     integrityStatus: row.integrityStatus as LogisticsAvailableUnit['integrityStatus'],
     linkedAssetCount: row.linkedAssetCount,
+    warehouse: warehouseReferenceFromRow(row),
   }));
 }

@@ -154,6 +154,12 @@ function ReadonlyAllocationCard({
             {allocation.modelName}
             {allocation.categoryName ? ` · ${allocation.categoryName}` : ''}
           </p>
+          {allocation.warehouse ? (
+            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+              {allocation.warehouse.name} · {allocation.warehouse.city}/
+              {allocation.warehouse.state}
+            </p>
+          ) : null}
           {allocation.damageNotes ? (
             <p className="mt-1 text-[11px] text-red-700">
               Avaria: {allocation.damageNotes}

@@ -113,6 +113,13 @@
       "when": 1796745093216,
       "tag": "0015_warehouse_bulk_and_qr_checkout",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796754417383,
+      "tag": "0016_warehouse_locations",
+      "breakpoints": true
     }
   ]
 }

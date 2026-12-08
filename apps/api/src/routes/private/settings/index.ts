@@ -26,9 +26,11 @@ import {
 import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { crmSettingsRoutes } from './crm.js';
+import { warehouseSettingsRoutes } from './warehouses.js';
 
 export const settingsRoutes: FastifyPluginAsync = async (app) => {
   await app.register(crmSettingsRoutes, { prefix: '/crm' });
+  await app.register(warehouseSettingsRoutes, { prefix: '/warehouses' });
 
   app.get(
     '/person-categories',

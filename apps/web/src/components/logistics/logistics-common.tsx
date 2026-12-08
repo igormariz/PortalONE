@@ -123,7 +123,9 @@ export function logisticsAvailableUnitOption(
     label: unit.code,
     searchText: `${unit.code} ${unit.modelName} ${unit.categoryName ?? ''} ${
       unit.serialNumber ?? ''
-    } ${unit.locationLabel ?? ''}`,
+    } ${unit.locationLabel ?? ''} ${unit.warehouse?.name ?? ''} ${
+      unit.warehouse?.city ?? ''
+    }`,
     meta: unit,
   };
 }
@@ -170,6 +172,11 @@ export function renderLogisticsAvailableUnit(
             : ''}
           {unit.serialNumber ? ` · ${unit.serialNumber}` : ''}
         </span>
+        {unit.warehouse ? (
+          <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+            {unit.warehouse.name} · {unit.warehouse.city}/{unit.warehouse.state}
+          </span>
+        ) : null}
       </span>
     </span>
   );

@@ -24,6 +24,7 @@ type AddressFieldsProps = {
   required?: boolean;
   disabled?: boolean;
   legend?: string;
+  idPrefix?: string;
 };
 
 type ViaCepResponse = {
@@ -42,7 +43,17 @@ export function AddressFields({
   required = false,
   disabled = false,
   legend = 'Endereço',
+  idPrefix = 'address',
 }: AddressFieldsProps) {
+  const ids = {
+    zip: `${idPrefix}-zip`,
+    state: `${idPrefix}-state`,
+    city: `${idPrefix}-city`,
+    street: `${idPrefix}-street`,
+    number: `${idPrefix}-number`,
+    neighborhood: `${idPrefix}-neighborhood`,
+    complement: `${idPrefix}-complement`,
+  };
   const { states, loading: statesLoading, error: statesError } = useStates();
   const { cities, loading: citiesLoading, error: citiesError } = useCities(value.stateId);
   const [cepLoading, setCepLoading] = useState(false);
@@ -123,10 +134,10 @@ export function AddressFields({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
         <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="address-zip">CEP</Label>
+          <Label htmlFor={ids.zip}>CEP</Label>
           <div className="flex gap-2">
             <Input
-              id="address-zip"
+              id={ids.zip}
               value={value.zipCode}
               onChange={(event) => onChange({ zipCode: formatCep(event.target.value) })}
               placeholder="00000-000"
@@ -152,11 +163,11 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="address-state">
+          <Label htmlFor={ids.state}>
             Estado {required ? <span className="text-destructive">*</span> : null}
           </Label>
           <Combobox
-            id="address-state"
+            id={ids.state}
             value={value.stateId ? String(value.stateId) : null}
             onChange={(next) => {
               const stateId = next ? Number(next) : null;
@@ -174,11 +185,11 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="address-city">
+          <Label htmlFor={ids.city}>
             Cidade {required ? <span className="text-destructive">*</span> : null}
           </Label>
           <Combobox
-            id="address-city"
+            id={ids.city}
             value={value.cityId ? String(value.cityId) : null}
             onChange={(next) => onChange({ cityId: next ? Number(next) : null })}
             options={cityOptions}
@@ -193,11 +204,11 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-4">
-          <Label htmlFor="address-street">
+          <Label htmlFor={ids.street}>
             Rua {required ? <span className="text-destructive">*</span> : null}
           </Label>
           <Input
-            id="address-street"
+            id={ids.street}
             value={value.street}
             onChange={(event) => onChange({ street: event.target.value })}
             autoComplete="address-line1"
@@ -206,9 +217,9 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="address-number">Número</Label>
+          <Label htmlFor={ids.number}>Número</Label>
           <Input
-            id="address-number"
+            id={ids.number}
             value={value.number}
             onChange={(event) => onChange({ number: event.target.value })}
             autoComplete="address-line2"
@@ -216,11 +227,11 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-3">
-          <Label htmlFor="address-neighborhood">
+          <Label htmlFor={ids.neighborhood}>
             Bairro {required ? <span className="text-destructive">*</span> : null}
           </Label>
           <Input
-            id="address-neighborhood"
+            id={ids.neighborhood}
             value={value.neighborhood}
             onChange={(event) => onChange({ neighborhood: event.target.value })}
             autoComplete="address-line3"
@@ -229,9 +240,9 @@ export function AddressFields({
         </div>
 
         <div className="space-y-2 sm:col-span-3">
-          <Label htmlFor="address-complement">Complemento</Label>
+          <Label htmlFor={ids.complement}>Complemento</Label>
           <Input
-            id="address-complement"
+            id={ids.complement}
             value={value.complement}
             onChange={(event) => onChange({ complement: event.target.value })}
           />

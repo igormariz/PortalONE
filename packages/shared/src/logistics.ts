@@ -6,6 +6,7 @@ import {
 } from './events.js';
 import {
   warehouseIntegrityStatusSchema,
+  warehouseReferenceSchema,
   warehouseStatusSchema,
 } from './warehouse.js';
 
@@ -287,6 +288,7 @@ export const warehouseScanOptionSchema = z.object({
   locationLabel: z.string().nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
   linkedAssetCount: z.number().int().nonnegative().nullable(),
+  warehouse: warehouseReferenceSchema.nullable(),
   availabilityStatus: z.enum(['ALLOCATED', 'AVAILABLE']),
   allocationId: z.uuid().nullable(),
   allocationStatus: logisticsAllocationStatusSchema.nullable(),
@@ -381,6 +383,7 @@ export const logisticsAllocationBaseSchema = z.object({
   thumbPath: z.string().nullable(),
   warehouseStatus: warehouseStatusSchema.nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
+  warehouse: warehouseReferenceSchema.nullable(),
   status: logisticsAllocationStatusSchema,
   checkedOutAt: z.iso.datetime().nullable(),
   checkedOutBy: z
@@ -588,6 +591,7 @@ export const logisticsAvailableUnitSchema = z.object({
   locationLabel: z.string().nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
   linkedAssetCount: z.number().int().nonnegative().nullable(),
+  warehouse: warehouseReferenceSchema.nullable(),
 });
 
 export const logisticsAvailableUnitsResponseSchema = z.object({

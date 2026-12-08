@@ -1051,7 +1051,7 @@ export function WarehouseCheckoutScannerPage() {
                       options: response.items.map((item) => ({
                         value: item.id,
                         label: item.code,
-                        searchText: `${item.code} ${item.modelName} ${item.serialNumber ?? ''} ${item.categoryName ?? ''}`,
+                        searchText: `${item.code} ${item.modelName} ${item.serialNumber ?? ''} ${item.categoryName ?? ''} ${item.warehouse?.name ?? ''} ${item.warehouse?.city ?? ''}`,
                         meta: item,
                       })),
                       hasMore: response.items.length >= 30,
@@ -1088,6 +1088,12 @@ export function WarehouseCheckoutScannerPage() {
                             {item.modelName}
                             {item.serialNumber ? ` · ${item.serialNumber}` : ''}
                           </span>
+                          {item.warehouse ? (
+                            <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                              {item.warehouse.name} · {item.warehouse.city}/
+                              {item.warehouse.state}
+                            </span>
+                          ) : null}
                         </span>
                       </span>
                     );

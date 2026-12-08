@@ -9,6 +9,7 @@ import type {
   WarehouseDispatchEventListQuery,
   WarehouseDispatchEventListResponse,
   WarehouseItemModel,
+  WarehouseLocation,
   WarehouseSummary,
 } from '@portalone/shared';
 import {
@@ -54,6 +55,7 @@ import {
   listWarehouseCategories,
   listWarehouseDispatchEvents,
   listWarehouseItemModels,
+  listWarehouses,
   setWarehouseCaseModelActive,
   setWarehouseCategoryActive,
   setWarehouseItemModelActive,
@@ -85,6 +87,8 @@ import {
   itemModelOption,
   renderCaseModelOption,
   renderItemModelOption,
+  renderWarehouseLocationOption,
+  warehouseLocationOption,
 } from '@/components/warehouse/warehouse-search-options';
 
 type TabId =
@@ -161,6 +165,7 @@ export function WarehousePage() {
   const tab = tabFromQuery(searchParams.get('tab'));
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
+  const [warehouses, setWarehouses] = useState<WarehouseLocation[]>([]);
   const [loadingReference, setLoadingReference] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -192,12 +197,14 @@ export function WarehousePage() {
     setLoadingReference(true);
     setError(null);
     try {
-      const [summaryData, categoryData] = await Promise.all([
+      const [summaryData, categoryData, warehouseData] = await Promise.all([
         getWarehouseSummary(),
         listWarehouseCategories(),
+        listWarehouses({ isActive: 'all', limit: 100 }),
       ]);
       setSummary(summaryData);
       setCategories(categoryData);
+      setWarehouses(warehouseData);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -316,6 +323,7 @@ export function WarehousePage() {
       {tab === 'patrimonios' ? (
         <AssetsTab
           categories={categories}
+          warehouses={warehouses}
           canManage={canManage}
           refreshToken={refreshToken}
           onCreate={() => setAssetCreateOpen(true)}
@@ -326,6 +334,7 @@ export function WarehousePage() {
       {tab === 'cases' ? (
         <CasesTab
           categories={categories}
+          warehouses={warehouses}
           canManage={canManage}
           refreshToken={refreshToken}
           onCreate={() => setCaseCreateOpen(true)}
@@ -380,11 +389,13 @@ export function WarehousePage() {
       <WarehouseAssetCreateDialog
         open={assetCreateOpen}
         onOpenChange={setAssetCreateOpen}
+        warehouses={warehouses}
         onSaved={handleSaved}
       />
       <WarehouseAssetDetailDialog
         open={Boolean(assetDetailId)}
         assetId={assetDetailId}
+        warehouses={warehouses}
         onOpenChange={(open) => {
           if (!open) setAssetDetailId(null);
         }}
@@ -394,11 +405,13 @@ export function WarehousePage() {
       <WarehouseCaseCreateDialog
         open={caseCreateOpen}
         onOpenChange={setCaseCreateOpen}
+        warehouses={warehouses}
         onSaved={handleSaved}
       />
       <WarehouseCaseDetailDialog
         open={Boolean(caseDetailId)}
         caseId={caseDetailId}
+        warehouses={warehouses}
         onOpenChange={(open) => {
           if (!open) setCaseDetailId(null);
         }}
@@ -411,12 +424,14 @@ export function WarehousePage() {
 
 function AssetsTab({
   categories,
+  warehouses,
   canManage,
   refreshToken,
   onCreate,
   onOpen,
 }: {
   categories: WarehouseCategory[];
+  warehouses: WarehouseLocation[];
   canManage: boolean;
   refreshToken: number;
   onCreate: () => void;
@@ -426,6 +441,7 @@ function AssetsTab({
   const debouncedQ = useDebouncedValue(q);
   const [categoryId, setCategoryId] = useState('');
   const [itemModelId, setItemModelId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [status, setStatus] = useState<WarehouseAssetListQuery['status']>('ALL');
   const [inCase, setInCase] = useState<WarehouseAssetListQuery['inCase']>('ALL');
   const [page, setPage] = useState(1);
@@ -435,7 +451,7 @@ function AssetsTab({
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedQ, categoryId, itemModelId, status, inCase]);
+  }, [debouncedQ, categoryId, itemModelId, warehouseId, status, inCase]);
 
   useEffect(() => {
     let active = true;
@@ -445,6 +461,7 @@ function AssetsTab({
       q: debouncedQ.trim() || undefined,
       categoryId: categoryId || undefined,
       itemModelId: itemModelId || undefined,
+      warehouseId: warehouseId || undefined,
       status,
       inCase,
       page,
@@ -462,7 +479,7 @@ function AssetsTab({
     return () => {
       active = false;
     };
-  }, [debouncedQ, categoryId, itemModelId, status, inCase, page, refreshToken]);
+  }, [debouncedQ, categoryId, itemModelId, warehouseId, status, inCase, page, refreshToken]);
 
   const items = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
@@ -470,7 +487,7 @@ function AssetsTab({
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <div className="relative xl:col-span-2">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -509,6 +526,22 @@ function AssetsTab({
             }}
             renderOption={renderItemModelOption}
             aria-label="Modelo dos patrimônios"
+          />
+          <SearchableSelect
+            id="warehouse-asset-filter-warehouse"
+            value={warehouseId || null}
+            onChange={(value) => setWarehouseId(value ?? '')}
+            options={[
+              { value: 'NONE', label: 'Sem armazém' },
+              ...warehouses.map(warehouseLocationOption),
+            ]}
+            renderOption={renderWarehouseLocationOption}
+            placeholder="Todos os armazéns"
+            searchPlaceholder="Buscar armazém por nome ou cidade..."
+            allowClear
+            clearAriaLabel="Limpar filtro de armazém"
+            emptyMessage="Nenhum armazém encontrado."
+            aria-label="Armazém dos patrimônios"
           />
           <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseAssetListQuery['status'])} aria-label="Status dos patrimônios">
             <option value="ALL">Todos os status</option>
@@ -567,6 +600,9 @@ function AssetsTab({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {asset.caseCode ? `Case ${asset.caseCode}` : 'Avulso'} · {asset.locationLabel ?? 'Sem local'}
                     </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {asset.warehouse?.name ?? 'Sem armazém'}
+                    </p>
                   </div>
                 </div>
               </button>
@@ -581,6 +617,7 @@ function AssetsTab({
                   <TableHead className="min-w-56">Modelo / Categoria</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Case</TableHead>
+                  <TableHead>Armazém</TableHead>
                   <TableHead>Localização</TableHead>
                   <TableHead className="pr-4 text-right">Ação</TableHead>
                 </TableRow>
@@ -605,6 +642,18 @@ function AssetsTab({
                     <TableCell>
                       {asset.caseCode ? <Badge variant="muted" className="font-mono text-[10px]">{asset.caseCode}</Badge> : <span className="text-xs text-muted-foreground">Avulso</span>}
                     </TableCell>
+                    <TableCell className="min-w-36">
+                      {asset.warehouse ? (
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium">{asset.warehouse.name}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {asset.warehouse.city}/{asset.warehouse.state}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sem armazém</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-xs">{asset.locationLabel ?? '—'}</TableCell>
                     <TableCell className="pr-4 text-right">
                       <Button type="button" variant="outline" size="sm" onClick={() => onOpen(asset.id)}>
@@ -626,12 +675,14 @@ function AssetsTab({
 
 function CasesTab({
   categories,
+  warehouses,
   canManage,
   refreshToken,
   onCreate,
   onOpen,
 }: {
   categories: WarehouseCategory[];
+  warehouses: WarehouseLocation[];
   canManage: boolean;
   refreshToken: number;
   onCreate: () => void;
@@ -641,6 +692,7 @@ function CasesTab({
   const debouncedQ = useDebouncedValue(q);
   const [categoryId, setCategoryId] = useState('');
   const [caseModelId, setCaseModelId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [status, setStatus] = useState<WarehouseCaseListQuery['status']>('ALL');
   const [integrityStatus, setIntegrityStatus] = useState<WarehouseCaseListQuery['integrityStatus']>('ALL');
   const [page, setPage] = useState(1);
@@ -650,7 +702,7 @@ function CasesTab({
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedQ, categoryId, caseModelId, status, integrityStatus]);
+  }, [debouncedQ, categoryId, caseModelId, warehouseId, status, integrityStatus]);
 
   useEffect(() => {
     let active = true;
@@ -660,6 +712,7 @@ function CasesTab({
       q: debouncedQ.trim() || undefined,
       categoryId: categoryId || undefined,
       caseModelId: caseModelId || undefined,
+      warehouseId: warehouseId || undefined,
       status,
       integrityStatus,
       page,
@@ -677,7 +730,7 @@ function CasesTab({
     return () => {
       active = false;
     };
-  }, [debouncedQ, categoryId, caseModelId, status, integrityStatus, page, refreshToken]);
+  }, [debouncedQ, categoryId, caseModelId, warehouseId, status, integrityStatus, page, refreshToken]);
 
   const items = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
@@ -685,7 +738,7 @@ function CasesTab({
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <div className="relative xl:col-span-2">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar código, serial ou modelo..." className="pl-9" aria-label="Buscar cases" />
@@ -716,6 +769,22 @@ function CasesTab({
             }}
             renderOption={renderCaseModelOption}
             aria-label="Modelo dos cases"
+          />
+          <SearchableSelect
+            id="warehouse-case-filter-warehouse"
+            value={warehouseId || null}
+            onChange={(value) => setWarehouseId(value ?? '')}
+            options={[
+              { value: 'NONE', label: 'Sem armazém' },
+              ...warehouses.map(warehouseLocationOption),
+            ]}
+            renderOption={renderWarehouseLocationOption}
+            placeholder="Todos os armazéns"
+            searchPlaceholder="Buscar armazém por nome ou cidade..."
+            allowClear
+            clearAriaLabel="Limpar filtro de armazém"
+            emptyMessage="Nenhum armazém encontrado."
+            aria-label="Armazém dos cases"
           />
           <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseCaseListQuery['status'])} aria-label="Status dos cases">
             <option value="ALL">Todos os status</option>
@@ -761,6 +830,9 @@ function CasesTab({
                       <WarehouseIntegrityBadge status={caseItem.integrityStatus} />
                       <span className="text-xs text-muted-foreground">{caseItemSummary(caseItem)}</span>
                     </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {caseItem.warehouse?.name ?? 'Sem armazém'}
+                    </p>
                   </div>
                 </div>
               </button>
@@ -776,6 +848,7 @@ function CasesTab({
                   <TableHead>Status</TableHead>
                   <TableHead>Integridade</TableHead>
                   <TableHead>Itens</TableHead>
+                  <TableHead>Armazém</TableHead>
                   <TableHead>Localização</TableHead>
                   <TableHead className="pr-4 text-right">Ação</TableHead>
                 </TableRow>
@@ -799,6 +872,18 @@ function CasesTab({
                     <TableCell><WarehouseStatusBadge status={caseItem.status} /></TableCell>
                     <TableCell><WarehouseIntegrityBadge status={caseItem.integrityStatus} /></TableCell>
                     <TableCell className="text-xs">{caseItemSummary(caseItem)}</TableCell>
+                    <TableCell className="min-w-36">
+                      {caseItem.warehouse ? (
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium">{caseItem.warehouse.name}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {caseItem.warehouse.city}/{caseItem.warehouse.state}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sem armazém</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-xs">{caseItem.locationLabel ?? '—'}</TableCell>
                     <TableCell className="pr-4 text-right">
                       <Button type="button" variant="outline" size="sm" onClick={() => onOpen(caseItem.id)}>

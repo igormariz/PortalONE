@@ -12,12 +12,15 @@ import type {
 import { and, asc, count, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  cities,
+  states,
   warehouseAssets,
   warehouseCaseModelItems,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
@@ -32,12 +35,19 @@ import {
 } from './warehouse-shared.service.js';
 import { loadWarehouseAssetsByIds } from './warehouse-assets.service.js';
 import {
+  assertActiveWarehouse,
+  getWarehouseLocation,
+  getWarehouseName,
+  warehouseReferenceFromRow,
+  type WarehouseJoinRow,
+} from '../warehouses/warehouses.service.js';
+import {
   assertCaseNotTerminal,
   assertNotAllocatedInField,
   recalculateCaseIntegrity,
 } from './warehouse-state.service.js';
 
-type CaseRow = {
+type CaseRow = WarehouseJoinRow & {
   case: typeof warehouseCases.$inferSelect;
   caseModelName: string;
   categoryId: string;
@@ -57,6 +67,8 @@ function toCase(
     caseCode: row.case.caseCode,
     caseModelId: row.case.caseModelId,
     caseModelName: row.caseModelName,
+    warehouseId: row.case.warehouseId,
+    warehouse: warehouseReferenceFromRow(row),
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
@@ -87,6 +99,10 @@ function baseCaseQuery() {
       categoryPrefix: warehouseCategories.prefix,
       imagePath: warehouseCaseModels.imagePath,
       thumbPath: warehouseCaseModels.thumbPath,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(warehouseCases)
     .innerJoin(
@@ -96,7 +112,10 @@ function baseCaseQuery() {
     .innerJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
-    );
+    )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId));
 }
 
 async function loadCaseAggregates(caseIds: string[], caseModelIds: string[]) {
@@ -157,6 +176,11 @@ export async function listWarehouseCases(
     conditions.push(eq(warehouseCaseModels.categoryId, query.categoryId));
   }
   if (query.caseModelId) conditions.push(eq(warehouseCases.caseModelId, query.caseModelId));
+  if (query.warehouseId === 'NONE') {
+    conditions.push(isNull(warehouseCases.warehouseId));
+  } else if (query.warehouseId) {
+    conditions.push(eq(warehouseCases.warehouseId, query.warehouseId));
+  }
   if (query.status !== 'ALL') conditions.push(eq(warehouseCases.status, query.status));
   if (query.integrityStatus !== 'ALL') {
     conditions.push(eq(warehouseCases.integrityStatus, query.integrityStatus));
@@ -171,6 +195,8 @@ export async function listWarehouseCases(
         ilike(warehouseCaseModels.name, pattern),
         ilike(warehouseCategories.name, pattern),
         ilike(warehouseCategories.prefix, pattern),
+        ilike(warehouses.name, pattern),
+        ilike(cities.name, pattern),
       )!,
     );
   }
@@ -195,6 +221,8 @@ export async function listWarehouseCases(
         warehouseCategories,
         eq(warehouseCategories.id, warehouseCaseModels.categoryId),
       )
+      .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+      .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
       .where(where),
   ]);
 
@@ -305,6 +333,9 @@ export async function getWarehouseCaseDetail(
 
   return {
     ...toCase(row, linkedAssets.length, expectedItemCount),
+    warehouse: row.case.warehouseId
+      ? await getWarehouseLocation(row.case.warehouseId)
+      : null,
     expectedComposition: composition,
     linkedAssets,
     history,
@@ -394,6 +425,9 @@ export async function createWarehouseCasesBatch(
   const createdIds = await db.transaction(async (tx) => {
     const caseModel = await getCaseModelOrThrow(tx, input.caseModelId);
     const category = await getCategoryOrThrow(tx, caseModel.categoryId);
+    const warehouse = input.warehouseId
+      ? await assertActiveWarehouse(tx, input.warehouseId)
+      : null;
 
     if (!caseModel.isActive) {
       throw new HttpError(
@@ -426,6 +460,7 @@ export async function createWarehouseCasesBatch(
         numbers.map((number) => ({
           caseCode: formatWarehouseCode(category.prefix, number, 'CASE'),
           caseModelId: caseModel.id,
+          warehouseId: warehouse?.id ?? null,
           serialNumber,
           locationLabel: input.locationLabel ?? null,
           notes: input.notes ?? null,
@@ -440,7 +475,9 @@ export async function createWarehouseCasesBatch(
         caseId: caseRow.id,
         action: 'CREATED',
         toStatus: 'DISPONIVEL',
-        notes: 'Case físico criado.',
+        notes: warehouse
+          ? `Case físico criado no armazém ${warehouse.name}.`
+          : 'Case físico criado.',
         actorUserId,
       });
     }
@@ -468,6 +505,7 @@ export async function createWarehouseCasesBatch(
                 ),
                 itemModelId: itemModel.id,
                 caseId: caseRow.id,
+                warehouseId: warehouse?.id ?? null,
                 status: 'DISPONIVEL' as const,
                 updatedAt: new Date(),
               })),
@@ -480,7 +518,9 @@ export async function createWarehouseCasesBatch(
               assetId: asset.id,
               action: 'CREATED',
               toStatus: 'DISPONIVEL',
-              notes: 'Patrimônio criado automaticamente com o case.',
+              notes: warehouse
+                ? `Patrimônio criado automaticamente com o case no armazém ${warehouse.name}.`
+                : 'Patrimônio criado automaticamente com o case.',
               actorUserId,
             });
             await addWarehouseHistory(tx, {
@@ -511,10 +551,31 @@ export async function updateWarehouseCase(
   actorUserId: string,
 ): Promise<WarehouseCaseDetail> {
   await db.transaction(async (tx) => {
-    await assertCaseNotTerminal(tx, caseId);
+    const caseRow = await assertCaseNotTerminal(tx, caseId);
+    const warehouseChanged =
+      input.warehouseId !== undefined && input.warehouseId !== caseRow.warehouseId;
+    const nextWarehouseId = warehouseChanged
+      ? input.warehouseId ?? null
+      : caseRow.warehouseId;
+    let fromWarehouseName: string | null = null;
+    let toWarehouseName: string | null = null;
+
+    if (warehouseChanged) {
+      await assertNotAllocatedInField(tx, 'CASE', caseId);
+      fromWarehouseName = caseRow.warehouseId
+        ? await getWarehouseName(tx, caseRow.warehouseId)
+        : null;
+
+      if (nextWarehouseId) {
+        const warehouse = await assertActiveWarehouse(tx, nextWarehouseId);
+        toWarehouseName = warehouse.name;
+      }
+    }
+
     await tx
       .update(warehouseCases)
       .set({
+        ...(warehouseChanged ? { warehouseId: nextWarehouseId } : {}),
         ...(input.serialNumber !== undefined
           ? { serialNumber: input.serialNumber }
           : {}),
@@ -526,11 +587,64 @@ export async function updateWarehouseCase(
       })
       .where(eq(warehouseCases.id, caseId));
 
+    let historyNote = warehouseChanged
+      ? `Armazém alterado: ${fromWarehouseName ?? 'Sem armazém'} → ${
+          toWarehouseName ?? 'Sem armazém'
+        }.`
+      : 'Dados cadastrais do case atualizados.';
+
+    if (input.syncLinkedAssetsWarehouse) {
+      if (!warehouseChanged) {
+        fromWarehouseName = caseRow.warehouseId
+          ? await getWarehouseName(tx, caseRow.warehouseId)
+          : null;
+        toWarehouseName = fromWarehouseName;
+      }
+
+      const linkedAssets = await tx
+        .select({
+          id: warehouseAssets.id,
+          warehouseId: warehouseAssets.warehouseId,
+        })
+        .from(warehouseAssets)
+        .where(eq(warehouseAssets.caseId, caseId));
+
+      let synced = 0;
+      for (const asset of linkedAssets) {
+        if (asset.warehouseId === nextWarehouseId) continue;
+
+        await assertNotAllocatedInField(tx, 'ASSET', asset.id);
+        const assetFromName = asset.warehouseId
+          ? await getWarehouseName(tx, asset.warehouseId)
+          : null;
+
+        await tx
+          .update(warehouseAssets)
+          .set({ warehouseId: nextWarehouseId, updatedAt: new Date() })
+          .where(eq(warehouseAssets.id, asset.id));
+
+        await addWarehouseHistory(tx, {
+          entityType: 'ASSET',
+          assetId: asset.id,
+          action: 'UPDATED',
+          notes: `Armazém alterado: ${assetFromName ?? 'Sem armazém'} → ${
+            toWarehouseName ?? 'Sem armazém'
+          } (sincronizado com o case ${caseRow.caseCode}).`,
+          actorUserId,
+        });
+        synced += 1;
+      }
+
+      historyNote += ` ${synced} patrimônio(s) vinculado(s) sincronizado(s).`;
+    } else if (warehouseChanged) {
+      historyNote += ' Patrimônios vinculados mantidos no armazém anterior.';
+    }
+
     await addWarehouseHistory(tx, {
       entityType: 'CASE',
       caseId,
       action: 'UPDATED',
-      notes: 'Dados cadastrais do case atualizados.',
+      notes: historyNote,
       actorUserId,
     });
   });

@@ -36,6 +36,14 @@ const optionalText = (max: number) =>
     .transform((value) => (value === null || value === '' ? null : value))
     .optional();
 
+const optionalQueryText = z
+  .string()
+  .trim()
+  .max(200)
+  .optional()
+  .transform((value) => (value === '' ? undefined : value))
+  .optional();
+
 const nullableWeight = z
   .union([z.number().min(0).max(999_999), z.string(), z.null()])
   .transform((value) => {
@@ -118,6 +126,130 @@ export const warehouseBundleListQuerySchema = z.object({
 export const warehouseCategoryResponseSchema = z.object({
   category: warehouseCategorySchema,
 });
+
+export const warehouseContactUserSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+  phone: z.string().nullable(),
+  isActive: z.boolean(),
+});
+
+export const warehouseReferenceSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  city: z.string().min(1),
+  state: z.string().min(1),
+  addressSummary: z.string().min(1),
+});
+
+export const warehouseLocationSchema = warehouseReferenceSchema.extend({
+  zipCode: z.string().nullable(),
+  stateId: z.number().int().positive(),
+  stateUf: z.string().min(2).max(2),
+  stateName: z.string().min(1),
+  cityId: z.number().int().positive(),
+  cityName: z.string().min(1),
+  street: z.string().min(1),
+  number: z.string().nullable(),
+  neighborhood: z.string().min(1),
+  complement: z.string().nullable(),
+  notes: z.string().nullable(),
+  isActive: z.boolean(),
+  contacts: z.array(warehouseContactUserSchema),
+  assetCount: z.number().int().nonnegative(),
+  caseCount: z.number().int().nonnegative(),
+  createdBy: z
+    .object({ id: z.uuid(), name: z.string().min(1) })
+    .nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const warehouseLocationQuerySchema = z.object({
+  q: optionalQueryText,
+  isActive: z.enum(['all', 'true', 'false']).default('all'),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const warehouseContactOptionsQuerySchema = z.object({
+  q: optionalQueryText,
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export const warehouseContactOptionsResponseSchema = z.object({
+  users: z.array(warehouseContactUserSchema),
+});
+
+export const warehousesResponseSchema = z.object({
+  warehouses: z.array(warehouseLocationSchema),
+});
+
+export const warehouseResponseSchema = z.object({
+  warehouse: warehouseLocationSchema,
+});
+
+const warehouseAddressInputSchema = z.object({
+  addressZipCode: optionalText(12),
+  addressStateId: z.coerce.number().int().positive(),
+  addressCityId: z.coerce.number().int().positive(),
+  addressStreet: z.string().trim().min(1, 'Informe a rua.').max(200),
+  addressNumber: optionalText(30),
+  addressNeighborhood: z
+    .string()
+    .trim()
+    .min(1, 'Informe o bairro.')
+    .max(120),
+  addressComplement: optionalText(120),
+});
+
+const warehouseContactIdsSchema = z
+  .array(z.uuid())
+  .max(50)
+  .default([])
+  .transform((ids) => [...new Set(ids)]);
+
+const warehouseAddressUpdateInputSchema = z.object({
+  addressZipCode: optionalText(12),
+  addressStateId: z.coerce.number().int().positive().optional(),
+  addressCityId: z.coerce.number().int().positive().optional(),
+  addressStreet: z
+    .string()
+    .trim()
+    .min(1, 'Informe a rua.')
+    .max(200)
+    .optional(),
+  addressNumber: optionalText(30),
+  addressNeighborhood: z
+    .string()
+    .trim()
+    .min(1, 'Informe o bairro.')
+    .max(120)
+    .optional(),
+  addressComplement: optionalText(120),
+});
+
+export const warehouseLocationCreateRequestSchema =
+  warehouseAddressInputSchema.extend({
+    name: z.string().trim().min(2, 'Informe o nome do armazém.').max(160),
+    notes: optionalText(5_000),
+    contactUserIds: warehouseContactIdsSchema,
+  });
+
+export const warehouseLocationUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    ...warehouseAddressUpdateInputSchema.shape,
+    notes: optionalText(5_000),
+    contactUserIds: z
+      .array(z.uuid())
+      .max(50)
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
 
 export const warehouseArchiveRequestSchema = z.object({
   isActive: z.boolean(),
@@ -292,6 +424,8 @@ export const warehouseAssetSchema = z.object({
   categoryPrefix: z.string().min(1),
   caseId: z.uuid().nullable(),
   caseCode: z.string().nullable(),
+  warehouseId: z.uuid().nullable(),
+  warehouse: warehouseReferenceSchema.nullable(),
   status: warehouseStatusSchema,
   serialNumber: z.string().nullable(),
   locationLabel: z.string().nullable(),
@@ -328,6 +462,7 @@ export const warehouseAssetListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   categoryId: z.uuid().optional(),
   itemModelId: z.uuid().optional(),
+  warehouseId: z.union([z.uuid(), z.literal('NONE')]).optional(),
   status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
   inCase: z.enum(['ALL', 'YES', 'NO']).default('ALL'),
   page: pageQuery,
@@ -342,6 +477,7 @@ export const warehouseAssetsResponseSchema = z.object({
 });
 
 export const warehouseAssetDetailSchema = warehouseAssetSchema.extend({
+  warehouse: warehouseLocationSchema.nullable(),
   history: z.array(warehouseAssetHistorySchema),
 });
 
@@ -353,6 +489,7 @@ export const warehouseAssetBatchCreateRequestSchema = z
   .object({
     itemModelId: z.uuid(),
     quantity: z.number().int().min(1).max(200).default(1),
+    warehouseId: z.uuid().nullable().optional(),
     locationLabel: optionalText(200),
     notes: optionalText(3_000),
     serialNumbers: z.array(z.string().trim().min(1).max(200)).max(1).optional(),
@@ -373,6 +510,7 @@ export const warehouseAssetsBatchResponseSchema = z.object({
 
 export const warehouseAssetUpdateRequestSchema = z
   .object({
+    warehouseId: z.uuid().nullable().optional(),
     serialNumber: optionalText(200),
     locationLabel: optionalText(200),
     notes: optionalText(3_000),
@@ -391,6 +529,8 @@ export const warehouseCaseSchema = z.object({
   caseCode: z.string().min(1),
   caseModelId: z.uuid(),
   caseModelName: z.string().min(1),
+  warehouseId: z.uuid().nullable(),
+  warehouse: warehouseReferenceSchema.nullable(),
   categoryId: z.uuid(),
   categoryName: z.string().min(1),
   categoryPrefix: z.string().min(1),
@@ -422,6 +562,7 @@ export const warehouseCaseListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   categoryId: z.uuid().optional(),
   caseModelId: z.uuid().optional(),
+  warehouseId: z.union([z.uuid(), z.literal('NONE')]).optional(),
   status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
   integrityStatus: z
     .enum(['ALL', 'COMPLETO', 'INCOMPLETO', 'AVARIADO'])
@@ -438,6 +579,7 @@ export const warehouseCasesResponseSchema = z.object({
 });
 
 export const warehouseCaseDetailSchema = warehouseCaseSchema.extend({
+  warehouse: warehouseLocationSchema.nullable(),
   expectedComposition: z.array(warehouseCaseCompositionLineSchema),
   linkedAssets: z.array(warehouseAssetSchema),
   history: z.array(warehouseAssetHistorySchema),
@@ -461,6 +603,7 @@ export const warehouseCaseBatchCreateRequestSchema = z
   .object({
     caseModelId: z.uuid(),
     quantity: z.number().int().min(1).max(50).default(1),
+    warehouseId: z.uuid().nullable().optional(),
     locationLabel: optionalText(200),
     notes: optionalText(3_000),
     serialNumbers: z.array(z.string().trim().min(1).max(200)).max(1).optional(),
@@ -482,6 +625,8 @@ export const warehouseCasesBatchResponseSchema = z.object({
 
 export const warehouseCaseUpdateRequestSchema = z
   .object({
+    warehouseId: z.uuid().nullable().optional(),
+    syncLinkedAssetsWarehouse: z.boolean().optional(),
     serialNumber: optionalText(200),
     locationLabel: optionalText(200),
     notes: optionalText(3_000),
@@ -622,6 +767,24 @@ export const warehouseSummaryResponseSchema = z.object({
 });
 
 export type WarehouseStatus = z.infer<typeof warehouseStatusSchema>;
+export type WarehouseContactUser = z.infer<typeof warehouseContactUserSchema>;
+export type WarehouseReference = z.infer<typeof warehouseReferenceSchema>;
+export type WarehouseLocation = z.infer<typeof warehouseLocationSchema>;
+export type WarehouseLocationQuery = z.infer<typeof warehouseLocationQuerySchema>;
+export type WarehouseContactOptionsQuery = z.infer<
+  typeof warehouseContactOptionsQuerySchema
+>;
+export type WarehouseContactOptionsResponse = z.infer<
+  typeof warehouseContactOptionsResponseSchema
+>;
+export type WarehousesResponse = z.infer<typeof warehousesResponseSchema>;
+export type WarehouseResponse = z.infer<typeof warehouseResponseSchema>;
+export type WarehouseLocationCreateRequest = z.infer<
+  typeof warehouseLocationCreateRequestSchema
+>;
+export type WarehouseLocationUpdateRequest = z.infer<
+  typeof warehouseLocationUpdateRequestSchema
+>;
 export type WarehouseIntegrityStatus = z.infer<typeof warehouseIntegrityStatusSchema>;
 export type WarehouseItemKind = z.infer<typeof warehouseItemKindSchema>;
 export type WarehouseCategory = z.infer<typeof warehouseCategorySchema>;

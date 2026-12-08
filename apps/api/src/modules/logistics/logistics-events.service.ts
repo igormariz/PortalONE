@@ -40,6 +40,7 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
@@ -48,6 +49,7 @@ import {
   type LogisticsActor,
 } from './logistics-shared.service.js';
 import { loadModelAvailability } from './logistics-model-availability.service.js';
+import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
 const trackedAllocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
@@ -482,6 +484,10 @@ async function buildLogisticsEventDetail(
             asset: warehouseAssets,
             model: warehouseItemModels,
             categoryName: warehouseCategories.name,
+            warehouse: warehouses,
+            cityName: cities.name,
+            stateUf: states.uf,
+            stateName: states.name,
           })
           .from(warehouseAssets)
           .innerJoin(
@@ -492,6 +498,9 @@ async function buildLogisticsEventDetail(
             warehouseCategories,
             eq(warehouseCategories.id, warehouseItemModels.categoryId),
           )
+          .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
+          .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+          .leftJoin(states, eq(states.id, warehouses.addressStateId))
           .where(inArray(warehouseAssets.id, assetIds))
       : [];
 
@@ -502,6 +511,10 @@ async function buildLogisticsEventDetail(
             caseRow: warehouseCases,
             model: warehouseCaseModels,
             categoryName: warehouseCategories.name,
+            warehouse: warehouses,
+            cityName: cities.name,
+            stateUf: states.uf,
+            stateName: states.name,
           })
           .from(warehouseCases)
           .innerJoin(
@@ -512,6 +525,9 @@ async function buildLogisticsEventDetail(
             warehouseCategories,
             eq(warehouseCategories.id, warehouseCaseModels.categoryId),
           )
+          .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+          .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+          .leftJoin(states, eq(states.id, warehouses.addressStateId))
           .where(inArray(warehouseCases.id, caseIds))
       : [];
 
@@ -566,6 +582,7 @@ async function buildLogisticsEventDetail(
       integrityStatus:
         (caseInfo?.caseRow
           .integrityStatus as LogisticsAllocation['integrityStatus']) ?? null,
+      warehouse: warehouseReferenceFromRow(assetInfo ?? caseInfo),
       status: row.status as LogisticsAllocation['status'],
       checkedOutAt: row.checkedOutAt?.toISOString() ?? null,
       checkedOutBy: row.checkedOutBy
@@ -609,6 +626,7 @@ async function buildLogisticsEventDetail(
           thumbPath: allocation.thumbPath,
           warehouseStatus: allocation.warehouseStatus,
           integrityStatus: allocation.integrityStatus,
+          warehouse: allocation.warehouse,
           status: allocation.status,
           checkedOutAt: allocation.checkedOutAt,
           checkedOutBy: allocation.checkedOutBy,

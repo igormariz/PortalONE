@@ -10,12 +10,14 @@ import {
   RefreshCw,
   Tags,
   Trash2,
+  Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
 import { SettingFormModal } from '@/components/settings/setting-form-modal';
+import { WarehousesSettingsPanel } from '@/components/settings/warehouses-settings-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -36,7 +38,7 @@ import {
   listVenueTypes,
 } from '@/lib/resources';
 
-type TabId = 'person-categories' | 'venue-types' | 'crm';
+type TabId = 'person-categories' | 'venue-types' | 'armazens' | 'crm';
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
@@ -44,6 +46,7 @@ type DeleteTarget =
 const SETTINGS_TABS: readonly TabId[] = [
   'person-categories',
   'venue-types',
+  'armazens',
   'crm',
 ];
 
@@ -150,9 +153,9 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Configurações de cadastros"
-        description="Gerencie as opções usadas nos cadastros de pessoas, locais e no CRM."
+        description="Gerencie classificações, tipos de locais, armazéns e opções do CRM."
         actions={
-          canManage && tab !== 'crm' ? (
+          canManage && (tab === 'person-categories' || tab === 'venue-types') ? (
             <Button onClick={openCreate}>
               <Plus className="size-4" />
               {tab === 'person-categories' ? 'Nova classificação' : 'Novo tipo'}
@@ -182,7 +185,7 @@ export function SettingsPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-card p-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-card p-2 sm:grid-cols-4">
         <button
           type="button"
           onClick={() => selectTab('person-categories')}
@@ -209,6 +212,18 @@ export function SettingsPage() {
         </button>
         <button
           type="button"
+          onClick={() => selectTab('armazens')}
+          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+            tab === 'armazens'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted'
+          }`}
+        >
+          <WarehouseIcon className="size-4" />
+          Armazéns
+        </button>
+        <button
+          type="button"
           onClick={() => selectTab('crm')}
           className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
             tab === 'crm'
@@ -223,6 +238,8 @@ export function SettingsPage() {
 
       {tab === 'crm' ? (
         <CrmSettingsPanel canManage={canManage} />
+      ) : tab === 'armazens' ? (
+        <WarehousesSettingsPanel canManage={canManage} />
       ) : loading && items.length === 0 ? (
         <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />

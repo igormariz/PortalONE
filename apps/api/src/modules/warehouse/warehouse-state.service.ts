@@ -299,11 +299,7 @@ export async function changeCaseStatus(
 
 export async function assertCaseNotTerminal(executor: WarehouseDb, caseId: string) {
   const [caseRow] = await executor
-    .select({
-      id: warehouseCases.id,
-      status: warehouseCases.status,
-      integrityStatus: warehouseCases.integrityStatus,
-    })
+    .select()
     .from(warehouseCases)
     .where(eq(warehouseCases.id, caseId))
     .limit(1);
@@ -325,7 +321,7 @@ export async function assertCaseNotTerminal(executor: WarehouseDb, caseId: strin
 
 export async function assertAssetNotTerminal(executor: WarehouseDb, assetId: string) {
   const [asset] = await executor
-    .select({ id: warehouseAssets.id, status: warehouseAssets.status })
+    .select()
     .from(warehouseAssets)
     .where(eq(warehouseAssets.id, assetId))
     .limit(1);

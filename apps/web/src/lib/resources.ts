@@ -61,6 +61,9 @@ import {
   warehouseCasesResponseSchema,
   warehouseCategoriesResponseSchema,
   warehouseCategoryResponseSchema,
+  warehouseContactOptionsResponseSchema,
+  warehouseResponseSchema,
+  warehousesResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
   warehouseBulkCheckoutResponseSchema,
@@ -184,6 +187,12 @@ import {
   type WarehouseBulkCheckoutRequest,
   type WarehouseBulkCheckoutResponse,
   type WarehouseCategoryUpdateRequest,
+  type WarehouseContactOptionsQuery,
+  type WarehouseContactUser,
+  type WarehouseLocation,
+  type WarehouseLocationCreateRequest,
+  type WarehouseLocationQuery,
+  type WarehouseLocationUpdateRequest,
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
   type WarehouseDispatchEventListResponse,
@@ -1925,6 +1934,82 @@ export async function deleteWarehouseCaseModelImage(
   return response.caseModel;
 }
 
+export async function listWarehouses(
+  query: WarehouseLocationQuery,
+): Promise<WarehouseLocation[]> {
+  const params = new URLSearchParams({ isActive: query.isActive });
+  if (query.q) params.set('q', query.q);
+  if (query.limit) params.set('limit', String(query.limit));
+
+  const response = await apiRequest(
+    `/api/private/settings/warehouses?${params.toString()}`,
+    { schema: warehousesResponseSchema },
+  );
+  return response.warehouses;
+}
+
+export async function getWarehouse(id: string): Promise<WarehouseLocation> {
+  const response = await apiRequest(
+    `/api/private/settings/warehouses/${id}`,
+    { schema: warehouseResponseSchema },
+  );
+  return response.warehouse;
+}
+
+export async function listWarehouseContactOptions(
+  query: WarehouseContactOptionsQuery,
+): Promise<WarehouseContactUser[]> {
+  const params = new URLSearchParams({ limit: String(query.limit) });
+  if (query.q) params.set('q', query.q);
+
+  const response = await apiRequest(
+    `/api/private/settings/warehouses/contact-options?${params.toString()}`,
+    { schema: warehouseContactOptionsResponseSchema },
+  );
+  return response.users;
+}
+
+export async function createWarehouse(
+  input: WarehouseLocationCreateRequest,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest('/api/private/settings/warehouses', {
+    method: 'POST',
+    body: input,
+    schema: warehouseResponseSchema,
+  });
+  return response.warehouse;
+}
+
+export async function updateWarehouse(
+  id: string,
+  input: WarehouseLocationUpdateRequest,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest(
+    `/api/private/settings/warehouses/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: warehouseResponseSchema,
+    },
+  );
+  return response.warehouse;
+}
+
+export async function setWarehouseActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest(
+    `/api/private/settings/warehouses/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive },
+      schema: warehouseResponseSchema,
+    },
+  );
+  return response.warehouse;
+}
+
 export async function listWarehouseAssets(
   query: WarehouseAssetListQuery,
 ): Promise<WarehouseAssetsResponse> {
@@ -1937,6 +2022,7 @@ export async function listWarehouseAssets(
   if (query.q) params.set('q', query.q);
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.itemModelId) params.set('itemModelId', query.itemModelId);
+  if (query.warehouseId) params.set('warehouseId', query.warehouseId);
 
   return apiRequest(`/api/private/warehouse/assets?${params.toString()}`, {
     schema: warehouseAssetsResponseSchema,
@@ -1999,6 +2085,7 @@ export async function listWarehouseCases(
   if (query.q) params.set('q', query.q);
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.caseModelId) params.set('caseModelId', query.caseModelId);
+  if (query.warehouseId) params.set('warehouseId', query.warehouseId);
 
   return apiRequest(`/api/private/warehouse/cases?${params.toString()}`, {
     schema: warehouseCasesResponseSchema,

@@ -1,0 +1,377 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type {
+  WarehouseContactUser,
+  WarehouseLocation,
+  WarehouseLocationCreateRequest,
+} from '@portalone/shared';
+import { Loader2, Save, UserRoundPlus, X } from 'lucide-react';
+import {
+  AddressFields,
+  type AddressValue,
+} from '@/components/locations/address-fields';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Textarea } from '@/components/ui/textarea';
+import { useFormValidation } from '@/hooks/use-form-validation';
+import { collectFormIssues, digitsOnly } from '@/lib/form-validation';
+import { getErrorMessage } from '@/lib/format';
+import {
+  createWarehouse,
+  listWarehouseContactOptions,
+  updateWarehouse,
+} from '@/lib/resources';
+
+const EMPTY_ADDRESS: AddressValue = {
+  zipCode: '',
+  street: '',
+  number: '',
+  complement: '',
+  neighborhood: '',
+  stateId: null,
+  cityId: null,
+};
+
+type WarehouseFormState = {
+  name: string;
+  address: AddressValue;
+  notes: string;
+  contacts: WarehouseContactUser[];
+};
+
+function buildInitialState(warehouse: WarehouseLocation | null): WarehouseFormState {
+  if (!warehouse) {
+    return {
+      name: '',
+      address: { ...EMPTY_ADDRESS },
+      notes: '',
+      contacts: [],
+    };
+  }
+
+  return {
+    name: warehouse.name,
+    address: {
+      zipCode: warehouse.zipCode ?? '',
+      street: warehouse.street,
+      number: warehouse.number ?? '',
+      complement: warehouse.complement ?? '',
+      neighborhood: warehouse.neighborhood,
+      stateId: warehouse.stateId,
+      cityId: warehouse.cityId,
+    },
+    notes: warehouse.notes ?? '',
+    contacts: warehouse.contacts,
+  };
+}
+
+export function WarehouseFormModal({
+  open,
+  onOpenChange,
+  warehouse,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  warehouse: WarehouseLocation | null;
+  onSaved: (message: string) => void;
+}) {
+  const validation = useFormValidation();
+  const [form, setForm] = useState<WarehouseFormState>(() =>
+    buildInitialState(warehouse),
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setForm(buildInitialState(warehouse));
+    setSubmitting(false);
+    setError(null);
+  }, [open, warehouse]);
+
+  function patch(patchValue: Partial<WarehouseFormState>) {
+    setForm((current) => ({ ...current, ...patchValue }));
+  }
+
+  function addContact(contact: WarehouseContactUser) {
+    setForm((current) =>
+      current.contacts.some((item) => item.id === contact.id)
+        ? current
+        : { ...current, contacts: [...current.contacts, contact] },
+    );
+  }
+
+  function removeContact(contactId: string) {
+    setForm((current) => ({
+      ...current,
+      contacts: current.contacts.filter((item) => item.id !== contactId),
+    }));
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const issues = collectFormIssues(formElement, {
+      fieldLabels: {
+        'warehouse-name': 'Nome do armazém',
+        'warehouse-address-street': 'Rua',
+        'warehouse-address-neighborhood': 'Bairro',
+      },
+      custom: [
+        ...(form.name.trim().length < 2
+          ? [
+              {
+                fieldId: 'warehouse-name',
+                message: 'Informe o nome do armazém.',
+              },
+            ]
+          : []),
+        ...(!form.address.stateId
+          ? [
+              {
+                fieldId: 'warehouse-address-state',
+                message: 'Selecione o estado do armazém.',
+              },
+            ]
+          : []),
+        ...(!form.address.cityId
+          ? [
+              {
+                fieldId: 'warehouse-address-city',
+                message: 'Selecione a cidade do armazém.',
+              },
+            ]
+          : []),
+        ...(form.address.zipCode.trim() &&
+        digitsOnly(form.address.zipCode).length !== 8
+          ? [
+              {
+                fieldId: 'warehouse-address-zip',
+                message: 'Informe um CEP válido com 8 dígitos.',
+              },
+            ]
+          : []),
+      ],
+    });
+
+    if (validation.showIssues(issues, { form: formElement })) return;
+
+    const payload: WarehouseLocationCreateRequest = {
+      name: form.name.trim(),
+      addressZipCode: form.address.zipCode.trim() || null,
+      addressStateId: form.address.stateId!,
+      addressCityId: form.address.cityId!,
+      addressStreet: form.address.street.trim(),
+      addressNumber: form.address.number.trim() || null,
+      addressNeighborhood: form.address.neighborhood.trim(),
+      addressComplement: form.address.complement.trim() || null,
+      notes: form.notes.trim() || null,
+      contactUserIds: form.contacts.map((contact) => contact.id),
+    };
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (warehouse) {
+        await updateWarehouse(warehouse.id, payload);
+        onSaved('Armazém atualizado com sucesso.');
+      } else {
+        await createWarehouse(payload);
+        onSaved('Armazém cadastrado com sucesso.');
+      }
+      onOpenChange(false);
+    } catch (caught) {
+      const shown = validation.showApiValidationError(caught, {
+        form: formElement,
+        title: 'Não foi possível salvar o armazém',
+        fieldLabels: {
+          name: 'Nome do armazém',
+          addressStateId: 'Estado',
+          addressCityId: 'Cidade',
+          addressStreet: 'Rua',
+          addressNeighborhood: 'Bairro',
+          addressZipCode: 'CEP',
+          contactUserIds: 'Contatos',
+        },
+      });
+      if (!shown) setError(getErrorMessage(caught));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="h-[92dvh] max-w-2xl sm:h-auto">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogHeader>
+            <DialogTitle>{warehouse ? 'Editar armazém' : 'Novo armazém'}</DialogTitle>
+            <DialogDescription>
+              Cadastre o endereço físico e os usuários responsáveis por receber e
+              liberar equipamentos.
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogBody className="space-y-5">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="warehouse-name">
+                Nome do armazém <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="warehouse-name"
+                value={form.name}
+                onChange={(event) => patch({ name: event.target.value })}
+                placeholder="Ex.: Galpão Central"
+                minLength={2}
+                maxLength={160}
+                required
+              />
+            </div>
+
+            <AddressFields
+              value={form.address}
+              onChange={(addressPatch) =>
+                patch({ address: { ...form.address, ...addressPatch } })
+              }
+              required
+              legend="Endereço do armazém"
+              idPrefix="warehouse-address"
+            />
+
+            <section className="space-y-3">
+              <div className="space-y-1">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <UserRoundPlus className="size-4 text-muted-foreground" />
+                  Contatos do armazém
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Selecione usuários ativos do sistema. Eles serão exibidos como
+                  responsáveis pelo armazém.
+                </p>
+              </div>
+
+              <SearchableSelect
+                id="warehouse-contact-select"
+                value={null}
+                onChange={(_value, option) => {
+                  const contact = option?.meta as WarehouseContactUser | undefined;
+                  if (contact) addContact(contact);
+                }}
+                placeholder="Buscar usuário por nome ou e-mail..."
+                searchPlaceholder="Digite nome ou e-mail do usuário..."
+                loadOptions={async (query) => {
+                  const users = await listWarehouseContactOptions({
+                    q: query || undefined,
+                    limit: 30,
+                  });
+                  const selectedIds = new Set(
+                    form.contacts.map((contact) => contact.id),
+                  );
+                  const available = users.filter(
+                    (user) => !selectedIds.has(user.id),
+                  );
+                  return {
+                    options: available.map((user) => ({
+                      value: user.id,
+                      label: user.name,
+                      searchText: `${user.email} ${user.phone ?? ''}`,
+                      meta: user,
+                    })),
+                    hasMore: users.length >= 30,
+                  };
+                }}
+                emptyMessage="Nenhum usuário ativo encontrado."
+                aria-label="Adicionar contato do armazém"
+              />
+
+              {form.contacts.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border/70 p-3 text-xs text-muted-foreground">
+                  Nenhum contato vinculado. Você pode salvar o armazém e
+                  adicionar contatos depois.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {form.contacts.map((contact) => (
+                    <span
+                      key={contact.id}
+                      className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/20 py-1 pr-1 pl-3 text-xs"
+                    >
+                      <span className="min-w-0">
+                        <span className="block max-w-56 truncate font-medium">
+                          {contact.name}
+                        </span>
+                        <span className="block max-w-56 truncate text-[11px] text-muted-foreground">
+                          {contact.email}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeContact(contact.id)}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={`Remover contato ${contact.name}`}
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <div className="space-y-2">
+              <Label htmlFor="warehouse-notes">Observações</Label>
+              <Textarea
+                id="warehouse-notes"
+                rows={3}
+                value={form.notes}
+                onChange={(event) => patch({ notes: event.target.value })}
+                placeholder="Horários de carga e descarga, instruções de acesso..."
+                maxLength={5000}
+              />
+            </div>
+          </DialogBody>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
+              {submitting ? 'Salvando...' : 'Salvar armazém'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -22,13 +22,16 @@ import {
 } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  cities,
   logisticsAllocations,
   logisticsDemands,
+  states,
   warehouseAssets,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
@@ -43,6 +46,7 @@ import {
   checkoutAllocationInTransaction,
   createLogisticsAllocationInTransaction,
 } from '../logistics/logistics-allocations.service.js';
+import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 
 type AllocationRow = typeof logisticsAllocations.$inferSelect;
 
@@ -640,6 +644,10 @@ async function checkoutOptions(
       asset: warehouseAssets,
       model: warehouseItemModels,
       categoryName: warehouseCategories.name,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(logisticsAllocations)
     .innerJoin(
@@ -654,6 +662,9 @@ async function checkoutOptions(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseItemModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(
       and(
         eq(logisticsAllocations.eventId, eventId),
@@ -670,6 +681,10 @@ async function checkoutOptions(
       caseRow: warehouseCases,
       model: warehouseCaseModels,
       categoryName: warehouseCategories.name,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(logisticsAllocations)
     .innerJoin(
@@ -684,6 +699,9 @@ async function checkoutOptions(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(
       and(
         eq(logisticsAllocations.eventId, eventId),
@@ -725,6 +743,10 @@ async function checkoutOptions(
             asset: warehouseAssets,
             model: warehouseItemModels,
             categoryName: warehouseCategories.name,
+            warehouse: warehouses,
+            cityName: cities.name,
+            stateUf: states.uf,
+            stateName: states.name,
           })
           .from(warehouseAssets)
           .innerJoin(
@@ -735,6 +757,9 @@ async function checkoutOptions(
             warehouseCategories,
             eq(warehouseCategories.id, warehouseItemModels.categoryId),
           )
+          .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
+          .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+          .leftJoin(states, eq(states.id, warehouses.addressStateId))
           .where(
             and(
               eq(warehouseAssets.status, 'DISPONIVEL'),
@@ -753,6 +778,10 @@ async function checkoutOptions(
             caseRow: warehouseCases,
             model: warehouseCaseModels,
             categoryName: warehouseCategories.name,
+            warehouse: warehouses,
+            cityName: cities.name,
+            stateUf: states.uf,
+            stateName: states.name,
           })
           .from(warehouseCases)
           .innerJoin(
@@ -763,6 +792,9 @@ async function checkoutOptions(
             warehouseCategories,
             eq(warehouseCategories.id, warehouseCaseModels.categoryId),
           )
+          .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+          .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+          .leftJoin(states, eq(states.id, warehouses.addressStateId))
           .where(
             and(
               eq(warehouseCases.status, 'DISPONIVEL'),
@@ -819,6 +851,7 @@ async function checkoutOptions(
       locationLabel: row.asset.locationLabel,
       integrityStatus: null,
       linkedAssetCount: null,
+      warehouse: warehouseReferenceFromRow(row),
       availabilityStatus: 'ALLOCATED' as const,
       allocationId: row.allocation.id,
       allocationStatus: row.allocation.status as LogisticsAllocation['status'],
@@ -836,6 +869,7 @@ async function checkoutOptions(
       integrityStatus:
         row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],
       linkedAssetCount: linkedCounts.get(row.caseRow.id) ?? 0,
+      warehouse: warehouseReferenceFromRow(row),
       availabilityStatus: 'ALLOCATED' as const,
       allocationId: row.allocation.id,
       allocationStatus: row.allocation.status as LogisticsAllocation['status'],
@@ -858,6 +892,7 @@ async function checkoutOptions(
         locationLabel: row.asset.locationLabel,
         integrityStatus: null,
         linkedAssetCount: null,
+        warehouse: warehouseReferenceFromRow(row),
         availabilityStatus: 'AVAILABLE' as const,
         allocationId: null,
         allocationStatus: null,
@@ -881,6 +916,7 @@ async function checkoutOptions(
         integrityStatus:
           row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],
         linkedAssetCount: linkedCounts.get(row.caseRow.id) ?? 0,
+        warehouse: warehouseReferenceFromRow(row),
         availabilityStatus: 'AVAILABLE' as const,
         allocationId: null,
         allocationStatus: null,
@@ -918,6 +954,10 @@ async function checkinOptions(
       asset: warehouseAssets,
       model: warehouseItemModels,
       categoryName: warehouseCategories.name,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(logisticsAllocations)
     .innerJoin(
@@ -932,6 +972,9 @@ async function checkinOptions(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseItemModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(
       and(
         eq(logisticsAllocations.eventId, eventId),
@@ -948,6 +991,10 @@ async function checkinOptions(
       caseRow: warehouseCases,
       model: warehouseCaseModels,
       categoryName: warehouseCategories.name,
+      warehouse: warehouses,
+      cityName: cities.name,
+      stateUf: states.uf,
+      stateName: states.name,
     })
     .from(logisticsAllocations)
     .innerJoin(
@@ -962,6 +1009,9 @@ async function checkinOptions(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCases.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(
       and(
         eq(logisticsAllocations.eventId, eventId),
@@ -990,6 +1040,7 @@ async function checkinOptions(
       locationLabel: row.asset.locationLabel,
       integrityStatus: null,
       linkedAssetCount: null,
+      warehouse: warehouseReferenceFromRow(row),
       availabilityStatus: 'ALLOCATED' as const,
       allocationId: row.allocation.id,
       allocationStatus: row.allocation.status as LogisticsAllocation['status'],
@@ -1007,6 +1058,7 @@ async function checkinOptions(
       integrityStatus:
         row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],
       linkedAssetCount: linkedCounts.get(row.caseRow.id) ?? 0,
+      warehouse: warehouseReferenceFromRow(row),
       availabilityStatus: 'ALLOCATED' as const,
       allocationId: row.allocation.id,
       allocationStatus: row.allocation.status as LogisticsAllocation['status'],

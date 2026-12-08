@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
 import { events } from './events.js';
+import { warehouses } from './warehouses.js';
 
 export const warehouseAssetHistorySequence = pgSequence(
   'warehouse_asset_history_seq',
@@ -174,6 +175,9 @@ export const warehouseCases = pgTable(
     caseModelId: uuid('case_model_id')
       .notNull()
       .references(() => warehouseCaseModels.id, { onDelete: 'restrict' }),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
+      onDelete: 'restrict',
+    }),
     status: text('status').notNull().default('DISPONIVEL'),
     integrityStatus: text('integrity_status').notNull().default('INCOMPLETO'),
     serialNumber: text('serial_number'),
@@ -198,6 +202,7 @@ export const warehouseCases = pgTable(
       sql`${table.integrityStatus} in ('COMPLETO', 'INCOMPLETO', 'AVARIADO')`,
     ),
     index('warehouse_cases_model_status_idx').on(table.caseModelId, table.status),
+    index('warehouse_cases_warehouse_id_idx').on(table.warehouseId),
     index('warehouse_cases_integrity_status_idx').on(table.integrityStatus),
   ],
 );
@@ -211,6 +216,9 @@ export const warehouseAssets = pgTable(
       .notNull()
       .references(() => warehouseItemModels.id, { onDelete: 'restrict' }),
     caseId: uuid('case_id').references(() => warehouseCases.id, {
+      onDelete: 'restrict',
+    }),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
       onDelete: 'restrict',
     }),
     status: text('status').notNull().default('DISPONIVEL'),
@@ -233,6 +241,7 @@ export const warehouseAssets = pgTable(
     ),
     index('warehouse_assets_model_status_idx').on(table.itemModelId, table.status),
     index('warehouse_assets_case_id_idx').on(table.caseId),
+    index('warehouse_assets_warehouse_id_idx').on(table.warehouseId),
   ],
 );
 
