@@ -102,6 +102,10 @@ export const warehouseModelsQuerySchema = z.object({
   categoryId: z.uuid().optional(),
   q: z.string().trim().max(200).optional(),
   isActive: z.enum(['all', 'true', 'false']).default('true'),
+  trackByAsset: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -136,6 +140,8 @@ export const warehouseItemModelSchema = z.object({
   brand: z.string().nullable(),
   modelCode: z.string().nullable(),
   itemKind: warehouseItemKindSchema,
+  trackByAsset: z.boolean(),
+  bulkStockQuantity: z.number().int().nonnegative(),
   description: z.string().nullable(),
   weightKg: z.number().nullable(),
   powerWatts: z.number().int().nullable(),
@@ -161,6 +167,8 @@ export const warehouseItemModelCreateRequestSchema = z.object({
   brand: optionalText(120),
   modelCode: optionalText(120),
   itemKind: warehouseItemKindSchema.default('EQUIPAMENTO'),
+  trackByAsset: z.boolean().default(true),
+  bulkStockQuantity: z.coerce.number().int().min(0).max(1_000_000).default(0),
   description: optionalText(3_000),
   weightKg: nullableWeight,
   powerWatts: z
@@ -173,8 +181,31 @@ export const warehouseItemModelCreateRequestSchema = z.object({
     .optional(),
 });
 
-export const warehouseItemModelUpdateRequestSchema = warehouseItemModelCreateRequestSchema
-  .partial()
+export const warehouseItemModelUpdateRequestSchema = z
+  .object({
+    categoryId: z.uuid().optional(),
+    name: z.string().trim().min(2).max(160).optional(),
+    brand: optionalText(120),
+    modelCode: optionalText(120),
+    itemKind: warehouseItemKindSchema.optional(),
+    trackByAsset: z.boolean().optional(),
+    bulkStockQuantity: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .optional(),
+    description: optionalText(3_000),
+    weightKg: nullableWeight,
+    powerWatts: z
+      .union([z.number().int().min(0).max(10_000_000), z.string(), z.null()])
+      .transform((value) => {
+        if (value === null || value === '') return null;
+        const parsed = typeof value === 'number' ? value : Number(value);
+        return Number.isInteger(parsed) ? parsed : null;
+      })
+      .optional(),
+  })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
     message: 'Informe ao menos um campo para atualizar.',
   });

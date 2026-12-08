@@ -197,7 +197,14 @@ export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
         icon={model.targetType === 'CASE_MODEL' ? 'case' : 'item'}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{model.name}</span>
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate font-medium">{model.name}</span>
+          {!model.trackByAsset ? (
+            <Badge variant="warning" className="text-[9px]">
+              Por quantidade
+            </Badge>
+          ) : null}
+        </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
           {model.categoryName ? `${model.categoryName} · ` : ''}
           Disponível: {model.availableForEvent} · Estoque: {model.operationalStock}

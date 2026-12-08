@@ -42,6 +42,7 @@ import {
   WarehouseStatusBadge,
   caseItemSummary,
 } from './warehouse-common';
+import { WarehouseQrCode } from './warehouse-qr-code';
 import {
   assetOption,
   caseModelOption,
@@ -481,9 +482,11 @@ export function WarehouseCaseDetailDialog({
                   <p><strong className="text-foreground">Modelo:</strong> {caseItem.caseModelName}</p>
                   <p><strong className="text-foreground">Categoria:</strong> {caseItem.categoryName}</p>
                   <p><strong className="text-foreground">Itens:</strong> {caseItemSummary(caseItem)}</p>
-                  <p><strong className="text-foreground">Local:</strong> {caseItem.locationLabel ?? '—'}</p>
+                  <p><strong className="text-foreground">Local:</strong> {caseItem.locationLabel ?? '-'}</p>
                 </div>
               </div>
+
+              <WarehouseQrCode code={caseItem.caseCode} modelName={caseItem.caseModelName} />
 
               <form onSubmit={handleSave} noValidate className="space-y-3 rounded-xl border border-border/70 p-3">
                 <p className="text-sm font-semibold">Dados cadastrais</p>

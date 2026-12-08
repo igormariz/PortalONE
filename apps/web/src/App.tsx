@@ -24,6 +24,7 @@ import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
+import { WarehouseCheckoutScannerPage } from '@/pages/warehouse-checkout-scanner-page';
 import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
 import { WarehousePage } from '@/pages/warehouse-page';
 
@@ -101,6 +102,14 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
                     <WarehouseDispatchPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="armazem/expedicao/:eventId/conferencia"
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehouseCheckoutScannerPage />
                   </RequirePermission>
                 }
               />

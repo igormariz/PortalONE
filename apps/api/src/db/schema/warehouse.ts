@@ -81,6 +81,8 @@ export const warehouseItemModels = pgTable(
     brand: text('brand'),
     modelCode: text('model_code'),
     itemKind: text('item_kind').notNull().default('EQUIPAMENTO'),
+    trackByAsset: boolean('track_by_asset').notNull().default(true),
+    bulkStockQuantity: integer('bulk_stock_quantity').notNull().default(0),
     description: text('description'),
     weightKg: numeric('weight_kg', { precision: 10, scale: 3 }),
     powerWatts: integer('power_watts'),
@@ -98,6 +100,10 @@ export const warehouseItemModels = pgTable(
     check(
       'warehouse_item_models_kind_check',
       sql`${table.itemKind} in ('EQUIPAMENTO', 'ACESSORIO')`,
+    ),
+    check(
+      'warehouse_item_models_bulk_stock_quantity_check',
+      sql`${table.bulkStockQuantity} >= 0`,
     ),
     index('warehouse_item_models_category_active_idx').on(
       table.categoryId,

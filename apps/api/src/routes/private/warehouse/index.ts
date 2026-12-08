@@ -42,6 +42,13 @@ import {
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListQuerySchema,
   warehouseDispatchEventListResponseSchema,
+  warehouseBulkCheckinRequestSchema,
+  warehouseBulkCheckoutRequestSchema,
+  warehouseBulkCheckoutResponseSchema,
+  warehouseScanOptionsQuerySchema,
+  warehouseScanOptionsResponseSchema,
+  warehouseScanRequestSchema,
+  warehouseScanResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -114,6 +121,14 @@ import {
   registerLogisticsDamage,
 } from '../../../modules/logistics/logistics-allocations.service.js';
 import { listLogisticsAvailableUnits } from '../../../modules/logistics/logistics-availability.service.js';
+import {
+  bulkCheckinDemand,
+  bulkCheckoutDemand,
+} from '../../../modules/warehouse/warehouse-bulk.service.js';
+import {
+  listWarehouseScanOptions,
+  scanWarehouseEvent,
+} from '../../../modules/warehouse/warehouse-scan.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
@@ -792,6 +807,117 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         damageNotes: input.damageNotes,
       });
       return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+
+  app.post(
+    '/dispatch/demands/:demandId/bulk-checkout',
+    { preHandler: managePermission },
+    async (request) => {
+      const { demandId } = parseInput(
+        z.object({ demandId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseBulkCheckoutRequestSchema,
+        request.body,
+      );
+      const response = await bulkCheckoutDemand(
+        demandId,
+        input,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.dispatch.bulk_checkout',
+        'logistics_demands',
+        demandId,
+        {
+          checkedOutQuantity: input.checkedOutQuantity,
+        },
+      );
+      return warehouseBulkCheckoutResponseSchema.parse(response);
+    },
+  );
+
+  app.post(
+    '/dispatch/demands/:demandId/bulk-checkin',
+    { preHandler: managePermission },
+    async (request) => {
+      const { demandId } = parseInput(
+        z.object({ demandId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseBulkCheckinRequestSchema,
+        request.body,
+      );
+      const response = await bulkCheckinDemand(
+        demandId,
+        input,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.dispatch.bulk_checkin',
+        'logistics_demands',
+        demandId,
+        {
+          checkedInQuantity: input.checkedInQuantity,
+          damagedOrMissingQuantity: input.damagedOrMissingQuantity,
+        },
+      );
+      return warehouseBulkCheckoutResponseSchema.parse(response);
+    },
+  );
+
+  app.post(
+    '/dispatch/events/:eventId/scan',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(warehouseScanRequestSchema, request.body);
+      const response = await scanWarehouseEvent(
+        eventId,
+        input,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.dispatch.scan',
+        'events',
+        eventId,
+        {
+          mode: input.mode,
+          code: input.code ?? null,
+          assetId: input.assetId ?? null,
+          caseId: input.caseId ?? null,
+          action: response.action,
+        },
+      );
+      return warehouseScanResponseSchema.parse(response);
+    },
+  );
+
+  app.get(
+    '/dispatch/events/:eventId/scan-options',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const query = parseInput(
+        warehouseScanOptionsQuerySchema,
+        request.query,
+      );
+      return warehouseScanOptionsResponseSchema.parse(
+        await listWarehouseScanOptions(eventId, query),
+      );
     },
   );
 

@@ -35,6 +35,7 @@ import {
   WarehouseModelImage,
   WarehouseStatusBadge,
 } from './warehouse-common';
+import { WarehouseQrCode } from './warehouse-qr-code';
 import {
   itemModelOption,
   renderItemModelOption,
@@ -151,6 +152,7 @@ export function WarehouseAssetCreateDialog({
                   const models = await listWarehouseItemModels({
                     q: query || undefined,
                     isActive: 'true',
+                    trackByAsset: true,
                     limit: 30,
                   });
                   return {
@@ -386,6 +388,8 @@ export function WarehouseAssetDetailDialog({
                   <p><strong className="text-foreground">Criado em:</strong> {formatDateTime(asset.createdAt)}</p>
                 </div>
               </div>
+
+              <WarehouseQrCode code={asset.assetCode} modelName={asset.itemModelName} />
 
               <form onSubmit={handleSave} noValidate className="space-y-3 rounded-xl border border-border/70 p-3">
                 <p className="text-sm font-semibold">Dados cadastrais</p>

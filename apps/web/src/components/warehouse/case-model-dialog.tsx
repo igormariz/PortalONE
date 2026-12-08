@@ -300,6 +300,7 @@ export function WarehouseCaseModelDialog({
                           const models = await listWarehouseItemModels({
                             q: search || undefined,
                             isActive: 'true',
+                            trackByAsset: true,
                             limit: 30,
                           });
                           const blocked = new Set(

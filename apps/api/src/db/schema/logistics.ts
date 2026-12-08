@@ -98,6 +98,63 @@ export const logisticsDemands = pgTable(
   ],
 );
 
+export const logisticsBulkCheckouts = pgTable(
+  'logistics_bulk_checkouts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'restrict' }),
+    demandId: uuid('demand_id')
+      .notNull()
+      .unique()
+      .references(() => logisticsDemands.id, { onDelete: 'restrict' }),
+    itemModelId: uuid('item_model_id')
+      .notNull()
+      .references(() => warehouseItemModels.id, { onDelete: 'restrict' }),
+    checkedOutQuantity: integer('checked_out_quantity').notNull().default(0),
+    checkedInQuantity: integer('checked_in_quantity').notNull().default(0),
+    damagedOrMissingQuantity: integer('damaged_or_missing_quantity')
+      .notNull()
+      .default(0),
+    checkedOutAt: timestamp('checked_out_at', { withTimezone: true }),
+    checkedOutBy: uuid('checked_out_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+    checkedInBy: uuid('checked_in_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      'logistics_bulk_checkouts_checked_out_quantity_check',
+      sql`${table.checkedOutQuantity} >= 0`,
+    ),
+    check(
+      'logistics_bulk_checkouts_checked_in_quantity_check',
+      sql`${table.checkedInQuantity} >= 0`,
+    ),
+    check(
+      'logistics_bulk_checkouts_damaged_or_missing_quantity_check',
+      sql`${table.damagedOrMissingQuantity} >= 0`,
+    ),
+    check(
+      'logistics_bulk_checkouts_return_limit_check',
+      sql`${table.checkedInQuantity} + ${table.damagedOrMissingQuantity} <= ${table.checkedOutQuantity}`,
+    ),
+    index('logistics_bulk_checkouts_event_idx').on(table.eventId),
+    index('logistics_bulk_checkouts_item_model_idx').on(table.itemModelId),
+  ],
+);
+
 export const logisticsAllocations = pgTable(
   'logistics_allocations',
   {
@@ -186,5 +243,7 @@ export const logisticsAllocations = pgTable(
 
 export type LogisticsDemand = typeof logisticsDemands.$inferSelect;
 export type NewLogisticsDemand = typeof logisticsDemands.$inferInsert;
+export type LogisticsBulkCheckout = typeof logisticsBulkCheckouts.$inferSelect;
+export type NewLogisticsBulkCheckout = typeof logisticsBulkCheckouts.$inferInsert;
 export type LogisticsAllocation = typeof logisticsAllocations.$inferSelect;
 export type NewLogisticsAllocation = typeof logisticsAllocations.$inferInsert;

@@ -250,6 +250,13 @@ export function LogisticsEventPage() {
     (allocation) =>
       allocation.status === 'ALOCADO' || allocation.status === 'RETIRADO',
   );
+  const hasBulkInField = (detail?.demands ?? []).some(
+    (demand) =>
+      !demand.trackByAsset &&
+      (demand.bulkCheckout?.checkedOutQuantity ?? 0) >
+        (demand.bulkCheckout?.checkedInQuantity ?? 0) +
+          (demand.bulkCheckout?.damagedOrMissingQuantity ?? 0),
+  );
 
   const groups = useMemo(() => {
     const map = new Map<string, LogisticsDemand[]>();
@@ -559,10 +566,14 @@ export function LogisticsEventPage() {
                   type="button"
                   variant="outline"
                   onClick={() => void handleReturnToDraft()}
-                  disabled={Boolean(busy) || activeAllocations.length > 0}
+                  disabled={
+                    Boolean(busy) ||
+                    activeAllocations.length > 0 ||
+                    hasBulkInField
+                  }
                   title={
-                    activeAllocations.length > 0
-                      ? 'O Armazém já iniciou a separação. Conclua o retorno antes de voltar a lista para rascunho.'
+                    activeAllocations.length > 0 || hasBulkInField
+                      ? 'O Armazém já iniciou a separação ou há saída por quantidade. Conclua o retorno antes de voltar a lista para rascunho.'
                       : undefined
                   }
                 >
@@ -635,7 +646,9 @@ export function LogisticsEventPage() {
               const kitGroupId = group.demands[0]?.bundleGroupId ?? null;
               const kitName = group.demands[0]?.sourceBundleName ?? null;
               const groupHasAllocations = group.demands.some(
-                (demand) => demand.allocatedCount > 0,
+                (demand) =>
+                  demand.allocatedCount > 0 ||
+                  (demand.bulkCheckout?.checkedOutQuantity ?? 0) > 0,
               );
 
               return (
@@ -697,6 +710,9 @@ export function LogisticsEventPage() {
                                   ? 'Patrimônio'
                                   : 'Case'}
                               </Badge>
+                              {!demand.trackByAsset ? (
+                                <Badge variant="warning">Por quantidade</Badge>
+                              ) : null}
                               <p className="min-w-0 truncate text-sm font-medium">
                                 {demand.itemModelName ?? demand.caseModelName}
                               </p>
@@ -708,6 +724,17 @@ export function LogisticsEventPage() {
                                 ? ` · ${demand.categoryName}`
                                 : ''}
                             </p>
+                            {!demand.trackByAsset ? (
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                Saída por quantidade:{' '}
+                                {demand.bulkCheckout?.checkedOutQuantity ?? 0}/
+                                {demand.quantity} · Devolvidos{' '}
+                                {demand.bulkCheckout?.checkedInQuantity ?? 0} ·
+                                Faltantes/avariados{' '}
+                                {demand.bulkCheckout?.damagedOrMissingQuantity ??
+                                  0}
+                              </p>
+                            ) : null}
                             {demand.notes ? (
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {demand.notes}
@@ -734,11 +761,16 @@ export function LogisticsEventPage() {
                                 className="text-red-700"
                                 onClick={() => void handleDeleteDemand(demand)}
                                 disabled={
-                                  Boolean(busy) || demand.allocatedCount > 0
+                                  Boolean(busy) ||
+                                  demand.allocatedCount > 0 ||
+                                  (demand.bulkCheckout?.checkedOutQuantity ??
+                                    0) > 0
                                 }
                                 title={
-                                  demand.allocatedCount > 0
-                                    ? 'O Armazém já alocou unidades desta demanda.'
+                                  demand.allocatedCount > 0 ||
+                                  (demand.bulkCheckout?.checkedOutQuantity ??
+                                    0) > 0
+                                    ? 'O Armazém já registrou unidades desta demanda.'
                                     : undefined
                                 }
                               >

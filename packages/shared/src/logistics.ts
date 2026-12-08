@@ -178,6 +178,124 @@ export const logisticsAvailabilityFieldsSchema = z.object({
   shortage: z.number().int().nonnegative(),
 });
 
+export const logisticsBulkCheckoutSchema = z.object({
+  checkedOutQuantity: z.number().int().nonnegative(),
+  checkedInQuantity: z.number().int().nonnegative(),
+  damagedOrMissingQuantity: z.number().int().nonnegative(),
+  checkedOutAt: z.iso.datetime().nullable(),
+  checkedInAt: z.iso.datetime().nullable(),
+  notes: z.string().nullable(),
+});
+
+export const warehouseBulkCheckoutRequestSchema = z.object({
+  checkedOutQuantity: z.coerce.number().int().min(0).max(9999),
+  notes: optionalText(2_000),
+});
+
+export const warehouseBulkCheckinRequestSchema = z
+  .object({
+    checkedInQuantity: z.coerce.number().int().min(0).max(9999),
+    damagedOrMissingQuantity: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(9999)
+      .default(0),
+    notes: optionalText(2_000),
+  })
+  .superRefine((value, context) => {
+    if (value.damagedOrMissingQuantity > 0 && !value.notes) {
+      context.addIssue({
+        code: 'custom',
+        path: ['notes'],
+        message:
+          'Descreva a observação das unidades faltantes ou avariadas.',
+      });
+    }
+  });
+
+export const warehouseBulkCheckoutResponseSchema = z.object({
+  success: z.literal(true),
+  bulkCheckout: logisticsBulkCheckoutSchema,
+});
+
+export const warehouseScanModeSchema = z.enum(['CHECKOUT', 'CHECKIN']);
+
+const optionalScanCode = z
+  .string()
+  .trim()
+  .max(500)
+  .optional()
+  .transform((value) => (value ? value : undefined));
+
+export const warehouseScanRequestSchema = z
+  .object({
+    mode: warehouseScanModeSchema,
+    code: optionalScanCode,
+    assetId: z.uuid().optional(),
+    caseId: z.uuid().optional(),
+    allowIncomplete: z.boolean().default(false),
+  })
+  .superRefine((value, context) => {
+    if (value.assetId && value.caseId) {
+      context.addIssue({
+        code: 'custom',
+        path: ['assetId'],
+        message: 'Informe apenas um patrimônio ou um case.',
+      });
+    }
+    if (!value.code && !value.assetId && !value.caseId) {
+      context.addIssue({
+        code: 'custom',
+        path: ['code'],
+        message: 'Informe o código, o patrimônio ou o case.',
+      });
+    }
+  });
+
+export const warehouseScanActionSchema = z.enum([
+  'CHECKED_OUT',
+  'ALLOCATED_AND_CHECKED_OUT',
+  'CHECKED_IN',
+]);
+
+export const warehouseScanResponseSchema = z.object({
+  action: warehouseScanActionSchema,
+  entityType: logisticsEntityTypeSchema,
+  code: z.string().min(1),
+  modelName: z.string().min(1),
+  allocationId: z.uuid().nullable(),
+  childrenCount: z.number().int().nonnegative(),
+  message: z.string().min(1),
+});
+
+export const warehouseScanOptionsQuerySchema = z.object({
+  mode: warehouseScanModeSchema,
+  q: optionalQueryText,
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export const warehouseScanOptionSchema = z.object({
+  entityType: logisticsEntityTypeSchema,
+  id: z.uuid(),
+  code: z.string().min(1),
+  modelId: z.uuid(),
+  modelName: z.string().min(1),
+  categoryName: z.string().nullable(),
+  thumbPath: z.string().nullable(),
+  serialNumber: z.string().nullable(),
+  locationLabel: z.string().nullable(),
+  integrityStatus: warehouseIntegrityStatusSchema.nullable(),
+  linkedAssetCount: z.number().int().nonnegative().nullable(),
+  availabilityStatus: z.enum(['ALLOCATED', 'AVAILABLE']),
+  allocationId: z.uuid().nullable(),
+  allocationStatus: logisticsAllocationStatusSchema.nullable(),
+});
+
+export const warehouseScanOptionsResponseSchema = z.object({
+  items: z.array(warehouseScanOptionSchema),
+});
+
 export const logisticsEventCountsSchema = z.object({
   demandedUnits: z.number().int().nonnegative(),
   allocatedUnits: z.number().int().nonnegative(),
@@ -235,6 +353,8 @@ export const logisticsDemandSchema = logisticsAvailabilityFieldsSchema.extend({
   caseModelName: z.string().nullable(),
   caseModelThumbPath: z.string().nullable(),
   categoryName: z.string().nullable(),
+  trackByAsset: z.boolean(),
+  bulkCheckout: logisticsBulkCheckoutSchema.nullable(),
   quantity: z.number().int().positive(),
   allocatedCount: z.number().int().nonnegative(),
   activeAllocationCount: z.number().int().nonnegative(),
@@ -294,6 +414,7 @@ export const logisticsCatalogModelSchema =
     name: z.string().min(1),
     categoryName: z.string().nullable(),
     thumbPath: z.string().nullable(),
+    trackByAsset: z.boolean(),
     requestedQuantity: z.number().int().nonnegative(),
   });
 
@@ -523,6 +644,27 @@ export type LogisticsCheckinRequest = z.infer<
 export type LogisticsDamageRequest = z.infer<typeof logisticsDamageRequestSchema>;
 export type LogisticsAvailabilityFields = z.infer<
   typeof logisticsAvailabilityFieldsSchema
+>;
+export type LogisticsBulkCheckout = z.infer<typeof logisticsBulkCheckoutSchema>;
+export type WarehouseBulkCheckoutRequest = z.infer<
+  typeof warehouseBulkCheckoutRequestSchema
+>;
+export type WarehouseBulkCheckinRequest = z.infer<
+  typeof warehouseBulkCheckinRequestSchema
+>;
+export type WarehouseBulkCheckoutResponse = z.infer<
+  typeof warehouseBulkCheckoutResponseSchema
+>;
+export type WarehouseScanMode = z.infer<typeof warehouseScanModeSchema>;
+export type WarehouseScanRequest = z.infer<typeof warehouseScanRequestSchema>;
+export type WarehouseScanAction = z.infer<typeof warehouseScanActionSchema>;
+export type WarehouseScanResponse = z.infer<typeof warehouseScanResponseSchema>;
+export type WarehouseScanOptionsQuery = z.infer<
+  typeof warehouseScanOptionsQuerySchema
+>;
+export type WarehouseScanOption = z.infer<typeof warehouseScanOptionSchema>;
+export type WarehouseScanOptionsResponse = z.infer<
+  typeof warehouseScanOptionsResponseSchema
 >;
 export type LogisticsEventCounts = z.infer<typeof logisticsEventCountsSchema>;
 export type LogisticsEventSummary = z.infer<typeof logisticsEventSummarySchema>;

@@ -1,6 +1,11 @@
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { events, logisticsAllocations, logisticsDemands } from '../../db/schema/index.js';
+import {
+  events,
+  logisticsAllocations,
+  logisticsBulkCheckouts,
+  logisticsDemands,
+} from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
   addLogisticsActivity,
@@ -74,6 +79,25 @@ export async function returnLogisticsListToDraft(
         409,
         'LOGISTICS_ACTIVE_ALLOCATIONS_EXIST',
         'O Armazém já iniciou a separação. Desaloque ou conclua o retorno antes de voltar a lista para rascunho.',
+      );
+    }
+
+    const [bulkInField] = await tx
+      .select({ id: logisticsBulkCheckouts.id })
+      .from(logisticsBulkCheckouts)
+      .where(
+        and(
+          eq(logisticsBulkCheckouts.eventId, eventId),
+          sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+        ),
+      )
+      .limit(1);
+
+    if (bulkInField) {
+      throw new HttpError(
+        409,
+        'LOGISTICS_ACTIVE_ALLOCATIONS_EXIST',
+        'O Armazém já registrou saída por quantidade. Conclua o retorno antes de voltar a lista para rascunho.',
       );
     }
 

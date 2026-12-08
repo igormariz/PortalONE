@@ -4,11 +4,12 @@ import type {
   LogisticsDemandUpdateRequest,
   LogisticsKitApplyRequest,
 } from '@portalone/shared';
-import { and, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   events,
   logisticsAllocations,
+  logisticsBulkCheckouts,
   logisticsDemands,
   warehouseBundleItems,
   warehouseBundles,
@@ -75,6 +76,7 @@ async function countNonCancelledAllocations(
     .where(
       and(
         eq(logisticsAllocations.demandId, demandId),
+        isNull(logisticsAllocations.parentAllocationId),
         inArray(logisticsAllocations.status, [
           ...NON_CANCELLED_ALLOCATION_STATUSES,
         ]),
@@ -187,6 +189,23 @@ export async function updateLogisticsDemand(
     const event = await lockEventForLogistics(tx, demand.eventId);
 
     if (input.quantity !== undefined) {
+      const [bulkCheckout] = await tx
+        .select()
+        .from(logisticsBulkCheckouts)
+        .where(eq(logisticsBulkCheckouts.demandId, demandId))
+        .limit(1);
+      if (
+        bulkCheckout &&
+        input.quantity < bulkCheckout.checkedOutQuantity
+      ) {
+        throw new HttpError(
+          409,
+          'DEMAND_BELOW_CHECKED_OUT_COUNT',
+          `A demanda possui ${bulkCheckout.checkedOutQuantity} unidade(s) com saída registrada e não pode ser reduzida para ${input.quantity}.`,
+          { checkedOutQuantity: bulkCheckout.checkedOutQuantity },
+        );
+      }
+
       const allocated = await countNonCancelledAllocations(tx, demandId);
       if (input.quantity < allocated) {
         throw new HttpError(
@@ -225,6 +244,20 @@ export async function deleteLogisticsDemand(
     const demand = await loadDemandOrThrow(tx, demandId);
     const event = await lockEventForLogistics(tx, demand.eventId);
 
+    const [bulkCheckout] = await tx
+      .select()
+      .from(logisticsBulkCheckouts)
+      .where(eq(logisticsBulkCheckouts.demandId, demandId))
+      .limit(1);
+    if (bulkCheckout && bulkCheckout.checkedOutQuantity > 0) {
+      throw new HttpError(
+        409,
+        'DEMAND_HAS_CHECKED_OUT_EQUIPMENT',
+        'Faça o check-in das unidades por quantidade antes de remover a demanda.',
+        { checkedOutQuantity: bulkCheckout.checkedOutQuantity },
+      );
+    }
+
     const allocated = await countNonCancelledAllocations(tx, demandId);
     if (allocated > 0) {
       throw new HttpError(
@@ -234,6 +267,10 @@ export async function deleteLogisticsDemand(
         { allocatedCount: allocated },
       );
     }
+
+    await tx
+      .delete(logisticsBulkCheckouts)
+      .where(eq(logisticsBulkCheckouts.demandId, demandId));
 
     // Cancelled allocations are kept only as an operational trace. The
     // warehouse history still records every physical movement, so the demand
@@ -370,6 +407,25 @@ export async function deleteLogisticsKitGroup(
     }
 
     const demandIds = demands.map((demand) => demand.id);
+    const [bulkCheckedOut] = await tx
+      .select({ id: logisticsBulkCheckouts.id })
+      .from(logisticsBulkCheckouts)
+      .where(
+        and(
+          inArray(logisticsBulkCheckouts.demandId, demandIds),
+          gt(logisticsBulkCheckouts.checkedOutQuantity, 0),
+        ),
+      )
+      .limit(1);
+
+    if (bulkCheckedOut) {
+      throw new HttpError(
+        409,
+        'DEMAND_GROUP_HAS_CHECKED_OUT_EQUIPMENT',
+        'Faça o check-in das unidades por quantidade antes de remover o kit.',
+      );
+    }
+
     const [active] = await tx
       .select({ id: logisticsAllocations.id })
       .from(logisticsAllocations)
@@ -409,6 +465,9 @@ export async function deleteLogisticsKitGroup(
           isNull(logisticsAllocations.parentAllocationId),
         ),
       );
+    await tx
+      .delete(logisticsBulkCheckouts)
+      .where(inArray(logisticsBulkCheckouts.demandId, demandIds));
     await tx
       .delete(logisticsDemands)
       .where(inArray(logisticsDemands.id, demandIds));

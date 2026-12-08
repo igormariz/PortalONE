@@ -15,6 +15,7 @@ import {
   count,
   eq,
   gte,
+  gt,
   ilike,
   inArray,
   lte,
@@ -28,6 +29,7 @@ import {
   cities,
   events,
   logisticsAllocations,
+  logisticsBulkCheckouts,
   logisticsDemands,
   people,
   states,
@@ -48,12 +50,17 @@ import {
 import { loadModelAvailability } from './logistics-model-availability.service.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
-const allocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
-const checkedOutUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO'), 0)::int`;
-const returnedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'DEVOLVIDO'), 0)::int`;
-const damagedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."status" = 'AVARIADO'), 0)::int`;
+const trackedAllocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
+const bulkCheckedOutUnitsSql = sql<number>`coalesce((select sum("lbc"."checked_out_quantity") from "logistics_bulk_checkouts" "lbc" where "lbc"."event_id" = "events"."id"), 0)::int`;
+const bulkInFieldUnitsSql = sql<number>`coalesce((select sum(greatest("lbc"."checked_out_quantity" - "lbc"."checked_in_quantity" - "lbc"."damaged_or_missing_quantity", 0)) from "logistics_bulk_checkouts" "lbc" where "lbc"."event_id" = "events"."id"), 0)::int`;
+const bulkCheckedInUnitsSql = sql<number>`coalesce((select sum("lbc"."checked_in_quantity") from "logistics_bulk_checkouts" "lbc" where "lbc"."event_id" = "events"."id"), 0)::int`;
+const bulkDamagedUnitsSql = sql<number>`coalesce((select sum("lbc"."damaged_or_missing_quantity") from "logistics_bulk_checkouts" "lbc" where "lbc"."event_id" = "events"."id"), 0)::int`;
+const allocatedUnitsSql = sql<number>`(${trackedAllocatedUnitsSql} + ${bulkCheckedOutUnitsSql})`;
+const checkedOutUnitsSql = sql<number>`(coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO'), 0) + ${bulkInFieldUnitsSql})::int`;
+const returnedUnitsSql = sql<number>`(coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'DEVOLVIDO'), 0) + ${bulkCheckedInUnitsSql})::int`;
+const damagedUnitsSql = sql<number>`(coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."status" = 'AVARIADO'), 0) + ${bulkDamagedUnitsSql})::int`;
 
-const inFieldSql = sql`exists (select 1 from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO')`;
+const inFieldSql = sql`(exists (select 1 from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO') or exists (select 1 from "logistics_bulk_checkouts" "lbc" where "lbc"."event_id" = "events"."id" and "lbc"."checked_out_quantity" > "lbc"."checked_in_quantity" + "lbc"."damaged_or_missing_quantity"))`;
 
 export type EventSummaryRow = {
   event: typeof events.$inferSelect;
@@ -234,7 +241,7 @@ export async function listLogisticsEvents(
 export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
   const activeStatusCondition = sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`;
 
-  const [pendingWindow, draftLists, sentToWarehouse, inField, damaged] =
+  const [pendingWindow, draftLists, sentToWarehouse, inField, damaged, bulkDamaged] =
     await Promise.all([
       db
         .select({ value: count() })
@@ -279,6 +286,18 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
             ),
           ),
         ),
+      db
+        .select({ value: count() })
+        .from(logisticsBulkCheckouts)
+        .where(
+          and(
+            gt(logisticsBulkCheckouts.damagedOrMissingQuantity, 0),
+            gte(
+              logisticsBulkCheckouts.checkedInAt,
+              new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000),
+            ),
+          ),
+        ),
     ]);
 
   return {
@@ -286,7 +305,8 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
     draftLists: draftLists[0]?.value ?? 0,
     sentToWarehouse: sentToWarehouse[0]?.value ?? 0,
     inField: inField[0]?.value ?? 0,
-    recentDamages: damaged[0]?.value ?? 0,
+    recentDamages:
+      (damaged[0]?.value ?? 0) + (bulkDamaged[0]?.value ?? 0),
   };
 }
 
@@ -322,12 +342,14 @@ async function buildLogisticsEventDetail(
       demand: logisticsDemands,
       itemModelName: warehouseItemModels.name,
       itemModelThumbPath: warehouseItemModels.thumbPath,
+      itemModelTrackByAsset: warehouseItemModels.trackByAsset,
       itemCategoryName: itemCategory.name,
       caseModelName: warehouseCaseModels.name,
       caseModelThumbPath: warehouseCaseModels.thumbPath,
       caseCategoryName: caseCategory.name,
-      allocatedCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" <> 'CANCELADO')::int`,
-      activeAllocationCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" in ('ALOCADO', 'RETIRADO'))::int`,
+      bulkCheckout: logisticsBulkCheckouts,
+      allocatedCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO')::int`,
+      activeAllocationCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO'))::int`,
     })
     .from(logisticsDemands)
     .leftJoin(
@@ -346,6 +368,10 @@ async function buildLogisticsEventDetail(
       caseCategory,
       eq(caseCategory.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(
+      logisticsBulkCheckouts,
+      eq(logisticsBulkCheckouts.demandId, logisticsDemands.id),
+    )
     .where(eq(logisticsDemands.eventId, eventId))
     .orderBy(asc(logisticsDemands.createdAt), asc(logisticsDemands.id));
 
@@ -360,6 +386,22 @@ async function buildLogisticsEventDetail(
     caseModelName: row.caseModelName,
     caseModelThumbPath: row.caseModelThumbPath,
     categoryName: row.itemCategoryName ?? row.caseCategoryName ?? null,
+    trackByAsset:
+      row.demand.targetType === 'ITEM_MODEL'
+        ? Boolean(row.itemModelTrackByAsset)
+        : true,
+    bulkCheckout: row.bulkCheckout
+      ? {
+          checkedOutQuantity: row.bulkCheckout.checkedOutQuantity,
+          checkedInQuantity: row.bulkCheckout.checkedInQuantity,
+          damagedOrMissingQuantity:
+            row.bulkCheckout.damagedOrMissingQuantity,
+          checkedOutAt:
+            row.bulkCheckout.checkedOutAt?.toISOString() ?? null,
+          checkedInAt: row.bulkCheckout.checkedInAt?.toISOString() ?? null,
+          notes: row.bulkCheckout.notes,
+        }
+      : null,
     quantity: row.demand.quantity,
     allocatedCount: Number(row.allocatedCount),
     activeAllocationCount: Number(row.activeAllocationCount),

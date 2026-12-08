@@ -63,8 +63,11 @@ import {
   warehouseCategoryResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
+  warehouseBulkCheckoutResponseSchema,
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListResponseSchema,
+  warehouseScanOptionsResponseSchema,
+  warehouseScanResponseSchema,
   warehouseSummaryResponseSchema,
   type AdminUser,
   type AuditLogsResponse,
@@ -177,6 +180,9 @@ import {
   type WarehouseCasesResponse,
   type WarehouseCategory,
   type WarehouseCategoryCreateRequest,
+  type WarehouseBulkCheckinRequest,
+  type WarehouseBulkCheckoutRequest,
+  type WarehouseBulkCheckoutResponse,
   type WarehouseCategoryUpdateRequest,
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
@@ -185,6 +191,10 @@ import {
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelUpdateRequest,
   type WarehouseModelsQuery,
+  type WarehouseScanOptionsQuery,
+  type WarehouseScanOptionsResponse,
+  type WarehouseScanRequest,
+  type WarehouseScanResponse,
   type WarehouseStatusChangeRequest,
   type WarehouseSummary,
 } from '@portalone/shared';
@@ -1761,6 +1771,9 @@ export async function listWarehouseItemModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.trackByAsset !== undefined) {
+    params.set('trackByAsset', String(query.trackByAsset));
+  }
   if (query.limit) params.set('limit', String(query.limit));
   if (query.pageSize) params.set('pageSize', String(query.pageSize));
   const suffix = params.toString();
@@ -2068,6 +2081,63 @@ export async function unlinkWarehouseCaseAsset(
     { method: 'DELETE', schema: warehouseCaseResponseSchema },
   );
   return response.case;
+}
+
+
+export async function bulkCheckoutDemand(
+  demandId: string,
+  input: WarehouseBulkCheckoutRequest,
+): Promise<WarehouseBulkCheckoutResponse> {
+  return apiRequest(
+    `/api/private/warehouse/dispatch/demands/${demandId}/bulk-checkout`,
+    {
+      method: 'POST',
+      body: input,
+      schema: warehouseBulkCheckoutResponseSchema,
+    },
+  );
+}
+
+export async function bulkCheckinDemand(
+  demandId: string,
+  input: WarehouseBulkCheckinRequest,
+): Promise<WarehouseBulkCheckoutResponse> {
+  return apiRequest(
+    `/api/private/warehouse/dispatch/demands/${demandId}/bulk-checkin`,
+    {
+      method: 'POST',
+      body: input,
+      schema: warehouseBulkCheckoutResponseSchema,
+    },
+  );
+}
+
+export async function scanWarehouseEvent(
+  eventId: string,
+  input: WarehouseScanRequest,
+): Promise<WarehouseScanResponse> {
+  return apiRequest(
+    `/api/private/warehouse/dispatch/events/${eventId}/scan`,
+    {
+      method: 'POST',
+      body: input,
+      schema: warehouseScanResponseSchema,
+    },
+  );
+}
+
+export async function listWarehouseScanOptions(
+  eventId: string,
+  query: WarehouseScanOptionsQuery,
+): Promise<WarehouseScanOptionsResponse> {
+  const params = new URLSearchParams();
+  params.set('mode', query.mode);
+  if (query.q) params.set('q', query.q);
+  params.set('limit', String(query.limit ?? 30));
+  return apiRequest(
+    `/api/private/warehouse/dispatch/events/${eventId}/scan-options?${params.toString()}`,
+    { schema: warehouseScanOptionsResponseSchema },
+  );
 }
 
 export async function fetchWarehouseMediaBlob(filename: string): Promise<Blob> {

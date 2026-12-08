@@ -195,6 +195,14 @@ export async function createWarehouseAssetsBatch(
       );
     }
 
+    if (!itemModel.trackByAsset) {
+      throw new HttpError(
+        409,
+        'MODEL_NOT_ASSET_TRACKED',
+        'Este modelo não é controlado por patrimônio. Ajuste a quantidade em estoque no cadastro do modelo.',
+      );
+    }
+
     const numbers = await allocateWarehouseNumbers(
       tx,
       category.id,

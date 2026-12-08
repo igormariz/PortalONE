@@ -1,9 +1,10 @@
 import type { LogisticsAllocationStatus } from '@portalone/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   eventActivities,
   events,
   logisticsAllocations,
+  logisticsBulkCheckouts,
   warehouseAssets,
   warehouseCases,
 } from '../../db/schema/index.js';
@@ -197,13 +198,24 @@ export async function findOverlappingAllocations(
     sql`${logisticsAllocations.reservedPeriod} && tstzrange(${input.departure}::timestamptz, ${input.ret}::timestamptz, '[)')`,
   ];
 
-  if (input.assetIds && input.assetIds.length > 0) {
-    conditions.push(inArray(logisticsAllocations.assetId, input.assetIds));
-  } else if (input.caseIds && input.caseIds.length > 0) {
-    conditions.push(inArray(logisticsAllocations.caseId, input.caseIds));
-  } else {
+  const entityConditions = [
+    ...(input.assetIds && input.assetIds.length > 0
+      ? [inArray(logisticsAllocations.assetId, input.assetIds)]
+      : []),
+    ...(input.caseIds && input.caseIds.length > 0
+      ? [inArray(logisticsAllocations.caseId, input.caseIds)]
+      : []),
+  ];
+
+  if (entityConditions.length === 0) {
     return [];
   }
+
+  conditions.push(
+    entityConditions.length === 1
+      ? entityConditions[0]!
+      : or(...entityConditions)!,
+  );
 
   if (input.excludeEventId) {
     conditions.push(sql`${logisticsAllocations.eventId} <> ${input.excludeEventId}`);
@@ -246,6 +258,25 @@ export async function assertEventHasNoPendingAllocations(
       'Finalize o retorno de todas as unidades alocadas ou retire as alocações pendentes antes de finalizar o evento.',
     );
   }
+
+  const [pendingBulk] = await executor
+    .select({ id: logisticsBulkCheckouts.id })
+    .from(logisticsBulkCheckouts)
+    .where(
+      and(
+        eq(logisticsBulkCheckouts.eventId, eventId),
+        sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+      ),
+    )
+    .limit(1);
+
+  if (pendingBulk) {
+    throw new HttpError(
+      409,
+      'EVENT_HAS_PENDING_ALLOCATIONS',
+      'Finalize o retorno de todas as unidades por quantidade antes de finalizar o evento.',
+    );
+  }
 }
 
 export async function assertEventHasNoCheckedOutEquipment(
@@ -268,6 +299,25 @@ export async function assertEventHasNoCheckedOutEquipment(
       409,
       'EVENT_HAS_CHECKED_OUT_EQUIPMENT',
       'Faça o check-in de todos os equipamentos que estão em campo antes de cancelar o evento.',
+    );
+  }
+
+  const [checkedOutBulk] = await executor
+    .select({ id: logisticsBulkCheckouts.id })
+    .from(logisticsBulkCheckouts)
+    .where(
+      and(
+        eq(logisticsBulkCheckouts.eventId, eventId),
+        sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+      ),
+    )
+    .limit(1);
+
+  if (checkedOutBulk) {
+    throw new HttpError(
+      409,
+      'EVENT_HAS_CHECKED_OUT_EQUIPMENT',
+      'Faça o check-in de todos os itens por quantidade que estão em campo antes de cancelar o evento.',
     );
   }
 }
@@ -337,6 +387,25 @@ export async function assertNoActiveAllocationsToClearWindow(
       409,
       'LOGISTICS_ACTIVE_ALLOCATIONS_EXIST',
       'Desaloque ou faça o check-in de todas as unidades antes de limpar a janela logística.',
+    );
+  }
+
+  const [activeBulk] = await executor
+    .select({ id: logisticsBulkCheckouts.id })
+    .from(logisticsBulkCheckouts)
+    .where(
+      and(
+        eq(logisticsBulkCheckouts.eventId, eventId),
+        sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+      ),
+    )
+    .limit(1);
+
+  if (activeBulk) {
+    throw new HttpError(
+      409,
+      'LOGISTICS_ACTIVE_ALLOCATIONS_EXIST',
+      'Faça o check-in de todos os itens por quantidade antes de limpar a janela logística.',
     );
   }
 }

@@ -6,6 +6,7 @@ import type {
 } from '@portalone/shared';
 import { ImagePlus, Loader2, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogBody,
@@ -49,6 +50,8 @@ export function WarehouseItemModelDialog({
   const [brand, setBrand] = useState('');
   const [modelCode, setModelCode] = useState('');
   const [itemKind, setItemKind] = useState<WarehouseItemKind>('EQUIPAMENTO');
+  const [trackByAsset, setTrackByAsset] = useState(true);
+  const [bulkStockQuantity, setBulkStockQuantity] = useState('0');
   const [description, setDescription] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [powerWatts, setPowerWatts] = useState('');
@@ -65,6 +68,8 @@ export function WarehouseItemModelDialog({
     setBrand(itemModel?.brand ?? '');
     setModelCode(itemModel?.modelCode ?? '');
     setItemKind(itemModel?.itemKind ?? 'EQUIPAMENTO');
+    setTrackByAsset(itemModel?.trackByAsset ?? true);
+    setBulkStockQuantity(String(itemModel?.bulkStockQuantity ?? 0));
     setDescription(itemModel?.description ?? '');
     setWeightKg(itemModel?.weightKg !== null && itemModel?.weightKg !== undefined ? String(itemModel.weightKg) : '');
     setPowerWatts(itemModel?.powerWatts !== null && itemModel?.powerWatts !== undefined ? String(itemModel.powerWatts) : '');
@@ -102,6 +107,16 @@ export function WarehouseItemModelDialog({
     ) {
       issues.push({ fieldId: 'warehouse-item-power', message: 'Informe uma potência válida em watts.' });
     }
+    if (
+      !trackByAsset &&
+      (!Number.isInteger(Number(bulkStockQuantity)) ||
+        Number(bulkStockQuantity) < 0)
+    ) {
+      issues.push({
+        fieldId: 'warehouse-item-bulk-stock',
+        message: 'Informe a quantidade total em estoque como inteiro maior ou igual a zero.',
+      });
+    }
 
     if (validation.showIssues(issues, { form, title: 'Revise o modelo de item' })) return;
 
@@ -114,6 +129,8 @@ export function WarehouseItemModelDialog({
         brand: brand.trim() || null,
         modelCode: modelCode.trim() || null,
         itemKind,
+        trackByAsset,
+        bulkStockQuantity: trackByAsset ? 0 : Number(bulkStockQuantity),
         description: description.trim() || null,
         weightKg: weightKg ? Number(weightKg) : null,
         powerWatts: powerWatts ? Number(powerWatts) : null,
@@ -240,6 +257,50 @@ export function WarehouseItemModelDialog({
                   value={powerWatts}
                   onChange={(event) => setPowerWatts(event.target.value)}
                 />
+              </div>
+              <div className="space-y-2 rounded-xl border border-border/70 bg-muted/10 p-3 sm:col-span-2">
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    id="warehouse-item-track-by-asset"
+                    checked={trackByAsset}
+                    onCheckedChange={(checked) =>
+                      setTrackByAsset(checked === true)
+                    }
+                    aria-label="Checkout controlado por patrimônio"
+                  />
+                  <div className="min-w-0">
+                    <Label htmlFor="warehouse-item-track-by-asset">
+                      Checkout controlado por patrimônio
+                    </Label>
+                    <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                      Desmarcado, o modelo é conferido por nome e quantidade,
+                      sem gerar códigos patrimoniais individuais.
+                    </p>
+                  </div>
+                </div>
+                {!trackByAsset ? (
+                  <div className="space-y-1.5 border-t border-border/60 pt-3">
+                    <Label htmlFor="warehouse-item-bulk-stock">
+                      Quantidade total em estoque *
+                    </Label>
+                    <Input
+                      id="warehouse-item-bulk-stock"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={bulkStockQuantity}
+                      onChange={(event) =>
+                        setBulkStockQuantity(event.target.value)
+                      }
+                      required
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Este saldo é usado no cálculo de disponibilidade da
+                      Logística e não cria patrimônios individuais.
+                    </p>
+                  </div>
+                ) : null}
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-item-description">Descrição</Label>

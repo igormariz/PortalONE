@@ -96,6 +96,7 @@ async function countDemandAllocations(
     .where(
       and(
         eq(logisticsAllocations.demandId, demandId),
+        isNull(logisticsAllocations.parentAllocationId),
         inArray(logisticsAllocations.status, [
           ...NON_CANCELLED_ALLOCATION_STATUSES,
         ]),
@@ -158,314 +159,323 @@ async function assertCaseConflict(
   );
 }
 
+export async function createLogisticsAllocationInTransaction(
+  tx: LogisticsTx,
+  demandId: string,
+  input: LogisticsAllocationCreateRequest,
+  actor: LogisticsActor,
+): Promise<string> {
+  const [initialDemand] = await tx
+    .select()
+    .from(logisticsDemands)
+    .where(eq(logisticsDemands.id, demandId))
+    .limit(1);
+
+  if (!initialDemand) {
+    throw new HttpError(
+      404,
+      'LOGISTICS_DEMAND_NOT_FOUND',
+      'Demanda de logística não encontrada.',
+    );
+  }
+
+  const event = await lockEventForLogistics(tx, initialDemand.eventId);
+  if (event.logisticsListStatus !== 'ENVIADA') {
+    throw new HttpError(
+      409,
+      'LOGISTICS_LIST_NOT_SENT',
+      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+    );
+  }
+  const window = assertLogisticsWindow(event);
+  const demand = await loadDemandForUpdate(tx, demandId);
+
+  if (demand.eventId !== event.id) {
+    throw new HttpError(
+      409,
+      'LOGISTICS_DEMAND_EVENT_MISMATCH',
+      'A demanda não pertence ao evento informado.',
+    );
+  }
+
+  const allocatedCount = await countDemandAllocations(tx, demandId);
+  if (allocatedCount >= demand.quantity) {
+    throw new HttpError(
+      409,
+      'DEMAND_FULLY_ALLOCATED',
+      'A demanda já está totalmente atendida. Aumente a quantidade planejada para alocar outra unidade.',
+      { allocatedCount, quantity: demand.quantity },
+    );
+  }
+
+  if (input.assetId) {
+    if (demand.targetType !== 'ITEM_MODEL') {
+      throw new HttpError(
+        409,
+        'LOGISTICS_ENTITY_TYPE_MISMATCH',
+        'Esta demanda aceita apenas cases físicos.',
+      );
+    }
+
+    const [asset] = await tx
+      .select()
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.id, input.assetId))
+      .limit(1)
+      .for('update');
+
+    if (!asset) {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_ASSET_NOT_FOUND',
+        'Patrimônio não encontrado.',
+      );
+    }
+
+    if (asset.itemModelId !== demand.itemModelId) {
+      throw new HttpError(
+        409,
+        'LOGISTICS_ASSET_MODEL_MISMATCH',
+        'O patrimônio não corresponde ao modelo da demanda.',
+      );
+    }
+
+    if (asset.status !== 'DISPONIVEL') {
+      throw new HttpError(
+        409,
+        'LOGISTICS_ASSET_UNAVAILABLE',
+        'O patrimônio não está disponível no armazém.',
+      );
+    }
+
+    if (asset.caseId) {
+      throw new HttpError(
+        409,
+        'LOGISTICS_ASSET_INSIDE_CASE',
+        'Este patrimônio está dentro de um case. Aloque o case físico.',
+      );
+    }
+
+    await assertAssetConflict(
+      tx,
+      [asset.id],
+      window.departure,
+      window.ret,
+    );
+
+    const [created] = await tx
+      .insert(logisticsAllocations)
+      .values({
+        eventId: event.id,
+        demandId,
+        entityType: 'ASSET',
+        assetId: asset.id,
+        status: 'ALOCADO',
+        reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
+        createdBy: actor.userId,
+      })
+      .returning({ id: logisticsAllocations.id });
+
+    if (!created) {
+      throw new HttpError(
+        500,
+        'LOGISTICS_ALLOCATION_CREATE_FAILED',
+        'Não foi possível registrar a alocação.',
+      );
+    }
+
+    await addLogisticsHistory(tx, {
+      eventId: event.id,
+      entityType: 'ASSET',
+      assetId: asset.id,
+      action: 'ALLOCATED',
+      fromStatus: asset.status,
+      toStatus: 'ALOCADO',
+      notes: 'Patrimônio reservado para o evento.',
+      actorUserId: actor.userId,
+    });
+
+    await addLogisticsActivity(tx, {
+      eventId: event.id,
+      title: 'Equipamento alocado',
+      body: `${asset.assetCode} reservado para o evento.`,
+      actorUserId: actor.userId,
+    });
+
+    return created.id;
+  }
+
+  if (demand.targetType !== 'CASE_MODEL') {
+    throw new HttpError(
+      409,
+      'LOGISTICS_ENTITY_TYPE_MISMATCH',
+      'Esta demanda aceita apenas patrimônios avulsos.',
+    );
+  }
+
+  const [caseRow] = await tx
+    .select()
+    .from(warehouseCases)
+    .where(eq(warehouseCases.id, input.caseId!))
+    .limit(1)
+    .for('update');
+
+  if (!caseRow) {
+    throw new HttpError(
+      404,
+      'WAREHOUSE_CASE_NOT_FOUND',
+      'Case físico não encontrado.',
+    );
+  }
+
+  if (caseRow.caseModelId !== demand.caseModelId) {
+    throw new HttpError(
+      409,
+      'LOGISTICS_CASE_MODEL_MISMATCH',
+      'O case não corresponde ao modelo da demanda.',
+    );
+  }
+
+  if (caseRow.status !== 'DISPONIVEL') {
+    throw new HttpError(
+      409,
+      'LOGISTICS_CASE_UNAVAILABLE',
+      'O case físico não está disponível no armazém.',
+    );
+  }
+
+  if (caseRow.integrityStatus === 'AVARIADO') {
+    throw new HttpError(
+      409,
+      'LOGISTICS_CASE_DAMAGED',
+      'O case está com avaria registrada e não pode ser alocado.',
+    );
+  }
+
+  if (caseRow.integrityStatus === 'INCOMPLETO' && !input.allowIncomplete) {
+    throw new HttpError(
+      409,
+      'CASE_INCOMPLETE_CONFIRMATION_REQUIRED',
+      'O case está incompleto. Confirme explicitamente para alocá-lo mesmo assim.',
+    );
+  }
+
+  const childAssets = await tx
+    .select()
+    .from(warehouseAssets)
+    .where(eq(warehouseAssets.caseId, caseRow.id))
+    .for('update');
+
+  const invalidChild = childAssets.find(
+    (asset) => asset.status !== 'DISPONIVEL',
+  );
+  if (invalidChild) {
+    throw new HttpError(
+      409,
+      'LOGISTICS_CASE_HAS_UNAVAILABLE_ASSETS',
+      `O case contém o patrimônio ${invalidChild.assetCode} indisponível. Regularize o armazém antes de alocar.`,
+    );
+  }
+
+  await assertCaseConflict(
+    tx,
+    caseRow.id,
+    window.departure,
+    window.ret,
+  );
+  if (childAssets.length > 0) {
+    await assertAssetConflict(
+      tx,
+      childAssets.map((asset) => asset.id),
+      window.departure,
+      window.ret,
+    );
+  }
+
+  const [parent] = await tx
+    .insert(logisticsAllocations)
+    .values({
+      eventId: event.id,
+      demandId,
+      entityType: 'CASE',
+      caseId: caseRow.id,
+      status: 'ALOCADO',
+      reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
+      notes:
+        caseRow.integrityStatus === 'INCOMPLETO'
+          ? 'Case incompleto alocado com confirmação explícita.'
+          : null,
+      createdBy: actor.userId,
+    })
+    .returning({ id: logisticsAllocations.id });
+
+  if (!parent) {
+    throw new HttpError(
+      500,
+      'LOGISTICS_ALLOCATION_CREATE_FAILED',
+      'Não foi possível registrar a alocação do case.',
+    );
+  }
+
+  if (childAssets.length > 0) {
+    await tx.insert(logisticsAllocations).values(
+      childAssets.map((asset) => ({
+        eventId: event.id,
+        demandId,
+        parentAllocationId: parent.id,
+        entityType: 'ASSET',
+        assetId: asset.id,
+        status: 'ALOCADO',
+        reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
+        createdBy: actor.userId,
+      })),
+    );
+  }
+
+  await addLogisticsHistory(tx, {
+    eventId: event.id,
+    entityType: 'CASE',
+    caseId: caseRow.id,
+    action: 'ALLOCATED',
+    fromStatus: caseRow.status,
+    toStatus: 'ALOCADO',
+    notes: `Case reservado com ${childAssets.length} patrimônio(s) no snapshot.`,
+    actorUserId: actor.userId,
+  });
+
+  for (const asset of childAssets) {
+    await addLogisticsHistory(tx, {
+      eventId: event.id,
+      entityType: 'ASSET',
+      assetId: asset.id,
+      action: 'ALLOCATED',
+      fromStatus: asset.status,
+      toStatus: 'ALOCADO',
+      relatedCaseId: caseRow.id,
+      notes: 'Patrimônio reservado como parte do snapshot do case.',
+      actorUserId: actor.userId,
+    });
+  }
+
+  await addLogisticsActivity(tx, {
+    eventId: event.id,
+    title: 'Case alocado',
+    body: `${caseRow.caseCode} reservado com ${childAssets.length} patrimônio(s) vinculados.`,
+    actorUserId: actor.userId,
+  });
+
+  return parent.id;
+}
+
 export async function createLogisticsAllocation(
   demandId: string,
   input: LogisticsAllocationCreateRequest,
   actor: LogisticsActor,
 ): Promise<string> {
   try {
-    return await db.transaction(async (tx) => {
-      const [initialDemand] = await tx
-        .select()
-        .from(logisticsDemands)
-        .where(eq(logisticsDemands.id, demandId))
-        .limit(1);
-
-      if (!initialDemand) {
-        throw new HttpError(
-          404,
-          'LOGISTICS_DEMAND_NOT_FOUND',
-          'Demanda de logística não encontrada.',
-        );
-      }
-
-      const event = await lockEventForLogistics(tx, initialDemand.eventId);
-      if (event.logisticsListStatus !== 'ENVIADA') {
-        throw new HttpError(
-          409,
-          'LOGISTICS_LIST_NOT_SENT',
-          'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-        );
-      }
-      const window = assertLogisticsWindow(event);
-      const demand = await loadDemandForUpdate(tx, demandId);
-
-      if (demand.eventId !== event.id) {
-        throw new HttpError(
-          409,
-          'LOGISTICS_DEMAND_EVENT_MISMATCH',
-          'A demanda não pertence ao evento informado.',
-        );
-      }
-
-      const allocatedCount = await countDemandAllocations(tx, demandId);
-      if (allocatedCount >= demand.quantity) {
-        throw new HttpError(
-          409,
-          'DEMAND_FULLY_ALLOCATED',
-          'A demanda já está totalmente atendida. Aumente a quantidade planejada para alocar outra unidade.',
-          { allocatedCount, quantity: demand.quantity },
-        );
-      }
-
-      if (input.assetId) {
-        if (demand.targetType !== 'ITEM_MODEL') {
-          throw new HttpError(
-            409,
-            'LOGISTICS_ENTITY_TYPE_MISMATCH',
-            'Esta demanda aceita apenas cases físicos.',
-          );
-        }
-
-        const [asset] = await tx
-          .select()
-          .from(warehouseAssets)
-          .where(eq(warehouseAssets.id, input.assetId))
-          .limit(1)
-          .for('update');
-
-        if (!asset) {
-          throw new HttpError(
-            404,
-            'WAREHOUSE_ASSET_NOT_FOUND',
-            'Patrimônio não encontrado.',
-          );
-        }
-
-        if (asset.itemModelId !== demand.itemModelId) {
-          throw new HttpError(
-            409,
-            'LOGISTICS_ASSET_MODEL_MISMATCH',
-            'O patrimônio não corresponde ao modelo da demanda.',
-          );
-        }
-
-        if (asset.status !== 'DISPONIVEL') {
-          throw new HttpError(
-            409,
-            'LOGISTICS_ASSET_UNAVAILABLE',
-            'O patrimônio não está disponível no armazém.',
-          );
-        }
-
-        if (asset.caseId) {
-          throw new HttpError(
-            409,
-            'LOGISTICS_ASSET_INSIDE_CASE',
-            'Este patrimônio está dentro de um case. Aloque o case físico.',
-          );
-        }
-
-        await assertAssetConflict(
-          tx,
-          [asset.id],
-          window.departure,
-          window.ret,
-        );
-
-        const [created] = await tx
-          .insert(logisticsAllocations)
-          .values({
-            eventId: event.id,
-            demandId,
-            entityType: 'ASSET',
-            assetId: asset.id,
-            status: 'ALOCADO',
-            reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
-            createdBy: actor.userId,
-          })
-          .returning({ id: logisticsAllocations.id });
-
-        if (!created) {
-          throw new HttpError(
-            500,
-            'LOGISTICS_ALLOCATION_CREATE_FAILED',
-            'Não foi possível registrar a alocação.',
-          );
-        }
-
-        await addLogisticsHistory(tx, {
-          eventId: event.id,
-          entityType: 'ASSET',
-          assetId: asset.id,
-          action: 'ALLOCATED',
-          fromStatus: asset.status,
-          toStatus: 'ALOCADO',
-          notes: 'Patrimônio reservado para o evento.',
-          actorUserId: actor.userId,
-        });
-
-        await addLogisticsActivity(tx, {
-          eventId: event.id,
-          title: 'Equipamento alocado',
-          body: `${asset.assetCode} reservado para o evento.`,
-          actorUserId: actor.userId,
-        });
-
-        return created.id;
-      }
-
-      if (demand.targetType !== 'CASE_MODEL') {
-        throw new HttpError(
-          409,
-          'LOGISTICS_ENTITY_TYPE_MISMATCH',
-          'Esta demanda aceita apenas patrimônios avulsos.',
-        );
-      }
-
-      const [caseRow] = await tx
-        .select()
-        .from(warehouseCases)
-        .where(eq(warehouseCases.id, input.caseId!))
-        .limit(1)
-        .for('update');
-
-      if (!caseRow) {
-        throw new HttpError(
-          404,
-          'WAREHOUSE_CASE_NOT_FOUND',
-          'Case físico não encontrado.',
-        );
-      }
-
-      if (caseRow.caseModelId !== demand.caseModelId) {
-        throw new HttpError(
-          409,
-          'LOGISTICS_CASE_MODEL_MISMATCH',
-          'O case não corresponde ao modelo da demanda.',
-        );
-      }
-
-      if (caseRow.status !== 'DISPONIVEL') {
-        throw new HttpError(
-          409,
-          'LOGISTICS_CASE_UNAVAILABLE',
-          'O case físico não está disponível no armazém.',
-        );
-      }
-
-      if (caseRow.integrityStatus === 'AVARIADO') {
-        throw new HttpError(
-          409,
-          'LOGISTICS_CASE_DAMAGED',
-          'O case está com avaria registrada e não pode ser alocado.',
-        );
-      }
-
-      if (caseRow.integrityStatus === 'INCOMPLETO' && !input.allowIncomplete) {
-        throw new HttpError(
-          409,
-          'CASE_INCOMPLETE_CONFIRMATION_REQUIRED',
-          'O case está incompleto. Confirme explicitamente para alocá-lo mesmo assim.',
-        );
-      }
-
-      const childAssets = await tx
-        .select()
-        .from(warehouseAssets)
-        .where(eq(warehouseAssets.caseId, caseRow.id))
-        .for('update');
-
-      const invalidChild = childAssets.find(
-        (asset) => asset.status !== 'DISPONIVEL',
-      );
-      if (invalidChild) {
-        throw new HttpError(
-          409,
-          'LOGISTICS_CASE_HAS_UNAVAILABLE_ASSETS',
-          `O case contém o patrimônio ${invalidChild.assetCode} indisponível. Regularize o armazém antes de alocar.`,
-        );
-      }
-
-      await assertCaseConflict(
-        tx,
-        caseRow.id,
-        window.departure,
-        window.ret,
-      );
-      if (childAssets.length > 0) {
-        await assertAssetConflict(
-          tx,
-          childAssets.map((asset) => asset.id),
-          window.departure,
-          window.ret,
-        );
-      }
-
-      const [parent] = await tx
-        .insert(logisticsAllocations)
-        .values({
-          eventId: event.id,
-          demandId,
-          entityType: 'CASE',
-          caseId: caseRow.id,
-          status: 'ALOCADO',
-          reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
-          notes:
-            caseRow.integrityStatus === 'INCOMPLETO'
-              ? 'Case incompleto alocado com confirmação explícita.'
-              : null,
-          createdBy: actor.userId,
-        })
-        .returning({ id: logisticsAllocations.id });
-
-      if (!parent) {
-        throw new HttpError(
-          500,
-          'LOGISTICS_ALLOCATION_CREATE_FAILED',
-          'Não foi possível registrar a alocação do case.',
-        );
-      }
-
-      if (childAssets.length > 0) {
-        await tx.insert(logisticsAllocations).values(
-          childAssets.map((asset) => ({
-            eventId: event.id,
-            demandId,
-            parentAllocationId: parent.id,
-            entityType: 'ASSET',
-            assetId: asset.id,
-            status: 'ALOCADO',
-            reservedPeriod: sql`tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`,
-            createdBy: actor.userId,
-          })),
-        );
-      }
-
-      await addLogisticsHistory(tx, {
-        eventId: event.id,
-        entityType: 'CASE',
-        caseId: caseRow.id,
-        action: 'ALLOCATED',
-        fromStatus: caseRow.status,
-        toStatus: 'ALOCADO',
-        notes: `Case reservado com ${childAssets.length} patrimônio(s) no snapshot.`,
-        actorUserId: actor.userId,
-      });
-
-      for (const asset of childAssets) {
-        await addLogisticsHistory(tx, {
-          eventId: event.id,
-          entityType: 'ASSET',
-          assetId: asset.id,
-          action: 'ALLOCATED',
-          fromStatus: asset.status,
-          toStatus: 'ALOCADO',
-          relatedCaseId: caseRow.id,
-          notes: 'Patrimônio reservado como parte do snapshot do case.',
-          actorUserId: actor.userId,
-        });
-      }
-
-      await addLogisticsActivity(tx, {
-        eventId: event.id,
-        title: 'Case alocado',
-        body: `${caseRow.caseCode} reservado com ${childAssets.length} patrimônio(s) vinculados.`,
-        actorUserId: actor.userId,
-      });
-
-      return parent.id;
-    });
+    return await db.transaction((tx) =>
+      createLogisticsAllocationInTransaction(tx, demandId, input, actor),
+    );
   } catch (error) {
     mapOverbookingDatabaseError(error);
   }
@@ -575,7 +585,7 @@ export async function deleteLogisticsAllocation(
   });
 }
 
-async function checkoutOne(
+export async function checkoutAllocationInTransaction(
   tx: LogisticsTx,
   event: { id: string },
   allocation: AllocationRow,
@@ -678,7 +688,7 @@ export async function checkoutLogisticsAllocation(
 
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
-    await checkoutOne(tx, event, allocation, actor);
+    await checkoutAllocationInTransaction(tx, event, allocation, actor);
   });
 }
 
@@ -710,7 +720,7 @@ export async function checkoutLogisticsEvent(
       .for('update');
 
     for (const allocation of allocations) {
-      await checkoutOne(tx, event, allocation, actor);
+      await checkoutAllocationInTransaction(tx, event, allocation, actor);
     }
 
     return allocations.length;
@@ -850,7 +860,7 @@ async function checkinCaseChildren(
   return hasDamage ? 'AVARIADO' : 'DEVOLVIDO';
 }
 
-async function checkinOne(
+export async function checkinAllocationInTransaction(
   tx: LogisticsTx,
   eventId: string,
   allocation: AllocationRow,
@@ -955,7 +965,7 @@ export async function checkinLogisticsAllocation(
     await lockEventForLogistics(tx, initial.eventId);
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
-    await checkinOne(tx, allocation.eventId, allocation, input, actor);
+    await checkinAllocationInTransaction(tx, allocation.eventId, allocation, input, actor);
   });
 }
 
@@ -978,7 +988,7 @@ export async function checkinLogisticsEvent(
       .for('update');
 
     for (const allocation of allocations) {
-      await checkinOne(
+      await checkinAllocationInTransaction(
         tx,
         eventId,
         allocation,

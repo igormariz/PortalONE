@@ -74,8 +74,23 @@ export async function loadModelAvailability(
     ),
   ];
 
-  const [itemStockRows, caseStockRows] = await Promise.all([
+  const itemModelRows =
     itemModelIds.length > 0
+      ? await db
+          .select({
+            id: warehouseItemModels.id,
+            trackByAsset: warehouseItemModels.trackByAsset,
+            bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+          })
+          .from(warehouseItemModels)
+          .where(inArray(warehouseItemModels.id, itemModelIds))
+      : [];
+  const trackedItemModelIds = itemModelRows
+    .filter((model) => model.trackByAsset)
+    .map((model) => model.id);
+
+  const [itemStockRows, caseStockRows] = await Promise.all([
+    trackedItemModelIds.length > 0
       ? db
           .select({
             modelId: warehouseAssets.itemModelId,
@@ -84,7 +99,7 @@ export async function loadModelAvailability(
           .from(warehouseAssets)
           .where(
             and(
-              inArray(warehouseAssets.itemModelId, itemModelIds),
+              inArray(warehouseAssets.itemModelId, trackedItemModelIds),
               eq(warehouseAssets.status, 'DISPONIVEL'),
               sql`${warehouseAssets.caseId} is null`,
             ),
@@ -110,10 +125,14 @@ export async function loadModelAvailability(
   ]);
 
   const operationalStock = new Map<string, number>();
-  for (const row of itemStockRows) {
+  for (const model of itemModelRows) {
     operationalStock.set(
-      modelKey('ITEM_MODEL', row.modelId),
-      Number(row.value),
+      modelKey('ITEM_MODEL', model.id),
+      model.trackByAsset
+        ? Number(
+            itemStockRows.find((row) => row.modelId === model.id)?.value ?? 0,
+          )
+        : model.bulkStockQuantity,
     );
   }
   for (const row of caseStockRows) {
@@ -245,6 +264,7 @@ export async function listLogisticsCatalogModels(
         name: warehouseItemModels.name,
         categoryName: warehouseCategories.name,
         thumbPath: warehouseItemModels.thumbPath,
+        trackByAsset: warehouseItemModels.trackByAsset,
       })
       .from(warehouseItemModels)
       .innerJoin(
@@ -281,6 +301,7 @@ export async function listLogisticsCatalogModels(
       name: row.name,
       categoryName: row.categoryName,
       thumbPath: row.thumbPath,
+      trackByAsset: row.trackByAsset,
       requestedQuantity:
         requested.get(modelKey('ITEM_MODEL', row.id)) ?? 0,
       ...(availability.get(modelKey('ITEM_MODEL', row.id)) ?? {
@@ -333,6 +354,7 @@ export async function listLogisticsCatalogModels(
     name: row.name,
     categoryName: row.categoryName,
     thumbPath: row.thumbPath,
+    trackByAsset: true,
     requestedQuantity: requested.get(modelKey('CASE_MODEL', row.id)) ?? 0,
     ...(availability.get(modelKey('CASE_MODEL', row.id)) ?? {
       operationalStock: 0,
@@ -354,6 +376,7 @@ export async function listEventModelAvailability(
       quantity: sql<number>`sum(${logisticsDemands.quantity})::int`,
       itemModelName: warehouseItemModels.name,
       itemModelThumbPath: warehouseItemModels.thumbPath,
+      itemModelTrackByAsset: warehouseItemModels.trackByAsset,
       itemCategoryName: warehouseCategories.name,
       caseModelName: warehouseCaseModels.name,
       caseModelThumbPath: warehouseCaseModels.thumbPath,
@@ -378,6 +401,7 @@ export async function listEventModelAvailability(
       logisticsDemands.caseModelId,
       warehouseItemModels.name,
       warehouseItemModels.thumbPath,
+      warehouseItemModels.trackByAsset,
       warehouseCategories.name,
       warehouseCaseModels.name,
       warehouseCaseModels.thumbPath,
@@ -419,6 +443,8 @@ export async function listEventModelAvailability(
           targetType === 'ITEM_MODEL'
             ? row.itemModelThumbPath
             : row.caseModelThumbPath,
+        trackByAsset:
+          targetType === 'ITEM_MODEL' ? Boolean(row.itemModelTrackByAsset) : true,
         requestedQuantity: Number(row.quantity),
         ...(availability.get(key) ?? {
           operationalStock: 0,

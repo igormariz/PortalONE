@@ -17,6 +17,7 @@ import {
   PackageCheck,
   Plus,
   RefreshCw,
+  ScanLine,
   Truck,
   Undo2,
   Wrench,
@@ -27,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { PageHeader } from '@/components/page-header';
+import { BulkQuantityPanel } from '@/components/warehouse/bulk-quantity-panel';
 import {
   LogisticsAllocationStatusBadge,
   WarehouseDispatchStatusBadge,
@@ -331,6 +333,9 @@ function DemandCard({
             <Badge variant="outline">
               {demand.targetType === 'ITEM_MODEL' ? 'Patrimônio' : 'Case'}
             </Badge>
+            {!demand.trackByAsset ? (
+              <Badge variant="warning">Por quantidade</Badge>
+            ) : null}
             <p className="min-w-0 truncate text-sm font-medium">
               {demand.itemModelName ?? demand.caseModelName}
             </p>
@@ -442,6 +447,7 @@ export function WarehouseDispatchPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [bulkMode, setBulkMode] = useState<'CHECKOUT' | 'CHECKIN'>('CHECKOUT');
   const [allocationDemand, setAllocationDemand] =
     useState<LogisticsDemand | null>(null);
   const [checkinAllocation, setCheckinAllocation] =
@@ -616,6 +622,12 @@ export function WarehouseDispatchPage() {
               />
               Atualizar
             </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
+                <ScanLine className="size-4" />
+                Abrir Conferência (QR / Leitor)
+              </Link>
+            </Button>
             {canViewEvents ? (
               <Button asChild variant="outline" size="sm">
                 <Link to={`/eventos/${event.eventId}`}>
@@ -687,6 +699,47 @@ export function WarehouseDispatchPage() {
           tone="danger"
         />
       </div>
+
+      <Card className="min-w-0 gap-0 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold">Itens por quantidade</p>
+            <p className="text-[11px] text-muted-foreground">
+              Modelos sem controle por patrimônio, conferidos por nome e
+              quantidade.
+            </p>
+          </div>
+          <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit">
+            {[
+              { id: 'CHECKOUT' as const, label: 'Saída (Check-out)' },
+              { id: 'CHECKIN' as const, label: 'Retorno (Check-in)' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setBulkMode(item.id)}
+                aria-pressed={bulkMode === item.id}
+                className={cn(
+                  'min-h-10 rounded-lg px-3 text-xs font-medium',
+                  bulkMode === item.id
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted',
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="mt-3">
+          <BulkQuantityPanel
+            demands={detail.demands}
+            mode={bulkMode}
+            canManage={canManage}
+            onSaved={handleSaved}
+          />
+        </div>
+      </Card>
 
       {canManage && !terminal ? (
         <div className="flex flex-wrap gap-2">

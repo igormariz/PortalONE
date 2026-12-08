@@ -6,9 +6,12 @@ import type {
   WarehouseItemModelCreateRequest,
   WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, or } from 'drizzle-orm';
+import { and, asc, count, eq, gt, ilike, inArray, or } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  logisticsAllocations,
+  logisticsBulkCheckouts,
+  logisticsDemands,
   warehouseAssets,
   warehouseCaseModelItems,
   warehouseCaseModels,
@@ -90,6 +93,8 @@ function toItemModel(row: ItemModelRow, counts: {
     brand: row.itemModel.brand,
     modelCode: row.itemModel.modelCode,
     itemKind: row.itemModel.itemKind as WarehouseItemModel['itemKind'],
+    trackByAsset: row.itemModel.trackByAsset,
+    bulkStockQuantity: row.itemModel.bulkStockQuantity,
     description: row.itemModel.description,
     weightKg: toNullableNumber(row.itemModel.weightKg),
     powerWatts: row.itemModel.powerWatts,
@@ -107,6 +112,7 @@ async function loadItemModelRows(
     categoryId?: string;
     q?: string;
     isActive?: 'all' | 'true' | 'false';
+    trackByAsset?: boolean;
     limit?: number;
     pageSize?: number;
   },
@@ -117,6 +123,9 @@ async function loadItemModelRows(
   if (query.categoryId) conditions.push(eq(warehouseItemModels.categoryId, query.categoryId));
   if (query.isActive === 'true') conditions.push(eq(warehouseItemModels.isActive, true));
   if (query.isActive === 'false') conditions.push(eq(warehouseItemModels.isActive, false));
+  if (query.trackByAsset !== undefined) {
+    conditions.push(eq(warehouseItemModels.trackByAsset, query.trackByAsset));
+  }
   if (query.q) {
     const pattern = `%${query.q}%`;
     conditions.push(
@@ -152,6 +161,7 @@ export async function listWarehouseItemModels(query: {
   categoryId?: string;
   q?: string;
   isActive?: 'all' | 'true' | 'false';
+  trackByAsset?: boolean;
   limit?: number;
   pageSize?: number;
 }): Promise<WarehouseItemModel[]> {
@@ -210,6 +220,8 @@ export async function createWarehouseItemModel(
       brand: input.brand ?? null,
       modelCode: input.modelCode ?? null,
       itemKind: input.itemKind,
+      trackByAsset: input.trackByAsset,
+      bulkStockQuantity: input.bulkStockQuantity,
       description: input.description ?? null,
       weightKg: input.weightKg === null || input.weightKg === undefined
         ? null
@@ -223,36 +235,127 @@ export async function createWarehouseItemModel(
   return getWarehouseItemModel(created.id);
 }
 
+async function assertTrackingModeChangeAllowed(
+  executor: WarehouseDb,
+  itemModel: typeof warehouseItemModels.$inferSelect,
+  nextTrackByAsset: boolean,
+): Promise<void> {
+  if (itemModel.trackByAsset === nextTrackByAsset) return;
+
+  if (!nextTrackByAsset) {
+    const [assetCount] = await executor
+      .select({ value: count() })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.itemModelId, itemModel.id));
+    const [compositionCount] = await executor
+      .select({ value: count() })
+      .from(warehouseCaseModelItems)
+      .where(eq(warehouseCaseModelItems.itemModelId, itemModel.id));
+    const [allocationCount] = await executor
+      .select({ value: count() })
+      .from(logisticsAllocations)
+      .innerJoin(
+        logisticsDemands,
+        eq(logisticsDemands.id, logisticsAllocations.demandId),
+      )
+      .where(eq(logisticsDemands.itemModelId, itemModel.id));
+
+    if (
+      (assetCount?.value ?? 0) > 0 ||
+      (compositionCount?.value ?? 0) > 0 ||
+      (allocationCount?.value ?? 0) > 0
+    ) {
+      throw new HttpError(
+        409,
+        'MODEL_TRACKING_MODE_LOCKED',
+        'Este modelo já possui patrimônios, composição de case ou alocações e não pode passar a ser controlado por quantidade.',
+      );
+    }
+    return;
+  }
+
+  const [activeBulk] = await executor
+    .select({ id: logisticsBulkCheckouts.id })
+    .from(logisticsBulkCheckouts)
+    .where(
+      and(
+        eq(logisticsBulkCheckouts.itemModelId, itemModel.id),
+        gt(logisticsBulkCheckouts.checkedOutQuantity, 0),
+      ),
+    )
+    .limit(1);
+
+  if (activeBulk) {
+    throw new HttpError(
+      409,
+      'MODEL_TRACKING_MODE_LOCKED',
+      'Este modelo possui saídas por quantidade em aberto e não pode passar a ser controlado por patrimônio.',
+    );
+  }
+}
+
 export async function updateWarehouseItemModel(
   id: string,
   input: WarehouseItemModelUpdateRequest,
 ): Promise<WarehouseItemModel> {
-  const existing = await getItemModelOrThrow(db, id);
-  if (input.categoryId && input.categoryId !== existing.categoryId) {
-    await getCategoryOrThrow(db, input.categoryId);
-  }
+  await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(warehouseItemModels)
+      .where(eq(warehouseItemModels.id, id))
+      .limit(1)
+      .for('update');
 
-  await db
-    .update(warehouseItemModels)
-    .set({
-      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.brand !== undefined ? { brand: input.brand } : {}),
-      ...(input.modelCode !== undefined ? { modelCode: input.modelCode } : {}),
-      ...(input.itemKind !== undefined ? { itemKind: input.itemKind } : {}),
-      ...(input.description !== undefined
-        ? { description: input.description }
-        : {}),
-      ...(input.weightKg !== undefined
-        ? {
-            weightKg:
-              input.weightKg === null ? null : String(input.weightKg),
-          }
-        : {}),
-      ...(input.powerWatts !== undefined ? { powerWatts: input.powerWatts } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(warehouseItemModels.id, id));
+    if (!existing) {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_ITEM_MODEL_NOT_FOUND',
+        'Modelo de item não encontrado.',
+      );
+    }
+
+    if (input.categoryId && input.categoryId !== existing.categoryId) {
+      await getCategoryOrThrow(tx, input.categoryId);
+    }
+
+    if (input.trackByAsset !== undefined) {
+      await assertTrackingModeChangeAllowed(tx, existing, input.trackByAsset);
+    }
+
+    await tx
+      .update(warehouseItemModels)
+      .set({
+        ...(input.categoryId !== undefined
+          ? { categoryId: input.categoryId }
+          : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.brand !== undefined ? { brand: input.brand } : {}),
+        ...(input.modelCode !== undefined
+          ? { modelCode: input.modelCode }
+          : {}),
+        ...(input.itemKind !== undefined ? { itemKind: input.itemKind } : {}),
+        ...(input.trackByAsset !== undefined
+          ? { trackByAsset: input.trackByAsset }
+          : {}),
+        ...(input.bulkStockQuantity !== undefined
+          ? { bulkStockQuantity: input.bulkStockQuantity }
+          : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.weightKg !== undefined
+          ? {
+              weightKg:
+                input.weightKg === null ? null : String(input.weightKg),
+            }
+          : {}),
+        ...(input.powerWatts !== undefined
+          ? { powerWatts: input.powerWatts }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(warehouseItemModels.id, id));
+  });
 
   return getWarehouseItemModel(id);
 }
@@ -542,7 +645,10 @@ async function validateComposition(
 
   if (unique.size > 0) {
     const existing = await executor
-      .select({ id: warehouseItemModels.id })
+      .select({
+        id: warehouseItemModels.id,
+        trackByAsset: warehouseItemModels.trackByAsset,
+      })
       .from(warehouseItemModels)
       .where(inArray(warehouseItemModels.id, [...unique.keys()]));
 
@@ -551,6 +657,16 @@ async function validateComposition(
         400,
         'WAREHOUSE_CASE_MODEL_INVALID_ITEM',
         'Um ou mais modelos de item da composição não existem.',
+      );
+    }
+
+    const untracked = existing.find((item) => !item.trackByAsset);
+    if (untracked) {
+      throw new HttpError(
+        409,
+        'CASE_MODEL_REQUIRES_TRACKED_ITEM',
+        'A composição do case aceita apenas modelos de item controlados por patrimônio.',
+        { itemModelId: untracked.id },
       );
     }
   }

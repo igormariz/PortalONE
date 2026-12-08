@@ -20,6 +20,7 @@ import {
   Loader2,
   Package,
   RefreshCw,
+  ScanLine,
   Search,
   Tags,
   Truck,
@@ -310,7 +311,7 @@ export function WarehousePage() {
         </nav>
       </div>
 
-      {tab === 'expedicao' ? <DispatchTab /> : null}
+      {tab === 'expedicao' ? <DispatchTab canManage={canManage} /> : null}
 
       {tab === 'patrimonios' ? (
         <AssetsTab
@@ -948,10 +949,17 @@ function ModelsTab({
                         <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
                         <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
                         <Badge variant="outline">{model.itemKind === 'EQUIPAMENTO' ? 'Equipamento' : 'Acessório'}</Badge>
+                        {!model.trackByAsset ? (
+                          <Badge variant="warning">Por quantidade</Badge>
+                        ) : null}
                       </div>
                       <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
                       <p className="text-xs text-muted-foreground">{model.categoryName}{model.brand ? ` · ${model.brand}` : ''}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{model.assetCounts.total} patrimônio(s) · ${model.assetCounts.available} disponível(is)</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {model.trackByAsset
+                          ? `${model.assetCounts.total} patrimônio(s) · ${model.assetCounts.available} disponível(is)`
+                          : `${model.bulkStockQuantity} unidade(s) em estoque · conferência por quantidade`}
+                      </p>
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
@@ -1023,7 +1031,7 @@ function ModelsTab({
   );
 }
 
-function DispatchTab() {
+function DispatchTab({ canManage }: { canManage: boolean }) {
   const [q, setQ] = useState('');
   const debouncedQ = useDebouncedValue(q);
   const [eventStatus, setEventStatus] =
@@ -1199,11 +1207,11 @@ function DispatchTab() {
         <>
           <div className="grid gap-3 lg:hidden">
             {items.map((event) => (
-              <Link
-                key={event.eventId}
-                to={`/armazem/expedicao/${event.eventId}`}
-                className="block min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/10"
-              >
+              <div key={event.eventId} className="min-w-0 space-y-2">
+                <Link
+                  to={`/armazem/expedicao/${event.eventId}`}
+                  className="block min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/10"
+                >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-mono text-xs font-semibold text-muted-foreground">
@@ -1227,7 +1235,14 @@ function DispatchTab() {
                   campo {event.checkedOutUnits} · Devolvidos{' '}
                   {event.returnedUnits}
                 </p>
-              </Link>
+                </Link>
+                <Button asChild variant="outline" size="sm" className="w-full">
+                  <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
+                    <ScanLine className="size-4" />
+                    Abrir Conferência (QR / Leitor)
+                  </Link>
+                </Button>
+              </div>
             ))}
           </div>
 
@@ -1241,6 +1256,7 @@ function DispatchTab() {
                     <TableHead>Janela</TableHead>
                     <TableHead>Separação</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1299,6 +1315,16 @@ function DispatchTab() {
                         <WarehouseDispatchStatusBadge
                           status={event.dispatchStatus}
                         />
+                      </TableCell>
+                      <TableCell>
+                        <Button asChild variant="outline" size="sm">
+                          <Link
+                            to={`/armazem/expedicao/${event.eventId}/conferencia`}
+                          >
+                            <ScanLine className="size-4" />
+                            {canManage ? 'Conferência' : 'Visualizar'}
+                          </Link>
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
