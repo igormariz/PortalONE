@@ -526,7 +526,9 @@ export function EventDetailPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            {event.allowedNextStatuses.map((nextStatus) => (
+            {event.allowedNextStatuses
+              .filter((nextStatus) => nextStatus !== 'CONFIRMADO')
+              .map((nextStatus) => (
               <Button
                 key={nextStatus}
                 type="button"
@@ -542,7 +544,9 @@ export function EventDetailPage() {
                   ? 'Cancelar evento'
                   : nextStatus === 'FINALIZADO'
                     ? 'Finalizar evento'
-                    : `Mover para ${EVENT_STATUS_LABELS[nextStatus]}`}
+                    : nextStatus === 'EM_EXECUCAO'
+                      ? 'Iniciar execução'
+                      : `Mover para ${EVENT_STATUS_LABELS[nextStatus]}`}
               </Button>
             ))}
           </div>
@@ -1136,7 +1140,9 @@ export function EventDetailPage() {
                 ? 'Cancelar evento'
                 : statusTarget === 'FINALIZADO'
                   ? 'Finalizar evento'
-                  : 'Alterar status do evento'}
+                  : statusTarget === 'EM_EXECUCAO'
+                    ? 'Iniciar execução'
+                    : 'Alterar status do evento'}
             </DialogTitle>
             <DialogDescription>
               {statusTarget
@@ -1160,7 +1166,9 @@ export function EventDetailPage() {
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Confirme a transição de status deste evento.
+                {statusTarget === 'FINALIZADO'
+                  ? 'Confirme a finalização deste evento.'
+                  : 'Confirme o início da execução deste evento.'}
               </p>
             )}
           </DialogBody>

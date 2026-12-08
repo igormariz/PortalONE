@@ -678,11 +678,11 @@ export async function checkoutLogisticsAllocation(
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const event = await lockEventForLogistics(tx, initial.eventId);
 
-    if (event.status !== 'CONFIRMADO' && event.status !== 'EM_EXECUCAO') {
+    if (event.logisticsListStatus !== 'ENVIADA') {
       throw new HttpError(
         409,
-        'LOGISTICS_EVENT_NOT_CONFIRMED',
-        'O evento precisa estar confirmado ou em execução para realizar check-out.',
+        'LOGISTICS_LIST_NOT_SENT',
+        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
       );
     }
 
@@ -699,11 +699,11 @@ export async function checkoutLogisticsEvent(
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
 
-    if (event.status !== 'CONFIRMADO' && event.status !== 'EM_EXECUCAO') {
+    if (event.logisticsListStatus !== 'ENVIADA') {
       throw new HttpError(
         409,
-        'LOGISTICS_EVENT_NOT_CONFIRMED',
-        'O evento precisa estar confirmado ou em execução para realizar check-out.',
+        'LOGISTICS_LIST_NOT_SENT',
+        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
       );
     }
 

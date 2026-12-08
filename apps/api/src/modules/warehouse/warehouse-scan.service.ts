@@ -344,14 +344,6 @@ async function scanCheckout(
     );
   }
 
-  if (event.status === 'PLANEJAMENTO') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_EVENT_NOT_CONFIRMED',
-      'O evento precisa estar confirmado ou em execução para realizar a saída.',
-    );
-  }
-
   const entity = await resolveScanEntity(tx, input);
 
   if (entity.entityType === 'ASSET' && entity.asset.caseId) {

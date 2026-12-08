@@ -1131,7 +1131,6 @@ function DispatchTab({ canManage }: { canManage: boolean }) {
           >
             <option value="ALL">Todos os eventos</option>
             <option value="PLANEJAMENTO">Planejamento</option>
-            <option value="CONFIRMADO">Confirmado</option>
             <option value="EM_EXECUCAO">Em execução</option>
             <option value="FINALIZADO">Finalizado</option>
             <option value="CANCELADO">Cancelado</option>

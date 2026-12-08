@@ -77,16 +77,6 @@ async function loadBulkDemand(
   return { demand, itemModel };
 }
 
-function assertEventConfirmedForCheckout(status: string): void {
-  if (status === 'PLANEJAMENTO') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_EVENT_NOT_CONFIRMED',
-      'O evento precisa estar confirmado ou em execução para realizar a saída por quantidade.',
-    );
-  }
-}
-
 async function loadCurrentBulk(
   executor: LogisticsDb,
   demandId: string,
@@ -118,7 +108,6 @@ export async function bulkCheckoutDemand(
       );
     }
 
-    assertEventConfirmedForCheckout(event.status);
 
     const { demand, itemModel } = await loadBulkDemand(tx, demandId, true);
     const current = await loadCurrentBulk(tx, demandId, true);

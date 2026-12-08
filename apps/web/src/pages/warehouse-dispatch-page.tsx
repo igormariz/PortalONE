@@ -121,7 +121,6 @@ function AllocationChildren({
 function AllocationCard({
   allocation,
   canManage,
-  canCheckout,
   busy,
   onDeallocate,
   onCheckout,
@@ -131,7 +130,6 @@ function AllocationCard({
 }: {
   allocation: LogisticsAllocation;
   canManage: boolean;
-  canCheckout: boolean;
   busy: string | null;
   onDeallocate: (allocation: LogisticsAllocation) => void;
   onCheckout: (allocation: LogisticsAllocation) => void;
@@ -238,21 +236,19 @@ function AllocationCard({
                 )}
                 Desalocar
               </Button>
-              {canCheckout ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => onCheckout(allocation)}
-                  disabled={Boolean(busy)}
-                >
-                  {rootBusy ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Truck className="size-4" />
-                  )}
-                  Check-out
-                </Button>
-              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onCheckout(allocation)}
+                disabled={Boolean(busy)}
+              >
+                {rootBusy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Truck className="size-4" />
+                )}
+                Check-out
+              </Button>
             </>
           ) : null}
           {allocation.status === 'RETIRADO' ? (
@@ -293,7 +289,6 @@ function DemandCard({
   demand,
   allocations,
   canManage,
-  canCheckout,
   windowDefined,
   terminal,
   busy,
@@ -306,7 +301,6 @@ function DemandCard({
   demand: LogisticsDemand;
   allocations: LogisticsAllocation[];
   canManage: boolean;
-  canCheckout: boolean;
   windowDefined: boolean;
   terminal: boolean;
   busy: string | null;
@@ -396,7 +390,6 @@ function DemandCard({
               key={allocation.id}
               allocation={allocation}
               canManage={canManage}
-              canCheckout={canCheckout}
               busy={busy}
               onDeallocate={onDeallocate}
               onCheckout={onCheckout}
@@ -486,9 +479,6 @@ export function WarehouseDispatchPage() {
   const windowDefined = Boolean(
     event?.logisticsDepartureAt && event?.logisticsReturnAt,
   );
-  const canCheckout =
-    event?.eventStatus === 'CONFIRMADO' ||
-    event?.eventStatus === 'EM_EXECUCAO';
 
   const groups = useMemo(() => {
     const map = new Map<string, LogisticsDemand[]>();
@@ -746,14 +736,7 @@ export function WarehouseDispatchPage() {
           <Button
             type="button"
             onClick={() => void handleCheckoutAll()}
-            disabled={
-              allocatedRoots.length === 0 || !canCheckout || Boolean(busy)
-            }
-            title={
-              !canCheckout
-                ? 'O evento precisa estar confirmado ou em execução.'
-                : undefined
-            }
+            disabled={allocatedRoots.length === 0 || Boolean(busy)}
           >
             {busy === 'checkout-all' ? (
               <Loader2 className="size-4 animate-spin" />
@@ -820,8 +803,7 @@ export function WarehouseDispatchPage() {
                       (allocation) => allocation.demandId === demand.id,
                     )}
                     canManage={canManage}
-                    canCheckout={canCheckout}
-                    windowDefined={windowDefined}
+                          windowDefined={windowDefined}
                     terminal={terminal}
                     busy={busy}
                     onAddAllocation={setAllocationDemand}
