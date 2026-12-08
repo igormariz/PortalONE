@@ -63,6 +63,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -1253,6 +1254,13 @@ export function LeadDetailModal({
       },
     });
 
+    if (activityMode === 'USER_TASK' && !activityDueAt) {
+      issues.push({
+        fieldId: 'crm-activity-due',
+        message: 'Informe o prazo do follow-up.',
+      });
+    }
+
     if (validation.showIssues(issues, { form: formElement })) {
       return;
     }
@@ -1981,13 +1989,13 @@ export function LeadDetailModal({
 
                       <div className="space-y-2">
                         <Label htmlFor="crm-lead-date">Data e hora prevista</Label>
-                        <Input
+                        <DateTimePicker
                           id="crm-lead-date"
-                          type="datetime-local"
                           value={form.expectedEventAt}
-                          onChange={(event) =>
-                            patchForm({ expectedEventAt: event.target.value })
+                          onChange={(value) =>
+                            patchForm({ expectedEventAt: value })
                           }
+                          placeholder="Selecione data e hora"
                         />
                       </div>
 
@@ -2518,12 +2526,13 @@ export function LeadDetailModal({
                     {activityMode === 'USER_TASK' ? (
                       <div className="space-y-2">
                         <Label htmlFor="crm-activity-due">Prazo *</Label>
-                        <Input
+                        <DateTimePicker
                           id="crm-activity-due"
-                          type="datetime-local"
                           value={activityDueAt}
-                          onChange={(event) => setActivityDueAt(event.target.value)}
+                          onChange={setActivityDueAt}
+                          placeholder="Selecione data e hora"
                           required
+                          allowClear={false}
                         />
                       </div>
                     ) : null}

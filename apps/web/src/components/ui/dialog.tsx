@@ -61,6 +61,16 @@ function DialogContent({
 
     if (event.defaultPrevented) return;
 
+    if (
+      document.body.getAttribute('data-date-picker-open') === 'true' ||
+      document.querySelector('[data-date-picker-portal="true"]')
+    ) {
+      // A date picker is open in a body portal. Its own outside-click handler
+      // closes the calendar first, never the dialog underneath.
+      event.preventDefault();
+      return;
+    }
+
     const target = event.detail.originalEvent.target;
     if (
       target instanceof Element &&
@@ -81,8 +91,11 @@ function DialogContent({
 
     if (event.defaultPrevented) return;
 
-    if (document.querySelector('[data-searchable-select-portal="true"]')) {
-      // Escape must first close an open searchable combobox popover.
+    if (
+      document.querySelector('[data-searchable-select-portal="true"]') ||
+      document.querySelector('[data-date-picker-portal="true"]')
+    ) {
+      // Escape must first close an open combobox or calendar popover.
       event.preventDefault();
     }
   };
@@ -93,6 +106,14 @@ function DialogContent({
     onFocusOutside?.(event);
 
     if (event.defaultPrevented) return;
+
+    if (
+      document.body.getAttribute('data-date-picker-open') === 'true' ||
+      document.querySelector('[data-date-picker-portal="true"]')
+    ) {
+      event.preventDefault();
+      return;
+    }
 
     const target = event.target;
     if (

@@ -21,6 +21,7 @@ import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import {
@@ -111,6 +112,8 @@ export function LogisticsPage() {
     useState<LogisticsEventListQuery['logisticsWindow']>('ALL');
   const [allocationProgress, setAllocationProgress] =
     useState<LogisticsEventListQuery['allocationProgress']>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -124,8 +127,12 @@ export function LogisticsPage() {
           status,
           logisticsWindow,
           allocationProgress,
-          dateFrom: undefined,
-          dateTo: undefined,
+          dateFrom: dateFrom
+            ? new Date(`${dateFrom}T00:00:00`).toISOString()
+            : undefined,
+          dateTo: dateTo
+            ? new Date(`${dateTo}T23:59:59.999`).toISOString()
+            : undefined,
           page,
           pageSize: PAGE_SIZE,
         }),
@@ -138,7 +145,15 @@ export function LogisticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, status, logisticsWindow, allocationProgress, page]);
+  }, [
+    debouncedSearch,
+    status,
+    logisticsWindow,
+    allocationProgress,
+    dateFrom,
+    dateTo,
+    page,
+  ]);
 
   useEffect(() => {
     void load();
@@ -266,6 +281,38 @@ export function LogisticsPage() {
             <option value="COMPLETE">Completo</option>
             <option value="IN_FIELD">Em campo</option>
           </Select>
+        </div>
+        <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Data inicial
+            </p>
+            <DatePicker
+              id="logistics-date-from"
+              value={dateFrom}
+              onChange={(value) => {
+                setDateFrom(value);
+                setPage(1);
+              }}
+              placeholder="Data inicial"
+              aria-label="Filtrar logística a partir de"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Data final
+            </p>
+            <DatePicker
+              id="logistics-date-to"
+              value={dateTo}
+              onChange={(value) => {
+                setDateTo(value);
+                setPage(1);
+              }}
+              placeholder="Data final"
+              aria-label="Filtrar logística até"
+            />
+          </div>
         </div>
       </Card>
 

@@ -33,6 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -990,11 +991,11 @@ export function PersonFormModal({
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="person-birth">Data de nascimento</Label>
-                      <Input
+                      <DatePicker
                         id="person-birth"
-                        type="date"
                         value={form.birthDate}
-                        onChange={(event) => patch({ birthDate: event.target.value })}
+                        onChange={(value) => patch({ birthDate: value })}
+                        placeholder="Selecione a data"
                       />
                     </div>
                     <div className="space-y-2 sm:col-span-2">

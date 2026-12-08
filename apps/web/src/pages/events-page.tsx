@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import {
@@ -113,6 +114,8 @@ export function EventsPage() {
     useState<EventListQuery['contractStatus']>('ALL');
   const [logisticsWindow, setLogisticsWindow] =
     useState<EventListQuery['logisticsWindow']>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
   const canViewAll = result?.canViewAll ?? hasPermission('crm:view_all');
@@ -129,8 +132,12 @@ export function EventsPage() {
         status,
         contractStatus,
         logisticsWindow,
-        dateFrom: undefined,
-        dateTo: undefined,
+        dateFrom: dateFrom
+          ? new Date(`${dateFrom}T00:00:00`).toISOString()
+          : undefined,
+        dateTo: dateTo
+          ? new Date(`${dateTo}T23:59:59.999`).toISOString()
+          : undefined,
         page,
         pageSize: PAGE_SIZE,
       });
@@ -147,6 +154,8 @@ export function EventsPage() {
     status,
     contractStatus,
     logisticsWindow,
+    dateFrom,
+    dateTo,
     page,
   ]);
 
@@ -312,6 +321,36 @@ export function EventsPage() {
                 </Select>
               </div>
             ) : null}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Data inicial
+              </p>
+              <DatePicker
+                id="events-date-from"
+                value={dateFrom}
+                onChange={(value) => {
+                  setDateFrom(value);
+                  setPage(1);
+                }}
+                placeholder="Data inicial"
+                aria-label="Filtrar eventos a partir de"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Data final
+              </p>
+              <DatePicker
+                id="events-date-to"
+                value={dateTo}
+                onChange={(value) => {
+                  setDateTo(value);
+                  setPage(1);
+                }}
+                placeholder="Data final"
+                aria-label="Filtrar eventos até"
+              />
+            </div>
           </div>
         </div>
       </Card>

@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -237,10 +238,23 @@ export function EventDetailPage() {
     const start = fromDateTimeLocal(form.eventStartAt);
     const end = fromDateTimeLocal(form.eventEndAt);
 
-    if (!start || !end) {
-      issues.push({ message: 'Informe início e término do evento.' });
-    } else if (new Date(end) <= new Date(start)) {
-      issues.push({ message: 'O término do evento deve ser posterior ao início.' });
+    if (!start) {
+      issues.push({
+        fieldId: 'event-start',
+        message: 'Informe o início do evento.',
+      });
+    }
+    if (!end) {
+      issues.push({
+        fieldId: 'event-end',
+        message: 'Informe o término do evento.',
+      });
+    }
+    if (start && end && new Date(end) <= new Date(start)) {
+      issues.push({
+        fieldId: 'event-end',
+        message: 'O término do evento deve ser posterior ao início.',
+      });
     }
 
     if (validation.showIssues(issues, { form: formElement, title: 'Revise os dados do evento' })) {
@@ -284,10 +298,14 @@ export function EventDetailPage() {
 
     if ((departure === null) !== (returnAt === null)) {
       issues.push({
+        fieldId: 'event-logistics-departure',
         message: 'Informe saída e retorno juntos, ou limpe os dois campos.',
       });
     } else if (departure && returnAt && new Date(returnAt) <= new Date(departure)) {
-      issues.push({ message: 'O retorno ao armazém deve ser posterior à saída.' });
+      issues.push({
+        fieldId: 'event-logistics-return',
+        message: 'O retorno ao armazém deve ser posterior à saída.',
+      });
     }
 
     if (validation.showIssues(issues, { form: formElement, title: 'Janela logística inválida' })) {
@@ -552,31 +570,31 @@ export function EventDetailPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="event-logistics-departure">Saída do armazém</Label>
-                <Input
+                <DateTimePicker
                   id="event-logistics-departure"
-                  type="datetime-local"
                   value={logisticsForm.departure}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     setLogisticsForm((current) => ({
                       ...current,
-                      departure: event.target.value,
+                      departure: value,
                     }))
                   }
+                  placeholder="Selecione a saída"
                   disabled={!canEdit}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="event-logistics-return">Retorno ao armazém</Label>
-                <Input
+                <DateTimePicker
                   id="event-logistics-return"
-                  type="datetime-local"
                   value={logisticsForm.return}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     setLogisticsForm((current) => ({
                       ...current,
-                      return: event.target.value,
+                      return: value,
                     }))
                   }
+                  placeholder="Selecione o retorno"
                   disabled={!canEdit}
                 />
               </div>
@@ -726,27 +744,29 @@ export function EventDetailPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="event-start">Início do evento *</Label>
-              <Input
+              <DateTimePicker
                 id="event-start"
-                type="datetime-local"
-                required
                 value={form.eventStartAt}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, eventStartAt: event.target.value }))
+                onChange={(value) =>
+                  setForm((current) => ({ ...current, eventStartAt: value }))
                 }
+                placeholder="Selecione o início"
+                required
+                allowClear={false}
                 disabled={!canEdit}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="event-end">Término do evento *</Label>
-              <Input
+              <DateTimePicker
                 id="event-end"
-                type="datetime-local"
-                required
                 value={form.eventEndAt}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, eventEndAt: event.target.value }))
+                onChange={(value) =>
+                  setForm((current) => ({ ...current, eventEndAt: value }))
                 }
+                placeholder="Selecione o término"
+                required
+                allowClear={false}
                 disabled={!canEdit}
               />
             </div>

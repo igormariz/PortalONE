@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -41,6 +42,7 @@ import {
 } from '@/lib/form-validation';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { getPerson, createCrmLead } from '@/lib/resources';
+import { isoFromDateTimeInput } from '@/lib/masks';
 import { cn } from '@/lib/utils';
 
 type NewLeadDialogProps = {
@@ -95,6 +97,7 @@ export function NewLeadDialog({
   const [ownerUserId, setOwnerUserId] = useState('');
   const [leadSourceId, setLeadSourceId] = useState('');
   const [eventTypeId, setEventTypeId] = useState('');
+  const [expectedEventAt, setExpectedEventAt] = useState('');
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
   const [clientMode, setClientMode] = useState<ClientMode>('EXISTING');
   const [clientSelected, setClientSelected] = useState<
@@ -134,6 +137,7 @@ export function NewLeadDialog({
     );
     setLeadSourceId('');
     setEventTypeId('');
+    setExpectedEventAt('');
     setCollaboratorIds([]);
     setClientMode('EXISTING');
     setClientSelected(null);
@@ -253,7 +257,7 @@ export function NewLeadDialog({
         clientBudgetCents: null,
         contractPartyType: null,
         venueId: null,
-        expectedEventAt: null,
+        expectedEventAt: isoFromDateTimeInput(expectedEventAt),
         eventDurationMinutes: null,
         notes: null,
         collaboratorUserIds: collaboratorIds,
@@ -335,6 +339,18 @@ export function NewLeadDialog({
                         </option>
                       ))}
                   </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="crm-new-expected-at">
+                    Data e hora prevista
+                  </Label>
+                  <DateTimePicker
+                    id="crm-new-expected-at"
+                    value={expectedEventAt}
+                    onChange={setExpectedEventAt}
+                    placeholder="Selecione data e hora"
+                  />
                 </div>
 
                 <div className="space-y-2">

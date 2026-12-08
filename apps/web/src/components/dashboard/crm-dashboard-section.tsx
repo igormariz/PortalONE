@@ -24,7 +24,7 @@ import { useAuth } from '@/auth/auth-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Select } from '@/components/ui/select';
 import {
   ChannelAnalysisCard,
@@ -388,11 +388,12 @@ export function CrmDashboardSection() {
               >
                 Data inicial
               </label>
-              <Input
+              <DatePicker
                 id="dashboard-date-from"
-                type="date"
                 value={dateFrom}
-                onChange={(event) => setDateFrom(event.target.value)}
+                onChange={setDateFrom}
+                placeholder="Data inicial"
+                aria-label="Data inicial"
               />
             </div>
             <div className="space-y-1.5">
@@ -402,11 +403,12 @@ export function CrmDashboardSection() {
               >
                 Data final
               </label>
-              <Input
+              <DatePicker
                 id="dashboard-date-to"
-                type="date"
                 value={dateTo}
-                onChange={(event) => setDateTo(event.target.value)}
+                onChange={setDateTo}
+                placeholder="Data final"
+                aria-label="Data final"
               />
             </div>
           </div>

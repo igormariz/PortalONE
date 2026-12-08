@@ -26,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -824,20 +825,20 @@ export function LogisticsWindowDialog({
               <Label htmlFor="logistics-window-departure">
                 Saída do armazém
               </Label>
-              <Input
+              <DateTimePicker
                 id="logistics-window-departure"
-                type="datetime-local"
                 value={departure}
-                onChange={(event) => setDeparture(event.target.value)}
+                onChange={setDeparture}
+                placeholder="Selecione a saída"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="logistics-window-return">Retorno ao armazém</Label>
-              <Input
+              <DateTimePicker
                 id="logistics-window-return"
-                type="datetime-local"
                 value={returnAt}
-                onChange={(event) => setReturnAt(event.target.value)}
+                onChange={setReturnAt}
+                placeholder="Selecione o retorno"
               />
             </div>
             <p className="rounded-lg border border-border/70 bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
