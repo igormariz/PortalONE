@@ -17,6 +17,7 @@ import {
   ChevronUp,
   Keyboard,
   Loader2,
+  RefreshCw,
   ScanLine,
   Volume2,
   VolumeX,
@@ -83,6 +84,73 @@ function isTypingTarget(target: EventTarget | null): boolean {
     return true;
   }
   return false;
+}
+
+function cameraErrorDetails(error: unknown): { name: string; message: string } {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message };
+  }
+  if (typeof error === 'object' && error !== null) {
+    const name =
+      'name' in error && typeof error.name === 'string' ? error.name : '';
+    const message =
+      'message' in error && typeof error.message === 'string'
+        ? error.message
+        : '';
+    if (name || message) return { name, message };
+  }
+  const text = String(error);
+  const match = text.match(
+    /(NotAllowedError|PermissionDeniedError|NotFoundError|DevicesNotFoundError|NotReadableError|TrackStartError|OverconstrainedError|SecurityError)/,
+  );
+  return { name: match?.[1] ?? '', message: text };
+}
+
+function isCameraPermissionError(error: unknown): boolean {
+  const { name, message } = cameraErrorDetails(error);
+  return (
+    name === 'NotAllowedError' ||
+    name === 'PermissionDeniedError' ||
+    name === 'SecurityError' ||
+    /NotAllowedError|PermissionDeniedError|Permission denied/i.test(message)
+  );
+}
+
+
+function cameraErrorMessage(error: unknown): string {
+  console.error('[warehouse-scanner] Falha ao acessar a câmera', error);
+
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return 'A câmera exige conexão segura (HTTPS). Acesse o PortalONE por HTTPS ou por localhost.';
+  }
+
+  if (
+    typeof navigator !== 'undefined' &&
+    !navigator.mediaDevices?.getUserMedia
+  ) {
+    return 'Este navegador não oferece acesso à câmera. Use um navegador atualizado ou outro método de leitura.';
+  }
+
+  const { name, message } = cameraErrorDetails(error);
+  const normalized = `${name} ${message}`;
+
+  if (/NotAllowedError|PermissionDeniedError|Permission denied/i.test(normalized)) {
+    return 'Permissão de câmera negada pelo navegador. Libere o acesso à câmera no ícone ao lado do endereço do site e tente novamente.';
+  }
+  if (/NotFoundError|DevicesNotFoundError|device not found/i.test(normalized)) {
+    return 'Nenhuma câmera foi encontrada neste dispositivo.';
+  }
+  if (/NotReadableError|TrackStartError|in use/i.test(normalized)) {
+    return 'A câmera está em uso por outro aplicativo ou aba. Feche o outro uso e tente novamente.';
+  }
+  if (/OverconstrainedError|constraint/i.test(normalized)) {
+    return 'A câmera selecionada não está disponível neste dispositivo. Escolha outra câmera ou feche e abra novamente.';
+  }
+
+  const detail = [name, message].filter(Boolean).join(': ');
+  return detail
+    ? `Não foi possível acessar a câmera (${detail}).`
+    : 'Não foi possível acessar a câmera.';
 }
 
 function ScanAllocationCard({
@@ -210,14 +278,19 @@ export function WarehouseCheckoutScannerPage() {
   );
   const [continuous, setContinuous] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraRunning, setCameraRunning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Array<{ id: string; label: string }>>(
     [],
   );
-  const [cameraId, setCameraId] = useState('');
+  const [selectedCameraId, setSelectedCameraId] = useState('');
+  const [cameraRetry, setCameraRetry] = useState(0);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const cameraSessionRef = useRef(0);
+  const modeRef = useRef<ScanMode>('CHECKOUT');
   const audioContextRef = useRef<AudioContext | null>(null);
   const cooldownRef = useRef(0);
   const keyboardBufferRef = useRef({ value: '', at: 0 });
@@ -247,6 +320,28 @@ export function WarehouseCheckoutScannerPage() {
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (
+        event.reason instanceof DOMException &&
+        (event.reason.name === 'AbortError' ||
+          event.reason.name === 'NotAllowedError')
+      ) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    return () =>
+      window.removeEventListener(
+        'unhandledrejection',
+        handleUnhandledRejection,
+      );
+  }, []);
 
   function playTone(kind: 'success' | 'error') {
     if (!soundEnabled) return;
@@ -344,74 +439,236 @@ export function WarehouseCheckoutScannerPage() {
     return () => document.removeEventListener('keydown', handler);
   }, [continuous, mode]);
 
-  useEffect(() => {
-    return () => {
-      const scanner = scannerRef.current;
-      scannerRef.current = null;
-      if (scanner) void scanner.stop().catch(() => undefined);
-    };
-  }, []);
-
-  async function startCamera(preferredId?: string) {
-    setCameraError(null);
-    try {
-      const available = await Html5Qrcode.getCameras();
-      if (available.length === 0) {
-        throw new Error('Nenhuma câmera foi encontrada neste dispositivo.');
-      }
-      setCameras(available);
-      const nextCameraId =
-        preferredId && available.some((camera) => camera.id === preferredId)
-          ? preferredId
-          : cameraId && available.some((camera) => camera.id === cameraId)
-            ? cameraId
-            : available[0]!.id;
-      setCameraId(nextCameraId);
-
-      const scanner = new Html5Qrcode('warehouse-qr-reader');
-      scannerRef.current = scanner;
-      await scanner.start(
-        { deviceId: { exact: nextCameraId } },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        (decodedText) => {
-          const now = Date.now();
-          if (now - cooldownRef.current < 1500) return;
-          cooldownRef.current = now;
-          void scanRef.current({ mode, code: decodedText, allowIncomplete: false });
-        },
-        () => undefined,
-      );
-      setCameraRunning(true);
-    } catch (caught) {
-      setCameraRunning(false);
-      scannerRef.current = null;
-      setCameraError(
-        caught instanceof Error
-          ? caught.message
-          : 'Não foi possível acessar a câmera.',
-      );
-    }
-  }
-
-  async function stopCamera() {
+  async function disposeScanner() {
     const scanner = scannerRef.current;
     scannerRef.current = null;
-    if (scanner) {
+    const video = document.querySelector<HTMLVideoElement>(
+      '#warehouse-qr-reader video',
+    );
+    if (video) {
       try {
-        await scanner.stop();
+        video.pause();
       } catch {
-        // Camera may already be stopped.
+        // The video may already have been detached.
       }
     }
-    setCameraRunning(false);
+    if (!scanner) return;
+    try {
+      await scanner.stop();
+    } catch {
+      // The scanner may not have reached the started state.
+    }
+    try {
+      scanner.clear();
+    } catch {
+      // The container may already have been cleared.
+    }
   }
 
-  async function changeCamera(nextId: string) {
-    setCameraId(nextId);
-    if (cameraRunning) {
-      await stopCamera();
-      await startCamera(nextId);
+  useEffect(() => {
+    return () => {
+      cameraSessionRef.current += 1;
+      void disposeScanner();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!cameraOpen) return;
+
+    let cancelled = false;
+    const session = cameraSessionRef.current + 1;
+    cameraSessionRef.current = session;
+    setCameraStarting(true);
+    setCameraRunning(false);
+    setCameraError(null);
+
+    const onDecoded = (decodedText: string) => {
+      const now = Date.now();
+      if (now - cooldownRef.current < 1500) return;
+      cooldownRef.current = now;
+      void scanRef.current({
+        mode: modeRef.current,
+        code: decodedText,
+        allowIncomplete: false,
+      });
+    };
+
+    async function tryStart(source: MediaTrackConstraints) {
+      if (cancelled || session !== cameraSessionRef.current) return null;
+      const container = document.getElementById('warehouse-qr-reader');
+      if (!container) {
+        throw new Error('O contêiner da câmera ainda não está montado.');
+      }
+      container.replaceChildren();
+      const scanner = new Html5Qrcode('warehouse-qr-reader');
+      scannerRef.current = scanner;
+      try {
+        await scanner.start(
+          source,
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          onDecoded,
+          () => undefined,
+        );
+        return scanner;
+      } catch (error) {
+        scannerRef.current = null;
+        try {
+          await scanner.stop();
+        } catch {
+          // The scanner may not have reached the started state.
+        }
+        try {
+          scanner.clear();
+        } catch {
+          // The container may already have been cleared.
+        }
+        throw error;
+      }
     }
+
+    async function run() {
+      try {
+        if (!window.isSecureContext) {
+          throw new Error('INSECURE_CONTEXT');
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('MEDIA_DEVICES_UNAVAILABLE');
+        }
+
+        let scanner: Html5Qrcode | null = null;
+        let lastError: unknown = null;
+        const sources: MediaTrackConstraints[] = selectedCameraId
+          ? [{ deviceId: { exact: selectedCameraId } }]
+          : [{ facingMode: 'environment' }, { facingMode: 'user' }];
+
+        for (const source of sources) {
+          try {
+            scanner = await tryStart(source);
+            if (scanner) break;
+          } catch (error) {
+            lastError = error;
+            if (isCameraPermissionError(error)) break;
+          }
+        }
+
+        if (!scanner && !isCameraPermissionError(lastError)) {
+          let available: Array<{ id: string; label: string }> = [];
+          try {
+            available = await Html5Qrcode.getCameras();
+          } catch (error) {
+            lastError ??= error;
+          }
+          if (available.length > 0) {
+            setCameras(available);
+            const firstCamera = available[0];
+            if (firstCamera) {
+              try {
+                scanner = await tryStart({
+                  deviceId: { exact: firstCamera.id },
+                });
+              } catch (error) {
+                lastError = error;
+              }
+            }
+          }
+        }
+
+        if (!scanner) {
+          throw lastError ?? new Error('Nenhuma câmera foi encontrada neste dispositivo.');
+        }
+
+        if (cancelled || session !== cameraSessionRef.current) {
+          await scanner.stop().catch(() => undefined);
+          scanner.clear();
+          return;
+        }
+
+        scannerRef.current = scanner;
+        setCameraRunning(true);
+        setCameraStarting(false);
+
+        const video = document.querySelector<HTMLVideoElement>(
+          '#warehouse-qr-reader video',
+        );
+        if (video) {
+          video.muted = true;
+          video.playsInline = true;
+          video.autoplay = true;
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('muted', '');
+          video.style.width = '100%';
+          video.style.height = 'auto';
+          await video.play().catch(() => undefined);
+        }
+
+        try {
+          const available = await Html5Qrcode.getCameras();
+          if (!cancelled && session === cameraSessionRef.current) {
+            setCameras(
+              available.map((camera, index) => ({
+                id: camera.id,
+                label: camera.label || `Câmera ${index + 1}`,
+              })),
+            );
+          }
+        } catch {
+          // Camera labels are optional after the stream is running.
+        }
+      } catch (error) {
+        if (cancelled || session !== cameraSessionRef.current) return;
+        setCameraStarting(false);
+        setCameraRunning(false);
+        scannerRef.current = null;
+        setCameraError(
+          error instanceof Error && error.message === 'INSECURE_CONTEXT'
+            ? 'A câmera exige conexão segura (HTTPS). Acesse o PortalONE por HTTPS ou por localhost.'
+            : error instanceof Error &&
+                error.message === 'MEDIA_DEVICES_UNAVAILABLE'
+              ? 'Este navegador não oferece acesso à câmera. Use um navegador atualizado ou outro método de leitura.'
+              : cameraErrorMessage(error),
+        );
+      }
+    }
+
+    void run();
+
+    return () => {
+      cancelled = true;
+      cameraSessionRef.current += 1;
+      void disposeScanner();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraOpen, selectedCameraId, cameraRetry]);
+
+  function openCamera() {
+    setCameraError(null);
+    setCameraOpen(true);
+    setCameraRetry((current) => current + 1);
+  }
+
+  function closeCamera() {
+    setCameraOpen(false);
+    setCameraStarting(false);
+    setCameraRunning(false);
+    setCameraError(null);
+    cameraSessionRef.current += 1;
+    void disposeScanner();
+  }
+
+  function retryCamera() {
+    setCameraError(null);
+    setCameraStarting(true);
+    setCameraRetry((current) => current + 1);
+  }
+
+  function cycleCamera() {
+    if (cameras.length < 2) return;
+    const currentIndex = cameras.findIndex(
+      (camera) => camera.id === selectedCameraId,
+    );
+    const next = cameras[(currentIndex + 1) % cameras.length];
+    if (next) setSelectedCameraId(next.id);
   }
 
   function submitManual(event: FormEvent<HTMLFormElement>) {
@@ -533,19 +790,17 @@ export function WarehouseCheckoutScannerPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              variant={cameraRunning ? 'outline' : 'default'}
+              variant={cameraOpen ? 'outline' : 'default'}
               size="sm"
               disabled={!canManage}
-              onClick={() =>
-                cameraRunning ? void stopCamera() : void startCamera()
-              }
+              onClick={() => (cameraOpen ? closeCamera() : openCamera())}
             >
-              {cameraRunning ? (
+              {cameraOpen ? (
                 <CameraOff className="size-4" />
               ) : (
                 <Camera className="size-4" />
               )}
-              {cameraRunning ? 'Fechar Câmera' : 'Ler QR com Câmera'}
+              {cameraOpen ? 'Fechar Câmera' : 'Ler QR com Câmera'}
             </Button>
             <Button
               type="button"
@@ -633,24 +888,78 @@ export function WarehouseCheckoutScannerPage() {
           </div>
 
           <div className="mt-3 space-y-3">
-            {cameraRunning ? (
+            {cameraOpen ? (
               <div className="space-y-2">
-                <div
-                  id="warehouse-qr-reader"
-                  className="mx-auto w-full max-w-sm overflow-hidden rounded-xl border border-border bg-black"
-                />
-                {cameras.length > 1 ? (
-                  <Select
-                    value={cameraId}
-                    onChange={(event) => void changeCamera(event.target.value)}
-                    aria-label="Selecionar câmera"
+                <div className="relative mx-auto min-h-56 w-full max-w-md overflow-hidden rounded-xl border border-border bg-black">
+                  <div
+                    id="warehouse-qr-reader"
+                    className="w-full [&_video]:h-auto [&_video]:w-full"
+                  />
+                  {cameraStarting ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 px-4 text-center text-xs text-white">
+                      <Loader2 className="size-6 animate-spin" />
+                      Iniciando câmera...
+                    </div>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {cameraRunning ? (
+                    <Badge variant="success">Câmera ativa</Badge>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="min-h-10"
+                    onClick={closeCamera}
                   >
-                    {cameras.map((camera) => (
-                      <option key={camera.id} value={camera.id}>
-                        {camera.label || 'Câmera'}
-                      </option>
-                    ))}
-                  </Select>
+                    <CameraOff className="size-4" />
+                    Fechar câmera
+                  </Button>
+                  {cameras.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-10"
+                      onClick={cycleCamera}
+                    >
+                      <RefreshCw className="size-4" />
+                      Trocar câmera
+                    </Button>
+                  ) : null}
+                  {cameraError ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-10"
+                      onClick={retryCamera}
+                    >
+                      <RefreshCw className="size-4" />
+                      Tentar novamente
+                    </Button>
+                  ) : null}
+                </div>
+                {cameras.length > 1 ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="warehouse-camera-select">Câmera</Label>
+                    <Select
+                      id="warehouse-camera-select"
+                      value={selectedCameraId}
+                      onChange={(event) =>
+                        setSelectedCameraId(event.target.value)
+                      }
+                      aria-label="Selecionar câmera"
+                    >
+                      <option value="">Câmera padrão</option>
+                      {cameras.map((camera) => (
+                        <option key={camera.id} value={camera.id}>
+                          {camera.label || 'Câmera'}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 ) : null}
               </div>
             ) : null}

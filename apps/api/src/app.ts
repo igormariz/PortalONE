@@ -115,6 +115,14 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.decorateRequest('auth', null);
 
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header(
+      'Permissions-Policy',
+      'camera=(self), microphone=(), geolocation=()',
+    );
+    reply.header('X-Content-Type-Options', 'nosniff');
+  });
+
   app.setNotFoundHandler((_request, reply) => {
     return reply.code(404).send(
       apiErrorSchema.parse({
