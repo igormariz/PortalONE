@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   WarehouseAsset,
   WarehouseAssetListQuery,
-  WarehouseBundle,
   WarehouseCase,
   WarehouseCaseListQuery,
   WarehouseCaseModel,
   WarehouseCategory,
+  WarehouseDispatchEventListQuery,
+  WarehouseDispatchEventListResponse,
   WarehouseItemModel,
   WarehouseSummary,
 } from '@portalone/shared';
@@ -15,22 +16,22 @@ import {
   Box,
   Boxes,
   CirclePlus,
-  ClipboardList,
   Edit3,
-  Layers,
   Loader2,
   Package,
   RefreshCw,
   Search,
   Tags,
+  Truck,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -43,23 +44,25 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
-import { getErrorMessage } from '@/lib/format';
+import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
   getWarehouseSummary,
   listWarehouseAssets,
-  listWarehouseBundles,
   listWarehouseCaseModels,
   listWarehouseCases,
   listWarehouseCategories,
+  listWarehouseDispatchEvents,
   listWarehouseItemModels,
-  setWarehouseBundleActive,
   setWarehouseCaseModelActive,
   setWarehouseCategoryActive,
   setWarehouseItemModelActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
+import {
+  WAREHOUSE_DISPATCH_STATUS_LABELS,
+  WarehouseDispatchStatusBadge,
+} from '@/components/logistics/logistics-common';
 import { WarehouseAssetCreateDialog, WarehouseAssetDetailDialog } from '@/components/warehouse/asset-dialogs';
-import { WarehouseBundleDialog } from '@/components/warehouse/bundle-dialog';
 import {
   WarehouseCaseCreateDialog,
   WarehouseCaseDetailDialog,
@@ -83,17 +86,22 @@ import {
   renderItemModelOption,
 } from '@/components/warehouse/warehouse-search-options';
 
-type TabId = 'patrimonios' | 'cases' | 'modelos' | 'conjuntos' | 'categorias';
+type TabId =
+  | 'expedicao'
+  | 'patrimonios'
+  | 'cases'
+  | 'modelos'
+  | 'categorias';
 
 const TABS: Array<{
   id: TabId;
   label: string;
   icon: typeof Box;
 }> = [
+  { id: 'expedicao', label: 'Expedição', icon: Truck },
   { id: 'patrimonios', label: 'Patrimônios', icon: Box },
   { id: 'cases', label: 'Cases', icon: Boxes },
   { id: 'modelos', label: 'Modelos', icon: Package },
-  { id: 'conjuntos', label: 'Conjuntos', icon: Layers },
   { id: 'categorias', label: 'Categorias', icon: Tags },
 ];
 
@@ -152,7 +160,6 @@ export function WarehousePage() {
   const tab = tabFromQuery(searchParams.get('tab'));
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
-  const [bundles, setBundles] = useState<WarehouseBundle[]>([]);
   const [loadingReference, setLoadingReference] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -174,10 +181,6 @@ export function WarehousePage() {
   const [assetDetailId, setAssetDetailId] = useState<string | null>(null);
   const [caseCreateOpen, setCaseCreateOpen] = useState(false);
   const [caseDetailId, setCaseDetailId] = useState<string | null>(null);
-  const [bundleDialog, setBundleDialog] = useState<{
-    open: boolean;
-    bundle: WarehouseBundle | null;
-  }>({ open: false, bundle: null });
 
   const activeCategories = useMemo(
     () => categories.filter((category) => category.isActive),
@@ -188,14 +191,12 @@ export function WarehousePage() {
     setLoadingReference(true);
     setError(null);
     try {
-      const [summaryData, categoryData, bundleData] = await Promise.all([
+      const [summaryData, categoryData] = await Promise.all([
         getWarehouseSummary(),
         listWarehouseCategories(),
-        listWarehouseBundles({ includeArchived: true }),
       ]);
       setSummary(summaryData);
       setCategories(categoryData);
-      setBundles(bundleData);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -246,20 +247,11 @@ export function WarehousePage() {
     }
   }
 
-  async function toggleBundle(bundle: WarehouseBundle) {
-    try {
-      await setWarehouseBundleActive(bundle.id, !bundle.isActive);
-      handleSaved(bundle.isActive ? 'Conjunto arquivado.' : 'Conjunto reativado.');
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    }
-  }
-
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
         title="Armazém"
-        description="Catálogo de equipamentos, patrimônios, cases e conjuntos da operação."
+        description="Catálogo de patrimônios e cases, separação das listas recebidas da Logística, expedição e retorno."
         actions={
           <Button type="button" variant="outline" onClick={() => void loadReference()}>
             <RefreshCw className={cn('size-4', loadingReference && 'animate-spin')} />
@@ -283,7 +275,7 @@ export function WarehousePage() {
       ) : null}
 
       {summary ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <WarehouseKpi label="Disponíveis" value={summary.assets.available} tone="success" />
           <WarehouseKpi label="Manutenção" value={summary.assets.maintenance} tone="warning" />
           <WarehouseKpi label="Avariados" value={summary.assets.damaged} tone="danger" />
@@ -293,7 +285,6 @@ export function WarehousePage() {
             tone="success"
           />
           <WarehouseKpi label="Modelos ativos" value={summary.itemModels.active + summary.caseModels.active} />
-          <WarehouseKpi label="Conjuntos ativos" value={summary.bundles.active} />
         </div>
       ) : null}
 
@@ -318,6 +309,8 @@ export function WarehousePage() {
           ))}
         </nav>
       </div>
+
+      {tab === 'expedicao' ? <DispatchTab /> : null}
 
       {tab === 'patrimonios' ? (
         <AssetsTab
@@ -350,16 +343,6 @@ export function WarehousePage() {
           onCreateCase={() => setCaseModelDialog({ open: true, model: null })}
           onEditCase={(model) => setCaseModelDialog({ open: true, model })}
           onToggleCase={(model) => void toggleCaseModel(model)}
-        />
-      ) : null}
-
-      {tab === 'conjuntos' ? (
-        <BundlesTab
-          bundles={bundles}
-          canManage={canManage}
-          onCreate={() => setBundleDialog({ open: true, bundle: null })}
-          onEdit={(bundle) => setBundleDialog({ open: true, bundle })}
-          onToggle={(bundle) => void toggleBundle(bundle)}
         />
       ) : null}
 
@@ -419,12 +402,6 @@ export function WarehousePage() {
           if (!open) setCaseDetailId(null);
         }}
         canManage={canManage}
-        onSaved={handleSaved}
-      />
-      <WarehouseBundleDialog
-        open={bundleDialog.open}
-        onOpenChange={(open) => setBundleDialog({ open, bundle: open ? bundleDialog.bundle : null })}
-        bundle={bundleDialog.bundle}
         onSaved={handleSaved}
       />
     </div>
@@ -764,7 +741,7 @@ function CasesTab({
           Carregando cases...
         </div>
       ) : items.length === 0 ? (
-        <EmptyState icon={Boxes} title="Nenhum case encontrado" description="Crie um case ou lote para controlar a integridade dos conjuntos físicos." />
+        <EmptyState icon={Boxes} title="Nenhum case encontrado" description="Crie um case ou lote para controlar a integridade dos cases físicos." />
       ) : (
         <>
           <div className="grid gap-2 md:grid-cols-2 lg:hidden">
@@ -1046,82 +1023,318 @@ function ModelsTab({
   );
 }
 
-function BundlesTab({
-  bundles,
-  canManage,
-  onCreate,
-  onEdit,
-  onToggle,
-}: {
-  bundles: WarehouseBundle[];
-  canManage: boolean;
-  onCreate: () => void;
-  onEdit: (bundle: WarehouseBundle) => void;
-  onToggle: (bundle: WarehouseBundle) => void;
-}) {
+function DispatchTab() {
   const [q, setQ] = useState('');
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const filtered = bundles.filter(
-    (bundle) =>
-      (!includeArchived ? bundle.isActive : true) &&
-      (!q || bundle.name.toLowerCase().includes(q.toLowerCase())),
+  const debouncedQ = useDebouncedValue(q);
+  const [eventStatus, setEventStatus] =
+    useState<WarehouseDispatchEventListQuery['eventStatus']>('ALL');
+  const [dispatchStatus, setDispatchStatus] =
+    useState<WarehouseDispatchEventListQuery['dispatchStatus']>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<WarehouseDispatchEventListResponse | null>(
+    null,
   );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const PAGE_SIZE = 20;
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedQ, eventStatus, dispatchStatus, dateFrom, dateTo]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void listWarehouseDispatchEvents({
+      q: debouncedQ.trim() || undefined,
+      eventStatus,
+      dispatchStatus,
+      dateFrom: dateFrom
+        ? new Date(`${dateFrom}T00:00:00`).toISOString()
+        : undefined,
+      dateTo: dateTo
+        ? new Date(`${dateTo}T23:59:59.999`).toISOString()
+        : undefined,
+      page,
+      pageSize: PAGE_SIZE,
+    })
+      .then((response) => {
+        if (active) setData(response);
+      })
+      .catch((caught) => {
+        if (active) setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [debouncedQ, eventStatus, dispatchStatus, dateFrom, dateTo, page]);
+
+  const items = data?.items ?? [];
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_180px]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar conjunto..." className="pl-9" aria-label="Buscar conjuntos" />
-          </div>
-          <label className="flex min-h-10 items-center gap-2 rounded-lg border border-border/70 px-3 text-sm">
-            <Checkbox checked={includeArchived} onCheckedChange={(checked) => setIncludeArchived(checked === true)} aria-label="Mostrar conjuntos arquivados" />
-            Mostrar arquivados
-          </label>
-        </div>
-        {canManage ? (
-          <Button type="button" onClick={onCreate}>
-            <CirclePlus className="size-4" />
-            Novo Conjunto
-          </Button>
-        ) : null}
+    <div className="min-w-0 space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+        <WarehouseKpi
+          label="Aguardando separação"
+          value={data?.kpis.awaitingSeparation ?? '—'}
+          tone="warning"
+        />
+        <WarehouseKpi
+          label="Prontos para saída"
+          value={data?.kpis.readyForCheckout ?? '—'}
+          tone="success"
+        />
+        <WarehouseKpi label="Em campo" value={data?.kpis.inField ?? '—'} />
+        <WarehouseKpi
+          label="Com avaria"
+          value={data?.kpis.withDamage ?? '—'}
+          tone="danger"
+        />
       </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState icon={Layers} title="Nenhum conjunto" description="Crie kits com modelos de item e/ou modelos de case." />
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((bundle) => (
-            <Card key={bundle.id} className="min-w-0 gap-0 p-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <ClipboardList className="size-4 text-muted-foreground" />
-                <p className="min-w-0 flex-1 truncate text-sm font-semibold">{bundle.name}</p>
-                <Badge variant={bundle.isActive ? 'success' : 'muted'}>{bundle.isActive ? 'Ativo' : 'Arquivado'}</Badge>
-              </div>
-              {bundle.description ? <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{bundle.description}</p> : null}
-              <div className="mt-2 space-y-1 rounded-lg border border-border/60 bg-muted/10 p-2 text-xs">
-                {bundle.items.length === 0 ? <p className="text-muted-foreground">Sem itens</p> : bundle.items.map((item) => (
-                  <p key={item.id} className="truncate">
-                    <span className="font-medium">{item.quantity}×</span>{' '}
-                    {item.itemModelName ?? item.caseModelName ?? 'Modelo removido'}
-                  </p>
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-                {canManage ? (
-                  <>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onEdit(bundle)}>
-                      <Edit3 className="size-4" />
-                      Editar
-                    </Button>
-                    <ArchiveButton isActive={bundle.isActive} canManage={canManage} onToggle={() => onToggle(bundle)} label={bundle.name} />
-                  </>
-                ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
-              </div>
-            </Card>
-          ))}
+      <Card className="gap-0 p-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="relative md:col-span-2">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Buscar evento, cliente, local..."
+              className="pl-9"
+              aria-label="Buscar eventos na expedição"
+            />
+          </div>
+          <Select
+            value={eventStatus}
+            onChange={(event) =>
+              setEventStatus(
+                event.target
+                  .value as WarehouseDispatchEventListQuery['eventStatus'],
+              )
+            }
+            aria-label="Status do evento"
+          >
+            <option value="ALL">Todos os eventos</option>
+            <option value="PLANEJAMENTO">Planejamento</option>
+            <option value="CONFIRMADO">Confirmado</option>
+            <option value="EM_EXECUCAO">Em execução</option>
+            <option value="FINALIZADO">Finalizado</option>
+            <option value="CANCELADO">Cancelado</option>
+          </Select>
+          <Select
+            value={dispatchStatus}
+            onChange={(event) =>
+              setDispatchStatus(
+                event.target
+                  .value as WarehouseDispatchEventListQuery['dispatchStatus'],
+              )
+            }
+            aria-label="Status da expedição"
+          >
+            <option value="ALL">Toda a expedição</option>
+            {Object.entries(WAREHOUSE_DISPATCH_STATUS_LABELS).map(
+              ([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ),
+            )}
+          </Select>
         </div>
+        <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Data inicial
+            </p>
+            <DatePicker
+              id="dispatch-date-from"
+              value={dateFrom}
+              onChange={setDateFrom}
+              placeholder="Data inicial"
+              aria-label="Filtrar expedição a partir de"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Data final
+            </p>
+            <DatePicker
+              id="dispatch-date-to"
+              value={dateTo}
+              onChange={setDateTo}
+              placeholder="Data final"
+              aria-label="Filtrar expedição até"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {error ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      {loading && items.length === 0 ? (
+        <Card className="items-center justify-center py-12 text-center">
+          <Truck className="size-8 animate-pulse text-muted-foreground" />
+          <p className="mt-2 text-sm text-muted-foreground">
+            Carregando expedição...
+          </p>
+        </Card>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={Truck}
+          title="Nenhuma lista recebida"
+          description="A expedição mostra os eventos cuja lista de reserva foi enviada pela Logística."
+        />
+      ) : (
+        <>
+          <div className="grid gap-3 lg:hidden">
+            {items.map((event) => (
+              <Link
+                key={event.eventId}
+                to={`/armazem/expedicao/${event.eventId}`}
+                className="block min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/10"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs font-semibold text-muted-foreground">
+                      {event.eventCode}
+                    </p>
+                    <p className="mt-0.5 truncate font-medium">
+                      {event.eventName}
+                    </p>
+                  </div>
+                  <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
+                </div>
+                <p className="mt-2 truncate text-xs text-muted-foreground">
+                  {event.clientDisplayName} · {event.venueName}
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {formatDateTime(event.eventStartAt)} →{' '}
+                  {formatDateTime(event.eventEndAt)}
+                </p>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Separados {event.allocatedUnits}/{event.demandedUnits} · Em
+                  campo {event.checkedOutUnits} · Devolvidos{' '}
+                  {event.returnedUnits}
+                </p>
+              </Link>
+            ))}
+          </div>
+
+          <Card className="hidden gap-0 overflow-hidden p-0 lg:block">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Evento</TableHead>
+                    <TableHead>Cliente / Local</TableHead>
+                    <TableHead>Janela</TableHead>
+                    <TableHead>Separação</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((event) => (
+                    <TableRow key={event.eventId} className="align-top">
+                      <TableCell>
+                        <Link
+                          to={`/armazem/expedicao/${event.eventId}`}
+                          className="block min-w-0 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <p className="font-mono text-xs font-semibold text-muted-foreground">
+                            {event.eventCode}
+                          </p>
+                          <p className="mt-0.5 max-w-56 truncate font-medium">
+                            {event.eventName}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {formatDateTime(event.eventStartAt)} →{' '}
+                            {formatDateTime(event.eventEndAt)}
+                          </p>
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        <p className="max-w-48 truncate text-sm">
+                          {event.clientDisplayName}
+                        </p>
+                        <p className="mt-0.5 max-w-56 truncate text-xs text-muted-foreground">
+                          {event.venueName} · {event.venueCityUf}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {event.logisticsDepartureAt &&
+                        event.logisticsReturnAt ? (
+                          <>
+                            <p>{formatDateTime(event.logisticsDepartureAt)}</p>
+                            <p>{formatDateTime(event.logisticsReturnAt)}</p>
+                          </>
+                        ) : (
+                          <Badge variant="warning">Pendente</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        <p>
+                          Separados {event.allocatedUnits}/
+                          {event.demandedUnits}
+                        </p>
+                        <p>Em campo: {event.checkedOutUnits}</p>
+                        <p>Devolvidos: {event.returnedUnits}</p>
+                        {event.damagedUnits > 0 ? (
+                          <p className="text-red-700">
+                            Avariados: {event.damagedUnits}
+                          </p>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        <WarehouseDispatchStatusBadge
+                          status={event.dispatchStatus}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+
+          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+            <p className="text-xs text-muted-foreground">
+              {data?.total ?? 0} evento(s) · página {page} de {totalPages}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={page <= 1 || loading}
+              >
+                Anterior
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setPage((current) => Math.min(totalPages, current + 1))
+                }
+                disabled={page >= totalPages || loading}
+              >
+                Próxima
+              </Button>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

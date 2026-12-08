@@ -180,6 +180,13 @@ export async function createLogisticsAllocation(
       }
 
       const event = await lockEventForLogistics(tx, initialDemand.eventId);
+      if (event.logisticsListStatus !== 'ENVIADA') {
+        throw new HttpError(
+          409,
+          'LOGISTICS_LIST_NOT_SENT',
+          'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+        );
+      }
       const window = assertLogisticsWindow(event);
       const demand = await loadDemandForUpdate(tx, demandId);
 

@@ -11,11 +11,6 @@ import {
   warehouseAssetsResponseSchema,
   warehouseAvailableAssetsQuerySchema,
   warehouseAvailableAssetsResponseSchema,
-  warehouseBundleCreateRequestSchema,
-  warehouseBundleListQuerySchema,
-  warehouseBundleResponseSchema,
-  warehouseBundlesResponseSchema,
-  warehouseBundleUpdateRequestSchema,
   warehouseCaseBatchCreateRequestSchema,
   warehouseCaseLinkAssetsRequestSchema,
   warehouseCaseListQuerySchema,
@@ -38,6 +33,15 @@ import {
   warehouseModelsQuerySchema,
   warehouseStatusChangeRequestSchema,
   warehouseSummaryResponseSchema,
+  logisticsActionResponseSchema,
+  logisticsAllocationCreateRequestSchema,
+  logisticsAvailableUnitsQuerySchema,
+  logisticsAvailableUnitsResponseSchema,
+  logisticsCheckinRequestSchema,
+  logisticsDamageRequestSchema,
+  warehouseDispatchEventDetailResponseSchema,
+  warehouseDispatchEventListQuerySchema,
+  warehouseDispatchEventListResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -56,13 +60,6 @@ import {
   listWarehouseAssets,
   updateWarehouseAsset,
 } from '../../../modules/warehouse/warehouse-assets.service.js';
-import {
-  createWarehouseBundle,
-  getWarehouseBundle,
-  listWarehouseBundles,
-  setWarehouseBundleActive,
-  updateWarehouseBundle,
-} from '../../../modules/warehouse/warehouse-bundles.service.js';
 import {
   createWarehouseCasesBatch,
   getWarehouseCaseDetail,
@@ -103,9 +100,29 @@ import {
   changeCaseStatus,
 } from '../../../modules/warehouse/warehouse-state.service.js';
 import { getWarehouseSummary } from '../../../modules/warehouse/warehouse-summary.service.js';
+import {
+  getWarehouseDispatchEventDetail,
+  listWarehouseDispatchEvents,
+} from '../../../modules/warehouse/warehouse-dispatch.service.js';
+import {
+  checkinLogisticsAllocation,
+  checkinLogisticsEvent,
+  checkoutLogisticsAllocation,
+  checkoutLogisticsEvent,
+  createLogisticsAllocation,
+  deleteLogisticsAllocation,
+  registerLogisticsDamage,
+} from '../../../modules/logistics/logistics-allocations.service.js';
+import { listLogisticsAvailableUnits } from '../../../modules/logistics/logistics-availability.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
+const catalogReadPermission = requireAnyPermission([
+  'equipment:read',
+  'equipment:manage',
+  'logistics:read',
+  'logistics:manage',
+]);
 const mediaParamsSchema = z.object({ filename: z.string().min(1) });
 
 async function readWarehouseImage(request: FastifyRequest) {
@@ -169,7 +186,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Categorias
-  app.get('/categories', { preHandler: readPermission }, async () => {
+  app.get('/categories', { preHandler: catalogReadPermission }, async () => {
     return warehouseCategoriesResponseSchema.parse({
       categories: await listWarehouseCategories(),
     });
@@ -221,7 +238,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get('/categories/:id', { preHandler: readPermission }, async (request) => {
+  app.get('/categories/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     return warehouseCategoryResponseSchema.parse({
       category: await getWarehouseCategory(id),
@@ -229,7 +246,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Modelos de item
-  app.get('/item-models', { preHandler: readPermission }, async (request) => {
+  app.get('/item-models', { preHandler: catalogReadPermission }, async (request) => {
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseItemModelsResponseSchema.parse({
       items: await listWarehouseItemModels(query),
@@ -248,7 +265,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       .send(warehouseItemModelResponseSchema.parse({ itemModel }));
   });
 
-  app.get('/item-models/:id', { preHandler: readPermission }, async (request) => {
+  app.get('/item-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     return warehouseItemModelResponseSchema.parse({
       itemModel: await getWarehouseItemModel(id),
@@ -329,7 +346,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   );
 
   // Modelos de case
-  app.get('/case-models', { preHandler: readPermission }, async (request) => {
+  app.get('/case-models', { preHandler: catalogReadPermission }, async (request) => {
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseCaseModelsResponseSchema.parse({
       items: await listWarehouseCaseModels(query),
@@ -349,7 +366,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       .send(warehouseCaseModelResponseSchema.parse({ caseModel }));
   });
 
-  app.get('/case-models/:id', { preHandler: readPermission }, async (request) => {
+  app.get('/case-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     return warehouseCaseModelResponseSchema.parse({
       caseModel: await getWarehouseCaseModel(id),
@@ -592,63 +609,194 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Conjuntos
-  app.get('/bundles', { preHandler: readPermission }, async (request) => {
-    const query = parseInput(warehouseBundleListQuerySchema, request.query);
-    return warehouseBundlesResponseSchema.parse({
-      bundles: await listWarehouseBundles(query),
-    });
+  // Expedição / listas recebidas da Logística
+  app.get('/dispatch/events', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseDispatchEventListQuerySchema,
+      request.query,
+    );
+    return warehouseDispatchEventListResponseSchema.parse(
+      await listWarehouseDispatchEvents(query),
+    );
   });
 
-  app.post('/bundles', { preHandler: managePermission }, async (request, reply) => {
-    const input = parseInput(warehouseBundleCreateRequestSchema, request.body);
-    const bundle = await createWarehouseBundle(input);
-    await audit(request, 'warehouse.bundle.create', 'warehouse_bundles', bundle.id, {
-      name: bundle.name,
-      itemCount: bundle.items.length,
-    });
-    return reply.code(201).send(warehouseBundleResponseSchema.parse({ bundle }));
-  });
+  app.get(
+    '/dispatch/events/:eventId',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const auth = getAuthContext(request);
+      return warehouseDispatchEventDetailResponseSchema.parse(
+        await getWarehouseDispatchEventDetail(
+          eventId,
+          auth.permissions.includes('equipment:manage'),
+        ),
+      );
+    },
+  );
 
-  app.get('/bundles/:id', { preHandler: readPermission }, async (request) => {
-    const { id } = parseInput(idParamSchema, request.params);
-    return warehouseBundleResponseSchema.parse({
-      bundle: await getWarehouseBundle(id),
-    });
-  });
+  app.get(
+    '/dispatch/events/:eventId/available-units',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const query = parseInput(
+        logisticsAvailableUnitsQuerySchema,
+        request.query,
+      );
+      return logisticsAvailableUnitsResponseSchema.parse({
+        items: await listLogisticsAvailableUnits(eventId, query),
+      });
+    },
+  );
 
-  app.patch('/bundles/:id', { preHandler: managePermission }, async (request) => {
-    const { id } = parseInput(idParamSchema, request.params);
-    const input = parseInput(warehouseBundleUpdateRequestSchema, request.body);
-    const bundle = await updateWarehouseBundle(id, input);
-    await audit(request, 'warehouse.bundle.update', 'warehouse_bundles', id, {
-      fields: Object.keys(input),
-    });
-    return warehouseBundleResponseSchema.parse({ bundle });
-  });
+  app.post(
+    '/dispatch/demands/:demandId/allocations',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const { demandId } = parseInput(
+        z.object({ demandId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(
+        logisticsAllocationCreateRequestSchema,
+        request.body,
+      );
+      const allocationId = await createLogisticsAllocation(
+        demandId,
+        input,
+        actorFrom(request),
+      );
+      await audit(request, 'warehouse.dispatch.allocation.create', 'logistics_allocations', allocationId, {
+        demandId,
+        assetId: input.assetId ?? null,
+        caseId: input.caseId ?? null,
+        allowIncomplete: input.allowIncomplete,
+      });
+      return reply
+        .code(201)
+        .send(logisticsActionResponseSchema.parse({ success: true }));
+    },
+  );
 
-  app.patch(
-    '/bundles/:id/archive',
+  app.delete(
+    '/dispatch/allocations/:allocationId',
     { preHandler: managePermission },
     async (request) => {
-      const { id } = parseInput(idParamSchema, request.params);
-      const input = parseInput(warehouseArchiveRequestSchema, request.body);
-      const bundle = await setWarehouseBundleActive(id, input.isActive);
-      await audit(
-        request,
-        input.isActive
-          ? 'warehouse.bundle.unarchive'
-          : 'warehouse.bundle.archive',
-        'warehouse_bundles',
-        id,
-        { isActive: input.isActive },
+      const { allocationId } = parseInput(
+        z.object({ allocationId: idParamSchema.shape.id }),
+        request.params,
       );
-      return warehouseBundleResponseSchema.parse({ bundle });
+      await deleteLogisticsAllocation(allocationId, actorFrom(request));
+      await audit(request, 'warehouse.dispatch.allocation.delete', 'logistics_allocations', allocationId, {});
+      return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+  app.post(
+    '/dispatch/allocations/:allocationId/checkout',
+    { preHandler: managePermission },
+    async (request) => {
+      const { allocationId } = parseInput(
+        z.object({ allocationId: idParamSchema.shape.id }),
+        request.params,
+      );
+      await checkoutLogisticsAllocation(allocationId, actorFrom(request));
+      await audit(request, 'warehouse.dispatch.allocation.checkout', 'logistics_allocations', allocationId, {});
+      return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+  app.post(
+    '/dispatch/events/:eventId/checkout-all',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const affectedCount = await checkoutLogisticsEvent(
+        eventId,
+        actorFrom(request),
+      );
+      await audit(request, 'warehouse.dispatch.event.checkout_all', 'events', eventId, {
+        affectedCount,
+      });
+      return logisticsActionResponseSchema.parse({
+        success: true,
+        affectedCount,
+      });
+    },
+  );
+
+  app.post(
+    '/dispatch/allocations/:allocationId/checkin',
+    { preHandler: managePermission },
+    async (request) => {
+      const { allocationId } = parseInput(
+        z.object({ allocationId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(logisticsCheckinRequestSchema, request.body ?? {});
+      await checkinLogisticsAllocation(
+        allocationId,
+        input,
+        actorFrom(request),
+      );
+      await audit(request, 'warehouse.dispatch.allocation.checkin', 'logistics_allocations', allocationId, {
+        damagedChildren: input.damagedChildren.map((child) => child.allocationId),
+      });
+      return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+  app.post(
+    '/dispatch/events/:eventId/checkin-all',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const affectedCount = await checkinLogisticsEvent(
+        eventId,
+        actorFrom(request),
+      );
+      await audit(request, 'warehouse.dispatch.event.checkin_all', 'events', eventId, {
+        affectedCount,
+      });
+      return logisticsActionResponseSchema.parse({
+        success: true,
+        affectedCount,
+      });
+    },
+  );
+
+  app.post(
+    '/dispatch/allocations/:allocationId/damage',
+    { preHandler: managePermission },
+    async (request) => {
+      const { allocationId } = parseInput(
+        z.object({ allocationId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(logisticsDamageRequestSchema, request.body);
+      await registerLogisticsDamage(allocationId, input, actorFrom(request));
+      await audit(request, 'warehouse.dispatch.allocation.damage', 'logistics_allocations', allocationId, {
+        damageNotes: input.damageNotes,
+      });
+      return logisticsActionResponseSchema.parse({ success: true });
     },
   );
 
   // Mídia autenticada
-  app.get('/media/:filename', { preHandler: readPermission }, async (request, reply) => {
+  app.get('/media/:filename', { preHandler: catalogReadPermission }, async (request, reply) => {
     const { filename } = parseInput(mediaParamsSchema, request.params);
     const absolutePath = resolveWarehouseMediaPath(filename);
 

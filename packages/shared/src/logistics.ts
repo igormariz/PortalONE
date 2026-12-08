@@ -4,7 +4,10 @@ import {
   eventStatusFilterSchema,
   eventStatusSchema,
 } from './events.js';
-import { warehouseIntegrityStatusSchema, warehouseStatusSchema } from './warehouse.js';
+import {
+  warehouseIntegrityStatusSchema,
+  warehouseStatusSchema,
+} from './warehouse.js';
 
 export const logisticsTargetTypeSchema = z.enum(['ITEM_MODEL', 'CASE_MODEL']);
 export const logisticsEntityTypeSchema = z.enum(['ASSET', 'CASE']);
@@ -21,6 +24,29 @@ export const logisticsAllocationProgressFilterSchema = z.enum([
   'PARTIAL',
   'COMPLETE',
   'IN_FIELD',
+]);
+export const logisticsListStatusSchema = z.enum(['RASCUNHO', 'ENVIADA']);
+export const logisticsListStatusFilterSchema = z.enum([
+  'ALL',
+  'RASCUNHO',
+  'ENVIADA',
+]);
+export const warehouseDispatchStatusSchema = z.enum([
+  'AGUARDANDO_SEPARACAO',
+  'EM_SEPARACAO',
+  'PRONTO_SAIDA',
+  'EM_CAMPO',
+  'DEVOLVIDO',
+  'COM_AVARIA',
+]);
+export const warehouseDispatchStatusFilterSchema = z.enum([
+  'ALL',
+  'AGUARDANDO_SEPARACAO',
+  'EM_SEPARACAO',
+  'PRONTO_SAIDA',
+  'EM_CAMPO',
+  'DEVOLVIDO',
+  'COM_AVARIA',
 ]);
 
 const optionalQueryText = z
@@ -48,6 +74,7 @@ const optionalText = (max: number) =>
 export const logisticsEventListQuerySchema = z.object({
   q: optionalQueryText,
   status: eventStatusFilterSchema.default('ALL'),
+  listStatus: logisticsListStatusFilterSchema.default('ALL'),
   logisticsWindow: eventLogisticsWindowFilterSchema.default('ALL'),
   allocationProgress: logisticsAllocationProgressFilterSchema.default('ALL'),
   dateFrom: optionalDate,
@@ -58,6 +85,12 @@ export const logisticsEventListQuerySchema = z.object({
 
 export const logisticsAvailableUnitsQuerySchema = z.object({
   demandId: z.uuid(),
+  q: optionalQueryText,
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export const logisticsCatalogModelsQuerySchema = z.object({
+  targetType: logisticsTargetTypeSchema,
   q: optionalQueryText,
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -100,8 +133,8 @@ export const logisticsDemandUpdateRequestSchema = z
     message: 'Informe ao menos um campo para atualizar.',
   });
 
-export const logisticsBundleApplyRequestSchema = z.object({
-  bundleId: z.uuid(),
+export const logisticsKitApplyRequestSchema = z.object({
+  kitId: z.uuid(),
   multiplier: z.coerce.number().int().min(1).max(99).default(1),
 });
 
@@ -112,7 +145,8 @@ export const logisticsAllocationCreateRequestSchema = z
     allowIncomplete: z.boolean().default(false),
   })
   .superRefine((value, context) => {
-    const filled = Number(Boolean(value.assetId)) + Number(Boolean(value.caseId));
+    const filled =
+      Number(Boolean(value.assetId)) + Number(Boolean(value.caseId));
     if (filled !== 1) {
       context.addIssue({
         code: 'custom',
@@ -137,6 +171,13 @@ export const logisticsDamageRequestSchema = z.object({
   damageNotes: z.string().trim().min(2, 'Descreva a avaria identificada.').max(2_000),
 });
 
+export const logisticsAvailabilityFieldsSchema = z.object({
+  operationalStock: z.number().int().nonnegative(),
+  reservedByOtherEvents: z.number().int().nonnegative(),
+  availableForEvent: z.number().int(),
+  shortage: z.number().int().nonnegative(),
+});
+
 export const logisticsEventCountsSchema = z.object({
   demandedUnits: z.number().int().nonnegative(),
   allocatedUnits: z.number().int().nonnegative(),
@@ -158,6 +199,9 @@ export const logisticsEventSummarySchema = z.object({
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
   logisticsReturnAt: z.iso.datetime().nullable(),
+  logisticsListStatus: logisticsListStatusSchema,
+  logisticsListSentAt: z.iso.datetime().nullable(),
+  logisticsListUpdatedAt: z.iso.datetime().nullable(),
   counts: logisticsEventCountsSchema,
 });
 
@@ -170,7 +214,8 @@ export const logisticsEventListResponseSchema = z.object({
 
 export const logisticsKpiSummarySchema = z.object({
   pendingWindow: z.number().int().nonnegative(),
-  separating: z.number().int().nonnegative(),
+  draftLists: z.number().int().nonnegative(),
+  sentToWarehouse: z.number().int().nonnegative(),
   inField: z.number().int().nonnegative(),
   recentDamages: z.number().int().nonnegative(),
 });
@@ -179,7 +224,7 @@ export const logisticsKpiSummaryResponseSchema = z.object({
   summary: logisticsKpiSummarySchema,
 });
 
-export const logisticsDemandSchema = z.object({
+export const logisticsDemandSchema = logisticsAvailabilityFieldsSchema.extend({
   id: z.uuid(),
   eventId: z.uuid(),
   targetType: logisticsTargetTypeSchema,
@@ -239,6 +284,175 @@ export const logisticsEventDetailResponseSchema = z.object({
   demands: z.array(logisticsDemandSchema),
   allocations: z.array(logisticsAllocationSchema),
   canManage: z.boolean(),
+  listRevisedAfterSend: z.boolean(),
+});
+
+export const logisticsCatalogModelSchema =
+  logisticsAvailabilityFieldsSchema.extend({
+    targetType: logisticsTargetTypeSchema,
+    id: z.uuid(),
+    name: z.string().min(1),
+    categoryName: z.string().nullable(),
+    thumbPath: z.string().nullable(),
+    requestedQuantity: z.number().int().nonnegative(),
+  });
+
+export const logisticsCatalogModelsResponseSchema = z.object({
+  items: z.array(logisticsCatalogModelSchema),
+});
+
+export const logisticsModelAvailabilityResponseSchema = z.object({
+  items: z.array(logisticsCatalogModelSchema),
+});
+
+export const logisticsKitItemSchema = z.object({
+  id: z.uuid(),
+  itemModelId: z.uuid().nullable(),
+  itemModelName: z.string().nullable(),
+  caseModelId: z.uuid().nullable(),
+  caseModelName: z.string().nullable(),
+  quantity: z.number().int().positive(),
+});
+
+export const logisticsKitSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  isActive: z.boolean(),
+  items: z.array(logisticsKitItemSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const logisticsKitsResponseSchema = z.object({
+  kits: z.array(logisticsKitSchema),
+});
+
+export const logisticsKitResponseSchema = z.object({
+  kit: logisticsKitSchema,
+});
+
+export const logisticsKitsQuerySchema = z.object({
+  q: optionalQueryText,
+  isActive: z.enum(['all', 'true', 'false']).default('true'),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+const kitItemInputSchema = z.object({
+  itemModelId: z.uuid().nullable().default(null),
+  caseModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().min(1).max(999),
+});
+
+const kitItemsInputSchema = z
+  .array(kitItemInputSchema)
+  .superRefine((items, context) => {
+    const itemIds = new Set<string>();
+    const caseIds = new Set<string>();
+
+    for (const [index, item] of items.entries()) {
+      const filled =
+        Number(Boolean(item.itemModelId)) + Number(Boolean(item.caseModelId));
+      if (filled !== 1) {
+        context.addIssue({
+          code: 'custom',
+          path: [index],
+          message:
+            'Cada linha deve referenciar um modelo de item ou um modelo de case.',
+        });
+      }
+      if (item.itemModelId) {
+        if (itemIds.has(item.itemModelId)) {
+          context.addIssue({
+            code: 'custom',
+            path: [index, 'itemModelId'],
+            message: 'Modelo de item repetido no kit.',
+          });
+        }
+        itemIds.add(item.itemModelId);
+      }
+      if (item.caseModelId) {
+        if (caseIds.has(item.caseModelId)) {
+          context.addIssue({
+            code: 'custom',
+            path: [index, 'caseModelId'],
+            message: 'Modelo de case repetido no kit.',
+          });
+        }
+        caseIds.add(item.caseModelId);
+      }
+    }
+  });
+
+export const logisticsKitCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
+  description: optionalText(3_000),
+  items: kitItemsInputSchema.default([]),
+});
+
+export const logisticsKitUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160).optional(),
+    description: optionalText(3_000),
+    items: kitItemsInputSchema.optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export const warehouseDispatchEventListQuerySchema = z.object({
+  q: optionalQueryText,
+  eventStatus: eventStatusFilterSchema.default('ALL'),
+  dispatchStatus: warehouseDispatchStatusFilterSchema.default('ALL'),
+  dateFrom: optionalDate,
+  dateTo: optionalDate,
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const warehouseDispatchKpiSchema = z.object({
+  awaitingSeparation: z.number().int().nonnegative(),
+  readyForCheckout: z.number().int().nonnegative(),
+  inField: z.number().int().nonnegative(),
+  withDamage: z.number().int().nonnegative(),
+});
+
+export const warehouseDispatchEventSummarySchema = z.object({
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  clientDisplayName: z.string().min(1),
+  venueName: z.string().min(1),
+  venueCityUf: z.string().nullable(),
+  eventStatus: eventStatusSchema,
+  eventStartAt: z.iso.datetime(),
+  eventEndAt: z.iso.datetime(),
+  logisticsDepartureAt: z.iso.datetime().nullable(),
+  logisticsReturnAt: z.iso.datetime().nullable(),
+  logisticsListSentAt: z.iso.datetime().nullable(),
+  logisticsListUpdatedAt: z.iso.datetime().nullable(),
+  demandedUnits: z.number().int().nonnegative(),
+  allocatedUnits: z.number().int().nonnegative(),
+  checkedOutUnits: z.number().int().nonnegative(),
+  returnedUnits: z.number().int().nonnegative(),
+  damagedUnits: z.number().int().nonnegative(),
+  dispatchStatus: warehouseDispatchStatusSchema,
+});
+
+export const warehouseDispatchEventListResponseSchema = z.object({
+  items: z.array(warehouseDispatchEventSummarySchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  kpis: warehouseDispatchKpiSchema,
+});
+
+export const warehouseDispatchEventDetailResponseSchema = z.object({
+  event: warehouseDispatchEventSummarySchema,
+  demands: z.array(logisticsDemandSchema),
+  allocations: z.array(logisticsAllocationSchema),
+  canManage: z.boolean(),
+  listRevisedAfterSend: z.boolean(),
 });
 
 export const logisticsAvailableUnitSchema = z.object({
@@ -272,9 +486,24 @@ export type LogisticsAllocationStatus = z.infer<
 export type LogisticsAllocationProgressFilter = z.infer<
   typeof logisticsAllocationProgressFilterSchema
 >;
-export type LogisticsEventListQuery = z.infer<typeof logisticsEventListQuerySchema>;
+export type LogisticsListStatus = z.infer<typeof logisticsListStatusSchema>;
+export type LogisticsListStatusFilter = z.infer<
+  typeof logisticsListStatusFilterSchema
+>;
+export type WarehouseDispatchStatus = z.infer<
+  typeof warehouseDispatchStatusSchema
+>;
+export type WarehouseDispatchStatusFilter = z.infer<
+  typeof warehouseDispatchStatusFilterSchema
+>;
+export type LogisticsEventListQuery = z.infer<
+  typeof logisticsEventListQuerySchema
+>;
 export type LogisticsAvailableUnitsQuery = z.infer<
   typeof logisticsAvailableUnitsQuerySchema
+>;
+export type LogisticsCatalogModelsQuery = z.infer<
+  typeof logisticsCatalogModelsQuerySchema
 >;
 export type LogisticsDemandCreateRequest = z.infer<
   typeof logisticsDemandCreateRequestSchema
@@ -282,14 +511,19 @@ export type LogisticsDemandCreateRequest = z.infer<
 export type LogisticsDemandUpdateRequest = z.infer<
   typeof logisticsDemandUpdateRequestSchema
 >;
-export type LogisticsBundleApplyRequest = z.infer<
-  typeof logisticsBundleApplyRequestSchema
+export type LogisticsKitApplyRequest = z.infer<
+  typeof logisticsKitApplyRequestSchema
 >;
 export type LogisticsAllocationCreateRequest = z.infer<
   typeof logisticsAllocationCreateRequestSchema
 >;
-export type LogisticsCheckinRequest = z.infer<typeof logisticsCheckinRequestSchema>;
+export type LogisticsCheckinRequest = z.infer<
+  typeof logisticsCheckinRequestSchema
+>;
 export type LogisticsDamageRequest = z.infer<typeof logisticsDamageRequestSchema>;
+export type LogisticsAvailabilityFields = z.infer<
+  typeof logisticsAvailabilityFieldsSchema
+>;
 export type LogisticsEventCounts = z.infer<typeof logisticsEventCountsSchema>;
 export type LogisticsEventSummary = z.infer<typeof logisticsEventSummarySchema>;
 export type LogisticsEventListResponse = z.infer<
@@ -300,10 +534,43 @@ export type LogisticsKpiSummaryResponse = z.infer<
   typeof logisticsKpiSummaryResponseSchema
 >;
 export type LogisticsDemand = z.infer<typeof logisticsDemandSchema>;
-export type LogisticsAllocationBase = z.infer<typeof logisticsAllocationBaseSchema>;
+export type LogisticsAllocationBase = z.infer<
+  typeof logisticsAllocationBaseSchema
+>;
 export type LogisticsAllocation = z.infer<typeof logisticsAllocationSchema>;
 export type LogisticsEventDetailResponse = z.infer<
   typeof logisticsEventDetailResponseSchema
+>;
+export type LogisticsCatalogModel = z.infer<typeof logisticsCatalogModelSchema>;
+export type LogisticsCatalogModelsResponse = z.infer<
+  typeof logisticsCatalogModelsResponseSchema
+>;
+export type LogisticsModelAvailabilityResponse = z.infer<
+  typeof logisticsModelAvailabilityResponseSchema
+>;
+export type LogisticsKitItem = z.infer<typeof logisticsKitItemSchema>;
+export type LogisticsKit = z.infer<typeof logisticsKitSchema>;
+export type LogisticsKitsResponse = z.infer<typeof logisticsKitsResponseSchema>;
+export type LogisticsKitResponse = z.infer<typeof logisticsKitResponseSchema>;
+export type LogisticsKitsQuery = z.infer<typeof logisticsKitsQuerySchema>;
+export type LogisticsKitCreateRequest = z.infer<
+  typeof logisticsKitCreateRequestSchema
+>;
+export type LogisticsKitUpdateRequest = z.infer<
+  typeof logisticsKitUpdateRequestSchema
+>;
+export type WarehouseDispatchEventListQuery = z.infer<
+  typeof warehouseDispatchEventListQuerySchema
+>;
+export type WarehouseDispatchKpi = z.infer<typeof warehouseDispatchKpiSchema>;
+export type WarehouseDispatchEventSummary = z.infer<
+  typeof warehouseDispatchEventSummarySchema
+>;
+export type WarehouseDispatchEventListResponse = z.infer<
+  typeof warehouseDispatchEventListResponseSchema
+>;
+export type WarehouseDispatchEventDetailResponse = z.infer<
+  typeof warehouseDispatchEventDetailResponseSchema
 >;
 export type LogisticsAvailableUnit = z.infer<typeof logisticsAvailableUnitSchema>;
 export type LogisticsAvailableUnitsResponse = z.infer<

@@ -2,8 +2,11 @@ import type {
   EventStatus,
   LogisticsAllocationStatus,
   LogisticsAvailableUnit,
+  LogisticsCatalogModel,
   LogisticsEventCounts,
-  WarehouseBundle,
+  LogisticsKit,
+  LogisticsListStatus,
+  WarehouseDispatchStatus,
 } from '@portalone/shared';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
@@ -172,29 +175,109 @@ export function renderLogisticsAvailableUnit(
   );
 }
 
-export function bundleOption(bundle: WarehouseBundle): SearchableSelectOption {
+export function logisticsCatalogModelOption(
+  model: LogisticsCatalogModel,
+): SearchableSelectOption {
   return {
-    value: bundle.id,
-    label: bundle.name,
-    searchText: `${bundle.name} ${bundle.description ?? ''}`,
-    meta: bundle,
+    value: model.id,
+    label: model.name,
+    searchText: `${model.name} ${model.categoryName ?? ''}`,
+    meta: model,
   };
 }
 
-export function renderBundleOption(option: SearchableSelectOption) {
-  const bundle = option.meta as WarehouseBundle;
+export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
+  const model = option.meta as LogisticsCatalogModel;
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <WarehouseModelImage
+        path={model.thumbPath}
+        alt={model.name}
+        className="size-9 rounded-md"
+        icon={model.targetType === 'CASE_MODEL' ? 'case' : 'item'}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{model.name}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+          {model.categoryName ? `${model.categoryName} · ` : ''}
+          Disponível: {model.availableForEvent} · Estoque: {model.operationalStock}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+export function kitOption(kit: LogisticsKit): SearchableSelectOption {
+  return {
+    value: kit.id,
+    label: kit.name,
+    searchText: `${kit.name} ${kit.description ?? ''}`,
+    meta: kit,
+  };
+}
+
+export function renderKitOption(option: SearchableSelectOption) {
+  const kit = option.meta as LogisticsKit;
   return (
     <span className="min-w-0">
-      <span className="block truncate font-medium">{bundle.name}</span>
+      <span className="block truncate font-medium">{kit.name}</span>
       <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-        {bundle.items.length} linha(s) ·{' '}
-        {bundle.items
+        {kit.items.length} linha(s) ·{' '}
+        {kit.items
           .slice(0, 2)
           .map((item) => item.itemModelName ?? item.caseModelName)
           .filter(Boolean)
           .join(', ')}
-        {bundle.items.length > 2 ? '…' : ''}
+        {kit.items.length > 2 ? '…' : ''}
       </span>
     </span>
+  );
+}
+
+export const LOGISTICS_LIST_STATUS_LABELS: Record<LogisticsListStatus, string> = {
+  RASCUNHO: 'Rascunho',
+  ENVIADA: 'Enviada ao Armazém',
+};
+
+export function LogisticsListStatusBadge({
+  status,
+}: {
+  status: LogisticsListStatus;
+}) {
+  return (
+    <Badge variant={status === 'ENVIADA' ? 'success' : 'secondary'}>
+      {LOGISTICS_LIST_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+export const WAREHOUSE_DISPATCH_STATUS_LABELS: Record<
+  WarehouseDispatchStatus,
+  string
+> = {
+  AGUARDANDO_SEPARACAO: 'Aguardando separação',
+  EM_SEPARACAO: 'Em separação',
+  PRONTO_SAIDA: 'Pronto para saída',
+  EM_CAMPO: 'Em campo',
+  DEVOLVIDO: 'Devolvido',
+  COM_AVARIA: 'Com avaria',
+};
+
+export function WarehouseDispatchStatusBadge({
+  status,
+}: {
+  status: WarehouseDispatchStatus;
+}) {
+  const variant =
+    status === 'DEVOLVIDO'
+      ? 'success'
+      : status === 'EM_CAMPO' || status === 'PRONTO_SAIDA'
+        ? 'warning'
+        : status === 'COM_AVARIA'
+          ? 'destructive'
+          : 'secondary';
+
+  return (
+    <Badge variant={variant}>{WAREHOUSE_DISPATCH_STATUS_LABELS[status]}</Badge>
   );
 }

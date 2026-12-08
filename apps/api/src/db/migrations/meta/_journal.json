@@ -99,6 +99,13 @@
       "when": 1796694133239,
       "tag": "0013_logistics_module",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796740796388,
+      "tag": "0014_logistics_warehouse_handoff",
+      "breakpoints": true
     }
   ]
 }

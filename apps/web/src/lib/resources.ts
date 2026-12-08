@@ -27,9 +27,13 @@ import {
   eventResponseSchema,
   logisticsActionResponseSchema,
   logisticsAvailableUnitsResponseSchema,
+  logisticsCatalogModelsResponseSchema,
   logisticsEventDetailResponseSchema,
   logisticsEventListResponseSchema,
+  logisticsKitResponseSchema,
+  logisticsKitsResponseSchema,
   logisticsKpiSummaryResponseSchema,
+  logisticsModelAvailabilityResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -50,8 +54,6 @@ import {
   warehouseAssetsBatchResponseSchema,
   warehouseAssetsResponseSchema,
   warehouseAvailableAssetsResponseSchema,
-  warehouseBundleResponseSchema,
-  warehouseBundlesResponseSchema,
   warehouseCaseModelResponseSchema,
   warehouseCaseModelsResponseSchema,
   warehouseCaseResponseSchema,
@@ -61,6 +63,8 @@ import {
   warehouseCategoryResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
+  warehouseDispatchEventDetailResponseSchema,
+  warehouseDispatchEventListResponseSchema,
   warehouseSummaryResponseSchema,
   type AdminUser,
   type AuditLogsResponse,
@@ -112,7 +116,8 @@ import {
   type LogisticsAllocationCreateRequest,
   type LogisticsAvailableUnitsQuery,
   type LogisticsAvailableUnitsResponse,
-  type LogisticsBundleApplyRequest,
+  type LogisticsCatalogModel,
+  type LogisticsCatalogModelsQuery,
   type LogisticsCheckinRequest,
   type LogisticsDamageRequest,
   type LogisticsDemandCreateRequest,
@@ -120,6 +125,11 @@ import {
   type LogisticsEventDetailResponse,
   type LogisticsEventListQuery,
   type LogisticsEventListResponse,
+  type LogisticsKit,
+  type LogisticsKitApplyRequest,
+  type LogisticsKitCreateRequest,
+  type LogisticsKitUpdateRequest,
+  type LogisticsKitsQuery,
   type LogisticsKpiSummary,
   type PeopleQuery,
   type PeopleResponse,
@@ -155,10 +165,6 @@ import {
   type WarehouseAssetListQuery,
   type WarehouseAssetUpdateRequest,
   type WarehouseAssetsResponse,
-  type WarehouseBundle,
-  type WarehouseBundleCreateRequest,
-  type WarehouseBundleListQuery,
-  type WarehouseBundleUpdateRequest,
   type WarehouseCase,
   type WarehouseCaseBatchCreateRequest,
   type WarehouseCaseDetail,
@@ -172,6 +178,9 @@ import {
   type WarehouseCategory,
   type WarehouseCategoryCreateRequest,
   type WarehouseCategoryUpdateRequest,
+  type WarehouseDispatchEventDetailResponse,
+  type WarehouseDispatchEventListQuery,
+  type WarehouseDispatchEventListResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelUpdateRequest,
@@ -1381,6 +1390,7 @@ export async function listLogisticsEvents(
   const params = new URLSearchParams();
   if (query.q) params.set('q', query.q);
   if (query.status) params.set('status', query.status);
+  if (query.listStatus) params.set('listStatus', query.listStatus);
   if (query.logisticsWindow) params.set('logisticsWindow', query.logisticsWindow);
   if (query.allocationProgress) {
     params.set('allocationProgress', query.allocationProgress);
@@ -1412,9 +1422,34 @@ export async function getLogisticsAvailableUnits(
   if (query.q) params.set('q', query.q);
   params.set('limit', String(query.limit ?? 30));
   return apiRequest(
-    `/api/private/logistics/events/${eventId}/available-units?${params.toString()}`,
+    `/api/private/warehouse/dispatch/events/${eventId}/available-units?${params.toString()}`,
     { schema: logisticsAvailableUnitsResponseSchema },
   );
+}
+
+export async function listWarehouseDispatchEvents(
+  query: WarehouseDispatchEventListQuery,
+): Promise<WarehouseDispatchEventListResponse> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.eventStatus) params.set('eventStatus', query.eventStatus);
+  if (query.dispatchStatus) params.set('dispatchStatus', query.dispatchStatus);
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  params.set('page', String(query.page));
+  params.set('pageSize', String(query.pageSize));
+  return apiRequest(
+    `/api/private/warehouse/dispatch/events?${params.toString()}`,
+    { schema: warehouseDispatchEventListResponseSchema },
+  );
+}
+
+export async function getWarehouseDispatchEvent(
+  eventId: string,
+): Promise<WarehouseDispatchEventDetailResponse> {
+  return apiRequest(`/api/private/warehouse/dispatch/events/${eventId}`, {
+    schema: warehouseDispatchEventDetailResponseSchema,
+  });
 }
 
 export async function createLogisticsDemand(
@@ -1446,23 +1481,23 @@ export async function deleteLogisticsDemand(demandId: string): Promise<void> {
   });
 }
 
-export async function applyLogisticsBundle(
+export async function applyLogisticsKit(
   eventId: string,
-  input: LogisticsBundleApplyRequest,
+  input: LogisticsKitApplyRequest,
 ): Promise<void> {
-  await apiRequest(`/api/private/logistics/events/${eventId}/bundles`, {
+  await apiRequest(`/api/private/logistics/events/${eventId}/kits`, {
     method: 'POST',
     body: input,
     schema: logisticsActionResponseSchema,
   });
 }
 
-export async function deleteLogisticsBundleGroup(
+export async function deleteLogisticsKitGroup(
   eventId: string,
-  bundleGroupId: string,
+  kitGroupId: string,
 ): Promise<void> {
   await apiRequest(
-    `/api/private/logistics/events/${eventId}/bundle-groups/${bundleGroupId}`,
+    `/api/private/logistics/events/${eventId}/kit-groups/${kitGroupId}`,
     {
       method: 'DELETE',
       schema: logisticsActionResponseSchema,
@@ -1470,31 +1505,133 @@ export async function deleteLogisticsBundleGroup(
   );
 }
 
+export async function sendLogisticsListToWarehouse(
+  eventId: string,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/events/${eventId}/send-to-warehouse`,
+    { method: 'POST', schema: logisticsActionResponseSchema },
+  );
+}
+
+export async function returnLogisticsListToDraft(
+  eventId: string,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/events/${eventId}/return-to-draft`,
+    { method: 'POST', schema: logisticsActionResponseSchema },
+  );
+}
+
+export async function listLogisticsKits(
+  query: LogisticsKitsQuery = { q: undefined, isActive: 'true' },
+): Promise<LogisticsKit[]> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.isActive) params.set('isActive', query.isActive);
+  if (query.limit) params.set('limit', String(query.limit));
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/logistics/kits${suffix ? `?${suffix}` : ''}`,
+    { schema: logisticsKitsResponseSchema },
+  );
+  return response.kits;
+}
+
+export async function createLogisticsKit(
+  input: LogisticsKitCreateRequest,
+): Promise<LogisticsKit> {
+  const response = await apiRequest('/api/private/logistics/kits', {
+    method: 'POST',
+    body: input,
+    schema: logisticsKitResponseSchema,
+  });
+  return response.kit;
+}
+
+export async function updateLogisticsKit(
+  id: string,
+  input: LogisticsKitUpdateRequest,
+): Promise<LogisticsKit> {
+  const response = await apiRequest(`/api/private/logistics/kits/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: logisticsKitResponseSchema,
+  });
+  return response.kit;
+}
+
+export async function setLogisticsKitActive(
+  id: string,
+  isActive: boolean,
+): Promise<LogisticsKit> {
+  const response = await apiRequest(
+    `/api/private/logistics/kits/${id}/archive`,
+    {
+      method: 'PATCH',
+      body: { isActive },
+      schema: logisticsKitResponseSchema,
+    },
+  );
+  return response.kit;
+}
+
+export async function listLogisticsCatalogModels(
+  eventId: string,
+  query: LogisticsCatalogModelsQuery,
+): Promise<LogisticsCatalogModel[]> {
+  const params = new URLSearchParams();
+  params.set('targetType', query.targetType);
+  if (query.q) params.set('q', query.q);
+  params.set('limit', String(query.limit ?? 30));
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/catalog-models?${params.toString()}`,
+    { schema: logisticsCatalogModelsResponseSchema },
+  );
+  return response.items;
+}
+
+export async function getLogisticsModelAvailability(
+  eventId: string,
+): Promise<LogisticsCatalogModel[]> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/model-availability`,
+    { schema: logisticsModelAvailabilityResponseSchema },
+  );
+  return response.items;
+}
+
 export async function createLogisticsAllocation(
   demandId: string,
   input: LogisticsAllocationCreateRequest,
 ): Promise<void> {
-  await apiRequest(`/api/private/logistics/demands/${demandId}/allocations`, {
-    method: 'POST',
-    body: input,
-    schema: logisticsActionResponseSchema,
-  });
+  await apiRequest(
+    `/api/private/warehouse/dispatch/demands/${demandId}/allocations`,
+    {
+      method: 'POST',
+      body: input,
+      schema: logisticsActionResponseSchema,
+    },
+  );
 }
 
 export async function deleteLogisticsAllocation(
   allocationId: string,
 ): Promise<void> {
-  await apiRequest(`/api/private/logistics/allocations/${allocationId}`, {
-    method: 'DELETE',
-    schema: logisticsActionResponseSchema,
-  });
+  await apiRequest(
+    `/api/private/warehouse/dispatch/allocations/${allocationId}`,
+    {
+      method: 'DELETE',
+      schema: logisticsActionResponseSchema,
+    },
+  );
 }
 
 export async function checkoutLogisticsAllocation(
   allocationId: string,
 ): Promise<void> {
   await apiRequest(
-    `/api/private/logistics/allocations/${allocationId}/checkout`,
+    `/api/private/warehouse/dispatch/allocations/${allocationId}/checkout`,
     {
       method: 'POST',
       schema: logisticsActionResponseSchema,
@@ -1503,10 +1640,13 @@ export async function checkoutLogisticsAllocation(
 }
 
 export async function checkoutAllLogistics(eventId: string): Promise<void> {
-  await apiRequest(`/api/private/logistics/events/${eventId}/checkout-all`, {
-    method: 'POST',
-    schema: logisticsActionResponseSchema,
-  });
+  await apiRequest(
+    `/api/private/warehouse/dispatch/events/${eventId}/checkout-all`,
+    {
+      method: 'POST',
+      schema: logisticsActionResponseSchema,
+    },
+  );
 }
 
 export async function checkinLogisticsAllocation(
@@ -1514,7 +1654,7 @@ export async function checkinLogisticsAllocation(
   input: LogisticsCheckinRequest = { damagedChildren: [] },
 ): Promise<void> {
   await apiRequest(
-    `/api/private/logistics/allocations/${allocationId}/checkin`,
+    `/api/private/warehouse/dispatch/allocations/${allocationId}/checkin`,
     {
       method: 'POST',
       body: input,
@@ -1524,10 +1664,13 @@ export async function checkinLogisticsAllocation(
 }
 
 export async function checkinAllLogistics(eventId: string): Promise<void> {
-  await apiRequest(`/api/private/logistics/events/${eventId}/checkin-all`, {
-    method: 'POST',
-    schema: logisticsActionResponseSchema,
-  });
+  await apiRequest(
+    `/api/private/warehouse/dispatch/events/${eventId}/checkin-all`,
+    {
+      method: 'POST',
+      schema: logisticsActionResponseSchema,
+    },
+  );
 }
 
 export async function registerLogisticsDamage(
@@ -1535,7 +1678,7 @@ export async function registerLogisticsDamage(
   input: LogisticsDamageRequest,
 ): Promise<void> {
   await apiRequest(
-    `/api/private/logistics/allocations/${allocationId}/damage`,
+    `/api/private/warehouse/dispatch/allocations/${allocationId}/damage`,
     {
       method: 'POST',
       body: input,
@@ -1925,58 +2068,6 @@ export async function unlinkWarehouseCaseAsset(
     { method: 'DELETE', schema: warehouseCaseResponseSchema },
   );
   return response.case;
-}
-
-export async function listWarehouseBundles(
-  query: WarehouseBundleListQuery,
-): Promise<WarehouseBundle[]> {
-  const params = new URLSearchParams();
-  if (query.q) params.set('q', query.q);
-  if (query.includeArchived) params.set('includeArchived', 'true');
-  const suffix = params.toString();
-  const response = await apiRequest(
-    `/api/private/warehouse/bundles${suffix ? `?${suffix}` : ''}`,
-    { schema: warehouseBundlesResponseSchema },
-  );
-  return response.bundles;
-}
-
-export async function createWarehouseBundle(
-  input: WarehouseBundleCreateRequest,
-): Promise<WarehouseBundle> {
-  const response = await apiRequest('/api/private/warehouse/bundles', {
-    method: 'POST',
-    body: input,
-    schema: warehouseBundleResponseSchema,
-  });
-  return response.bundle;
-}
-
-export async function updateWarehouseBundle(
-  id: string,
-  input: WarehouseBundleUpdateRequest,
-): Promise<WarehouseBundle> {
-  const response = await apiRequest(`/api/private/warehouse/bundles/${id}`, {
-    method: 'PATCH',
-    body: input,
-    schema: warehouseBundleResponseSchema,
-  });
-  return response.bundle;
-}
-
-export async function setWarehouseBundleActive(
-  id: string,
-  isActive: boolean,
-): Promise<WarehouseBundle> {
-  const response = await apiRequest(
-    `/api/private/warehouse/bundles/${id}/archive`,
-    {
-      method: 'PATCH',
-      body: { isActive },
-      schema: warehouseBundleResponseSchema,
-    },
-  );
-  return response.bundle;
 }
 
 export async function fetchWarehouseMediaBlob(filename: string): Promise<Blob> {

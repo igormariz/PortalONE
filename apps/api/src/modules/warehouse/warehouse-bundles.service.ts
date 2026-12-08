@@ -88,7 +88,7 @@ async function validateBundleItems(
     throw new HttpError(
       400,
       'WAREHOUSE_BUNDLE_INVALID_ITEM_MODEL',
-      'Um ou mais modelos de item do conjunto não existem.',
+      'Um ou mais modelos de item do kit não existem.',
     );
   }
 
@@ -96,7 +96,7 @@ async function validateBundleItems(
     throw new HttpError(
       400,
       'WAREHOUSE_BUNDLE_INVALID_CASE_MODEL',
-      'Um ou mais modelos de case do conjunto não existem.',
+      'Um ou mais modelos de case do kit não existem.',
     );
   }
 }
@@ -106,7 +106,7 @@ function mapBundleError(error: unknown): never {
     throw new HttpError(
       409,
       'WAREHOUSE_BUNDLE_DUPLICATE',
-      'Já existe um conjunto com este nome.',
+      'Já existe um kit com este nome.',
     );
   }
   throw error;
@@ -115,17 +115,26 @@ function mapBundleError(error: unknown): never {
 export async function listWarehouseBundles(query: {
   q?: string;
   includeArchived?: boolean;
+  isActive?: 'all' | 'true' | 'false';
+  limit?: number;
 }): Promise<WarehouseBundle[]> {
-  const rows = await db
+  const activeCondition =
+    query.isActive === 'all' || query.includeArchived
+      ? undefined
+      : query.isActive === 'false'
+        ? eq(warehouseBundles.isActive, false)
+        : eq(warehouseBundles.isActive, true);
+  const statement = db
     .select()
     .from(warehouseBundles)
     .where(
       and(
-        query.includeArchived ? undefined : eq(warehouseBundles.isActive, true),
+        activeCondition,
         query.q ? ilike(warehouseBundles.name, `%${query.q}%`) : undefined,
       ),
     )
     .orderBy(asc(warehouseBundles.name));
+  const rows = query.limit ? await statement.limit(query.limit) : await statement;
 
   const itemsByBundle = await loadBundleItems(rows.map((row) => row.id));
 
@@ -151,7 +160,7 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
     throw new HttpError(
       404,
       'WAREHOUSE_BUNDLE_NOT_FOUND',
-      'Conjunto não encontrado.',
+      'Kit não encontrado.',
     );
   }
 

@@ -1,19 +1,23 @@
 import {
+  eventLogisticsWindowRequestSchema,
   idParamSchema,
   logisticsActionResponseSchema,
-  logisticsAllocationCreateRequestSchema,
-  logisticsAvailableUnitsQuerySchema,
-  logisticsAvailableUnitsResponseSchema,
-  logisticsBundleApplyRequestSchema,
-  logisticsCheckinRequestSchema,
-  logisticsDamageRequestSchema,
+  logisticsCatalogModelsQuerySchema,
+  logisticsCatalogModelsResponseSchema,
   logisticsDemandCreateRequestSchema,
   logisticsDemandUpdateRequestSchema,
   logisticsEventDetailResponseSchema,
   logisticsEventListQuerySchema,
   logisticsEventListResponseSchema,
+  logisticsKitApplyRequestSchema,
+  logisticsKitCreateRequestSchema,
+  logisticsKitResponseSchema,
+  logisticsKitUpdateRequestSchema,
+  logisticsKitsQuerySchema,
+  logisticsKitsResponseSchema,
   logisticsKpiSummaryResponseSchema,
-  eventLogisticsWindowRequestSchema,
+  logisticsModelAvailabilityResponseSchema,
+  warehouseArchiveRequestSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -26,20 +30,10 @@ import {
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import {
-  checkinLogisticsAllocation,
-  checkinLogisticsEvent,
-  checkoutLogisticsAllocation,
-  checkoutLogisticsEvent,
-  createLogisticsAllocation,
-  deleteLogisticsAllocation,
-  registerLogisticsDamage,
-} from '../../../modules/logistics/logistics-allocations.service.js';
-import { listLogisticsAvailableUnits } from '../../../modules/logistics/logistics-availability.service.js';
-import {
-  applyLogisticsBundle,
+  applyLogisticsKit,
   createLogisticsDemand,
-  deleteLogisticsBundleGroup,
   deleteLogisticsDemand,
+  deleteLogisticsKitGroup,
   updateLogisticsDemand,
 } from '../../../modules/logistics/logistics-demands.service.js';
 import {
@@ -47,11 +41,32 @@ import {
   getLogisticsKpiSummary,
   listLogisticsEvents,
 } from '../../../modules/logistics/logistics-events.service.js';
+import {
+  returnLogisticsListToDraft,
+  sendLogisticsListToWarehouse,
+} from '../../../modules/logistics/logistics-handoff.service.js';
+import {
+  createLogisticsKit,
+  getLogisticsKit,
+  listLogisticsKits,
+  setLogisticsKitActive,
+  updateLogisticsKit,
+} from '../../../modules/logistics/logistics-kits.service.js';
+import {
+  listEventModelAvailability,
+  listLogisticsCatalogModels,
+} from '../../../modules/logistics/logistics-model-availability.service.js';
 import type { LogisticsActor } from '../../../modules/logistics/logistics-shared.service.js';
 import { updateLogisticsWindowForLogistics } from '../../../modules/events/events.service.js';
 
 const readPermission = requireAnyPermission(['logistics:read', 'logistics:manage']);
 const managePermission = requirePermission('logistics:manage');
+const kitReadPermission = requireAnyPermission([
+  'logistics:read',
+  'logistics:manage',
+  'equipment:read',
+  'equipment:manage',
+]);
 
 function actorFrom(request: FastifyRequest): LogisticsActor {
   const auth = getAuthContext(request);
@@ -103,6 +118,35 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
     );
   });
 
+  app.get(
+    '/events/:eventId/model-availability',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      return logisticsModelAvailabilityResponseSchema.parse({
+        items: await listEventModelAvailability(eventId),
+      });
+    },
+  );
+
+  app.get(
+    '/events/:eventId/catalog-models',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const query = parseInput(logisticsCatalogModelsQuerySchema, request.query);
+      return logisticsCatalogModelsResponseSchema.parse({
+        items: await listLogisticsCatalogModels(eventId, query),
+      });
+    },
+  );
+
   app.patch(
     '/events/:eventId/window',
     { preHandler: managePermission },
@@ -125,24 +169,91 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get(
-    '/events/:eventId/available-units',
-    { preHandler: readPermission },
+  app.post(
+    '/events/:eventId/send-to-warehouse',
+    { preHandler: managePermission },
     async (request) => {
       const { eventId } = parseInput(
         z.object({ eventId: idParamSchema.shape.id }),
         request.params,
       );
-      const query = parseInput(
-        logisticsAvailableUnitsQuerySchema,
-        request.query,
-      );
-      return logisticsAvailableUnitsResponseSchema.parse({
-        items: await listLogisticsAvailableUnits(eventId, query),
-      });
+      await sendLogisticsListToWarehouse(eventId, actorFrom(request));
+      await audit(request, 'logistics.list.send_to_warehouse', eventId);
+      return logisticsActionResponseSchema.parse({ success: true });
     },
   );
 
+  app.post(
+    '/events/:eventId/return-to-draft',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      await returnLogisticsListToDraft(eventId, actorFrom(request));
+      await audit(request, 'logistics.list.return_to_draft', eventId);
+      return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+  // Kits
+  app.get('/kits', { preHandler: kitReadPermission }, async (request) => {
+    const query = parseInput(logisticsKitsQuerySchema, request.query);
+    return logisticsKitsResponseSchema.parse({
+      kits: await listLogisticsKits(query),
+    });
+  });
+
+  app.get('/kits/:id', { preHandler: kitReadPermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    return logisticsKitResponseSchema.parse({
+      kit: await getLogisticsKit(id),
+    });
+  });
+
+  app.post('/kits', { preHandler: managePermission }, async (request, reply) => {
+    const input = parseInput(logisticsKitCreateRequestSchema, request.body);
+    const kit = await createLogisticsKit(input);
+    await audit(request, 'logistics.kit.create', kit.id, {
+      name: kit.name,
+      itemCount: kit.items.length,
+    });
+    return reply
+      .code(201)
+      .send(logisticsKitResponseSchema.parse({ kit }));
+  });
+
+  app.patch('/kits/:id', { preHandler: managePermission }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const input = parseInput(logisticsKitUpdateRequestSchema, request.body);
+    const kit = await updateLogisticsKit(id, input);
+    await audit(request, 'logistics.kit.update', id, {
+      fields: Object.keys(input),
+    });
+    return logisticsKitResponseSchema.parse({ kit });
+  });
+
+  app.patch(
+    '/kits/:id/archive',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(warehouseArchiveRequestSchema, request.body);
+      const kit = await setLogisticsKitActive(id, input.isActive);
+      await audit(
+        request,
+        input.isActive
+          ? 'logistics.kit.unarchive'
+          : 'logistics.kit.archive',
+        id,
+        { isActive: input.isActive },
+      );
+      return logisticsKitResponseSchema.parse({ kit });
+    },
+  );
+
+  // Lista de reserva
   app.post(
     '/events/:eventId/demands',
     { preHandler: managePermission },
@@ -166,19 +277,19 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
   );
 
   app.post(
-    '/events/:eventId/bundles',
+    '/events/:eventId/kits',
     { preHandler: managePermission },
     async (request, reply) => {
       const { eventId } = parseInput(
         z.object({ eventId: idParamSchema.shape.id }),
         request.params,
       );
-      const input = parseInput(logisticsBundleApplyRequestSchema, request.body);
+      const input = parseInput(logisticsKitApplyRequestSchema, request.body);
       const actor = actorFrom(request);
-      const result = await applyLogisticsBundle(eventId, input, actor);
-      await audit(request, 'logistics.bundle.apply', result.bundleGroupId, {
+      const result = await applyLogisticsKit(eventId, input, actor);
+      await audit(request, 'logistics.kit.apply', result.kitGroupId, {
         eventId,
-        bundleId: input.bundleId,
+        kitId: input.kitId,
         multiplier: input.multiplier,
         demandCount: result.demandIds.length,
       });
@@ -189,7 +300,7 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
   );
 
   app.delete(
-    '/events/:eventId/bundle-groups/:bundleGroupId',
+    '/events/:eventId/kit-groups/:bundleGroupId',
     { preHandler: managePermission },
     async (request) => {
       const params = parseInput(
@@ -200,12 +311,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const actor = actorFrom(request);
-      await deleteLogisticsBundleGroup(
+      await deleteLogisticsKitGroup(
         params.eventId,
         params.bundleGroupId,
         actor,
       );
-      await audit(request, 'logistics.bundle_group.delete', params.bundleGroupId, {
+      await audit(request, 'logistics.kit_group.delete', params.bundleGroupId, {
         eventId: params.eventId,
       });
       return logisticsActionResponseSchema.parse({ success: true });
@@ -241,145 +352,6 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       const actor = actorFrom(request);
       await deleteLogisticsDemand(demandId, actor);
       await audit(request, 'logistics.demand.delete', demandId);
-      return logisticsActionResponseSchema.parse({ success: true });
-    },
-  );
-
-  app.post(
-    '/demands/:demandId/allocations',
-    { preHandler: managePermission },
-    async (request, reply) => {
-      const { demandId } = parseInput(
-        z.object({ demandId: idParamSchema.shape.id }),
-        request.params,
-      );
-      const input = parseInput(
-        logisticsAllocationCreateRequestSchema,
-        request.body,
-      );
-      const allocationId = await createLogisticsAllocation(
-        demandId,
-        input,
-        actorFrom(request),
-      );
-      await audit(request, 'logistics.allocation.create', allocationId, {
-        demandId,
-        assetId: input.assetId ?? null,
-        caseId: input.caseId ?? null,
-        allowIncomplete: input.allowIncomplete,
-      });
-      return reply
-        .code(201)
-        .send(logisticsActionResponseSchema.parse({ success: true }));
-    },
-  );
-
-  app.delete(
-    '/allocations/:allocationId',
-    { preHandler: managePermission },
-    async (request) => {
-      const { allocationId } = parseInput(
-        z.object({ allocationId: idParamSchema.shape.id }),
-        request.params,
-      );
-      await deleteLogisticsAllocation(allocationId, actorFrom(request));
-      await audit(request, 'logistics.allocation.delete', allocationId);
-      return logisticsActionResponseSchema.parse({ success: true });
-    },
-  );
-
-  app.post(
-    '/allocations/:allocationId/checkout',
-    { preHandler: managePermission },
-    async (request) => {
-      const { allocationId } = parseInput(
-        z.object({ allocationId: idParamSchema.shape.id }),
-        request.params,
-      );
-      await checkoutLogisticsAllocation(allocationId, actorFrom(request));
-      await audit(request, 'logistics.allocation.checkout', allocationId);
-      return logisticsActionResponseSchema.parse({ success: true });
-    },
-  );
-
-  app.post(
-    '/events/:eventId/checkout-all',
-    { preHandler: managePermission },
-    async (request) => {
-      const { eventId } = parseInput(
-        z.object({ eventId: idParamSchema.shape.id }),
-        request.params,
-      );
-      const affectedCount = await checkoutLogisticsEvent(
-        eventId,
-        actorFrom(request),
-      );
-      await audit(request, 'logistics.event.checkout_all', eventId, {
-        affectedCount,
-      });
-      return logisticsActionResponseSchema.parse({
-        success: true,
-        affectedCount,
-      });
-    },
-  );
-
-  app.post(
-    '/allocations/:allocationId/checkin',
-    { preHandler: managePermission },
-    async (request) => {
-      const { allocationId } = parseInput(
-        z.object({ allocationId: idParamSchema.shape.id }),
-        request.params,
-      );
-      const input = parseInput(logisticsCheckinRequestSchema, request.body ?? {});
-      await checkinLogisticsAllocation(
-        allocationId,
-        input,
-        actorFrom(request),
-      );
-      await audit(request, 'logistics.allocation.checkin', allocationId, {
-        damagedChildren: input.damagedChildren.map((child) => child.allocationId),
-      });
-      return logisticsActionResponseSchema.parse({ success: true });
-    },
-  );
-
-  app.post(
-    '/events/:eventId/checkin-all',
-    { preHandler: managePermission },
-    async (request) => {
-      const { eventId } = parseInput(
-        z.object({ eventId: idParamSchema.shape.id }),
-        request.params,
-      );
-      const affectedCount = await checkinLogisticsEvent(
-        eventId,
-        actorFrom(request),
-      );
-      await audit(request, 'logistics.event.checkin_all', eventId, {
-        affectedCount,
-      });
-      return logisticsActionResponseSchema.parse({
-        success: true,
-        affectedCount,
-      });
-    },
-  );
-
-  app.post(
-    '/allocations/:allocationId/damage',
-    { preHandler: managePermission },
-    async (request) => {
-      const { allocationId } = parseInput(
-        z.object({ allocationId: idParamSchema.shape.id }),
-        request.params,
-      );
-      const input = parseInput(logisticsDamageRequestSchema, request.body);
-      await registerLogisticsDamage(allocationId, input, actorFrom(request));
-      await audit(request, 'logistics.allocation.damage', allocationId, {
-        damageNotes: input.damageNotes,
-      });
       return logisticsActionResponseSchema.parse({ success: true });
     },
   );

@@ -124,16 +124,16 @@ export const PERMISSION_CATALOG = [
   {
     code: 'equipment:read',
     module: 'equipment',
-    name: 'Visualizar Armazém',
+    name: 'Armazém (Equipamentos)',
     description:
-      'Permite consultar categorias, modelos, patrimônios, cases, conjuntos e histórico do armazém.',
+      'Permite consultar categorias, modelos, patrimônios, cases físicos e as listas de reserva recebidas da Logística.',
   },
   {
     code: 'equipment:manage',
     module: 'equipment',
-    name: 'Gerenciar Armazém',
+    name: 'Armazém (Equipamentos)',
     description:
-      'Permite cadastrar, editar, arquivar, vincular cases, registrar manutenção/avaria e dar baixa em equipamentos do armazém.',
+      'Permite gerenciar categorias, modelos, patrimônios e cases físicos, receber as listas da Logística, separar/alocar patrimônios e cases, dar saída (check-out), retorno (check-in) e registrar avarias.',
   },
   {
     code: 'events:read',
@@ -152,16 +152,16 @@ export const PERMISSION_CATALOG = [
   {
     code: 'logistics:read',
     module: 'logistics',
-    name: 'Visualizar Logística',
+    name: 'Logística',
     description:
-      'Permite consultar a agenda de logística, demandas, alocações, expedição e disponibilidade de equipamentos dos eventos.',
+      'Permite consultar a agenda de Logística, Kits, listas de reserva, janelas logísticas e o acompanhamento da expedição.',
   },
   {
     code: 'logistics:manage',
     module: 'logistics',
-    name: 'Gerenciar Logística e Reservas',
+    name: 'Logística',
     description:
-      'Permite gerenciar demandas, aplicar conjuntos, alocar/desalocar equipamentos, realizar check-out, check-in e registrar avarias.',
+      'Permite gerenciar Kits, definir janela logística, montar e enviar a lista de reserva (modelos e quantidades) para o Armazém e acompanhar o status da expedição.',
   },
   {
     code: 'reservations:read',

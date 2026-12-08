@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  LogisticsBundleApplyRequest,
   LogisticsDemandCreateRequest,
   LogisticsDemandUpdateRequest,
+  LogisticsKitApplyRequest,
 } from '@portalone/shared';
 import { and, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  events,
   logisticsAllocations,
   logisticsDemands,
   warehouseBundleItems,
@@ -21,6 +22,27 @@ import {
   type LogisticsActor,
   type LogisticsDb,
 } from './logistics-shared.service.js';
+
+async function markListRevisedIfSent(
+  executor: LogisticsDb,
+  event: { id: string; logisticsListStatus: string },
+  actor: LogisticsActor,
+): Promise<void> {
+  if (event.logisticsListStatus !== 'ENVIADA') return;
+
+  const now = new Date();
+  await executor
+    .update(events)
+    .set({ logisticsListUpdatedAt: now, updatedAt: now })
+    .where(eq(events.id, event.id));
+
+  await addLogisticsActivity(executor, {
+    eventId: event.id,
+    title: 'Lista de equipamentos revisada pela Logística após envio ao Armazém.',
+    body: 'O Armazém deve conferir a versão mais recente da lista de reserva.',
+    actorUserId: actor.userId,
+  });
+}
 
 async function loadDemandOrThrow(
   executor: LogisticsDb,
@@ -149,8 +171,8 @@ export async function createLogisticsDemand(
           : `${input.quantity} unidade(s) de modelo de case planejadas.`,
       actorUserId: actor.userId,
     });
+    await markListRevisedIfSent(tx, event, actor);
 
-    void event;
     return demandId;
   });
 }
@@ -163,7 +185,6 @@ export async function updateLogisticsDemand(
   await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
     const event = await lockEventForLogistics(tx, demand.eventId);
-    void event;
 
     if (input.quantity !== undefined) {
       const allocated = await countNonCancelledAllocations(tx, demandId);
@@ -192,6 +213,7 @@ export async function updateLogisticsDemand(
       body: `Quantidade planejada: ${input.quantity ?? demand.quantity}.`,
       actorUserId: actor.userId,
     });
+    await markListRevisedIfSent(tx, event, actor);
   });
 }
 
@@ -202,7 +224,6 @@ export async function deleteLogisticsDemand(
   await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
     const event = await lockEventForLogistics(tx, demand.eventId);
-    void event;
 
     const allocated = await countNonCancelledAllocations(tx, demandId);
     if (allocated > 0) {
@@ -242,36 +263,37 @@ export async function deleteLogisticsDemand(
       title: 'Demanda de equipamento removida',
       actorUserId: actor.userId,
     });
+    await markListRevisedIfSent(tx, event, actor);
   });
 }
 
-export async function applyLogisticsBundle(
+export async function applyLogisticsKit(
   eventId: string,
-  input: LogisticsBundleApplyRequest,
+  input: LogisticsKitApplyRequest,
   actor: LogisticsActor,
-): Promise<{ bundleGroupId: string; demandIds: string[] }> {
+): Promise<{ kitGroupId: string; demandIds: string[] }> {
   return db.transaction(async (tx) => {
-    await lockEventForLogistics(tx, eventId);
+    const event = await lockEventForLogistics(tx, eventId);
 
     const [bundle] = await tx
       .select()
       .from(warehouseBundles)
-      .where(eq(warehouseBundles.id, input.bundleId))
+      .where(eq(warehouseBundles.id, input.kitId))
       .limit(1);
 
     if (!bundle) {
       throw new HttpError(
         404,
-        'WAREHOUSE_BUNDLE_NOT_FOUND',
-        'Conjunto não encontrado.',
+        'LOGISTICS_KIT_NOT_FOUND',
+        'Kit não encontrado.',
       );
     }
 
     if (!bundle.isActive) {
       throw new HttpError(
         409,
-        'WAREHOUSE_BUNDLE_INACTIVE',
-        'Este conjunto está arquivado e não pode ser aplicado.',
+        'LOGISTICS_KIT_INACTIVE',
+        'Este kit está arquivado e não pode ser aplicado.',
       );
     }
 
@@ -283,8 +305,8 @@ export async function applyLogisticsBundle(
     if (items.length === 0) {
       throw new HttpError(
         409,
-        'WAREHOUSE_BUNDLE_EMPTY',
-        'O conjunto não possui itens para aplicar.',
+        'LOGISTICS_KIT_EMPTY',
+        'O kit não possui itens para aplicar.',
       );
     }
 
@@ -308,25 +330,26 @@ export async function applyLogisticsBundle(
 
     await addLogisticsActivity(tx, {
       eventId,
-      title: `Conjunto aplicado: ${bundle.name}`,
-      body: `${input.multiplier}x o conjunto gerou ${inserted.length} linha(s) de demanda independentes.`,
+      title: `Kit aplicado: ${bundle.name}`,
+      body: `${input.multiplier}x o kit gerou ${inserted.length} linha(s) de demanda independentes.`,
       actorUserId: actor.userId,
     });
+    await markListRevisedIfSent(tx, event, actor);
 
     return {
-      bundleGroupId,
+      kitGroupId: bundleGroupId,
       demandIds: inserted.map((row) => row.id),
     };
   });
 }
 
-export async function deleteLogisticsBundleGroup(
+export async function deleteLogisticsKitGroup(
   eventId: string,
   bundleGroupId: string,
   actor: LogisticsActor,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockEventForLogistics(tx, eventId);
+    const event = await lockEventForLogistics(tx, eventId);
 
     const demands = await tx
       .select({ id: logisticsDemands.id })
@@ -342,7 +365,7 @@ export async function deleteLogisticsBundleGroup(
       throw new HttpError(
         404,
         'LOGISTICS_BUNDLE_GROUP_NOT_FOUND',
-        'Grupo de conjunto não encontrado neste evento.',
+        'Grupo de kit não encontrado neste evento.',
       );
     }
 
@@ -364,7 +387,7 @@ export async function deleteLogisticsBundleGroup(
       throw new HttpError(
         409,
         'DEMAND_GROUP_HAS_ALLOCATIONS',
-        'Desaloque todas as unidades deste conjunto antes de remover o grupo.',
+        'Desaloque todas as unidades deste kit antes de remover o grupo.',
       );
     }
 
@@ -392,9 +415,10 @@ export async function deleteLogisticsBundleGroup(
 
     await addLogisticsActivity(tx, {
       eventId,
-      title: 'Conjunto removido da logística',
+      title: 'Kit removido da Logística',
       body: `${demandIds.length} linha(s) de demanda removidas.`,
       actorUserId: actor.userId,
     });
+    await markListRevisedIfSent(tx, event, actor);
   });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { WarehouseBundle } from '@portalone/shared';
+import type { LogisticsKit } from '@portalone/shared';
 import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,51 +23,51 @@ import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
-  createWarehouseBundle,
+  createLogisticsKit,
   listWarehouseCaseModels,
   listWarehouseItemModels,
-  updateWarehouseBundle,
+  updateLogisticsKit,
 } from '@/lib/resources';
 import {
   caseModelOption,
   itemModelOption,
   renderCaseModelOption,
   renderItemModelOption,
-} from './warehouse-search-options';
+} from '@/components/warehouse/warehouse-search-options';
 
-type BundleKind = 'ITEM' | 'CASE';
-type BundleRow = {
-  kind: BundleKind;
+type KitKind = 'ITEM' | 'CASE';
+type KitRow = {
+  kind: KitKind;
   modelId: string;
   quantity: string;
   selectedOption?: SearchableSelectOption;
 };
 
-export function WarehouseBundleDialog({
+export function LogisticsKitDialog({
   open,
   onOpenChange,
-  bundle,
+  kit,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  bundle: WarehouseBundle | null;
+  kit: LogisticsKit | null;
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [rows, setRows] = useState<BundleRow[]>([]);
+  const [rows, setRows] = useState<KitRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setName(bundle?.name ?? '');
-    setDescription(bundle?.description ?? '');
+    setName(kit?.name ?? '');
+    setDescription(kit?.description ?? '');
     setRows(
-      bundle?.items.map((item) => ({
+      kit?.items.map((item) => ({
         kind: item.itemModelId ? 'ITEM' : 'CASE',
         modelId: item.itemModelId ?? item.caseModelId ?? '',
         quantity: String(item.quantity),
@@ -79,7 +79,7 @@ export function WarehouseBundleDialog({
     );
     setAttempted(false);
     setError(null);
-  }, [open, bundle]);
+  }, [open, kit]);
 
   function addRow() {
     setRows((current) => [
@@ -88,7 +88,7 @@ export function WarehouseBundleDialog({
     ]);
   }
 
-  function updateRow(index: number, patch: Partial<BundleRow>) {
+  function updateRow(index: number, patch: Partial<KitRow>) {
     setRows((current) =>
       current.map((row, rowIndex) =>
         rowIndex === index ? { ...row, ...patch } : row,
@@ -100,14 +100,14 @@ export function WarehouseBundleDialog({
     event.preventDefault();
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
-      fieldLabels: { 'warehouse-bundle-name': 'Nome do conjunto' },
+      fieldLabels: { 'logistics-kit-name': 'Nome do kit' },
     });
 
     const emptyRowIndex = rows.findIndex((row) => !row.modelId);
     if (emptyRowIndex >= 0) {
       issues.push({
-        fieldId: `warehouse-bundle-model-${emptyRowIndex}`,
-        message: 'Selecione o modelo em todas as linhas do conjunto.',
+        fieldId: `logistics-kit-model-${emptyRowIndex}`,
+        message: 'Selecione o modelo em todas as linhas do kit.',
       });
     }
     if (
@@ -116,17 +116,19 @@ export function WarehouseBundleDialog({
           !Number.isInteger(Number(row.quantity)) || Number(row.quantity) < 1,
       )
     ) {
-      issues.push({ message: 'As quantidades do conjunto devem ser inteiras e maiores que zero.' });
+      issues.push({
+        message: 'As quantidades do kit devem ser inteiras e maiores que zero.',
+      });
     }
     const keys = rows
       .filter((row) => row.modelId)
       .map((row) => `${row.kind}:${row.modelId}`);
     if (new Set(keys).size !== keys.length) {
-      issues.push({ message: 'Não repita o mesmo modelo no conjunto.' });
+      issues.push({ message: 'Não repita o mesmo modelo no kit.' });
     }
 
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o conjunto' })) return;
+    if (validation.showIssues(issues, { form, title: 'Revise o kit' })) return;
 
     setSubmitting(true);
     setError(null);
@@ -141,18 +143,18 @@ export function WarehouseBundleDialog({
         })),
       };
 
-      if (bundle) {
-        await updateWarehouseBundle(bundle.id, payload);
-        onSaved('Conjunto atualizado.');
+      if (kit) {
+        await updateLogisticsKit(kit.id, payload);
+        onSaved('Kit atualizado.');
       } else {
-        await createWarehouseBundle(payload);
-        onSaved('Conjunto criado.');
+        await createLogisticsKit(payload);
+        onSaved('Kit criado.');
       }
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível salvar o conjunto',
+        title: 'Não foi possível salvar o kit',
       });
       if (!shown) setError(getErrorMessage(caught));
     } finally {
@@ -163,11 +165,16 @@ export function WarehouseBundleDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <DialogHeader>
-            <DialogTitle>{bundle ? 'Editar conjunto' : 'Novo conjunto'}</DialogTitle>
+            <DialogTitle>{kit ? 'Editar kit' : 'Novo kit'}</DialogTitle>
             <DialogDescription>
-              Monte kits com modelos de item e/ou modelos de case e suas quantidades.
+              Monte kits com modelos de item e/ou modelos de case e suas
+              quantidades. O kit é aplicado como demandas independentes.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -177,9 +184,9 @@ export function WarehouseBundleDialog({
               </div>
             ) : null}
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-bundle-name">Nome do conjunto *</Label>
+              <Label htmlFor="logistics-kit-name">Nome do kit *</Label>
               <Input
-                id="warehouse-bundle-name"
+                id="logistics-kit-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 required
@@ -188,9 +195,9 @@ export function WarehouseBundleDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-bundle-description">Descrição</Label>
+              <Label htmlFor="logistics-kit-description">Descrição</Label>
               <Textarea
-                id="warehouse-bundle-description"
+                id="logistics-kit-description"
                 rows={2}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
@@ -201,12 +208,18 @@ export function WarehouseBundleDialog({
             <div className="space-y-3 rounded-xl border border-border/70 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-medium">Composição do conjunto</p>
+                  <p className="text-sm font-medium">Composição do kit</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Busque modelos de item ou de case. O mesmo modelo não pode aparecer duas vezes.
+                    Busque modelos de item ou de case. O mesmo modelo não pode
+                    aparecer duas vezes.
                   </p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={addRow}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addRow}
+                >
                   <Plus className="size-4" />
                   Adicionar linha
                 </Button>
@@ -214,7 +227,7 @@ export function WarehouseBundleDialog({
 
               {rows.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Nenhum item adicionado ao conjunto.
+                  Nenhum item adicionado ao kit.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -237,7 +250,7 @@ export function WarehouseBundleDialog({
                         <Select
                           value={row.kind}
                           onChange={(event) => {
-                            const kind = event.target.value as BundleKind;
+                            const kind = event.target.value as KitKind;
                             updateRow(index, {
                               kind,
                               modelId: '',
@@ -250,7 +263,7 @@ export function WarehouseBundleDialog({
                           <option value="CASE">Modelo de Case</option>
                         </Select>
                         <SearchableSelect
-                          id={`warehouse-bundle-model-${index}`}
+                          id={`logistics-kit-model-${index}`}
                           value={row.modelId || null}
                           selectedOption={row.selectedOption ?? null}
                           onChange={(value, option) =>
@@ -278,7 +291,8 @@ export function WarehouseBundleDialog({
                               });
                               const filtered = models.filter(
                                 (model) =>
-                                  model.id === row.modelId || !blocked.has(model.id),
+                                  model.id === row.modelId ||
+                                  !blocked.has(model.id),
                               );
                               return {
                                 options: filtered.map(itemModelOption),
@@ -292,7 +306,8 @@ export function WarehouseBundleDialog({
                             });
                             const filtered = models.filter(
                               (model) =>
-                                model.id === row.modelId || !blocked.has(model.id),
+                                model.id === row.modelId ||
+                                !blocked.has(model.id),
                             );
                             return {
                               options: filtered.map(caseModelOption),
@@ -304,7 +319,7 @@ export function WarehouseBundleDialog({
                               ? renderItemModelOption
                               : renderCaseModelOption
                           }
-                          aria-label={`Modelo do conjunto ${index + 1}`}
+                          aria-label={`Modelo do kit ${index + 1}`}
                           invalid={attempted && !row.modelId}
                           required
                         />
@@ -325,7 +340,9 @@ export function WarehouseBundleDialog({
                           size="icon-sm"
                           onClick={() =>
                             setRows((current) =>
-                              current.filter((_, itemIndex) => itemIndex !== index),
+                              current.filter(
+                                (_, itemIndex) => itemIndex !== index,
+                              ),
                             )
                           }
                           aria-label={`Remover linha ${index + 1}`}
@@ -340,12 +357,21 @@ export function WarehouseBundleDialog({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-              {submitting ? 'Salvando...' : 'Salvar conjunto'}
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
+              {submitting ? 'Salvando...' : 'Salvar kit'}
             </Button>
           </DialogFooter>
         </form>

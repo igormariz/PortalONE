@@ -66,6 +66,19 @@ export const events = pgTable(
     logisticsWindowUpdatedAt: timestamp('logistics_window_updated_at', {
       withTimezone: true,
     }),
+    logisticsListStatus: text('logistics_list_status')
+      .notNull()
+      .default('RASCUNHO'),
+    logisticsListSentAt: timestamp('logistics_list_sent_at', {
+      withTimezone: true,
+    }),
+    logisticsListSentBy: uuid('logistics_list_sent_by').references(
+      () => users.id,
+      { onDelete: 'set null' },
+    ),
+    logisticsListUpdatedAt: timestamp('logistics_list_updated_at', {
+      withTimezone: true,
+    }),
     operationalNotes: text('operational_notes'),
     cancellationReason: text('cancellation_reason'),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
@@ -95,7 +108,12 @@ export const events = pgTable(
       'events_logistics_window_check',
       sql`(${table.logisticsDepartureAt} is null and ${table.logisticsReturnAt} is null) or (${table.logisticsDepartureAt} is not null and ${table.logisticsReturnAt} is not null and ${table.logisticsReturnAt} > ${table.logisticsDepartureAt})`,
     ),
+    check(
+      'events_logistics_list_status_check',
+      sql`${table.logisticsListStatus} in ('RASCUNHO', 'ENVIADA')`,
+    ),
     index('events_status_idx').on(table.status),
+    index('events_logistics_list_status_idx').on(table.logisticsListStatus),
     index('events_owner_user_id_idx').on(table.ownerUserId),
     index('events_event_start_at_idx').on(table.eventStartAt),
     index('events_logistics_departure_at_idx').on(table.logisticsDepartureAt),

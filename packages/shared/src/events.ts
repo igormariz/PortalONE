@@ -164,6 +164,15 @@ export const eventDetailSchema = z.object({
     })
     .nullable(),
   logisticsWindowUpdatedAt: z.iso.datetime().nullable(),
+  logisticsListStatus: z.enum(['RASCUNHO', 'ENVIADA']),
+  logisticsListSentAt: z.iso.datetime().nullable(),
+  logisticsListSentBy: z
+    .object({
+      id: z.uuid(),
+      name: z.string().min(1),
+    })
+    .nullable(),
+  logisticsListUpdatedAt: z.iso.datetime().nullable(),
   operationalNotes: z.string().nullable(),
   cancellationReason: z.string().nullable(),
   canceledAt: z.iso.datetime().nullable(),

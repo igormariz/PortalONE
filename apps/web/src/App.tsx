@@ -24,6 +24,7 @@ import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
+import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
 import { WarehousePage } from '@/pages/warehouse-page';
 
 function ContractsRedirect() {
@@ -92,6 +93,14 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
                     <WarehousePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="armazem/expedicao/:eventId"
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehouseDispatchPage />
                   </RequirePermission>
                 }
               />

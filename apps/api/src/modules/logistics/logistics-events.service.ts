@@ -45,6 +45,7 @@ import {
   canManageLogistics,
   type LogisticsActor,
 } from './logistics-shared.service.js';
+import { loadModelAvailability } from './logistics-model-availability.service.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
 const allocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
@@ -54,7 +55,7 @@ const damagedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_al
 
 const inFieldSql = sql`exists (select 1 from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO')`;
 
-type EventSummaryRow = {
+export type EventSummaryRow = {
   event: typeof events.$inferSelect;
   clientName: string | null;
   clientTradeName: string | null;
@@ -71,7 +72,7 @@ type EventSummaryRow = {
   damagedUnits: number;
 };
 
-function baseEventSummaryQuery() {
+export function baseEventSummaryQuery() {
   return db
     .select({
       event: events,
@@ -96,7 +97,7 @@ function baseEventSummaryQuery() {
     .innerJoin(states, eq(states.id, venues.addressStateId));
 }
 
-function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
+export function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
   return {
     id: row.event.id,
     eventNumber: row.event.eventNumber,
@@ -117,6 +118,11 @@ function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
     logisticsDepartureAt:
       row.event.logisticsDepartureAt?.toISOString() ?? null,
     logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+    logisticsListStatus:
+      row.event.logisticsListStatus as LogisticsEventSummary['logisticsListStatus'],
+    logisticsListSentAt: row.event.logisticsListSentAt?.toISOString() ?? null,
+    logisticsListUpdatedAt:
+      row.event.logisticsListUpdatedAt?.toISOString() ?? null,
     counts: {
       demandedUnits: Number(row.demandedUnits),
       allocatedUnits: Number(row.allocatedUnits),
@@ -174,6 +180,10 @@ export async function listLogisticsEvents(
     conditions.push(eq(events.status, query.status));
   }
 
+  if (query.listStatus !== 'ALL') {
+    conditions.push(eq(events.logisticsListStatus, query.listStatus));
+  }
+
   if (query.logisticsWindow === 'PENDING') {
     conditions.push(
       sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
@@ -224,57 +234,66 @@ export async function listLogisticsEvents(
 export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
   const activeStatusCondition = sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`;
 
-  const [pendingWindow, separating, inField, damaged] = await Promise.all([
-    db
-      .select({ value: count() })
-      .from(events)
-      .where(
-        and(
-          activeStatusCondition,
-          sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
-        ),
-      ),
-    db
-      .select({ value: count() })
-      .from(events)
-      .where(
-        and(
-          activeStatusCondition,
-          sql`${events.logisticsDepartureAt} is not null and ${events.logisticsReturnAt} is not null`,
-          sql`not ${inFieldSql}`,
-          sql`exists (select 1 from "logistics_demands" "ld" where "ld"."event_id" = "events"."id")`,
-          sql`${allocatedUnitsSql} < ${demandedUnitsSql}`,
-        ),
-      ),
-    db
-      .select({ value: count() })
-      .from(events)
-      .where(inFieldSql),
-    db
-      .select({ value: count() })
-      .from(logisticsAllocations)
-      .where(
-        and(
-          eq(logisticsAllocations.status, 'AVARIADO'),
-          gte(
-            logisticsAllocations.checkedInAt,
-            new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000),
+  const [pendingWindow, draftLists, sentToWarehouse, inField, damaged] =
+    await Promise.all([
+      db
+        .select({ value: count() })
+        .from(events)
+        .where(
+          and(
+            activeStatusCondition,
+            sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
           ),
         ),
-      ),
-  ]);
+      db
+        .select({ value: count() })
+        .from(events)
+        .where(
+          and(
+            activeStatusCondition,
+            eq(events.logisticsListStatus, 'RASCUNHO'),
+          ),
+        ),
+      db
+        .select({ value: count() })
+        .from(events)
+        .where(
+          and(
+            activeStatusCondition,
+            eq(events.logisticsListStatus, 'ENVIADA'),
+          ),
+        ),
+      db
+        .select({ value: count() })
+        .from(events)
+        .where(inFieldSql),
+      db
+        .select({ value: count() })
+        .from(logisticsAllocations)
+        .where(
+          and(
+            eq(logisticsAllocations.status, 'AVARIADO'),
+            gte(
+              logisticsAllocations.checkedInAt,
+              new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000),
+            ),
+          ),
+        ),
+    ]);
 
   return {
     pendingWindow: pendingWindow[0]?.value ?? 0,
-    separating: separating[0]?.value ?? 0,
+    draftLists: draftLists[0]?.value ?? 0,
+    sentToWarehouse: sentToWarehouse[0]?.value ?? 0,
     inField: inField[0]?.value ?? 0,
     recentDamages: damaged[0]?.value ?? 0,
   };
 }
 
-export async function getLogisticsEventDetail(
+async function buildLogisticsEventDetail(
   eventId: string,
-  actor: LogisticsActor,
+  canManage: boolean,
+  requireSent = false,
 ): Promise<LogisticsEventDetailResponse> {
   const [summaryRow] = await baseEventSummaryQuery()
     .where(eq(events.id, eventId))
@@ -282,6 +301,17 @@ export async function getLogisticsEventDetail(
 
   if (!summaryRow) {
     throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  if (
+    requireSent &&
+    (summaryRow as EventSummaryRow).event.logisticsListStatus !== 'ENVIADA'
+  ) {
+    throw new HttpError(
+      409,
+      'LOGISTICS_LIST_NOT_SENT',
+      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+    );
   }
 
   const itemCategory = alias(warehouseCategories, 'item_category');
@@ -333,6 +363,10 @@ export async function getLogisticsEventDetail(
     quantity: row.demand.quantity,
     allocatedCount: Number(row.allocatedCount),
     activeAllocationCount: Number(row.activeAllocationCount),
+    operationalStock: 0,
+    reservedByOtherEvents: 0,
+    availableForEvent: 0,
+    shortage: 0,
     notes: row.demand.notes,
     sourceBundleId: row.demand.sourceBundleId,
     sourceBundleName: row.demand.sourceBundleName,
@@ -340,6 +374,36 @@ export async function getLogisticsEventDetail(
     createdAt: row.demand.createdAt.toISOString(),
     updatedAt: row.demand.updatedAt.toISOString(),
   }));
+
+  const availabilityModels = demands
+    .map((demand) => {
+      const modelId = demand.itemModelId ?? demand.caseModelId;
+      return modelId
+        ? {
+            targetType: demand.targetType,
+            modelId,
+            requestedQuantity: demand.quantity,
+          }
+        : null;
+    })
+    .filter(
+      (
+        model,
+      ): model is {
+        targetType: LogisticsDemand['targetType'];
+        modelId: string;
+        requestedQuantity: number;
+      } => Boolean(model),
+    );
+  const availability = await loadModelAvailability(eventId, availabilityModels);
+  for (const demand of demands) {
+    const modelId = demand.itemModelId ?? demand.caseModelId;
+    if (!modelId) continue;
+    Object.assign(
+      demand,
+      availability.get(`${demand.targetType}:${modelId}`) ?? {},
+    );
+  }
 
   const allocationRows = await db
     .select()
@@ -517,10 +581,35 @@ export async function getLogisticsEventDetail(
     }
   }
 
+  const eventSummary = toEventSummary(summaryRow as EventSummaryRow);
+
   return {
-    event: toEventSummary(summaryRow as EventSummaryRow),
+    event: eventSummary,
     demands,
     allocations: roots,
-    canManage: canManageLogistics(actor),
+    canManage,
+    listRevisedAfterSend: Boolean(
+      eventSummary.logisticsListSentAt &&
+        eventSummary.logisticsListUpdatedAt &&
+        new Date(eventSummary.logisticsListUpdatedAt).getTime() >
+          new Date(eventSummary.logisticsListSentAt).getTime(),
+    ),
   };
+}
+
+export async function getLogisticsEventDetail(
+  eventId: string,
+  actor: LogisticsActor,
+): Promise<LogisticsEventDetailResponse> {
+  return buildLogisticsEventDetail(
+    eventId,
+    canManageLogistics(actor),
+  );
+}
+
+export async function getWarehouseDispatchEventDetail(
+  eventId: string,
+  canManage: boolean,
+): Promise<LogisticsEventDetailResponse> {
+  return buildLogisticsEventDetail(eventId, canManage, true);
 }

@@ -94,7 +94,7 @@ export function assertLogisticsWindow(
     throw new HttpError(
       409,
       'LOGISTICS_WINDOW_REQUIRED',
-      'Defina a janela logística (saída e retorno do armazém) antes de alocar equipamentos.',
+      'Defina a janela logística (saída e retorno do armazém) antes de movimentar equipamentos.',
     );
   }
 

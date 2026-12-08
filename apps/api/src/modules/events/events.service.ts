@@ -498,6 +498,8 @@ export async function getEventDetail(
   const ownerPerson = alias(people, 'event_detail_owner_person');
   const updaterUser = alias(users, 'event_detail_updater');
   const updaterPerson = alias(people, 'event_detail_updater_person');
+  const listSenderUser = alias(users, 'event_detail_list_sender');
+  const listSenderPerson = alias(people, 'event_detail_list_sender_person');
 
   const [row] = await db
     .select({
@@ -542,6 +544,12 @@ export async function getEventDetail(
       updaterLegalName: updaterPerson.legalName,
       updaterIsPf: updaterPerson.isPf,
       updaterIsPj: updaterPerson.isPj,
+      listSenderId: listSenderUser.id,
+      listSenderName: listSenderPerson.name,
+      listSenderTradeName: listSenderPerson.tradeName,
+      listSenderLegalName: listSenderPerson.legalName,
+      listSenderIsPf: listSenderPerson.isPf,
+      listSenderIsPj: listSenderPerson.isPj,
     })
     .from(events)
     .innerJoin(crmLeads, eq(crmLeads.id, events.leadId))
@@ -555,6 +563,8 @@ export async function getEventDetail(
     .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
     .leftJoin(updaterUser, eq(updaterUser.id, events.logisticsWindowUpdatedBy))
     .leftJoin(updaterPerson, eq(updaterPerson.id, updaterUser.personId))
+    .leftJoin(listSenderUser, eq(listSenderUser.id, events.logisticsListSentBy))
+    .leftJoin(listSenderPerson, eq(listSenderPerson.id, listSenderUser.personId))
     .where(eq(events.id, eventId))
     .limit(1);
 
@@ -603,6 +613,27 @@ export async function getEventDetail(
         : null,
     logisticsWindowUpdatedAt:
       row.event.logisticsWindowUpdatedAt?.toISOString() ?? null,
+    logisticsListStatus:
+      row.event.logisticsListStatus as EventDetail['logisticsListStatus'],
+    logisticsListSentAt:
+      row.event.logisticsListSentAt?.toISOString() ?? null,
+    logisticsListSentBy:
+      row.event.logisticsListSentBy && row.listSenderName
+        ? {
+            id: row.event.logisticsListSentBy,
+            name: getPersonDisplayName({
+              isPf: row.listSenderIsPf ?? false,
+              isPj: row.listSenderIsPj ?? false,
+              name: row.listSenderName,
+              tradeName: row.listSenderTradeName,
+              legalName: row.listSenderLegalName,
+            }),
+          }
+        : row.event.logisticsListSentBy
+          ? { id: row.event.logisticsListSentBy, name: 'Usuário' }
+          : null,
+    logisticsListUpdatedAt:
+      row.event.logisticsListUpdatedAt?.toISOString() ?? null,
     operationalNotes: row.event.operationalNotes,
     cancellationReason: row.event.cancellationReason,
     canceledAt: row.event.canceledAt?.toISOString() ?? null,

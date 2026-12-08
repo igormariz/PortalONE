@@ -20,6 +20,7 @@ import {
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
+import { LogisticsListStatusBadge } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -1082,6 +1083,17 @@ export function EventDetailPage() {
                       }}
                     />
                   </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <LogisticsListStatusBadge
+                    status={logisticsSummary.logisticsListStatus}
+                  />
+                  {logisticsSummary.logisticsListSentAt &&
+                  logisticsSummary.logisticsListUpdatedAt &&
+                  new Date(logisticsSummary.logisticsListUpdatedAt).getTime() >
+                    new Date(logisticsSummary.logisticsListSentAt).getTime() ? (
+                    <Badge variant="warning">Revisada após envio</Badge>
+                  ) : null}
                 </div>
                 <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Truck className="size-3" />

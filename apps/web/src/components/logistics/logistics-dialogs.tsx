@@ -3,9 +3,10 @@ import type {
   LogisticsAllocation,
   LogisticsAllocationBase,
   LogisticsAvailableUnit,
+  LogisticsCatalogModel,
   LogisticsDemand,
   LogisticsEventSummary,
-  WarehouseBundle,
+  LogisticsKit,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -35,30 +36,25 @@ import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
-  applyLogisticsBundle,
+  applyLogisticsKit,
   checkinLogisticsAllocation,
   createLogisticsAllocation,
   createLogisticsDemand,
   getLogisticsAvailableUnits,
-  listWarehouseBundles,
-  listWarehouseCaseModels,
-  listWarehouseItemModels,
+  listLogisticsCatalogModels,
+  listLogisticsKits,
   registerLogisticsDamage,
   updateLogisticsDemand,
   updateLogisticsWindow,
 } from '@/lib/resources';
 import {
-  caseModelOption,
-  itemModelOption,
-  renderCaseModelOption,
-  renderItemModelOption,
-} from '@/components/warehouse/warehouse-search-options';
-import {
   LogisticsAllocationStatusBadge,
-  bundleOption,
+  kitOption,
   logisticsAvailableUnitOption,
-  renderBundleOption,
+  logisticsCatalogModelOption,
+  renderKitOption,
   renderLogisticsAvailableUnit,
+  renderLogisticsCatalogModel,
 } from './logistics-common';
 
 function toDateTimeLocal(value: string | null): string {
@@ -102,6 +98,8 @@ export function LogisticsDemandDialog({
   );
   const [itemModelId, setItemModelId] = useState('');
   const [caseModelId, setCaseModelId] = useState('');
+  const [selectedModel, setSelectedModel] =
+    useState<LogisticsCatalogModel | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [notes, setNotes] = useState('');
   const [attempted, setAttempted] = useState(false);
@@ -113,11 +111,21 @@ export function LogisticsDemandDialog({
     setTargetType('ITEM_MODEL');
     setItemModelId('');
     setCaseModelId('');
+    setSelectedModel(null);
     setQuantity('1');
     setNotes('');
     setAttempted(false);
     setError(null);
   }, [open]);
+
+  const requestedQuantity = Number(quantity);
+  const liveShortage = selectedModel
+    ? Math.max(
+        0,
+        (Number.isFinite(requestedQuantity) ? requestedQuantity : 0) -
+          selectedModel.availableForEvent,
+      )
+    : 0;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -210,6 +218,7 @@ export function LogisticsDemandDialog({
                       setTargetType(option.value);
                       setItemModelId('');
                       setCaseModelId('');
+                      setSelectedModel(null);
                     }}
                     className={
                       targetType === option.value
@@ -229,52 +238,81 @@ export function LogisticsDemandDialog({
                   ? 'Modelo de item *'
                   : 'Modelo de case *'}
               </Label>
-              {targetType === 'ITEM_MODEL' ? (
-                <SearchableSelect
-                  id="logistics-demand-model"
-                  value={itemModelId || null}
-                  onChange={(value) => setItemModelId(value ?? '')}
-                  placeholder="Buscar modelo de item..."
-                  searchPlaceholder="Digite nome, marca, código ou categoria..."
-                  loadOptions={async (query) => {
-                    const models = await listWarehouseItemModels({
-                      q: query || undefined,
-                      isActive: 'true',
-                      limit: 30,
-                    });
-                    return {
-                      options: models.map(itemModelOption),
-                      hasMore: models.length >= 30,
-                    };
-                  }}
-                  renderOption={renderItemModelOption}
-                  invalid={attempted && !itemModelId}
-                  required
-                />
-              ) : (
-                <SearchableSelect
-                  id="logistics-demand-model"
-                  value={caseModelId || null}
-                  onChange={(value) => setCaseModelId(value ?? '')}
-                  placeholder="Buscar modelo de case..."
-                  searchPlaceholder="Digite nome ou categoria do case..."
-                  loadOptions={async (query) => {
-                    const models = await listWarehouseCaseModels({
-                      q: query || undefined,
-                      isActive: 'true',
-                      limit: 30,
-                    });
-                    return {
-                      options: models.map(caseModelOption),
-                      hasMore: models.length >= 30,
-                    };
-                  }}
-                  renderOption={renderCaseModelOption}
-                  invalid={attempted && !caseModelId}
-                  required
-                />
-              )}
+              <SearchableSelect
+                id="logistics-demand-model"
+                value={
+                  targetType === 'ITEM_MODEL' ? itemModelId || null : caseModelId || null
+                }
+                onChange={(value, option) => {
+                  if (targetType === 'ITEM_MODEL') {
+                    setItemModelId(value ?? '');
+                  } else {
+                    setCaseModelId(value ?? '');
+                  }
+                  setSelectedModel(
+                    option
+                      ? ((option.meta as LogisticsCatalogModel | undefined) ?? null)
+                      : null,
+                  );
+                }}
+                placeholder={
+                  targetType === 'ITEM_MODEL'
+                    ? 'Buscar modelo de item...'
+                    : 'Buscar modelo de case...'
+                }
+                searchPlaceholder={
+                  targetType === 'ITEM_MODEL'
+                    ? 'Digite nome, marca, código ou categoria...'
+                    : 'Digite nome ou categoria do case...'
+                }
+                loadOptions={async (query) => {
+                  const models = await listLogisticsCatalogModels(eventId, {
+                    targetType,
+                    q: query || undefined,
+                    limit: 30,
+                  });
+                  return {
+                    options: models.map(logisticsCatalogModelOption),
+                    hasMore: models.length >= 30,
+                  };
+                }}
+                renderOption={renderLogisticsCatalogModel}
+                invalid={
+                  attempted &&
+                  (targetType === 'ITEM_MODEL' ? !itemModelId : !caseModelId)
+                }
+                required
+              />
             </div>
+
+            {selectedModel ? (
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 text-xs sm:grid-cols-4">
+                <div>
+                  <p className="text-muted-foreground">Estoque</p>
+                  <p className="font-medium">{selectedModel.operationalStock}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Reservado</p>
+                  <p className="font-medium">{selectedModel.reservedByOtherEvents}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Disponível</p>
+                  <p className="font-medium">{selectedModel.availableForEvent}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Faltando</p>
+                  <p
+                    className={
+                      liveShortage > 0
+                        ? 'font-medium text-red-700'
+                        : 'font-medium text-emerald-700'
+                    }
+                  >
+                    {liveShortage}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             <div className="space-y-1.5">
               <Label htmlFor="logistics-demand-quantity">Quantidade *</Label>
@@ -327,7 +365,7 @@ export function LogisticsDemandDialog({
   );
 }
 
-export function LogisticsBundleDialog({
+export function LogisticsKitApplyDialog({
   open,
   onOpenChange,
   eventId,
@@ -339,10 +377,8 @@ export function LogisticsBundleDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
-  const [bundleId, setBundleId] = useState('');
-  const [selectedBundle, setSelectedBundle] = useState<WarehouseBundle | null>(
-    null,
-  );
+  const [kitId, setKitId] = useState('');
+  const [selectedKit, setSelectedKit] = useState<LogisticsKit | null>(null);
   const [multiplier, setMultiplier] = useState('1');
   const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -350,8 +386,8 @@ export function LogisticsBundleDialog({
 
   useEffect(() => {
     if (!open) return;
-    setBundleId('');
-    setSelectedBundle(null);
+    setKitId('');
+    setSelectedKit(null);
     setMultiplier('1');
     setAttempted(false);
     setError(null);
@@ -362,14 +398,14 @@ export function LogisticsBundleDialog({
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
-        'logistics-bundle-select': 'Conjunto',
-        'logistics-bundle-multiplier': 'Multiplicador',
+        'logistics-kit-select': 'Kit',
+        'logistics-kit-multiplier': 'Multiplicador',
       },
     });
-    if (!bundleId) {
+    if (!kitId) {
       issues.push({
-        fieldId: 'logistics-bundle-select',
-        message: 'Selecione um conjunto.',
+        fieldId: 'logistics-kit-select',
+        message: 'Selecione um kit.',
       });
     }
     const numericMultiplier = Number(multiplier);
@@ -379,30 +415,30 @@ export function LogisticsBundleDialog({
       numericMultiplier > 99
     ) {
       issues.push({
-        fieldId: 'logistics-bundle-multiplier',
+        fieldId: 'logistics-kit-multiplier',
         message: 'Informe um multiplicador inteiro entre 1 e 99.',
       });
     }
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o conjunto' })) {
+    if (validation.showIssues(issues, { form, title: 'Revise o kit' })) {
       return;
     }
 
     setSubmitting(true);
     setError(null);
     try {
-      await applyLogisticsBundle(eventId, {
-        bundleId,
+      await applyLogisticsKit(eventId, {
+        kitId,
         multiplier: numericMultiplier,
       });
       onSaved(
-        `Conjunto aplicado ${numericMultiplier}x. As linhas foram criadas como demandas independentes.`,
+        `Kit aplicado ${numericMultiplier}x. As linhas foram criadas como demandas independentes.`,
       );
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível aplicar o conjunto',
+        title: 'Não foi possível aplicar o kit',
       });
       if (!shown) setError(getErrorMessage(caught));
     } finally {
@@ -419,50 +455,50 @@ export function LogisticsBundleDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Aplicar conjunto (kit)</DialogTitle>
+            <DialogTitle>Aplicar kit</DialogTitle>
             <DialogDescription>
               O kit será explodido em demandas independentes. Editar ou remover
-              uma linha depois não altera o conjunto base do Armazém.
+              uma linha depois não altera a composição base do kit.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             <DialogError message={error} />
             <div className="space-y-1.5">
-              <Label htmlFor="logistics-bundle-select">Conjunto *</Label>
+              <Label htmlFor="logistics-kit-select">Kit *</Label>
               <SearchableSelect
-                id="logistics-bundle-select"
-                value={bundleId || null}
+                id="logistics-kit-select"
+                value={kitId || null}
                 onChange={(value, option) => {
-                  setBundleId(value ?? '');
-                  setSelectedBundle(
+                  setKitId(value ?? '');
+                  setSelectedKit(
                     option
-                      ? ((option.meta as WarehouseBundle | undefined) ?? null)
+                      ? ((option.meta as LogisticsKit | undefined) ?? null)
                       : null,
                   );
                 }}
-                placeholder="Buscar conjunto por nome..."
-                searchPlaceholder="Digite o nome do conjunto..."
+                placeholder="Buscar kit por nome..."
+                searchPlaceholder="Digite o nome do kit..."
                 loadOptions={async (query) => {
-                  const bundles = await listWarehouseBundles({
+                  const kits = await listLogisticsKits({
                     q: query || undefined,
-                    includeArchived: false,
+                    isActive: 'true',
                   });
                   return {
-                    options: bundles.map(bundleOption),
-                    hasMore: bundles.length >= 50,
+                    options: kits.map(kitOption),
+                    hasMore: kits.length >= 50,
                   };
                 }}
-                renderOption={renderBundleOption}
-                invalid={attempted && !bundleId}
+                renderOption={renderKitOption}
+                invalid={attempted && !kitId}
                 required
               />
             </div>
 
-            {selectedBundle ? (
+            {selectedKit ? (
               <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs">
-                <p className="font-medium">{selectedBundle.name}</p>
+                <p className="font-medium">{selectedKit.name}</p>
                 <ul className="mt-2 space-y-1 text-muted-foreground">
-                  {selectedBundle.items.map((item) => (
+                  {selectedKit.items.map((item) => (
                     <li key={item.id}>
                       {item.quantity}x{' '}
                       {item.itemModelName ?? item.caseModelName ?? 'Item'}
@@ -473,11 +509,11 @@ export function LogisticsBundleDialog({
             ) : null}
 
             <div className="space-y-1.5">
-              <Label htmlFor="logistics-bundle-multiplier">
+              <Label htmlFor="logistics-kit-multiplier">
                 Multiplicador do kit *
               </Label>
               <Input
-                id="logistics-bundle-multiplier"
+                id="logistics-kit-multiplier"
                 type="number"
                 min="1"
                 max="99"
@@ -488,7 +524,7 @@ export function LogisticsBundleDialog({
                 required
               />
               <p className="text-[11px] text-muted-foreground">
-                Ex.: 2 gera o dobro de cada item do conjunto.
+                Ex.: 2 gera o dobro de cada item do kit.
               </p>
             </div>
           </DialogBody>
@@ -507,7 +543,7 @@ export function LogisticsBundleDialog({
               ) : (
                 <PackagePlus className="size-4" />
               )}
-              {submitting ? 'Aplicando...' : 'Aplicar conjunto'}
+              {submitting ? 'Aplicando...' : 'Aplicar kit'}
             </Button>
           </DialogFooter>
         </form>

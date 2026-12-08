@@ -516,7 +516,7 @@ const bundleItemsInputSchema = z
           context.addIssue({
             code: 'custom',
             path: [index, 'itemModelId'],
-            message: 'Modelo de item repetido no conjunto.',
+            message: 'Modelo de item repetido no kit.',
           });
         }
         itemIds.add(item.itemModelId);
@@ -526,7 +526,7 @@ const bundleItemsInputSchema = z
           context.addIssue({
             code: 'custom',
             path: [index, 'caseModelId'],
-            message: 'Modelo de case repetido no conjunto.',
+            message: 'Modelo de case repetido no kit.',
           });
         }
         caseIds.add(item.caseModelId);
@@ -535,7 +535,7 @@ const bundleItemsInputSchema = z
   });
 
 export const warehouseBundleCreateRequestSchema = z.object({
-  name: z.string().trim().min(2, 'Informe o nome do conjunto.').max(160),
+  name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
   description: optionalText(3_000),
   items: bundleItemsInputSchema.default([]),
 });
