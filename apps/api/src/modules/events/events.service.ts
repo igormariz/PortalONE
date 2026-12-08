@@ -61,6 +61,15 @@ import {
   type EventActor,
 } from './event-access.service.js';
 import { formatEventCode } from './event-lookup.service.js';
+import {
+  assertEventHasNoCheckedOutEquipment,
+  assertEventHasNoPendingAllocations,
+  assertNoActiveAllocationsToClearWindow,
+  cancelAllocatedForCancelledEvent,
+  mapOverbookingDatabaseError,
+  rescheduleEventAllocations,
+  validateLogisticsWindowForAllocations,
+} from '../logistics/logistics-shared.service.js';
 
 type UserSummary = { id: string; name: string; email: string };
 
@@ -857,13 +866,30 @@ function formatWindowDate(value: Date): string {
   }).format(value);
 }
 
-export async function updateLogisticsWindow(
+async function applyLogisticsWindow(
   eventId: string,
   input: { logisticsDepartureAt: string | null; logisticsReturnAt: string | null },
   actor: EventActor,
-): Promise<EventDetail> {
-  const access = await assertCanEditEvent(eventId, actor);
-  await assertTerminalMutable(access.event);
+): Promise<void> {
+  let accessEvent: typeof events.$inferSelect;
+
+  if (actor.permissions.includes('logistics:manage')) {
+    const [event] = await db
+      .select()
+      .from(events)
+      .where(eq(events.id, eventId))
+      .limit(1);
+
+    if (!event) {
+      throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+    }
+
+    accessEvent = event;
+  } else {
+    accessEvent = (await assertCanEditEvent(eventId, actor)).event;
+  }
+
+  await assertTerminalMutable(accessEvent);
 
   const departure = input.logisticsDepartureAt
     ? new Date(input.logisticsDepartureAt)
@@ -886,31 +912,82 @@ export async function updateLogisticsWindow(
     );
   }
 
-  await db.transaction(async (tx) => {
-    await tx
-      .update(events)
-      .set({
-        logisticsDepartureAt: departure,
-        logisticsReturnAt: ret,
-        logisticsWindowUpdatedBy: actor.userId,
-        logisticsWindowUpdatedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(events.id, eventId));
+  try {
+    await db.transaction(async (tx) => {
+      const [lockedEvent] = await tx
+        .select()
+        .from(events)
+        .where(eq(events.id, eventId))
+        .limit(1)
+        .for('update');
 
-    await tx.insert(eventActivities).values({
-      eventId,
-      kind: 'LOGISTICS_WINDOW',
-      title: departure && ret ? 'Janela logística definida' : 'Janela logística limpa',
-      body:
-        departure && ret
-          ? `Saída ${formatWindowDate(departure)} → Retorno ${formatWindowDate(ret)}.`
-          : null,
-      createdBy: actor.userId,
+      if (!lockedEvent) {
+        throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+      }
+
+      await assertTerminalMutable(lockedEvent);
+
+      if (!departure || !ret) {
+        await assertNoActiveAllocationsToClearWindow(tx, eventId);
+      } else {
+        await validateLogisticsWindowForAllocations(
+          tx,
+          eventId,
+          departure,
+          ret,
+        );
+      }
+
+      await tx
+        .update(events)
+        .set({
+          logisticsDepartureAt: departure,
+          logisticsReturnAt: ret,
+          logisticsWindowUpdatedBy: actor.userId,
+          logisticsWindowUpdatedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(events.id, eventId));
+
+      if (departure && ret) {
+        await rescheduleEventAllocations(tx, eventId, departure, ret);
+      }
+
+      await tx.insert(eventActivities).values({
+        eventId,
+        kind: 'LOGISTICS_WINDOW',
+        title:
+          departure && ret
+            ? 'Janela logística definida'
+            : 'Janela logística limpa',
+        body:
+          departure && ret
+            ? `Saída ${formatWindowDate(departure)} → Retorno ${formatWindowDate(ret)}.`
+            : null,
+        createdBy: actor.userId,
+      });
     });
-  });
+  } catch (error) {
+    mapOverbookingDatabaseError(error);
+  }
+}
 
+
+export async function updateLogisticsWindow(
+  eventId: string,
+  input: { logisticsDepartureAt: string | null; logisticsReturnAt: string | null },
+  actor: EventActor,
+): Promise<EventDetail> {
+  await applyLogisticsWindow(eventId, input, actor);
   return getEventDetail(eventId, actor);
+}
+
+export async function updateLogisticsWindowForLogistics(
+  eventId: string,
+  input: { logisticsDepartureAt: string | null; logisticsReturnAt: string | null },
+  actor: EventActor,
+): Promise<void> {
+  await applyLogisticsWindow(eventId, input, actor);
 }
 
 export async function changeEventStatus(
@@ -940,6 +1017,36 @@ export async function changeEventStatus(
 
   const now = new Date();
   await db.transaction(async (tx) => {
+    const [lockedEvent] = await tx
+      .select()
+      .from(events)
+      .where(eq(events.id, eventId))
+      .limit(1)
+      .for('update');
+
+    if (!lockedEvent) {
+      throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+    }
+
+    const lockedStatus = lockedEvent.status as EventStatus;
+
+    if (!EVENT_STATUS_TRANSITIONS[lockedStatus]?.includes(next)) {
+      throw new HttpError(
+        409,
+        'EVENT_INVALID_TRANSITION',
+        `Transição de ${lockedStatus} para ${next} não permitida.`,
+      );
+    }
+
+    if (next === 'FINALIZADO') {
+      await assertEventHasNoPendingAllocations(tx, eventId);
+    }
+
+    if (next === 'CANCELADO') {
+      await assertEventHasNoCheckedOutEquipment(tx, eventId);
+      await cancelAllocatedForCancelledEvent(tx, eventId, actor.userId);
+    }
+
     await tx
       .update(events)
       .set({
@@ -968,7 +1075,7 @@ export async function changeEventStatus(
     await tx.insert(eventActivities).values({
       eventId,
       kind: 'STATUS_CHANGE',
-      title: `Status alterado: ${current} → ${next}`,
+      title: `Status alterado: ${lockedStatus} → ${next}`,
       body:
         next === 'CANCELADO'
           ? `Motivo: ${input.reason}`

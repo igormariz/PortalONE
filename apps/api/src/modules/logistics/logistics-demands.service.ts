@@ -1,0 +1,400 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  LogisticsBundleApplyRequest,
+  LogisticsDemandCreateRequest,
+  LogisticsDemandUpdateRequest,
+} from '@portalone/shared';
+import { and, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import {
+  logisticsAllocations,
+  logisticsDemands,
+  warehouseBundleItems,
+  warehouseBundles,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getCaseModelOrThrow, getItemModelOrThrow } from '../warehouse/warehouse-shared.service.js';
+import {
+  addLogisticsActivity,
+  lockEventForLogistics,
+  NON_CANCELLED_ALLOCATION_STATUSES,
+  type LogisticsActor,
+  type LogisticsDb,
+} from './logistics-shared.service.js';
+
+async function loadDemandOrThrow(
+  executor: LogisticsDb,
+  demandId: string,
+) {
+  const [demand] = await executor
+    .select()
+    .from(logisticsDemands)
+    .where(eq(logisticsDemands.id, demandId))
+    .limit(1);
+
+  if (!demand) {
+    throw new HttpError(
+      404,
+      'LOGISTICS_DEMAND_NOT_FOUND',
+      'Demanda de logística não encontrada.',
+    );
+  }
+
+  return demand;
+}
+
+async function countNonCancelledAllocations(
+  executor: LogisticsDb,
+  demandId: string,
+): Promise<number> {
+  const [row] = await executor
+    .select({ value: count() })
+    .from(logisticsAllocations)
+    .where(
+      and(
+        eq(logisticsAllocations.demandId, demandId),
+        inArray(logisticsAllocations.status, [
+          ...NON_CANCELLED_ALLOCATION_STATUSES,
+        ]),
+      ),
+    );
+  return row?.value ?? 0;
+}
+
+export async function createLogisticsDemand(
+  eventId: string,
+  input: LogisticsDemandCreateRequest,
+  actor: LogisticsActor,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    const event = await lockEventForLogistics(tx, eventId);
+
+    if (input.targetType === 'ITEM_MODEL') {
+      const itemModel = await getItemModelOrThrow(tx, input.itemModelId!);
+      if (!itemModel.isActive) {
+        throw new HttpError(
+          409,
+          'LOGISTICS_MODEL_INACTIVE',
+          'O modelo de item selecionado está arquivado.',
+        );
+      }
+    } else {
+      const caseModel = await getCaseModelOrThrow(tx, input.caseModelId!);
+      if (!caseModel.isActive) {
+        throw new HttpError(
+          409,
+          'LOGISTICS_MODEL_INACTIVE',
+          'O modelo de case selecionado está arquivado.',
+        );
+      }
+    }
+
+    const [existing] = await tx
+      .select()
+      .from(logisticsDemands)
+      .where(
+        and(
+          eq(logisticsDemands.eventId, eventId),
+          isNull(logisticsDemands.bundleGroupId),
+          input.targetType === 'ITEM_MODEL'
+            ? eq(logisticsDemands.itemModelId, input.itemModelId!)
+            : eq(logisticsDemands.caseModelId, input.caseModelId!),
+        ),
+      )
+      .limit(1);
+
+    let demandId: string;
+
+    if (existing) {
+      await tx
+        .update(logisticsDemands)
+        .set({
+          quantity: existing.quantity + input.quantity,
+          notes: input.notes ?? existing.notes,
+          updatedAt: new Date(),
+        })
+        .where(eq(logisticsDemands.id, existing.id));
+      demandId = existing.id;
+    } else {
+      const [created] = await tx
+        .insert(logisticsDemands)
+        .values({
+          eventId,
+          targetType: input.targetType,
+          itemModelId: input.itemModelId ?? null,
+          caseModelId: input.caseModelId ?? null,
+          quantity: input.quantity,
+          notes: input.notes ?? null,
+          createdBy: actor.userId,
+        })
+        .returning({ id: logisticsDemands.id });
+
+      if (!created) {
+        throw new HttpError(
+          500,
+          'LOGISTICS_DEMAND_CREATE_FAILED',
+          'Não foi possível criar a demanda.',
+        );
+      }
+
+      demandId = created.id;
+    }
+
+    await addLogisticsActivity(tx, {
+      eventId,
+      title: 'Demanda de equipamento adicionada',
+      body:
+        input.targetType === 'ITEM_MODEL'
+          ? `${input.quantity} unidade(s) de modelo de item planejadas.`
+          : `${input.quantity} unidade(s) de modelo de case planejadas.`,
+      actorUserId: actor.userId,
+    });
+
+    void event;
+    return demandId;
+  });
+}
+
+export async function updateLogisticsDemand(
+  demandId: string,
+  input: LogisticsDemandUpdateRequest,
+  actor: LogisticsActor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const demand = await loadDemandOrThrow(tx, demandId);
+    const event = await lockEventForLogistics(tx, demand.eventId);
+    void event;
+
+    if (input.quantity !== undefined) {
+      const allocated = await countNonCancelledAllocations(tx, demandId);
+      if (input.quantity < allocated) {
+        throw new HttpError(
+          409,
+          'DEMAND_BELOW_ALLOCATED_COUNT',
+          `A demanda possui ${allocated} unidade(s) alocada(s) e não pode ser reduzida para ${input.quantity}.`,
+          { allocatedCount: allocated },
+        );
+      }
+    }
+
+    await tx
+      .update(logisticsDemands)
+      .set({
+        ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(logisticsDemands.id, demandId));
+
+    await addLogisticsActivity(tx, {
+      eventId: demand.eventId,
+      title: 'Demanda de equipamento atualizada',
+      body: `Quantidade planejada: ${input.quantity ?? demand.quantity}.`,
+      actorUserId: actor.userId,
+    });
+  });
+}
+
+export async function deleteLogisticsDemand(
+  demandId: string,
+  actor: LogisticsActor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const demand = await loadDemandOrThrow(tx, demandId);
+    const event = await lockEventForLogistics(tx, demand.eventId);
+    void event;
+
+    const allocated = await countNonCancelledAllocations(tx, demandId);
+    if (allocated > 0) {
+      throw new HttpError(
+        409,
+        'DEMAND_HAS_ALLOCATIONS',
+        'Desaloque todas as unidades desta demanda antes de removê-la.',
+        { allocatedCount: allocated },
+      );
+    }
+
+    // Cancelled allocations are kept only as an operational trace. The
+    // warehouse history still records every physical movement, so the demand
+    // can be safely removed together with those cancelled rows (FK RESTRICT).
+    await tx
+      .delete(logisticsAllocations)
+      .where(
+        and(
+          eq(logisticsAllocations.demandId, demandId),
+          eq(logisticsAllocations.status, 'CANCELADO'),
+          isNotNull(logisticsAllocations.parentAllocationId),
+        ),
+      );
+    await tx
+      .delete(logisticsAllocations)
+      .where(
+        and(
+          eq(logisticsAllocations.demandId, demandId),
+          eq(logisticsAllocations.status, 'CANCELADO'),
+          isNull(logisticsAllocations.parentAllocationId),
+        ),
+      );
+    await tx.delete(logisticsDemands).where(eq(logisticsDemands.id, demandId));
+
+    await addLogisticsActivity(tx, {
+      eventId: demand.eventId,
+      title: 'Demanda de equipamento removida',
+      actorUserId: actor.userId,
+    });
+  });
+}
+
+export async function applyLogisticsBundle(
+  eventId: string,
+  input: LogisticsBundleApplyRequest,
+  actor: LogisticsActor,
+): Promise<{ bundleGroupId: string; demandIds: string[] }> {
+  return db.transaction(async (tx) => {
+    await lockEventForLogistics(tx, eventId);
+
+    const [bundle] = await tx
+      .select()
+      .from(warehouseBundles)
+      .where(eq(warehouseBundles.id, input.bundleId))
+      .limit(1);
+
+    if (!bundle) {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_BUNDLE_NOT_FOUND',
+        'Conjunto não encontrado.',
+      );
+    }
+
+    if (!bundle.isActive) {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_BUNDLE_INACTIVE',
+        'Este conjunto está arquivado e não pode ser aplicado.',
+      );
+    }
+
+    const items = await tx
+      .select()
+      .from(warehouseBundleItems)
+      .where(eq(warehouseBundleItems.bundleId, bundle.id));
+
+    if (items.length === 0) {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_BUNDLE_EMPTY',
+        'O conjunto não possui itens para aplicar.',
+      );
+    }
+
+    const bundleGroupId = randomUUID();
+    const inserted = await tx
+      .insert(logisticsDemands)
+      .values(
+        items.map((item) => ({
+          eventId,
+          targetType: item.itemModelId ? ('ITEM_MODEL' as const) : ('CASE_MODEL' as const),
+          itemModelId: item.itemModelId,
+          caseModelId: item.caseModelId,
+          quantity: item.quantity * input.multiplier,
+          bundleGroupId,
+          sourceBundleId: bundle.id,
+          sourceBundleName: bundle.name,
+          createdBy: actor.userId,
+        })),
+      )
+      .returning({ id: logisticsDemands.id });
+
+    await addLogisticsActivity(tx, {
+      eventId,
+      title: `Conjunto aplicado: ${bundle.name}`,
+      body: `${input.multiplier}x o conjunto gerou ${inserted.length} linha(s) de demanda independentes.`,
+      actorUserId: actor.userId,
+    });
+
+    return {
+      bundleGroupId,
+      demandIds: inserted.map((row) => row.id),
+    };
+  });
+}
+
+export async function deleteLogisticsBundleGroup(
+  eventId: string,
+  bundleGroupId: string,
+  actor: LogisticsActor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockEventForLogistics(tx, eventId);
+
+    const demands = await tx
+      .select({ id: logisticsDemands.id })
+      .from(logisticsDemands)
+      .where(
+        and(
+          eq(logisticsDemands.eventId, eventId),
+          eq(logisticsDemands.bundleGroupId, bundleGroupId),
+        ),
+      );
+
+    if (demands.length === 0) {
+      throw new HttpError(
+        404,
+        'LOGISTICS_BUNDLE_GROUP_NOT_FOUND',
+        'Grupo de conjunto não encontrado neste evento.',
+      );
+    }
+
+    const demandIds = demands.map((demand) => demand.id);
+    const [active] = await tx
+      .select({ id: logisticsAllocations.id })
+      .from(logisticsAllocations)
+      .where(
+        and(
+          inArray(logisticsAllocations.demandId, demandIds),
+          inArray(logisticsAllocations.status, [
+            ...NON_CANCELLED_ALLOCATION_STATUSES,
+          ]),
+        ),
+      )
+      .limit(1);
+
+    if (active) {
+      throw new HttpError(
+        409,
+        'DEMAND_GROUP_HAS_ALLOCATIONS',
+        'Desaloque todas as unidades deste conjunto antes de remover o grupo.',
+      );
+    }
+
+    await tx
+      .delete(logisticsAllocations)
+      .where(
+        and(
+          inArray(logisticsAllocations.demandId, demandIds),
+          eq(logisticsAllocations.status, 'CANCELADO'),
+          isNotNull(logisticsAllocations.parentAllocationId),
+        ),
+      );
+    await tx
+      .delete(logisticsAllocations)
+      .where(
+        and(
+          inArray(logisticsAllocations.demandId, demandIds),
+          eq(logisticsAllocations.status, 'CANCELADO'),
+          isNull(logisticsAllocations.parentAllocationId),
+        ),
+      );
+    await tx
+      .delete(logisticsDemands)
+      .where(inArray(logisticsDemands.id, demandIds));
+
+    await addLogisticsActivity(tx, {
+      eventId,
+      title: 'Conjunto removido da logística',
+      body: `${demandIds.length} linha(s) de demanda removidas.`,
+      actorUserId: actor.userId,
+    });
+  });
+}

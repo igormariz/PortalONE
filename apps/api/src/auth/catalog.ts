@@ -150,6 +150,20 @@ export const PERMISSION_CATALOG = [
       'Permite editar dados operacionais, colaboradores, janela de saída/retorno do armazém e avançar o status de eventos.',
   },
   {
+    code: 'logistics:read',
+    module: 'logistics',
+    name: 'Visualizar Logística',
+    description:
+      'Permite consultar a agenda de logística, demandas, alocações, expedição e disponibilidade de equipamentos dos eventos.',
+  },
+  {
+    code: 'logistics:manage',
+    module: 'logistics',
+    name: 'Gerenciar Logística e Reservas',
+    description:
+      'Permite gerenciar demandas, aplicar conjuntos, alocar/desalocar equipamentos, realizar check-out, check-in e registrar avarias.',
+  },
+  {
     code: 'reservations:read',
     module: 'reservations',
     name: 'Ler reservas',
@@ -200,6 +214,8 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'equipment:manage',
       'events:read',
       'events:manage',
+      'logistics:read',
+      'logistics:manage',
       'reservations:read',
       'reservations:manage',
     ],
@@ -249,6 +265,7 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'contracts:read',
       'equipment:read',
       'events:read',
+      'logistics:read',
       'reservations:read',
     ],
   },

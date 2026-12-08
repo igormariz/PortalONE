@@ -2,6 +2,7 @@ import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { WarehouseAssetHistory } from '@portalone/shared';
 import { db } from '../../db/client.js';
 import {
+  events,
   people,
   users,
   warehouseAssetHistory,
@@ -145,10 +146,16 @@ export async function addWarehouseHistory(
       | 'LINKED_TO_CASE'
       | 'UNLINKED_FROM_CASE'
       | 'RETIRED'
-      | 'INTEGRITY_CHANGED';
+      | 'INTEGRITY_CHANGED'
+      | 'ALLOCATED'
+      | 'DEALLOCATED'
+      | 'CHECKED_OUT'
+      | 'CHECKED_IN'
+      | 'DAMAGED_IN_EVENT';
     fromStatus?: string | null;
     toStatus?: string | null;
     relatedCaseId?: string | null;
+    relatedEventId?: string | null;
     notes?: string | null;
     actorUserId?: string | null;
   },
@@ -161,6 +168,7 @@ export async function addWarehouseHistory(
     fromStatus: input.fromStatus ?? null,
     toStatus: input.toStatus ?? null,
     relatedCaseId: input.relatedCaseId ?? null,
+    relatedEventId: input.relatedEventId ?? null,
     notes: input.notes ?? null,
     actorUserId: input.actorUserId ?? null,
   });
@@ -179,10 +187,12 @@ export async function loadWarehouseHistory(
       actorIsPf: people.isPf,
       actorIsPj: people.isPj,
       relatedCaseCode: warehouseAssetHistory.relatedCaseId,
+      relatedEventNumber: events.eventNumber,
     })
     .from(warehouseAssetHistory)
     .leftJoin(users, eq(users.id, warehouseAssetHistory.actorUserId))
     .leftJoin(people, eq(people.id, users.personId))
+    .leftJoin(events, eq(events.id, warehouseAssetHistory.relatedEventId))
     .where(
       entityType === 'ASSET'
         ? eq(warehouseAssetHistory.assetId, entityId)
@@ -223,6 +233,10 @@ export async function loadWarehouseHistory(
     relatedCaseId: row.history.relatedCaseId,
     relatedCaseCode: row.history.relatedCaseId
       ? (relatedCaseCodeById.get(row.history.relatedCaseId) ?? null)
+      : null,
+    relatedEventId: row.history.relatedEventId,
+    relatedEventCode: row.relatedEventNumber
+      ? `EVT-${String(row.relatedEventNumber).padStart(4, '0')}`
       : null,
     notes: row.history.notes,
     actor:

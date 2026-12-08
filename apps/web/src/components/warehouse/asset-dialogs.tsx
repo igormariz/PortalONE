@@ -497,6 +497,9 @@ export function WarehouseAssetDetailDialog({
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant="outline">#{entry.seq}</Badge>
                           <span className="font-medium">{entry.action}</span>
+                          {entry.relatedEventCode ? (
+                            <Badge variant="muted">{entry.relatedEventCode}</Badge>
+                          ) : null}
                           {entry.fromStatus || entry.toStatus ? (
                             <span className="text-muted-foreground">
                               {entry.fromStatus ?? '—'} → {entry.toStatus ?? '—'}

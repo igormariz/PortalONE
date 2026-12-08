@@ -1,0 +1,526 @@
+import {
+  getPersonDisplayName,
+  type LogisticsAllocation,
+  type LogisticsAllocationBase,
+  type LogisticsDemand,
+  type LogisticsEventDetailResponse,
+  type LogisticsEventListQuery,
+  type LogisticsEventListResponse,
+  type LogisticsEventSummary,
+  type LogisticsKpiSummary,
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db } from '../../db/client.js';
+import {
+  cities,
+  events,
+  logisticsAllocations,
+  logisticsDemands,
+  people,
+  states,
+  users,
+  venues,
+  warehouseAssets,
+  warehouseCaseModels,
+  warehouseCases,
+  warehouseCategories,
+  warehouseItemModels,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { formatEventCode } from '../events/event-lookup.service.js';
+import {
+  canManageLogistics,
+  type LogisticsActor,
+} from './logistics-shared.service.js';
+
+const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
+const allocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
+const checkedOutUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO'), 0)::int`;
+const returnedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'DEVOLVIDO'), 0)::int`;
+const damagedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."status" = 'AVARIADO'), 0)::int`;
+
+const inFieldSql = sql`exists (select 1 from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" = 'RETIRADO')`;
+
+type EventSummaryRow = {
+  event: typeof events.$inferSelect;
+  clientName: string | null;
+  clientTradeName: string | null;
+  clientLegalName: string | null;
+  clientIsPf: boolean;
+  clientIsPj: boolean;
+  venueName: string;
+  cityName: string;
+  stateUf: string;
+  demandedUnits: number;
+  allocatedUnits: number;
+  checkedOutUnits: number;
+  returnedUnits: number;
+  damagedUnits: number;
+};
+
+function baseEventSummaryQuery() {
+  return db
+    .select({
+      event: events,
+      clientName: people.name,
+      clientTradeName: people.tradeName,
+      clientLegalName: people.legalName,
+      clientIsPf: people.isPf,
+      clientIsPj: people.isPj,
+      venueName: venues.name,
+      cityName: cities.name,
+      stateUf: states.uf,
+      demandedUnits: demandedUnitsSql,
+      allocatedUnits: allocatedUnitsSql,
+      checkedOutUnits: checkedOutUnitsSql,
+      returnedUnits: returnedUnitsSql,
+      damagedUnits: damagedUnitsSql,
+    })
+    .from(events)
+    .innerJoin(people, eq(people.id, events.clientPersonId))
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .innerJoin(cities, eq(cities.id, venues.addressCityId))
+    .innerJoin(states, eq(states.id, venues.addressStateId));
+}
+
+function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
+  return {
+    id: row.event.id,
+    eventNumber: row.event.eventNumber,
+    eventCode: formatEventCode(row.event.eventNumber),
+    name: row.event.name,
+    status: row.event.status as LogisticsEventSummary['status'],
+    clientDisplayName: getPersonDisplayName({
+      isPf: row.clientIsPf,
+      isPj: row.clientIsPj,
+      name: row.clientName,
+      tradeName: row.clientTradeName,
+      legalName: row.clientLegalName,
+    }),
+    venueName: row.venueName,
+    venueCityUf: `${row.cityName}/${row.stateUf}`,
+    eventStartAt: row.event.eventStartAt.toISOString(),
+    eventEndAt: row.event.eventEndAt.toISOString(),
+    logisticsDepartureAt:
+      row.event.logisticsDepartureAt?.toISOString() ?? null,
+    logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+    counts: {
+      demandedUnits: Number(row.demandedUnits),
+      allocatedUnits: Number(row.allocatedUnits),
+      checkedOutUnits: Number(row.checkedOutUnits),
+      returnedUnits: Number(row.returnedUnits),
+      damagedUnits: Number(row.damagedUnits),
+    },
+  };
+}
+
+function progressCondition(
+  progress: LogisticsEventListQuery['allocationProgress'],
+): SQL | undefined {
+  if (progress === 'ALL') return undefined;
+  if (progress === 'UNPLANNED') {
+    return sql`(${demandedUnitsSql} = 0 or ${allocatedUnitsSql} = 0)`;
+  }
+  if (progress === 'PARTIAL') {
+    return sql`${allocatedUnitsSql} > 0 and ${allocatedUnitsSql} < ${demandedUnitsSql}`;
+  }
+  if (progress === 'COMPLETE') {
+    return sql`${demandedUnitsSql} > 0 and ${allocatedUnitsSql} >= ${demandedUnitsSql} and not ${inFieldSql}`;
+  }
+  return inFieldSql;
+}
+
+function parseEventNumberFromSearch(value: string): number | null {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return null;
+  const parsed = Number(digits);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+export async function listLogisticsEvents(
+  query: LogisticsEventListQuery,
+): Promise<LogisticsEventListResponse> {
+  const conditions: SQL[] = [];
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    const eventNumber = parseEventNumberFromSearch(query.q);
+    const searchConditions: SQL[] = [
+      ilike(events.name, pattern),
+      ilike(people.name, pattern),
+      ilike(people.tradeName, pattern),
+      ilike(people.legalName, pattern),
+      ilike(venues.name, pattern),
+      ilike(cities.name, pattern),
+    ];
+    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
+    conditions.push(or(...searchConditions)!);
+  }
+
+  if (query.status !== 'ALL') {
+    conditions.push(eq(events.status, query.status));
+  }
+
+  if (query.logisticsWindow === 'PENDING') {
+    conditions.push(
+      sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
+    );
+  } else if (query.logisticsWindow === 'DEFINED') {
+    conditions.push(
+      sql`${events.logisticsDepartureAt} is not null and ${events.logisticsReturnAt} is not null`,
+    );
+  }
+
+  if (query.dateFrom) {
+    conditions.push(gte(events.eventStartAt, new Date(query.dateFrom)));
+  }
+  if (query.dateTo) {
+    conditions.push(lte(events.eventEndAt, new Date(query.dateTo)));
+  }
+
+  const progress = progressCondition(query.allocationProgress);
+  if (progress) conditions.push(progress);
+
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const offset = (query.page - 1) * query.pageSize;
+
+  const [rows, totalRow] = await Promise.all([
+    baseEventSummaryQuery()
+      .where(where)
+      .orderBy(asc(events.eventStartAt), asc(events.eventNumber))
+      .limit(query.pageSize)
+      .offset(offset),
+    db
+      .select({ value: count() })
+      .from(events)
+      .innerJoin(people, eq(people.id, events.clientPersonId))
+      .innerJoin(venues, eq(venues.id, events.venueId))
+      .innerJoin(cities, eq(cities.id, venues.addressCityId))
+      .innerJoin(states, eq(states.id, venues.addressStateId))
+      .where(where),
+  ]);
+
+  return {
+    items: rows.map((row) => toEventSummary(row as EventSummaryRow)),
+    total: totalRow[0]?.value ?? 0,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
+}
+
+export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
+  const activeStatusCondition = sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`;
+
+  const [pendingWindow, separating, inField, damaged] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(
+        and(
+          activeStatusCondition,
+          sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
+        ),
+      ),
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(
+        and(
+          activeStatusCondition,
+          sql`${events.logisticsDepartureAt} is not null and ${events.logisticsReturnAt} is not null`,
+          sql`not ${inFieldSql}`,
+          sql`exists (select 1 from "logistics_demands" "ld" where "ld"."event_id" = "events"."id")`,
+          sql`${allocatedUnitsSql} < ${demandedUnitsSql}`,
+        ),
+      ),
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(inFieldSql),
+    db
+      .select({ value: count() })
+      .from(logisticsAllocations)
+      .where(
+        and(
+          eq(logisticsAllocations.status, 'AVARIADO'),
+          gte(
+            logisticsAllocations.checkedInAt,
+            new Date(Date.now() - 30 * 24 * 60 * 60 * 1_000),
+          ),
+        ),
+      ),
+  ]);
+
+  return {
+    pendingWindow: pendingWindow[0]?.value ?? 0,
+    separating: separating[0]?.value ?? 0,
+    inField: inField[0]?.value ?? 0,
+    recentDamages: damaged[0]?.value ?? 0,
+  };
+}
+
+export async function getLogisticsEventDetail(
+  eventId: string,
+  actor: LogisticsActor,
+): Promise<LogisticsEventDetailResponse> {
+  const [summaryRow] = await baseEventSummaryQuery()
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!summaryRow) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const itemCategory = alias(warehouseCategories, 'item_category');
+  const caseCategory = alias(warehouseCategories, 'case_category');
+
+  const demandRows = await db
+    .select({
+      demand: logisticsDemands,
+      itemModelName: warehouseItemModels.name,
+      itemModelThumbPath: warehouseItemModels.thumbPath,
+      itemCategoryName: itemCategory.name,
+      caseModelName: warehouseCaseModels.name,
+      caseModelThumbPath: warehouseCaseModels.thumbPath,
+      caseCategoryName: caseCategory.name,
+      allocatedCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" <> 'CANCELADO')::int`,
+      activeAllocationCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" in ('ALOCADO', 'RETIRADO'))::int`,
+    })
+    .from(logisticsDemands)
+    .leftJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, logisticsDemands.itemModelId),
+    )
+    .leftJoin(
+      itemCategory,
+      eq(itemCategory.id, warehouseItemModels.categoryId),
+    )
+    .leftJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, logisticsDemands.caseModelId),
+    )
+    .leftJoin(
+      caseCategory,
+      eq(caseCategory.id, warehouseCaseModels.categoryId),
+    )
+    .where(eq(logisticsDemands.eventId, eventId))
+    .orderBy(asc(logisticsDemands.createdAt), asc(logisticsDemands.id));
+
+  const demands: LogisticsDemand[] = demandRows.map((row) => ({
+    id: row.demand.id,
+    eventId: row.demand.eventId,
+    targetType: row.demand.targetType as LogisticsDemand['targetType'],
+    itemModelId: row.demand.itemModelId,
+    itemModelName: row.itemModelName,
+    itemModelThumbPath: row.itemModelThumbPath,
+    caseModelId: row.demand.caseModelId,
+    caseModelName: row.caseModelName,
+    caseModelThumbPath: row.caseModelThumbPath,
+    categoryName: row.itemCategoryName ?? row.caseCategoryName ?? null,
+    quantity: row.demand.quantity,
+    allocatedCount: Number(row.allocatedCount),
+    activeAllocationCount: Number(row.activeAllocationCount),
+    notes: row.demand.notes,
+    sourceBundleId: row.demand.sourceBundleId,
+    sourceBundleName: row.demand.sourceBundleName,
+    bundleGroupId: row.demand.bundleGroupId,
+    createdAt: row.demand.createdAt.toISOString(),
+    updatedAt: row.demand.updatedAt.toISOString(),
+  }));
+
+  const allocationRows = await db
+    .select()
+    .from(logisticsAllocations)
+    .where(eq(logisticsAllocations.eventId, eventId))
+    .orderBy(asc(logisticsAllocations.createdAt), asc(logisticsAllocations.id));
+
+  const assetIds = [
+    ...new Set(
+      allocationRows
+        .map((row) => row.assetId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const caseIds = [
+    ...new Set(
+      allocationRows
+        .map((row) => row.caseId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const userIds = [
+    ...new Set(
+      allocationRows
+        .flatMap((row) => [row.checkedOutBy, row.checkedInBy])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const assetRows =
+    assetIds.length > 0
+      ? await db
+          .select({
+            asset: warehouseAssets,
+            model: warehouseItemModels,
+            categoryName: warehouseCategories.name,
+          })
+          .from(warehouseAssets)
+          .innerJoin(
+            warehouseItemModels,
+            eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+          )
+          .innerJoin(
+            warehouseCategories,
+            eq(warehouseCategories.id, warehouseItemModels.categoryId),
+          )
+          .where(inArray(warehouseAssets.id, assetIds))
+      : [];
+
+  const caseRows =
+    caseIds.length > 0
+      ? await db
+          .select({
+            caseRow: warehouseCases,
+            model: warehouseCaseModels,
+            categoryName: warehouseCategories.name,
+          })
+          .from(warehouseCases)
+          .innerJoin(
+            warehouseCaseModels,
+            eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+          )
+          .innerJoin(
+            warehouseCategories,
+            eq(warehouseCategories.id, warehouseCaseModels.categoryId),
+          )
+          .where(inArray(warehouseCases.id, caseIds))
+      : [];
+
+  const userRows =
+    userIds.length > 0
+      ? await db
+          .select({
+            id: users.id,
+            name: people.name,
+            tradeName: people.tradeName,
+            legalName: people.legalName,
+            isPf: people.isPf,
+            isPj: people.isPj,
+          })
+          .from(users)
+          .innerJoin(people, eq(people.id, users.personId))
+          .where(inArray(users.id, userIds))
+      : [];
+
+  const assetById = new Map(assetRows.map((row) => [row.asset.id, row]));
+  const caseById = new Map(caseRows.map((row) => [row.caseRow.id, row]));
+  const userNameById = new Map(
+    userRows.map((row) => [row.id, getPersonDisplayName(row)]),
+  );
+
+  const allocationById = new Map<string, LogisticsAllocation>();
+
+  for (const row of allocationRows) {
+    const assetInfo = row.assetId ? assetById.get(row.assetId) : undefined;
+    const caseInfo = row.caseId ? caseById.get(row.caseId) : undefined;
+    const base: LogisticsAllocationBase = {
+      id: row.id,
+      eventId: row.eventId,
+      demandId: row.demandId,
+      parentAllocationId: row.parentAllocationId,
+      entityType: row.entityType as LogisticsAllocation['entityType'],
+      assetId: row.assetId,
+      caseId: row.caseId,
+      entityCode:
+        assetInfo?.asset.assetCode ?? caseInfo?.caseRow.caseCode ?? '—',
+      modelId:
+        assetInfo?.model.id ?? caseInfo?.model.id ?? row.assetId ?? row.caseId!,
+      modelName: assetInfo?.model.name ?? caseInfo?.model.name ?? '—',
+      categoryName:
+        assetInfo?.categoryName ?? caseInfo?.categoryName ?? null,
+      thumbPath:
+        assetInfo?.model.thumbPath ?? caseInfo?.model.thumbPath ?? null,
+      warehouseStatus:
+        (assetInfo?.asset.status as LogisticsAllocation['warehouseStatus']) ??
+        (caseInfo?.caseRow.status as LogisticsAllocation['warehouseStatus']) ??
+        null,
+      integrityStatus:
+        (caseInfo?.caseRow
+          .integrityStatus as LogisticsAllocation['integrityStatus']) ?? null,
+      status: row.status as LogisticsAllocation['status'],
+      checkedOutAt: row.checkedOutAt?.toISOString() ?? null,
+      checkedOutBy: row.checkedOutBy
+        ? {
+            id: row.checkedOutBy,
+            name: userNameById.get(row.checkedOutBy) ?? 'Usuário',
+          }
+        : null,
+      checkedInAt: row.checkedInAt?.toISOString() ?? null,
+      checkedInBy: row.checkedInBy
+        ? {
+            id: row.checkedInBy,
+            name: userNameById.get(row.checkedInBy) ?? 'Usuário',
+          }
+        : null,
+      damageNotes: row.damageNotes,
+      notes: row.notes,
+      createdAt: row.createdAt.toISOString(),
+    };
+
+    allocationById.set(row.id, { ...base, children: [] });
+  }
+
+  const roots: LogisticsAllocation[] = [];
+  for (const allocation of allocationById.values()) {
+    if (allocation.parentAllocationId) {
+      allocationById
+        .get(allocation.parentAllocationId)
+        ?.children.push({
+          id: allocation.id,
+          eventId: allocation.eventId,
+          demandId: allocation.demandId,
+          parentAllocationId: allocation.parentAllocationId,
+          entityType: allocation.entityType,
+          assetId: allocation.assetId,
+          caseId: allocation.caseId,
+          entityCode: allocation.entityCode,
+          modelId: allocation.modelId,
+          modelName: allocation.modelName,
+          categoryName: allocation.categoryName,
+          thumbPath: allocation.thumbPath,
+          warehouseStatus: allocation.warehouseStatus,
+          integrityStatus: allocation.integrityStatus,
+          status: allocation.status,
+          checkedOutAt: allocation.checkedOutAt,
+          checkedOutBy: allocation.checkedOutBy,
+          checkedInAt: allocation.checkedInAt,
+          checkedInBy: allocation.checkedInBy,
+          damageNotes: allocation.damageNotes,
+          notes: allocation.notes,
+          createdAt: allocation.createdAt,
+        });
+    } else {
+      roots.push(allocation);
+    }
+  }
+
+  return {
+    event: toEventSummary(summaryRow as EventSummaryRow),
+    demands,
+    allocations: roots,
+    canManage: canManageLogistics(actor),
+  };
+}

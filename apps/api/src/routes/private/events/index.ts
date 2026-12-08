@@ -84,7 +84,14 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch(
     '/:id/logistics-window',
-    { preHandler: readPermission },
+    {
+      preHandler: requireAnyPermission([
+        'events:read',
+        'events:manage',
+        'logistics:read',
+        'logistics:manage',
+      ]),
+    },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);

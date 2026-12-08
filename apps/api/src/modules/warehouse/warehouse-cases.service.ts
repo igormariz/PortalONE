@@ -548,11 +548,14 @@ export async function linkWarehouseAssetsToCase(
       .select()
       .from(warehouseCases)
       .where(eq(warehouseCases.id, caseId))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!caseRow) {
       throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
     }
+
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
 
     if (caseRow.status !== 'DISPONIVEL') {
       throw new HttpError(
@@ -577,7 +580,8 @@ export async function linkWarehouseAssetsToCase(
     const assets = await tx
       .select()
       .from(warehouseAssets)
-      .where(inArray(warehouseAssets.id, uniqueIds));
+      .where(inArray(warehouseAssets.id, uniqueIds))
+      .for('update');
 
     if (assets.length !== uniqueIds.length) {
       throw new HttpError(
@@ -598,6 +602,8 @@ export async function linkWarehouseAssetsToCase(
 
     for (const asset of assets) {
       if (asset.caseId === caseId) continue;
+
+      await assertNotAllocatedInField(tx, 'ASSET', asset.id);
 
       if (asset.caseId) {
         throw new HttpError(
@@ -664,11 +670,23 @@ export async function unlinkWarehouseAssetFromCase(
 ): Promise<WarehouseCaseDetail> {
   await db.transaction(async (tx) => {
     const caseRow = await assertCaseNotTerminal(tx, caseId);
+    const [lockedCase] = await tx
+      .select({ id: warehouseCases.id })
+      .from(warehouseCases)
+      .where(eq(warehouseCases.id, caseId))
+      .limit(1)
+      .for('update');
+    if (!lockedCase) {
+      throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case n�o encontrado.');
+    }
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
+
     const [asset] = await tx
       .select()
       .from(warehouseAssets)
       .where(eq(warehouseAssets.id, assetId))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!asset) {
       throw new HttpError(

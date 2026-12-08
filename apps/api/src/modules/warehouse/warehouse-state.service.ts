@@ -1,7 +1,9 @@
 import type { WarehouseStatus } from '@portalone/shared';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  events,
+  logisticsAllocations,
   warehouseAssets,
   warehouseCaseModelItems,
   warehouseCases,
@@ -60,16 +62,38 @@ export function assertStatusReason(
 }
 
 /**
- * Ponto de extensão para a Fase 3 (Logística/Reservas).
- * Quando existirem alocações ativas, esta função deverá bloquear baixa,
- * manutenção e desvinculação de itens que estejam em campo.
+ * A physical unit reserved or checked out by Logistics cannot be retired,
+ * manually moved to maintenance/damage or relinked to another case. The
+ * logistics workspace owns that lifecycle until check-in/deallocation.
  */
 export async function assertNotAllocatedInField(
-  _executor: WarehouseDb,
-  _entityType: 'ASSET' | 'CASE',
-  _entityId: string,
+  executor: WarehouseDb,
+  entityType: 'ASSET' | 'CASE',
+  entityId: string,
 ): Promise<void> {
-  return;
+  const [active] = await executor
+    .select({ eventNumber: events.eventNumber })
+    .from(logisticsAllocations)
+    .innerJoin(events, eq(events.id, logisticsAllocations.eventId))
+    .where(
+      and(
+        entityType === 'ASSET'
+          ? eq(logisticsAllocations.assetId, entityId)
+          : eq(logisticsAllocations.caseId, entityId),
+        inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+      ),
+    )
+    .limit(1);
+
+  if (!active) return;
+
+  const eventCode = `EVT-${String(active.eventNumber).padStart(4, '0')}`;
+  throw new HttpError(
+    409,
+    'WAREHOUSE_ENTITY_ALLOCATED',
+    `Este ${entityType === 'ASSET' ? 'patrimônio' : 'case'} está alocado ou em campo no evento ${eventCode}. Conclua a logística antes de alterar o armazém.`,
+    { entityType, entityId, eventCode },
+  );
 }
 
 export async function recalculateCaseIntegrity(
@@ -159,7 +183,8 @@ export async function changeAssetStatus(
       .select()
       .from(warehouseAssets)
       .where(eq(warehouseAssets.id, assetId))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!asset) {
       throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Patrimônio não encontrado.');
@@ -169,6 +194,8 @@ export async function changeAssetStatus(
     assertWarehouseStatusTransition(current, input.status);
     const reason = assertStatusReason(input.status, input.reason ?? null);
 
+    await assertNotAllocatedInField(tx, 'ASSET', assetId);
+
     if (input.status === 'BAIXADO' && asset.caseId) {
       throw new HttpError(
         409,
@@ -176,8 +203,6 @@ export async function changeAssetStatus(
         'Desvincule o patrimônio do case antes de dar baixa.',
       );
     }
-
-    await assertNotAllocatedInField(tx, 'ASSET', assetId);
 
     if (current === input.status) return;
 
@@ -219,7 +244,8 @@ export async function changeCaseStatus(
       .select()
       .from(warehouseCases)
       .where(eq(warehouseCases.id, caseId))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!caseRow) {
       throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
@@ -228,6 +254,8 @@ export async function changeCaseStatus(
     const current = caseRow.status as WarehouseStatus;
     assertWarehouseStatusTransition(current, input.status);
     const reason = assertStatusReason(input.status, input.reason ?? null);
+
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
 
     if (input.status === 'BAIXADO') {
       const [linked] = await tx
@@ -243,8 +271,6 @@ export async function changeCaseStatus(
         );
       }
     }
-
-    await assertNotAllocatedInField(tx, 'CASE', caseId);
 
     if (current === input.status) return;
 

@@ -23,6 +23,11 @@ export const warehouseHistoryActionSchema = z.enum([
   'UNLINKED_FROM_CASE',
   'RETIRED',
   'INTEGRITY_CHANGED',
+  'ALLOCATED',
+  'DEALLOCATED',
+  'CHECKED_OUT',
+  'CHECKED_IN',
+  'DAMAGED_IN_EVENT',
 ]);
 
 const optionalText = (max: number) =>
@@ -279,6 +284,8 @@ export const warehouseAssetHistorySchema = z.object({
   toStatus: z.string().nullable(),
   relatedCaseId: z.uuid().nullable(),
   relatedCaseCode: z.string().nullable(),
+  relatedEventId: z.uuid().nullable(),
+  relatedEventCode: z.string().nullable(),
   notes: z.string().nullable(),
   actor: z
     .object({ id: z.uuid(), name: z.string().min(1) })

@@ -10,6 +10,7 @@ import {
   Menu,
   ScrollText,
   Settings2,
+  Truck,
   Users,
   UsersRound,
   Warehouse,
@@ -66,6 +67,12 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ['equipment:read', 'equipment:manage'],
       },
       {
+        label: 'Logística',
+        to: '/logistica',
+        icon: Truck,
+        permissions: ['logistics:read', 'logistics:manage'],
+      },
+      {
         label: 'Adm/Financeiro',
         to: '/adm-financeiro',
         icon: Landmark,
@@ -104,6 +111,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/crm': 'CRM / Pipeline',
   '/eventos': 'Eventos',
   '/armazem': 'Armazém',
+  '/logistica': 'Logística',
   '/adm-financeiro': 'Adm/Financeiro',
   '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
@@ -252,7 +260,9 @@ export function AppLayout() {
                 ? 'Eventos'
                 : location.pathname.startsWith('/armazem')
                   ? 'Armazém'
-                  : location.pathname.startsWith('/modelos-contrato')
+                  : location.pathname.startsWith('/logistica')
+                    ? 'Logística'
+                    : location.pathname.startsWith('/modelos-contrato')
                 ? 'Modelos de Contrato'
                 : location.pathname.startsWith('/contratos')
                   ? 'Contratos'

@@ -1,0 +1,220 @@
+import type {
+  LogisticsAvailableUnit,
+  LogisticsAvailableUnitsQuery,
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import {
+  logisticsAllocations,
+  logisticsDemands,
+  warehouseAssets,
+  warehouseCaseModels,
+  warehouseCases,
+  warehouseCategories,
+  warehouseItemModels,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import {
+  ACTIVE_ALLOCATION_STATUSES,
+  assertLogisticsWindow,
+  loadEventForLogistics,
+} from './logistics-shared.service.js';
+
+function overlapCondition(departure: Date, ret: Date) {
+  return sql`${logisticsAllocations.reservedPeriod} && tstzrange(${departure}::timestamptz, ${ret}::timestamptz, '[)')`;
+}
+
+export async function listLogisticsAvailableUnits(
+  eventId: string,
+  query: LogisticsAvailableUnitsQuery,
+): Promise<LogisticsAvailableUnit[]> {
+  const event = await loadEventForLogistics(db, eventId);
+  const window = assertLogisticsWindow(event);
+
+  const [demand] = await db
+    .select()
+    .from(logisticsDemands)
+    .where(
+      and(
+        eq(logisticsDemands.id, query.demandId),
+        eq(logisticsDemands.eventId, eventId),
+      ),
+    )
+    .limit(1);
+
+  if (!demand) {
+    throw new HttpError(
+      404,
+      'LOGISTICS_DEMAND_NOT_FOUND',
+      'Demanda de logística não encontrada neste evento.',
+    );
+  }
+
+  const pattern = query.q ? `%${query.q}%` : null;
+
+  if (demand.targetType === 'ITEM_MODEL') {
+    const rows = await db
+      .select({
+        id: warehouseAssets.id,
+        code: warehouseAssets.assetCode,
+        modelId: warehouseItemModels.id,
+        modelName: warehouseItemModels.name,
+        categoryName: warehouseCategories.name,
+        thumbPath: warehouseItemModels.thumbPath,
+        serialNumber: warehouseAssets.serialNumber,
+        locationLabel: warehouseAssets.locationLabel,
+      })
+      .from(warehouseAssets)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+      )
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      )
+      .where(
+        and(
+          eq(warehouseAssets.itemModelId, demand.itemModelId!),
+          eq(warehouseAssets.status, 'DISPONIVEL'),
+          isNull(warehouseAssets.caseId),
+          pattern
+            ? or(
+                ilike(warehouseAssets.assetCode, pattern),
+                ilike(warehouseAssets.serialNumber, pattern),
+                ilike(warehouseAssets.locationLabel, pattern),
+                ilike(warehouseItemModels.name, pattern),
+                ilike(warehouseCategories.name, pattern),
+              )
+            : undefined,
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(logisticsAllocations)
+              .where(
+                and(
+                  eq(logisticsAllocations.assetId, warehouseAssets.id),
+                  inArray(logisticsAllocations.status, [
+                    ...ACTIVE_ALLOCATION_STATUSES,
+                  ]),
+                  overlapCondition(window.departure, window.ret),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(warehouseAssets.assetCode))
+      .limit(query.limit);
+
+    return rows.map((row) => ({
+      entityType: 'ASSET' as const,
+      id: row.id,
+      code: row.code,
+      modelId: row.modelId,
+      modelName: row.modelName,
+      categoryName: row.categoryName,
+      thumbPath: row.thumbPath,
+      serialNumber: row.serialNumber,
+      locationLabel: row.locationLabel,
+      integrityStatus: null,
+      linkedAssetCount: null,
+    }));
+  }
+
+  const rows = await db
+    .select({
+      id: warehouseCases.id,
+      code: warehouseCases.caseCode,
+      modelId: warehouseCaseModels.id,
+      modelName: warehouseCaseModels.name,
+      categoryName: warehouseCategories.name,
+      thumbPath: warehouseCaseModels.thumbPath,
+      serialNumber: warehouseCases.serialNumber,
+      locationLabel: warehouseCases.locationLabel,
+      integrityStatus: warehouseCases.integrityStatus,
+      linkedAssetCount: sql<number>`coalesce((select count(*) from "warehouse_assets" "wa" where "wa"."case_id" = "warehouse_cases"."id"), 0)::int`,
+    })
+    .from(warehouseCases)
+    .innerJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+    )
+    .innerJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseCaseModels.categoryId),
+    )
+    .where(
+      and(
+        eq(warehouseCases.caseModelId, demand.caseModelId!),
+        eq(warehouseCases.status, 'DISPONIVEL'),
+        sql`${warehouseCases.integrityStatus} <> 'AVARIADO'`,
+        pattern
+          ? or(
+              ilike(warehouseCases.caseCode, pattern),
+              ilike(warehouseCases.serialNumber, pattern),
+              ilike(warehouseCases.locationLabel, pattern),
+              ilike(warehouseCaseModels.name, pattern),
+              ilike(warehouseCategories.name, pattern),
+            )
+          : undefined,
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(logisticsAllocations)
+            .where(
+              and(
+                eq(logisticsAllocations.caseId, warehouseCases.id),
+                inArray(logisticsAllocations.status, [
+                  ...ACTIVE_ALLOCATION_STATUSES,
+                ]),
+                overlapCondition(window.departure, window.ret),
+              ),
+            ),
+        ),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(logisticsAllocations)
+            .innerJoin(
+              warehouseAssets,
+              eq(warehouseAssets.id, logisticsAllocations.assetId),
+            )
+            .where(
+              and(
+                eq(warehouseAssets.caseId, warehouseCases.id),
+                inArray(logisticsAllocations.status, [
+                  ...ACTIVE_ALLOCATION_STATUSES,
+                ]),
+                overlapCondition(window.departure, window.ret),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(warehouseCases.caseCode))
+    .limit(query.limit);
+
+  return rows.map((row) => ({
+    entityType: 'CASE' as const,
+    id: row.id,
+    code: row.code,
+    modelId: row.modelId,
+    modelName: row.modelName,
+    categoryName: row.categoryName,
+    thumbPath: row.thumbPath,
+    serialNumber: row.serialNumber,
+    locationLabel: row.locationLabel,
+    integrityStatus: row.integrityStatus as LogisticsAvailableUnit['integrityStatus'],
+    linkedAssetCount: row.linkedAssetCount,
+  }));
+}

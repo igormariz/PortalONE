@@ -25,6 +25,11 @@ import {
   crmStagesResponseSchema,
   eventListResponseSchema,
   eventResponseSchema,
+  logisticsActionResponseSchema,
+  logisticsAvailableUnitsResponseSchema,
+  logisticsEventDetailResponseSchema,
+  logisticsEventListResponseSchema,
+  logisticsKpiSummaryResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -104,6 +109,18 @@ import {
   type EventLogisticsWindowRequest,
   type EventStatusChangeRequest,
   type EventUpdateRequest,
+  type LogisticsAllocationCreateRequest,
+  type LogisticsAvailableUnitsQuery,
+  type LogisticsAvailableUnitsResponse,
+  type LogisticsBundleApplyRequest,
+  type LogisticsCheckinRequest,
+  type LogisticsDamageRequest,
+  type LogisticsDemandCreateRequest,
+  type LogisticsDemandUpdateRequest,
+  type LogisticsEventDetailResponse,
+  type LogisticsEventListQuery,
+  type LogisticsEventListResponse,
+  type LogisticsKpiSummary,
   type PeopleQuery,
   type PeopleResponse,
   type PermissionGroupsResponse,
@@ -1345,6 +1362,197 @@ export async function fetchEventProjectDocumentBlob(
   return apiFetchBlob(
     `/api/private/events/${eventId}/project-documents/${documentId}/file`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Logistics / Logística
+// ---------------------------------------------------------------------------
+
+export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
+  const response = await apiRequest('/api/private/logistics/summary', {
+    schema: logisticsKpiSummaryResponseSchema,
+  });
+  return response.summary;
+}
+
+export async function listLogisticsEvents(
+  query: LogisticsEventListQuery,
+): Promise<LogisticsEventListResponse> {
+  const params = new URLSearchParams();
+  if (query.q) params.set('q', query.q);
+  if (query.status) params.set('status', query.status);
+  if (query.logisticsWindow) params.set('logisticsWindow', query.logisticsWindow);
+  if (query.allocationProgress) {
+    params.set('allocationProgress', query.allocationProgress);
+  }
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  params.set('page', String(query.page));
+  params.set('pageSize', String(query.pageSize));
+
+  return apiRequest(`/api/private/logistics/events?${params.toString()}`, {
+    schema: logisticsEventListResponseSchema,
+  });
+}
+
+export async function getLogisticsEvent(
+  eventId: string,
+): Promise<LogisticsEventDetailResponse> {
+  return apiRequest(`/api/private/logistics/events/${eventId}`, {
+    schema: logisticsEventDetailResponseSchema,
+  });
+}
+
+export async function getLogisticsAvailableUnits(
+  eventId: string,
+  query: LogisticsAvailableUnitsQuery,
+): Promise<LogisticsAvailableUnitsResponse> {
+  const params = new URLSearchParams();
+  params.set('demandId', query.demandId);
+  if (query.q) params.set('q', query.q);
+  params.set('limit', String(query.limit ?? 30));
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/available-units?${params.toString()}`,
+    { schema: logisticsAvailableUnitsResponseSchema },
+  );
+}
+
+export async function createLogisticsDemand(
+  eventId: string,
+  input: LogisticsDemandCreateRequest,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/demands`, {
+    method: 'POST',
+    body: input,
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function updateLogisticsDemand(
+  demandId: string,
+  input: LogisticsDemandUpdateRequest,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/demands/${demandId}`, {
+    method: 'PATCH',
+    body: input,
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function deleteLogisticsDemand(demandId: string): Promise<void> {
+  await apiRequest(`/api/private/logistics/demands/${demandId}`, {
+    method: 'DELETE',
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function applyLogisticsBundle(
+  eventId: string,
+  input: LogisticsBundleApplyRequest,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/bundles`, {
+    method: 'POST',
+    body: input,
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function deleteLogisticsBundleGroup(
+  eventId: string,
+  bundleGroupId: string,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/events/${eventId}/bundle-groups/${bundleGroupId}`,
+    {
+      method: 'DELETE',
+      schema: logisticsActionResponseSchema,
+    },
+  );
+}
+
+export async function createLogisticsAllocation(
+  demandId: string,
+  input: LogisticsAllocationCreateRequest,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/demands/${demandId}/allocations`, {
+    method: 'POST',
+    body: input,
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function deleteLogisticsAllocation(
+  allocationId: string,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/allocations/${allocationId}`, {
+    method: 'DELETE',
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function checkoutLogisticsAllocation(
+  allocationId: string,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/allocations/${allocationId}/checkout`,
+    {
+      method: 'POST',
+      schema: logisticsActionResponseSchema,
+    },
+  );
+}
+
+export async function checkoutAllLogistics(eventId: string): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/checkout-all`, {
+    method: 'POST',
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function checkinLogisticsAllocation(
+  allocationId: string,
+  input: LogisticsCheckinRequest = { damagedChildren: [] },
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/allocations/${allocationId}/checkin`,
+    {
+      method: 'POST',
+      body: input,
+      schema: logisticsActionResponseSchema,
+    },
+  );
+}
+
+export async function checkinAllLogistics(eventId: string): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/checkin-all`, {
+    method: 'POST',
+    schema: logisticsActionResponseSchema,
+  });
+}
+
+export async function registerLogisticsDamage(
+  allocationId: string,
+  input: LogisticsDamageRequest,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/logistics/allocations/${allocationId}/damage`,
+    {
+      method: 'POST',
+      body: input,
+      schema: logisticsActionResponseSchema,
+    },
+  );
+}
+
+export async function updateLogisticsWindow(
+  eventId: string,
+  input: EventLogisticsWindowRequest,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/window`, {
+    method: 'PATCH',
+    body: input,
+    schema: logisticsActionResponseSchema,
+  });
 }
 
 // ---------------------------------------------------------------------------

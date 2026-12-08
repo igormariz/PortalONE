@@ -17,6 +17,8 @@ import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { EventDetailPage } from '@/pages/event-detail-page';
 import { EventsPage } from '@/pages/events-page';
+import { LogisticsEventPage } from '@/pages/logistics-event-page';
+import { LogisticsPage } from '@/pages/logistics-page';
 import { LoginPage } from '@/pages/login-page';
 import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
@@ -90,6 +92,22 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
                     <WarehousePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="logistica"
+                element={
+                  <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
+                    <LogisticsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="logistica/eventos/:eventId"
+                element={
+                  <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
+                    <LogisticsEventPage />
                   </RequirePermission>
                 }
               />

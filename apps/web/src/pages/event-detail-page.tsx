@@ -3,18 +3,16 @@ import type {
   CrmOptionsResponse,
   EventDetail,
   EventStatus,
+  LogisticsEventSummary,
   Venue,
 } from '@portalone/shared';
 import {
   ArrowLeft,
-  CalendarCheck,
-  CalendarRange,
   CheckCircle2,
   Download,
   ExternalLink,
   FileText,
   Loader2,
-  MapPin,
   RefreshCw,
   Save,
   Truck,
@@ -46,6 +44,7 @@ import {
   fetchEventProjectDocumentBlob,
   getCrmOptions,
   getEvent,
+  getLogisticsEvent,
   listVenues,
   updateEvent,
   updateEventLogisticsWindow,
@@ -108,8 +107,16 @@ export function EventDetailPage() {
   const canReadCrm = ['crm:read', 'crm:manage', 'crm:view_all'].some(
     (permission) => hasPermission(permission),
   );
+  const canReadLogistics = ['logistics:read', 'logistics:manage'].some(
+    (permission) => hasPermission(permission),
+  );
 
   const [event, setEvent] = useState<EventDetail | null>(null);
+  const [logisticsSummary, setLogisticsSummary] =
+    useState<LogisticsEventSummary | null>(null);
+  const [logisticsSummaryError, setLogisticsSummaryError] = useState<
+    string | null
+  >(null);
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,6 +180,22 @@ export function EventDetailPage() {
   useEffect(() => {
     void load();
   }, [id]);
+
+  useEffect(() => {
+    if (!id || !canReadLogistics) return;
+    let active = true;
+    setLogisticsSummaryError(null);
+    void getLogisticsEvent(id)
+      .then((response) => {
+        if (active) setLogisticsSummary(response.event);
+      })
+      .catch((caught) => {
+        if (active) setLogisticsSummaryError(getErrorMessage(caught));
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, canReadLogistics, event?.status]);
 
   useEffect(() => {
     if (!canReadCrm) return;
@@ -515,7 +538,7 @@ export function EventDetailPage() {
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             Saída e retorno do armazém definidos pela Logística. A reserva física de
-            equipamentos será conectada a esta janela nas próximas fases.
+            equipamentos usa esta janela para bloquear sobreposições entre eventos.
           </p>
 
           <form
@@ -935,49 +958,134 @@ export function EventDetailPage() {
           </div>
         </Card>
 
-        <Card className="gap-0 p-4">
-          <h2 className="text-base font-semibold">Equipamentos & Logística</h2>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            A janela logística está configurada neste evento. A separação, reserva de
-            equipamentos, check-out e retorno serão conectados nas próximas fases dos
-            módulos <strong>Armazém</strong> e <strong>Logística</strong>.
-          </p>
-          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-            <p className="flex items-center gap-1.5">
-              <CalendarCheck className="size-3" />
-              Evento: {formatDateTime(event.eventStartAt)} → {formatDateTime(event.eventEndAt)}
-            </p>
-            <p className="flex items-center gap-1.5">
-              <Truck className="size-3" />
-              {event.logisticsDepartureAt && event.logisticsReturnAt
-                ? `Armazém: ${formatDateTime(event.logisticsDepartureAt)} → ${formatDateTime(
-                    event.logisticsReturnAt,
-                  )}`
-                : 'Janela logística pendente'}
-            </p>
-            <p className="flex items-center gap-1.5">
-              <MapPin className="size-3" />
-              {event.venue.name} · {event.venue.address.cityName}/{event.venue.address.stateUf}
-            </p>
-            <p className="flex items-center gap-1.5">
-              <CalendarRange className="size-3" />
-              {event.leadSummary.leadCode} · ganho em{' '}
-              {event.leadSummary.wonAt ? formatDateTime(event.leadSummary.wonAt) : '—'}
-            </p>
+        <Card className="gap-0 self-start p-4">
+          <div className="flex flex-col gap-3">
+            <div>
+              <h2 className="text-base font-semibold">Equipamentos & Logística</h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Resumo vivo das demandas, reservas, expedição e retorno deste evento.
+              </p>
+            </div>
+            {canReadLogistics ? (
+              <Button asChild variant="outline" size="sm" className="shrink-0">
+                <Link to={`/logistica/eventos/${event.id}`}>
+                  <Truck className="size-4" />
+                  Abrir na Logística
+                </Link>
+              </Button>
+            ) : null}
           </div>
-          {event.venue.address.googleMapsUrl ? (
-            <Button asChild variant="outline" size="sm" className="mt-3">
-              <a
-                href={event.venue.address.googleMapsUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MapPin className="size-4" />
-                Abrir no Google Maps
-              </a>
-            </Button>
-          ) : null}
+
+          {canReadLogistics ? (
+            logisticsSummaryError ? (
+              <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {logisticsSummaryError}
+              </p>
+            ) : logisticsSummary ? (
+              <>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      label: 'Demandados',
+                      value: logisticsSummary.counts.demandedUnits,
+                    },
+                    {
+                      label: 'Alocados',
+                      value: logisticsSummary.counts.allocatedUnits,
+                    },
+                    {
+                      label: 'Em campo',
+                      value: logisticsSummary.counts.checkedOutUnits,
+                    },
+                    {
+                      label: 'Devolvidos',
+                      value: logisticsSummary.counts.returnedUnits,
+                    },
+                    {
+                      label: 'Avariados',
+                      value: logisticsSummary.counts.damagedUnits,
+                    },
+                  ].map((item, index) => (
+                    <div
+                      key={item.label}
+                      className={
+                        index === 4
+                          ? 'col-span-2 rounded-lg border border-border/70 bg-muted/10 p-2.5'
+                          : 'rounded-lg border border-border/70 bg-muted/10 p-2.5'
+                      }
+                    >
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {item.label}
+                      </p>
+                      <p className="mt-1 text-lg font-semibold leading-none">
+                        {item.value}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      Alocados {logisticsSummary.counts.allocatedUnits}/
+                      {logisticsSummary.counts.demandedUnits}
+                    </span>
+                    <span>
+                      {logisticsSummary.counts.demandedUnits > 0
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              (logisticsSummary.counts.allocatedUnits /
+                                logisticsSummary.counts.demandedUnits) *
+                                100,
+                            ),
+                          )
+                        : 0}
+                      %
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{
+                        width: `${
+                          logisticsSummary.counts.demandedUnits > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (logisticsSummary.counts.allocatedUnits /
+                                    logisticsSummary.counts.demandedUnits) *
+                                    100,
+                                ),
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Truck className="size-3" />
+                  {logisticsSummary.logisticsDepartureAt &&
+                  logisticsSummary.logisticsReturnAt
+                    ? `Armazém: ${formatDateTime(
+                        logisticsSummary.logisticsDepartureAt,
+                      )} → ${formatDateTime(logisticsSummary.logisticsReturnAt)}`
+                    : 'Janela logística pendente'}
+                </p>
+              </>
+            ) : (
+              <p className="mt-4 text-xs text-muted-foreground">
+                Carregando resumo da logística...
+              </p>
+            )
+          ) : (
+            <p className="mt-4 text-xs leading-5 text-muted-foreground">
+              Seu perfil não possui acesso ao módulo de Logística. A janela
+              logística continua disponível acima para a produção do evento.
+            </p>
+          )}
         </Card>
+
       </div>
 
       <Dialog

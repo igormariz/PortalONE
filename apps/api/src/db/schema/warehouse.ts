@@ -15,6 +15,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
+import { events } from './events.js';
 
 export const warehouseAssetHistorySequence = pgSequence(
   'warehouse_asset_history_seq',
@@ -302,6 +303,9 @@ export const warehouseAssetHistory = pgTable(
     relatedCaseId: uuid('related_case_id').references(() => warehouseCases.id, {
       onDelete: 'restrict',
     }),
+    relatedEventId: uuid('related_event_id').references(() => events.id, {
+      onDelete: 'restrict',
+    }),
     notes: text('notes'),
     actorUserId: uuid('actor_user_id').references(() => users.id, {
       onDelete: 'set null',
@@ -317,12 +321,13 @@ export const warehouseAssetHistory = pgTable(
     ),
     check(
       'warehouse_asset_history_action_check',
-      sql`${table.action} in ('CREATED', 'UPDATED', 'STATUS_CHANGED', 'LINKED_TO_CASE', 'UNLINKED_FROM_CASE', 'RETIRED', 'INTEGRITY_CHANGED')`,
+      sql`${table.action} in ('CREATED', 'UPDATED', 'STATUS_CHANGED', 'LINKED_TO_CASE', 'UNLINKED_FROM_CASE', 'RETIRED', 'INTEGRITY_CHANGED', 'ALLOCATED', 'DEALLOCATED', 'CHECKED_OUT', 'CHECKED_IN', 'DAMAGED_IN_EVENT')`,
     ),
     check(
       'warehouse_asset_history_polymorphic_check',
       sql`((${table.entityType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null) or (${table.entityType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null))`,
     ),
+    index('warehouse_asset_history_related_event_idx').on(table.relatedEventId),
     index('warehouse_asset_history_asset_seq_idx').on(
       table.assetId,
       table.seq.desc(),
