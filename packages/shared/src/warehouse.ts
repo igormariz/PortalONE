@@ -96,7 +96,9 @@ export const warehouseCategoriesResponseSchema = z.object({
 export const warehouseModelsQuerySchema = z.object({
   categoryId: z.uuid().optional(),
   q: z.string().trim().max(200).optional(),
-  includeArchived: booleanQuery,
+  isActive: z.enum(['all', 'true', 'false']).default('true'),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const warehouseBundleListQuerySchema = z.object({
@@ -400,8 +402,17 @@ export const warehouseCasesResponseSchema = z.object({
 export const warehouseCaseDetailSchema = warehouseCaseSchema.extend({
   expectedComposition: z.array(warehouseCaseCompositionLineSchema),
   linkedAssets: z.array(warehouseAssetSchema),
-  compatibleAssets: z.array(warehouseAssetSchema),
   history: z.array(warehouseAssetHistorySchema),
+});
+
+export const warehouseAvailableAssetsQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  itemModelId: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export const warehouseAvailableAssetsResponseSchema = z.object({
+  assets: z.array(warehouseAssetSchema),
 });
 
 export const warehouseCaseResponseSchema = z.object({
@@ -618,6 +629,12 @@ export type WarehouseSummaryResponse = z.infer<
 export type WarehouseAssetListQuery = z.infer<typeof warehouseAssetListQuerySchema>;
 export type WarehouseCaseListQuery = z.infer<typeof warehouseCaseListQuerySchema>;
 export type WarehouseModelsQuery = z.infer<typeof warehouseModelsQuerySchema>;
+export type WarehouseAvailableAssetsQuery = z.infer<
+  typeof warehouseAvailableAssetsQuerySchema
+>;
+export type WarehouseAvailableAssetsResponse = z.infer<
+  typeof warehouseAvailableAssetsResponseSchema
+>;
 export type WarehouseBundleListQuery = z.infer<typeof warehouseBundleListQuerySchema>;
 export type WarehouseCategoryCreateRequest = z.infer<
   typeof warehouseCategoryCreateRequestSchema

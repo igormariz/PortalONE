@@ -48,6 +48,8 @@ function DialogContent({
   children,
   showCloseButton = true,
   onInteractOutside,
+  onFocusOutside,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -62,10 +64,41 @@ function DialogContent({
     const target = event.detail.originalEvent.target;
     if (
       target instanceof Element &&
-      target.closest('[data-floating-alert="true"]')
+      (target.closest('[data-floating-alert="true"]') ||
+        target.closest('[data-searchable-select-portal="true"]'))
     ) {
-      // The validation alert is intentionally rendered in a body portal above
-      // dialogs. Interacting with it must not dismiss the dialog underneath.
+      // Alerts and searchable combobox popovers are intentionally rendered in
+      // body portals above dialogs. Interacting with them must not dismiss the
+      // dialog underneath.
+      event.preventDefault();
+    }
+  };
+
+  const handleEscapeKeyDown: React.ComponentProps<
+    typeof DialogPrimitive.Content
+  >['onEscapeKeyDown'] = (event) => {
+    onEscapeKeyDown?.(event);
+
+    if (event.defaultPrevented) return;
+
+    if (document.querySelector('[data-searchable-select-portal="true"]')) {
+      // Escape must first close an open searchable combobox popover.
+      event.preventDefault();
+    }
+  };
+
+  const handleFocusOutside: React.ComponentProps<
+    typeof DialogPrimitive.Content
+  >['onFocusOutside'] = (event) => {
+    onFocusOutside?.(event);
+
+    if (event.defaultPrevented) return;
+
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('[data-searchable-select-portal="true"]')
+    ) {
       event.preventDefault();
     }
   };
@@ -80,6 +113,8 @@ function DialogContent({
           className,
         )}
         onInteractOutside={handleInteractOutside}
+        onFocusOutside={handleFocusOutside}
+        onEscapeKeyDown={handleEscapeKeyDown}
         {...props}
       >
         {children}

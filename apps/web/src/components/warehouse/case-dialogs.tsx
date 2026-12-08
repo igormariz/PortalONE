@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
@@ -29,6 +30,8 @@ import {
   createWarehouseCasesBatch,
   getWarehouseCase,
   linkWarehouseCaseAssets,
+  listWarehouseCaseAvailableAssets,
+  listWarehouseCaseModels,
   unlinkWarehouseCaseAsset,
   updateWarehouseCase,
 } from '@/lib/resources';
@@ -39,40 +42,48 @@ import {
   WarehouseStatusBadge,
   caseItemSummary,
 } from './warehouse-common';
+import {
+  assetOption,
+  caseModelOption,
+  renderAssetOption,
+  renderCaseModelOption,
+} from './warehouse-search-options';
 
 export function WarehouseCaseCreateDialog({
   open,
   onOpenChange,
-  caseModels,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  caseModels: WarehouseCaseModel[];
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const [caseModelId, setCaseModelId] = useState('');
+  const [selectedCaseModel, setSelectedCaseModel] = useState<WarehouseCaseModel | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [autoCreateAssets, setAutoCreateAssets] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setCaseModelId(caseModels[0]?.id ?? '');
+    setCaseModelId('');
+    setSelectedCaseModel(null);
     setQuantity('1');
     setSerialNumber('');
     setLocationLabel('');
     setNotes('');
     setAutoCreateAssets(false);
+    setAttempted(false);
     setError(null);
-  }, [open, caseModels]);
+  }, [open]);
 
-  const selectedModel = caseModels.find((item) => item.id === caseModelId);
+  const selectedModel = selectedCaseModel;
   const expectedCount =
     selectedModel?.items.reduce((sum, item) => sum + item.expectedQuantity, 0) ?? 0;
 
@@ -81,10 +92,16 @@ export function WarehouseCaseCreateDialog({
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
-        'warehouse-case-model': 'Modelo de case',
+        'warehouse-case-model-select': 'Modelo de case',
         'warehouse-case-quantity': 'Quantidade',
       },
     });
+    if (!caseModelId) {
+      issues.push({
+        fieldId: 'warehouse-case-model-select',
+        message: 'Selecione o modelo de case.',
+      });
+    }
     const numericQuantity = Number(quantity);
     if (!Number.isInteger(numericQuantity) || numericQuantity < 1 || numericQuantity > 50) {
       issues.push({
@@ -92,6 +109,7 @@ export function WarehouseCaseCreateDialog({
         message: 'Informe uma quantidade inteira entre 1 e 50.',
       });
     }
+    setAttempted(true);
     if (validation.showIssues(issues, { form, title: 'Revise o novo case' })) return;
 
     setSubmitting(true);
@@ -140,20 +158,36 @@ export function WarehouseCaseCreateDialog({
               </div>
             ) : null}
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-case-model">Modelo de case *</Label>
-              <Select
-                id="warehouse-case-model"
-                value={caseModelId}
-                onChange={(event) => setCaseModelId(event.target.value)}
+              <Label htmlFor="warehouse-case-model-select">Modelo de case *</Label>
+              <SearchableSelect
+                id="warehouse-case-model-select"
+                value={caseModelId || null}
+                onChange={(value, option) => {
+                  setCaseModelId(value ?? '');
+                  setSelectedCaseModel(
+                    option
+                      ? ((option.meta as WarehouseCaseModel | undefined) ?? null)
+                      : null,
+                  );
+                }}
+                placeholder="Buscar modelo de case por nome ou categoria..."
+                searchPlaceholder="Digite nome ou categoria do case..."
+                loadOptions={async (query) => {
+                  const models = await listWarehouseCaseModels({
+                    q: query || undefined,
+                    isActive: 'true',
+                    limit: 30,
+                  });
+                  return {
+                    options: models.map(caseModelOption),
+                    hasMore: models.length >= 30,
+                  };
+                }}
+                renderOption={renderCaseModelOption}
+                aria-label="Modelo de case"
+                invalid={attempted && !caseModelId}
                 required
-              >
-                <option value="">Selecione</option>
-                {caseModels.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.categoryPrefix} ({item.items.length} modelos)
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
             {selectedModel ? (
               <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
@@ -542,23 +576,35 @@ export function WarehouseCaseDetailDialog({
                   </div>
                 ) : null}
 
-                {canManage && !terminal && caseItem.compatibleAssets.length > 0 ? (
+                {canManage && !terminal ? (
                   <div className="space-y-2 border-t border-border/60 pt-2">
                     <p className="text-xs font-medium">Vincular patrimônio avulso compatível</p>
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <Select
-                        value={assetToLink}
-                        onChange={(event) => setAssetToLink(event.target.value)}
-                        aria-label="Patrimônio compatível"
+                      <SearchableSelect
+                        id="warehouse-case-available-asset"
+                        value={assetToLink || null}
+                        onChange={(value) => setAssetToLink(value ?? '')}
+                        placeholder="Buscar patrimônio por código ou nº de série..."
+                        searchPlaceholder="Digite código, serial, modelo ou local..."
+                        loadOptions={async (query) => {
+                          const result = await listWarehouseCaseAvailableAssets(
+                            caseItem.id,
+                            {
+                              q: query || undefined,
+                              limit: 30,
+                            },
+                          );
+                          return {
+                            options: result.assets.map(assetOption),
+                            hasMore: result.assets.length >= 30,
+                          };
+                        }}
+                        renderOption={renderAssetOption}
+                        aria-label="Patrimônio disponível"
                         className="min-w-0 flex-1"
-                      >
-                        <option value="">Selecione o patrimônio</option>
-                        {caseItem.compatibleAssets.map((asset) => (
-                          <option key={asset.id} value={asset.id}>
-                            {asset.assetCode} · {asset.itemModelName}
-                          </option>
-                        ))}
-                      </Select>
+                        allowClear
+                        clearAriaLabel="Limpar patrimônio selecionado"
+                      />
                       <Button
                         type="button"
                         variant="outline"

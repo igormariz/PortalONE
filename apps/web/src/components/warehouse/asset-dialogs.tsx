@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseAssetDetail,
-  WarehouseItemModel,
   WarehouseStatus,
 } from '@portalone/shared';
 import { History, Loader2, Save, ShieldAlert } from 'lucide-react';
@@ -20,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
@@ -27,6 +27,7 @@ import {
   changeWarehouseAssetStatus,
   createWarehouseAssetsBatch,
   getWarehouseAsset,
+  listWarehouseItemModels,
   updateWarehouseAsset,
 } from '@/lib/resources';
 import {
@@ -34,16 +35,18 @@ import {
   WarehouseModelImage,
   WarehouseStatusBadge,
 } from './warehouse-common';
+import {
+  itemModelOption,
+  renderItemModelOption,
+} from './warehouse-search-options';
 
 export function WarehouseAssetCreateDialog({
   open,
   onOpenChange,
-  itemModels,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  itemModels: WarehouseItemModel[];
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
@@ -53,27 +56,35 @@ export function WarehouseAssetCreateDialog({
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setItemModelId(itemModels[0]?.id ?? '');
+    setItemModelId('');
     setQuantity('1');
     setSerialNumber('');
     setLocationLabel('');
     setNotes('');
+    setAttempted(false);
     setError(null);
-  }, [open, itemModels]);
+  }, [open]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
-        'warehouse-asset-model': 'Modelo de item',
+        'warehouse-asset-model-select': 'Modelo de item',
         'warehouse-asset-quantity': 'Quantidade',
       },
     });
+    if (!itemModelId) {
+      issues.push({
+        fieldId: 'warehouse-asset-model-select',
+        message: 'Selecione o modelo de item.',
+      });
+    }
     const numericQuantity = Number(quantity);
     if (!Number.isInteger(numericQuantity) || numericQuantity < 1 || numericQuantity > 200) {
       issues.push({
@@ -81,6 +92,7 @@ export function WarehouseAssetCreateDialog({
         message: 'Informe uma quantidade inteira entre 1 e 200.',
       });
     }
+    setAttempted(true);
     if (validation.showIssues(issues, { form, title: 'Revise o novo patrimônio' })) return;
 
     setSubmitting(true);
@@ -128,20 +140,29 @@ export function WarehouseAssetCreateDialog({
               </div>
             ) : null}
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-model">Modelo de item *</Label>
-              <Select
-                id="warehouse-asset-model"
-                value={itemModelId}
-                onChange={(event) => setItemModelId(event.target.value)}
+              <Label htmlFor="warehouse-asset-model-select">Modelo de item *</Label>
+              <SearchableSelect
+                id="warehouse-asset-model-select"
+                value={itemModelId || null}
+                onChange={(value) => setItemModelId(value ?? '')}
+                placeholder="Buscar modelo por nome, marca ou código..."
+                searchPlaceholder="Digite nome, marca, código ou categoria..."
+                loadOptions={async (query) => {
+                  const models = await listWarehouseItemModels({
+                    q: query || undefined,
+                    isActive: 'true',
+                    limit: 30,
+                  });
+                  return {
+                    options: models.map(itemModelOption),
+                    hasMore: models.length >= 30,
+                  };
+                }}
+                renderOption={renderItemModelOption}
+                aria-label="Modelo de item"
+                invalid={attempted && !itemModelId}
                 required
-              >
-                <option value="">Selecione</option>
-                {itemModels.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.categoryPrefix}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-asset-quantity">Quantidade *</Label>

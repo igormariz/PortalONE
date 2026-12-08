@@ -9,6 +9,8 @@ import {
   warehouseAssetUpdateRequestSchema,
   warehouseAssetsBatchResponseSchema,
   warehouseAssetsResponseSchema,
+  warehouseAvailableAssetsQuerySchema,
+  warehouseAvailableAssetsResponseSchema,
   warehouseBundleCreateRequestSchema,
   warehouseBundleListQuerySchema,
   warehouseBundleResponseSchema,
@@ -65,6 +67,7 @@ import {
   createWarehouseCasesBatch,
   getWarehouseCaseDetail,
   linkWarehouseAssetsToCase,
+  listWarehouseCaseAvailableAssets,
   listWarehouseCases,
   unlinkWarehouseAssetFromCase,
   updateWarehouseCase,
@@ -512,6 +515,18 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       case: await getWarehouseCaseDetail(id),
     });
   });
+
+  app.get(
+    '/cases/:id/available-assets',
+    { preHandler: readPermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const query = parseInput(warehouseAvailableAssetsQuerySchema, request.query);
+      return warehouseAvailableAssetsResponseSchema.parse({
+        assets: await listWarehouseCaseAvailableAssets(id, query),
+      });
+    },
+  );
 
   app.patch('/cases/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);

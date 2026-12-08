@@ -1,9 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  WarehouseBundle,
-  WarehouseCaseModel,
-  WarehouseItemModel,
-} from '@portalone/shared';
+import type { WarehouseBundle } from '@portalone/shared';
 import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,6 +13,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
@@ -24,29 +24,33 @@ import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
   createWarehouseBundle,
+  listWarehouseCaseModels,
+  listWarehouseItemModels,
   updateWarehouseBundle,
 } from '@/lib/resources';
+import {
+  caseModelOption,
+  itemModelOption,
+  renderCaseModelOption,
+  renderItemModelOption,
+} from './warehouse-search-options';
 
-type BundleRow = { target: string; quantity: string };
-
-function targetValue(itemModelId: string | null, caseModelId: string | null): string {
-  if (itemModelId) return `item:${itemModelId}`;
-  if (caseModelId) return `case:${caseModelId}`;
-  return '';
-}
+type BundleKind = 'ITEM' | 'CASE';
+type BundleRow = {
+  kind: BundleKind;
+  modelId: string;
+  quantity: string;
+  selectedOption?: SearchableSelectOption;
+};
 
 export function WarehouseBundleDialog({
   open,
   onOpenChange,
-  itemModels,
-  caseModels,
   bundle,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  itemModels: WarehouseItemModel[];
-  caseModels: WarehouseCaseModel[];
   bundle: WarehouseBundle | null;
   onSaved: (message: string) => void;
 }) {
@@ -55,6 +59,7 @@ export function WarehouseBundleDialog({
   const [description, setDescription] = useState('');
   const [rows, setRows] = useState<BundleRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -63,15 +68,32 @@ export function WarehouseBundleDialog({
     setDescription(bundle?.description ?? '');
     setRows(
       bundle?.items.map((item) => ({
-        target: targetValue(item.itemModelId, item.caseModelId),
+        kind: item.itemModelId ? 'ITEM' : 'CASE',
+        modelId: item.itemModelId ?? item.caseModelId ?? '',
         quantity: String(item.quantity),
+        selectedOption: {
+          value: item.itemModelId ?? item.caseModelId ?? '',
+          label: item.itemModelName ?? item.caseModelName ?? 'Modelo',
+        },
       })) ?? [],
     );
+    setAttempted(false);
     setError(null);
   }, [open, bundle]);
 
   function addRow() {
-    setRows((current) => [...current, { target: '', quantity: '1' }]);
+    setRows((current) => [
+      ...current,
+      { kind: 'ITEM', modelId: '', quantity: '1' },
+    ]);
+  }
+
+  function updateRow(index: number, patch: Partial<BundleRow>) {
+    setRows((current) =>
+      current.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, ...patch } : row,
+      ),
+    );
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -81,8 +103,12 @@ export function WarehouseBundleDialog({
       fieldLabels: { 'warehouse-bundle-name': 'Nome do conjunto' },
     });
 
-    if (rows.some((row) => !row.target)) {
-      issues.push({ message: 'Selecione o modelo de item ou de case em todas as linhas.' });
+    const emptyRowIndex = rows.findIndex((row) => !row.modelId);
+    if (emptyRowIndex >= 0) {
+      issues.push({
+        fieldId: `warehouse-bundle-model-${emptyRowIndex}`,
+        message: 'Selecione o modelo em todas as linhas do conjunto.',
+      });
     }
     if (
       rows.some(
@@ -92,10 +118,14 @@ export function WarehouseBundleDialog({
     ) {
       issues.push({ message: 'As quantidades do conjunto devem ser inteiras e maiores que zero.' });
     }
-    if (new Set(rows.map((row) => row.target).filter(Boolean)).size !== rows.filter((row) => row.target).length) {
+    const keys = rows
+      .filter((row) => row.modelId)
+      .map((row) => `${row.kind}:${row.modelId}`);
+    if (new Set(keys).size !== keys.length) {
       issues.push({ message: 'Não repita o mesmo modelo no conjunto.' });
     }
 
+    setAttempted(true);
     if (validation.showIssues(issues, { form, title: 'Revise o conjunto' })) return;
 
     setSubmitting(true);
@@ -104,14 +134,11 @@ export function WarehouseBundleDialog({
       const payload = {
         name: name.trim(),
         description: description.trim() || null,
-        items: rows.map((row) => {
-          const [kind, id] = row.target.split(':');
-          return {
-            itemModelId: kind === 'item' && id ? id : null,
-            caseModelId: kind === 'case' && id ? id : null,
-            quantity: Number(row.quantity),
-          };
-        }),
+        items: rows.map((row) => ({
+          itemModelId: row.kind === 'ITEM' ? row.modelId : null,
+          caseModelId: row.kind === 'CASE' ? row.modelId : null,
+          quantity: Number(row.quantity),
+        })),
       };
 
       if (bundle) {
@@ -176,7 +203,7 @@ export function WarehouseBundleDialog({
                 <div>
                   <p className="text-sm font-medium">Composição do conjunto</p>
                   <p className="text-[11px] text-muted-foreground">
-                    O mesmo modelo não pode aparecer duas vezes.
+                    Busque modelos de item ou de case. O mesmo modelo não pode aparecer duas vezes.
                   </p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={addRow}>
@@ -191,68 +218,123 @@ export function WarehouseBundleDialog({
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {rows.map((row, index) => (
-                    <div key={index} className="grid gap-2 sm:grid-cols-[1fr_100px_44px]">
-                      <Select
-                        value={row.target}
-                        onChange={(event) =>
-                          setRows((current) =>
-                            current.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, target: event.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        aria-label={`Modelo do conjunto ${index + 1}`}
-                        required
+                  {rows.map((row, index) => {
+                    const blocked = new Set(
+                      rows
+                        .filter(
+                          (other, otherIndex) =>
+                            otherIndex !== index && other.kind === row.kind,
+                        )
+                        .map((other) => other.modelId)
+                        .filter(Boolean),
+                    );
+
+                    return (
+                      <div
+                        key={index}
+                        className="grid gap-2 sm:grid-cols-[120px_1fr_100px_44px]"
                       >
-                        <option value="">Selecione o modelo</option>
-                        <optgroup label="Modelos de item">
-                          {itemModels.map((item) => (
-                            <option key={item.id} value={`item:${item.id}`}>
-                              {item.name} · {item.categoryPrefix}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Modelos de case">
-                          {caseModels.map((item) => (
-                            <option key={item.id} value={`case:${item.id}`}>
-                              {item.name} · {item.categoryPrefix}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </Select>
-                      <Input
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={row.quantity}
-                        onChange={(event) =>
-                          setRows((current) =>
-                            current.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, quantity: event.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        aria-label={`Quantidade ${index + 1}`}
-                        required
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() =>
-                          setRows((current) => current.filter((_, itemIndex) => itemIndex !== index))
-                        }
-                        aria-label={`Remover linha ${index + 1}`}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  ))}
+                        <Select
+                          value={row.kind}
+                          onChange={(event) => {
+                            const kind = event.target.value as BundleKind;
+                            updateRow(index, {
+                              kind,
+                              modelId: '',
+                              selectedOption: undefined,
+                            });
+                          }}
+                          aria-label={`Tipo do modelo ${index + 1}`}
+                        >
+                          <option value="ITEM">Modelo de Item</option>
+                          <option value="CASE">Modelo de Case</option>
+                        </Select>
+                        <SearchableSelect
+                          id={`warehouse-bundle-model-${index}`}
+                          value={row.modelId || null}
+                          selectedOption={row.selectedOption ?? null}
+                          onChange={(value, option) =>
+                            updateRow(index, {
+                              modelId: value ?? '',
+                              selectedOption: option ?? undefined,
+                            })
+                          }
+                          placeholder={
+                            row.kind === 'ITEM'
+                              ? 'Buscar modelo de item...'
+                              : 'Buscar modelo de case...'
+                          }
+                          searchPlaceholder={
+                            row.kind === 'ITEM'
+                              ? 'Digite nome, marca, código ou categoria...'
+                              : 'Digite nome ou categoria do case...'
+                          }
+                          loadOptions={async (query) => {
+                            if (row.kind === 'ITEM') {
+                              const models = await listWarehouseItemModels({
+                                q: query || undefined,
+                                isActive: 'true',
+                                limit: 30,
+                              });
+                              const filtered = models.filter(
+                                (model) =>
+                                  model.id === row.modelId || !blocked.has(model.id),
+                              );
+                              return {
+                                options: filtered.map(itemModelOption),
+                                hasMore: models.length >= 30,
+                              };
+                            }
+                            const models = await listWarehouseCaseModels({
+                              q: query || undefined,
+                              isActive: 'true',
+                              limit: 30,
+                            });
+                            const filtered = models.filter(
+                              (model) =>
+                                model.id === row.modelId || !blocked.has(model.id),
+                            );
+                            return {
+                              options: filtered.map(caseModelOption),
+                              hasMore: models.length >= 30,
+                            };
+                          }}
+                          renderOption={
+                            row.kind === 'ITEM'
+                              ? renderItemModelOption
+                              : renderCaseModelOption
+                          }
+                          aria-label={`Modelo do conjunto ${index + 1}`}
+                          invalid={attempted && !row.modelId}
+                          required
+                        />
+                        <Input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={row.quantity}
+                          onChange={(event) =>
+                            updateRow(index, { quantity: event.target.value })
+                          }
+                          aria-label={`Quantidade ${index + 1}`}
+                          required
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() =>
+                            setRows((current) =>
+                              current.filter((_, itemIndex) => itemIndex !== index),
+                            )
+                          }
+                          aria-label={`Remover linha ${index + 1}`}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

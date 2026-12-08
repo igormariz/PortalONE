@@ -33,6 +33,7 @@ import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Table,
   TableBody,
@@ -75,6 +76,12 @@ import {
   WarehouseStatusBadge,
   caseItemSummary,
 } from '@/components/warehouse/warehouse-common';
+import {
+  caseModelOption,
+  itemModelOption,
+  renderCaseModelOption,
+  renderItemModelOption,
+} from '@/components/warehouse/warehouse-search-options';
 
 type TabId = 'patrimonios' | 'cases' | 'modelos' | 'conjuntos' | 'categorias';
 
@@ -145,8 +152,6 @@ export function WarehousePage() {
   const tab = tabFromQuery(searchParams.get('tab'));
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
-  const [itemModels, setItemModels] = useState<WarehouseItemModel[]>([]);
-  const [caseModels, setCaseModels] = useState<WarehouseCaseModel[]>([]);
   const [bundles, setBundles] = useState<WarehouseBundle[]>([]);
   const [loadingReference, setLoadingReference] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,31 +183,18 @@ export function WarehousePage() {
     () => categories.filter((category) => category.isActive),
     [categories],
   );
-  const activeItemModels = useMemo(
-    () => itemModels.filter((model) => model.isActive),
-    [itemModels],
-  );
-  const activeCaseModels = useMemo(
-    () => caseModels.filter((model) => model.isActive),
-    [caseModels],
-  );
 
   const loadReference = useCallback(async () => {
     setLoadingReference(true);
     setError(null);
     try {
-      const [summaryData, categoryData, itemModelData, caseModelData, bundleData] =
-        await Promise.all([
-          getWarehouseSummary(),
-          listWarehouseCategories(),
-          listWarehouseItemModels({ includeArchived: true }),
-          listWarehouseCaseModels({ includeArchived: true }),
-          listWarehouseBundles({ includeArchived: true }),
-        ]);
+      const [summaryData, categoryData, bundleData] = await Promise.all([
+        getWarehouseSummary(),
+        listWarehouseCategories(),
+        listWarehouseBundles({ includeArchived: true }),
+      ]);
       setSummary(summaryData);
       setCategories(categoryData);
-      setItemModels(itemModelData);
-      setCaseModels(caseModelData);
       setBundles(bundleData);
     } catch (caught) {
       setError(getErrorMessage(caught));
@@ -330,7 +322,6 @@ export function WarehousePage() {
       {tab === 'patrimonios' ? (
         <AssetsTab
           categories={categories}
-          itemModels={itemModels}
           canManage={canManage}
           refreshToken={refreshToken}
           onCreate={() => setAssetCreateOpen(true)}
@@ -341,7 +332,6 @@ export function WarehousePage() {
       {tab === 'cases' ? (
         <CasesTab
           categories={categories}
-          caseModels={caseModels}
           canManage={canManage}
           refreshToken={refreshToken}
           onCreate={() => setCaseCreateOpen(true)}
@@ -352,9 +342,8 @@ export function WarehousePage() {
       {tab === 'modelos' ? (
         <ModelsTab
           categories={categories}
-          itemModels={itemModels}
-          caseModels={caseModels}
           canManage={canManage}
+          refreshToken={refreshToken}
           onCreateItem={() => setItemModelDialog({ open: true, model: null })}
           onEditItem={(model) => setItemModelDialog({ open: true, model })}
           onToggleItem={(model) => void toggleItemModel(model)}
@@ -401,14 +390,12 @@ export function WarehousePage() {
         open={caseModelDialog.open}
         onOpenChange={(open) => setCaseModelDialog({ open, model: open ? caseModelDialog.model : null })}
         categories={activeCategories}
-        itemModels={activeItemModels}
         caseModel={caseModelDialog.model}
         onSaved={handleSaved}
       />
       <WarehouseAssetCreateDialog
         open={assetCreateOpen}
         onOpenChange={setAssetCreateOpen}
-        itemModels={activeItemModels}
         onSaved={handleSaved}
       />
       <WarehouseAssetDetailDialog
@@ -423,7 +410,6 @@ export function WarehousePage() {
       <WarehouseCaseCreateDialog
         open={caseCreateOpen}
         onOpenChange={setCaseCreateOpen}
-        caseModels={activeCaseModels}
         onSaved={handleSaved}
       />
       <WarehouseCaseDetailDialog
@@ -438,8 +424,6 @@ export function WarehousePage() {
       <WarehouseBundleDialog
         open={bundleDialog.open}
         onOpenChange={(open) => setBundleDialog({ open, bundle: open ? bundleDialog.bundle : null })}
-        itemModels={activeItemModels}
-        caseModels={activeCaseModels}
         bundle={bundleDialog.bundle}
         onSaved={handleSaved}
       />
@@ -449,14 +433,12 @@ export function WarehousePage() {
 
 function AssetsTab({
   categories,
-  itemModels,
   canManage,
   refreshToken,
   onCreate,
   onOpen,
 }: {
   categories: WarehouseCategory[];
-  itemModels: WarehouseItemModel[];
   canManage: boolean;
   refreshToken: number;
   onCreate: () => void;
@@ -504,13 +486,6 @@ function AssetsTab({
     };
   }, [debouncedQ, categoryId, itemModelId, status, inCase, page, refreshToken]);
 
-  const models = useMemo(
-    () =>
-      itemModels.filter(
-        (model) => !categoryId || model.categoryId === categoryId,
-      ),
-    [itemModels, categoryId],
-  );
   const items = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
 
@@ -534,12 +509,29 @@ function AssetsTab({
               <option key={category.id} value={category.id}>{category.name}</option>
             ))}
           </Select>
-          <Select value={itemModelId} onChange={(event) => setItemModelId(event.target.value)} aria-label="Modelo dos patrimônios">
-            <option value="">Todos os modelos</option>
-            {models.map((model) => (
-              <option key={model.id} value={model.id}>{model.name}</option>
-            ))}
-          </Select>
+          <SearchableSelect
+            id="warehouse-asset-filter-model"
+            value={itemModelId || null}
+            onChange={(value) => setItemModelId(value ?? '')}
+            placeholder="Todos os modelos"
+            searchPlaceholder="Buscar modelo por nome, marca ou código..."
+            allowClear
+            clearAriaLabel="Limpar filtro de modelo"
+            loadOptions={async (query) => {
+              const models = await listWarehouseItemModels({
+                q: query || undefined,
+                categoryId: categoryId || undefined,
+                isActive: 'all',
+                limit: 30,
+              });
+              return {
+                options: models.map(itemModelOption),
+                hasMore: models.length >= 30,
+              };
+            }}
+            renderOption={renderItemModelOption}
+            aria-label="Modelo dos patrimônios"
+          />
           <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseAssetListQuery['status'])} aria-label="Status dos patrimônios">
             <option value="ALL">Todos os status</option>
             {Object.entries(STATUS_LABELS).map(([value, label]) => (
@@ -656,14 +648,12 @@ function AssetsTab({
 
 function CasesTab({
   categories,
-  caseModels,
   canManage,
   refreshToken,
   onCreate,
   onOpen,
 }: {
   categories: WarehouseCategory[];
-  caseModels: WarehouseCaseModel[];
   canManage: boolean;
   refreshToken: number;
   onCreate: () => void;
@@ -711,10 +701,6 @@ function CasesTab({
     };
   }, [debouncedQ, categoryId, caseModelId, status, integrityStatus, page, refreshToken]);
 
-  const models = useMemo(
-    () => caseModels.filter((model) => !categoryId || model.categoryId === categoryId),
-    [caseModels, categoryId],
-  );
   const items = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
 
@@ -730,10 +716,29 @@ function CasesTab({
             <option value="">Todas as categorias</option>
             {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </Select>
-          <Select value={caseModelId} onChange={(event) => setCaseModelId(event.target.value)} aria-label="Modelo dos cases">
-            <option value="">Todos os modelos</option>
-            {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </Select>
+          <SearchableSelect
+            id="warehouse-case-filter-model"
+            value={caseModelId || null}
+            onChange={(value) => setCaseModelId(value ?? '')}
+            placeholder="Todos os modelos de case"
+            searchPlaceholder="Buscar modelo de case por nome ou categoria..."
+            allowClear
+            clearAriaLabel="Limpar filtro de modelo de case"
+            loadOptions={async (query) => {
+              const models = await listWarehouseCaseModels({
+                q: query || undefined,
+                categoryId: categoryId || undefined,
+                isActive: 'all',
+                limit: 30,
+              });
+              return {
+                options: models.map(caseModelOption),
+                hasMore: models.length >= 30,
+              };
+            }}
+            renderOption={renderCaseModelOption}
+            aria-label="Modelo dos cases"
+          />
           <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseCaseListQuery['status'])} aria-label="Status dos cases">
             <option value="ALL">Todos os status</option>
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -837,9 +842,8 @@ function CasesTab({
 
 function ModelsTab({
   categories,
-  itemModels,
-  caseModels,
   canManage,
+  refreshToken,
   onCreateItem,
   onEditItem,
   onToggleItem,
@@ -848,9 +852,8 @@ function ModelsTab({
   onToggleCase,
 }: {
   categories: WarehouseCategory[];
-  itemModels: WarehouseItemModel[];
-  caseModels: WarehouseCaseModel[];
   canManage: boolean;
+  refreshToken: number;
   onCreateItem: () => void;
   onEditItem: (model: WarehouseItemModel) => void;
   onToggleItem: (model: WarehouseItemModel) => void;
@@ -862,21 +865,42 @@ function ModelsTab({
   const [categoryId, setCategoryId] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q);
+  const [itemModels, setItemModels] = useState<WarehouseItemModel[]>([]);
+  const [caseModels, setCaseModels] = useState<WarehouseCaseModel[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const filteredItems = itemModels.filter(
-    (model) =>
-      (!includeArchived ? model.isActive : true) &&
-      (!categoryId || model.categoryId === categoryId) &&
-      (!q ||
-        model.name.toLowerCase().includes(q.toLowerCase()) ||
-        (model.brand ?? '').toLowerCase().includes(q.toLowerCase())),
-  );
-  const filteredCases = caseModels.filter(
-    (model) =>
-      (!includeArchived ? model.isActive : true) &&
-      (!categoryId || model.categoryId === categoryId) &&
-      (!q || model.name.toLowerCase().includes(q.toLowerCase())),
-  );
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    const query = {
+      q: debouncedQ.trim() || undefined,
+      categoryId: categoryId || undefined,
+      isActive: includeArchived ? ('all' as const) : ('true' as const),
+      limit: 100,
+    };
+
+    const request =
+      kind === 'item'
+        ? listWarehouseItemModels(query).then((items) => setItemModels(items))
+        : listWarehouseCaseModels(query).then((items) => setCaseModels(items));
+
+    void request
+      .catch((caught) => {
+        if (active) setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [kind, debouncedQ, categoryId, includeArchived, refreshToken]);
+
+  const models = kind === 'item' ? itemModels : caseModels;
 
   return (
     <div className="min-w-0 space-y-3">
@@ -910,7 +934,7 @@ function ModelsTab({
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <div className="relative xl:col-span-2">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar modelo..." className="pl-9" aria-label="Buscar modelos" />
+            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar modelo por nome, marca, código ou categoria..." className="pl-9" aria-label="Buscar modelos" />
           </div>
           <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} aria-label="Categoria dos modelos">
             <option value="">Todas as categorias</option>
@@ -923,81 +947,100 @@ function ModelsTab({
         </div>
       </div>
 
-      {kind === 'item' ? (
-        filteredItems.length === 0 ? (
+      {error ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+      ) : null}
+
+      {loading && models.length === 0 ? (
+        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Carregando modelos...
+        </div>
+      ) : kind === 'item' ? (
+        itemModels.length === 0 ? (
           <EmptyState icon={Package} title="Nenhum modelo de item" description="Cadastre o primeiro modelo para gerar patrimônios." />
         ) : (
+          <>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {itemModels.map((model) => (
+                <Card key={model.id} className="min-w-0 gap-0 p-3">
+                  <div className="flex items-start gap-3">
+                    <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
+                        <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
+                        <Badge variant="outline">{model.itemKind === 'EQUIPAMENTO' ? 'Equipamento' : 'Acessório'}</Badge>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
+                      <p className="text-xs text-muted-foreground">{model.categoryName}{model.brand ? ` · ${model.brand}` : ''}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{model.assetCounts.total} patrimônio(s) · ${model.assetCounts.available} disponível(is)</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
+                    {canManage ? (
+                      <>
+                        <Button type="button" variant="outline" size="sm" onClick={() => onEditItem(model)}>
+                          <Edit3 className="size-4" />
+                          Editar
+                        </Button>
+                        <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleItem(model)} label={model.name} />
+                      </>
+                    ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
+                  </div>
+                </Card>
+              ))}
+            </div>
+            {itemModels.length >= 100 ? (
+              <p className="text-xs text-muted-foreground">Mostrando os 100 primeiros modelos — refine a busca.</p>
+            ) : null}
+          </>
+        )
+      ) : caseModels.length === 0 ? (
+        <EmptyState icon={Boxes} title="Nenhum modelo de case" description="Cadastre um modelo com composição esperada para controlar integridade." />
+      ) : (
+        <>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {filteredItems.map((model) => (
+            {caseModels.map((model) => (
               <Card key={model.id} className="min-w-0 gap-0 p-3">
                 <div className="flex items-start gap-3">
-                  <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" />
+                  <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" icon="case" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
                       <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
-                      <Badge variant="outline">{model.itemKind === 'EQUIPAMENTO' ? 'Equipamento' : 'Acessório'}</Badge>
                     </div>
                     <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
-                    <p className="text-xs text-muted-foreground">{model.categoryName}{model.brand ? ` · ${model.brand}` : ''}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{model.assetCounts.total} patrimônio(s) · {model.assetCounts.available} disponível(is)</p>
+                    <p className="text-xs text-muted-foreground">{model.categoryName}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {model.caseCounts.total} case(s) · ${model.caseCounts.complete} completo(s)
+                    </p>
                   </div>
+                </div>
+                <div className="mt-2 space-y-1 rounded-lg border border-border/60 bg-muted/10 p-2 text-xs text-muted-foreground">
+                  <p className="font-medium text-foreground">Composição</p>
+                  {model.items.length === 0 ? <p>Sem composição</p> : model.items.map((item) => (
+                    <p key={item.id} className="truncate">{item.expectedQuantity}× {item.itemModelName}</p>
+                  ))}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
                   {canManage ? (
                     <>
-                      <Button type="button" variant="outline" size="sm" onClick={() => onEditItem(model)}>
+                      <Button type="button" variant="outline" size="sm" onClick={() => onEditCase(model)}>
                         <Edit3 className="size-4" />
                         Editar
                       </Button>
-                      <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleItem(model)} label={model.name} />
+                      <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleCase(model)} label={model.name} />
                     </>
                   ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
                 </div>
               </Card>
             ))}
           </div>
-        )
-      ) : filteredCases.length === 0 ? (
-        <EmptyState icon={Boxes} title="Nenhum modelo de case" description="Cadastre um modelo com composição esperada para controlar integridade." />
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filteredCases.map((model) => (
-            <Card key={model.id} className="min-w-0 gap-0 p-3">
-              <div className="flex items-start gap-3">
-                <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" icon="case" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
-                    <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
-                  <p className="text-xs text-muted-foreground">{model.categoryName}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {model.caseCounts.total} case(s) · {model.caseCounts.complete} completo(s)
-                  </p>
-                </div>
-              </div>
-              <div className="mt-2 space-y-1 rounded-lg border border-border/60 bg-muted/10 p-2 text-xs text-muted-foreground">
-                <p className="font-medium text-foreground">Composição</p>
-                {model.items.length === 0 ? <p>Sem composição</p> : model.items.map((item) => (
-                  <p key={item.id} className="truncate">{item.expectedQuantity}× {item.itemModelName}</p>
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-                {canManage ? (
-                  <>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onEditCase(model)}>
-                      <Edit3 className="size-4" />
-                      Editar
-                    </Button>
-                    <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleCase(model)} label={model.name} />
-                  </>
-                ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
-              </div>
-            </Card>
-          ))}
-        </div>
+          {caseModels.length >= 100 ? (
+            <p className="text-xs text-muted-foreground">Mostrando os 100 primeiros modelos — refine a busca.</p>
+          ) : null}
+        </>
       )}
     </div>
   );

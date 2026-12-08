@@ -1,4 +1,6 @@
 import type {
+  WarehouseAsset,
+  WarehouseAvailableAssetsQuery,
   WarehouseCase,
   WarehouseCaseBatchCreateRequest,
   WarehouseCaseDetail,
@@ -7,7 +9,7 @@ import type {
   WarehouseCaseUpdateRequest,
   WarehouseCasesResponse,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   warehouseAssets,
@@ -165,7 +167,10 @@ export async function listWarehouseCases(
       or(
         ilike(warehouseCases.caseCode, pattern),
         ilike(warehouseCases.serialNumber, pattern),
+        ilike(warehouseCases.locationLabel, pattern),
         ilike(warehouseCaseModels.name, pattern),
+        ilike(warehouseCategories.name, pattern),
+        ilike(warehouseCategories.prefix, pattern),
       )!,
     );
   }
@@ -185,6 +190,10 @@ export async function listWarehouseCases(
       .innerJoin(
         warehouseCaseModels,
         eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+      )
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseCaseModels.categoryId),
       )
       .where(where),
   ]);
@@ -289,26 +298,6 @@ export async function getWarehouseCaseDetail(
     loadWarehouseHistory('CASE', caseId),
   ]);
 
-  const itemModelIds = composition.map((line) => line.itemModelId);
-  const compatibleIds =
-    itemModelIds.length === 0
-      ? []
-      : (
-          await db
-            .select({ id: warehouseAssets.id })
-            .from(warehouseAssets)
-            .where(
-              and(
-                isNull(warehouseAssets.caseId),
-                eq(warehouseAssets.status, 'DISPONIVEL'),
-                inArray(warehouseAssets.itemModelId, itemModelIds),
-              ),
-            )
-            .orderBy(asc(warehouseAssets.assetCode))
-            .limit(200)
-        ).map((item) => item.id);
-
-  const compatibleAssets = await loadWarehouseAssetsByIds(compatibleIds);
   const expectedItemCount = composition.reduce(
     (sum, line) => sum + line.expectedQuantity,
     0,
@@ -318,9 +307,84 @@ export async function getWarehouseCaseDetail(
     ...toCase(row, linkedAssets.length, expectedItemCount),
     expectedComposition: composition,
     linkedAssets,
-    compatibleAssets,
     history,
   };
+}
+
+export async function listWarehouseCaseAvailableAssets(
+  caseId: string,
+  query: WarehouseAvailableAssetsQuery,
+): Promise<WarehouseAsset[]> {
+  const row = await loadCaseRow(caseId);
+  const composition = await db
+    .select({
+      itemModelId: warehouseCaseModelItems.itemModelId,
+      expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+    })
+    .from(warehouseCaseModelItems)
+    .where(eq(warehouseCaseModelItems.caseModelId, row.case.caseModelId));
+
+  const linkedRows = await db
+    .select({ itemModelId: warehouseAssets.itemModelId, value: count() })
+    .from(warehouseAssets)
+    .where(eq(warehouseAssets.caseId, caseId))
+    .groupBy(warehouseAssets.itemModelId);
+  const linkedByModel = new Map(
+    linkedRows.map((linked) => [linked.itemModelId, linked.value]),
+  );
+
+  const eligibleModelIds = composition
+    .filter(
+      (line) =>
+        line.expectedQuantity - (linkedByModel.get(line.itemModelId) ?? 0) > 0,
+    )
+    .map((line) => line.itemModelId);
+
+  if (eligibleModelIds.length === 0) return [];
+
+  if (query.itemModelId && !eligibleModelIds.includes(query.itemModelId)) {
+    return [];
+  }
+
+  const conditions = [
+    isNull(warehouseAssets.caseId),
+    ne(warehouseAssets.status, 'BAIXADO'),
+    inArray(
+      warehouseAssets.itemModelId,
+      query.itemModelId ? [query.itemModelId] : eligibleModelIds,
+    ),
+  ];
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    conditions.push(
+      or(
+        ilike(warehouseAssets.assetCode, pattern),
+        ilike(warehouseAssets.serialNumber, pattern),
+        ilike(warehouseAssets.locationLabel, pattern),
+        ilike(warehouseItemModels.name, pattern),
+        ilike(warehouseCategories.name, pattern),
+        ilike(warehouseCategories.prefix, pattern),
+      )!,
+    );
+  }
+
+  const idRows = await db
+    .select({ id: warehouseAssets.id })
+    .from(warehouseAssets)
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+    )
+    .innerJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseItemModels.categoryId),
+    )
+    .where(and(...conditions))
+    .orderBy(asc(warehouseAssets.assetCode))
+    .limit(query.limit);
+
+  return loadWarehouseAssetsByIds(idRows.map((item) => item.id));
 }
 
 export async function createWarehouseCasesBatch(

@@ -103,13 +103,20 @@ function toItemModel(row: ItemModelRow, counts: {
 }
 
 async function loadItemModelRows(
-  query: { categoryId?: string; q?: string; includeArchived?: boolean },
+  query: {
+    categoryId?: string;
+    q?: string;
+    isActive?: 'all' | 'true' | 'false';
+    limit?: number;
+    pageSize?: number;
+  },
   ids?: string[],
 ): Promise<ItemModelRow[]> {
   const conditions = [];
   if (ids) conditions.push(inArray(warehouseItemModels.id, ids));
   if (query.categoryId) conditions.push(eq(warehouseItemModels.categoryId, query.categoryId));
-  if (!query.includeArchived) conditions.push(eq(warehouseItemModels.isActive, true));
+  if (query.isActive === 'true') conditions.push(eq(warehouseItemModels.isActive, true));
+  if (query.isActive === 'false') conditions.push(eq(warehouseItemModels.isActive, false));
   if (query.q) {
     const pattern = `%${query.q}%`;
     conditions.push(
@@ -117,11 +124,13 @@ async function loadItemModelRows(
         ilike(warehouseItemModels.name, pattern),
         ilike(warehouseItemModels.brand, pattern),
         ilike(warehouseItemModels.modelCode, pattern),
+        ilike(warehouseCategories.name, pattern),
+        ilike(warehouseCategories.prefix, pattern),
       )!,
     );
   }
 
-  return db
+  const statement = db
     .select({
       itemModel: warehouseItemModels,
       categoryName: warehouseCategories.name,
@@ -134,12 +143,17 @@ async function loadItemModelRows(
     )
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(warehouseCategories.name), asc(warehouseItemModels.name));
+
+  const limit = query.limit ?? query.pageSize;
+  return limit ? statement.limit(limit) : statement;
 }
 
 export async function listWarehouseItemModels(query: {
   categoryId?: string;
   q?: string;
-  includeArchived?: boolean;
+  isActive?: 'all' | 'true' | 'false';
+  limit?: number;
+  pageSize?: number;
 }): Promise<WarehouseItemModel[]> {
   const rows = await loadItemModelRows(query);
   const counts = await loadAssetCountsByModel(rows.map((row) => row.itemModel.id));
@@ -159,7 +173,7 @@ export async function listWarehouseItemModels(query: {
 }
 
 export async function getWarehouseItemModel(id: string): Promise<WarehouseItemModel> {
-  const rows = await loadItemModelRows({ includeArchived: true }, [id]);
+  const rows = await loadItemModelRows({ isActive: 'all' }, [id]);
   const row = rows[0];
 
   if (!row) {
@@ -275,18 +289,32 @@ type CaseModelRow = {
 };
 
 async function loadCaseModelRows(
-  query: { categoryId?: string; q?: string; includeArchived?: boolean },
+  query: {
+    categoryId?: string;
+    q?: string;
+    isActive?: 'all' | 'true' | 'false';
+    limit?: number;
+    pageSize?: number;
+  },
   ids?: string[],
 ): Promise<CaseModelRow[]> {
   const conditions = [];
   if (ids) conditions.push(inArray(warehouseCaseModels.id, ids));
   if (query.categoryId) conditions.push(eq(warehouseCaseModels.categoryId, query.categoryId));
-  if (!query.includeArchived) conditions.push(eq(warehouseCaseModels.isActive, true));
+  if (query.isActive === 'true') conditions.push(eq(warehouseCaseModels.isActive, true));
+  if (query.isActive === 'false') conditions.push(eq(warehouseCaseModels.isActive, false));
   if (query.q) {
-    conditions.push(ilike(warehouseCaseModels.name, `%${query.q}%`));
+    const pattern = `%${query.q}%`;
+    conditions.push(
+      or(
+        ilike(warehouseCaseModels.name, pattern),
+        ilike(warehouseCategories.name, pattern),
+        ilike(warehouseCategories.prefix, pattern),
+      )!,
+    );
   }
 
-  return db
+  const statement = db
     .select({
       caseModel: warehouseCaseModels,
       categoryName: warehouseCategories.name,
@@ -299,6 +327,9 @@ async function loadCaseModelRows(
     )
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(warehouseCategories.name), asc(warehouseCaseModels.name));
+
+  const limit = query.limit ?? query.pageSize;
+  return limit ? statement.limit(limit) : statement;
 }
 
 async function loadCaseComposition(caseModelIds: string[]) {
@@ -449,7 +480,9 @@ function toCaseModel(
 export async function listWarehouseCaseModels(query: {
   categoryId?: string;
   q?: string;
-  includeArchived?: boolean;
+  isActive?: 'all' | 'true' | 'false';
+  limit?: number;
+  pageSize?: number;
 }): Promise<WarehouseCaseModel[]> {
   const rows = await loadCaseModelRows(query);
   const ids = rows.map((row) => row.caseModel.id);
@@ -468,7 +501,7 @@ export async function listWarehouseCaseModels(query: {
 }
 
 export async function getWarehouseCaseModel(id: string): Promise<WarehouseCaseModel> {
-  const rows = await loadCaseModelRows({ includeArchived: true }, [id]);
+  const rows = await loadCaseModelRows({ isActive: 'all' }, [id]);
   const row = rows[0];
 
   if (!row) {

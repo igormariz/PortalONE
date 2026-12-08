@@ -44,6 +44,7 @@ import {
   warehouseAssetResponseSchema,
   warehouseAssetsBatchResponseSchema,
   warehouseAssetsResponseSchema,
+  warehouseAvailableAssetsResponseSchema,
   warehouseBundleResponseSchema,
   warehouseBundlesResponseSchema,
   warehouseCaseModelResponseSchema,
@@ -129,6 +130,8 @@ import {
   type VenuesQuery,
   type VenuesResponse,
   type WarehouseAsset,
+  type WarehouseAvailableAssetsQuery,
+  type WarehouseAvailableAssetsResponse,
   type WarehouseArchiveRequest,
   type WarehouseAssetBatchCreateRequest,
   type WarehouseAssetDetail,
@@ -1406,7 +1409,9 @@ export async function listWarehouseItemModels(
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.q) params.set('q', query.q);
-  if (query.includeArchived) params.set('includeArchived', 'true');
+  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.pageSize) params.set('pageSize', String(query.pageSize));
   const suffix = params.toString();
   const response = await apiRequest(
     `/api/private/warehouse/item-models${suffix ? `?${suffix}` : ''}`,
@@ -1483,7 +1488,9 @@ export async function listWarehouseCaseModels(
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.q) params.set('q', query.q);
-  if (query.includeArchived) params.set('includeArchived', 'true');
+  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.pageSize) params.set('pageSize', String(query.pageSize));
   const suffix = params.toString();
   const response = await apiRequest(
     `/api/private/warehouse/case-models${suffix ? `?${suffix}` : ''}`,
@@ -1650,6 +1657,19 @@ export async function createWarehouseCasesBatch(
     schema: warehouseCasesBatchResponseSchema,
   });
   return response.cases;
+}
+
+export async function listWarehouseCaseAvailableAssets(
+  id: string,
+  query: WarehouseAvailableAssetsQuery,
+): Promise<WarehouseAvailableAssetsResponse> {
+  const params = new URLSearchParams({ limit: String(query.limit) });
+  if (query.q) params.set('q', query.q);
+  if (query.itemModelId) params.set('itemModelId', query.itemModelId);
+  return apiRequest(
+    `/api/private/warehouse/cases/${id}/available-assets?${params.toString()}`,
+    { schema: warehouseAvailableAssetsResponseSchema },
+  );
 }
 
 export async function updateWarehouseCase(

@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseModel,
   WarehouseCategory,
-  WarehouseItemModel,
 } from '@portalone/shared';
 import { ImagePlus, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,31 +18,39 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
   createWarehouseCaseModel,
   deleteWarehouseCaseModelImage,
+  listWarehouseItemModels,
   updateWarehouseCaseModel,
   uploadWarehouseCaseModelImage,
 } from '@/lib/resources';
 import { WarehouseModelImage } from './warehouse-common';
+import {
+  itemModelOption,
+  renderItemModelOption,
+} from './warehouse-search-options';
 
-type CompositionRow = { itemModelId: string; expectedQuantity: string };
+type CompositionRow = {
+  itemModelId: string;
+  expectedQuantity: string;
+  selectedOption?: SearchableSelectOption;
+};
 
 export function WarehouseCaseModelDialog({
   open,
   onOpenChange,
   categories,
-  itemModels,
   caseModel,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: WarehouseCategory[];
-  itemModels: WarehouseItemModel[];
   caseModel: WarehouseCaseModel | null;
   onSaved: (message: string) => void;
 }) {
@@ -57,6 +64,7 @@ export function WarehouseCaseModelDialog({
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -73,20 +81,22 @@ export function WarehouseCaseModelDialog({
       caseModel?.items.map((item) => ({
         itemModelId: item.itemModelId,
         expectedQuantity: String(item.expectedQuantity),
+        selectedOption: {
+          value: item.itemModelId,
+          label: item.itemModelName,
+        },
       })) ?? [],
     );
     setImageFile(null);
     setRemoveImage(false);
+    setAttempted(false);
     setError(null);
   }, [open, caseModel, categories]);
 
   function addRow() {
-    const available = itemModels.find(
-      (item) => !items.some((row) => row.itemModelId === item.id),
-    );
     setItems((current) => [
       ...current,
-      { itemModelId: available?.id ?? '', expectedQuantity: '1' },
+      { itemModelId: '', expectedQuantity: '1' },
     ]);
   }
 
@@ -118,8 +128,12 @@ export function WarehouseCaseModelDialog({
       },
     });
 
-    if (items.some((row) => !row.itemModelId)) {
-      issues.push({ message: 'Selecione o modelo de item em todas as linhas da composição.' });
+    const emptyRowIndex = items.findIndex((row) => !row.itemModelId);
+    if (emptyRowIndex >= 0) {
+      issues.push({
+        fieldId: `warehouse-case-composition-item-${emptyRowIndex}`,
+        message: 'Selecione o modelo de item em todas as linhas da composição.',
+      });
     }
     if (
       items.some(
@@ -138,6 +152,7 @@ export function WarehouseCaseModelDialog({
       issues.push({ fieldId: 'warehouse-case-model-weight', message: 'Informe um peso de tara válido.' });
     }
 
+    setAttempted(true);
     if (validation.showIssues(issues, { form, title: 'Revise o modelo de case' })) return;
 
     setSubmitting(true);
@@ -269,27 +284,45 @@ export function WarehouseCaseModelDialog({
                 <div className="space-y-2">
                   {items.map((row, index) => (
                     <div key={index} className="grid gap-2 sm:grid-cols-[1fr_110px_44px]">
-                      <Select
-                        value={row.itemModelId}
-                        onChange={(event) =>
-                          updateRow(index, { itemModelId: event.target.value })
+                      <SearchableSelect
+                        id={`warehouse-case-composition-item-${index}`}
+                        value={row.itemModelId || null}
+                        selectedOption={row.selectedOption ?? null}
+                        onChange={(value, option) =>
+                          updateRow(index, {
+                            itemModelId: value ?? '',
+                            selectedOption: option ?? undefined,
+                          })
                         }
-                        aria-label={`Modelo de item ${index + 1}`}
-                        required
-                      >
-                        <option value="">Selecione o modelo</option>
-                        {itemModels
-                          .filter(
+                        placeholder="Buscar modelo de item..."
+                        searchPlaceholder="Digite nome, marca, código ou categoria..."
+                        loadOptions={async (search) => {
+                          const models = await listWarehouseItemModels({
+                            q: search || undefined,
+                            isActive: 'true',
+                            limit: 30,
+                          });
+                          const blocked = new Set(
+                            items
+                              .filter((_, rowIndex) => rowIndex !== index)
+                              .map((item) => item.itemModelId)
+                              .filter(Boolean),
+                          );
+                          const filtered = models.filter(
                             (item) =>
                               item.id === row.itemModelId ||
-                              !items.some((other) => other.itemModelId === item.id),
-                          )
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name} · {item.categoryPrefix}
-                            </option>
-                          ))}
-                      </Select>
+                              !blocked.has(item.id),
+                          );
+                          return {
+                            options: filtered.map(itemModelOption),
+                            hasMore: models.length >= 30,
+                          };
+                        }}
+                        renderOption={renderItemModelOption}
+                        aria-label={`Modelo de item ${index + 1}`}
+                        invalid={attempted && !row.itemModelId}
+                        required
+                      />
                       <Input
                         type="number"
                         min="1"

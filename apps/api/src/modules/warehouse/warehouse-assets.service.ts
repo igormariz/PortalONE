@@ -101,8 +101,11 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
       or(
         ilike(warehouseAssets.assetCode, pattern),
         ilike(warehouseAssets.serialNumber, pattern),
+        ilike(warehouseAssets.locationLabel, pattern),
         ilike(warehouseItemModels.name, pattern),
         ilike(warehouseItemModels.brand, pattern),
+        ilike(warehouseCategories.name, pattern),
+        ilike(warehouseCategories.prefix, pattern),
       )!,
     );
   }
@@ -128,6 +131,10 @@ export async function listWarehouseAssets(
       .innerJoin(
         warehouseItemModels,
         eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+      )
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
       )
       .where(where),
   ]);
