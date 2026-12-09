@@ -248,13 +248,13 @@ export function VenueFormModal({
             ) : null}
 
               <section className="space-y-4">
-                <div className="flex items-start gap-3 border-b border-border/70 pb-3">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                <div className="flex items-start gap-3 border-b border-zinc-200/75 pb-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
                     <MapPin className="size-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-semibold">Dados do local</h3>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <h3 className="text-sm font-semibold text-zinc-900">Dados do local</h3>
+                    <p className="mt-0.5 text-xs text-zinc-500">
                       Informações principais para uso em eventos e reservas.
                     </p>
                   </div>
@@ -294,7 +294,7 @@ export function VenueFormModal({
                     </Select>
                   </div>
 
-                  <div className="flex items-center justify-between rounded-lg border border-border/70 p-3">
+                  <div className="flex items-center justify-between rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
                     <div>
                       <p className="text-sm font-medium">Local ativo</p>
                       <p className="text-xs text-muted-foreground">
@@ -322,13 +322,13 @@ export function VenueFormModal({
               </section>
 
               <section className="space-y-4">
-                <div className="flex items-start gap-3 border-b border-border/70 pb-3">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                <div className="flex items-start gap-3 border-b border-zinc-200/75 pb-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
                     <MapPinned className="size-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-semibold">Google Maps</h3>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <h3 className="text-sm font-semibold text-zinc-900">Google Maps</h3>
+                    <p className="mt-0.5 text-xs text-zinc-500">
                       Link opcional para abrir a localização exata.
                     </p>
                   </div>

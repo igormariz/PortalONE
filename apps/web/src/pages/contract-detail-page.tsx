@@ -661,6 +661,7 @@ export function ContractDetailPage() {
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
+        eyebrow="CONTRATO VERSIONADO"
         title={contract.contractNumber}
         description={`${contract.lead.leadCode} · ${contract.lead.eventName} · ${
           contract.lead.clientName ?? 'Cliente não vinculado'
@@ -691,7 +692,7 @@ export function ContractDetailPage() {
         </div>
       ) : null}
 
-      <Card className="space-y-3 p-4">
+      <Card className="sv-spotlight-cone space-y-3 rounded-3xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -808,7 +809,7 @@ export function ContractDetailPage() {
         ) : null}
       </Card>
 
-      <Card className="space-y-3 p-4">
+      <Card className="space-y-3 rounded-3xl p-4 sm:p-5">
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"

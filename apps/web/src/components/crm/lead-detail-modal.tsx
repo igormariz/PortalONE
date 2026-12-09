@@ -66,6 +66,7 @@ import {
 import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
@@ -257,21 +258,21 @@ function ActivityCard({
   return (
     <article
       className={cn(
-        'rounded-xl border bg-card p-4 shadow-xs',
-        isStageTask ? 'border-primary/25 bg-primary/[0.02]' : 'border-border/70',
-        isNote && 'bg-muted/10',
+        'rounded-2xl border bg-white p-4 shadow-2xs',
+        isStageTask ? 'sv-warm-amber-glow' : 'border-zinc-200/85',
+        isNote && 'bg-[#faf9f6]',
       )}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
+        <div className="flex min-w-0 items-start gap-2.5">
           <div
             className={cn(
-              'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
+              'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border',
               isStageTask
-                ? 'bg-primary/10 text-primary'
+                ? 'border-amber-200 bg-amber-50 text-amber-700'
                 : isNote
-                  ? 'bg-muted text-muted-foreground'
-                  : 'bg-amber-50 text-amber-700',
+                  ? 'border-zinc-200 bg-zinc-100 text-zinc-600'
+                  : 'border-amber-200/70 bg-amber-50/70 text-amber-700',
             )}
           >
             {isStageTask ? (
@@ -1561,31 +1562,31 @@ export function LeadDetailModal({
           </DialogHeader>
 
           {lead ? (
-            <div className="flex shrink-0 gap-2 border-b border-border/70 px-4 py-2 lg:hidden">
+            <div className="flex shrink-0 gap-1.5 border-b border-zinc-200/80 bg-[#efede7]/70 px-4 py-2 lg:hidden">
               <button
                 type="button"
                 onClick={() => setMobileTab('data')}
                 className={cn(
-                  'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium',
+                  'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-all',
                   mobileTab === 'data'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-muted',
+                    ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                    : 'text-zinc-600 hover:text-zinc-900',
                 )}
               >
-                <FileText className="size-4" />
+                <FileText className="size-4 text-amber-600" />
                 Dados
               </button>
               <button
                 type="button"
                 onClick={() => setMobileTab('history')}
                 className={cn(
-                  'flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg text-sm font-medium',
+                  'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-all',
                   mobileTab === 'history'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-muted',
+                    ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                    : 'text-zinc-600 hover:text-zinc-900',
                 )}
               >
-                <History className="size-4" />
+                <History className="size-4 text-amber-600" />
                 Histórico / Tarefas (
                 {lead.activities.filter((activity) => !activity.completedAt).length})
               </button>
@@ -1957,20 +1958,21 @@ export function LeadDetailModal({
 
                       <div className="space-y-2">
                         <Label htmlFor="crm-lead-owner">Produtor responsável</Label>
-                        <Select
+                        <SearchableSelect
                           id="crm-lead-owner"
-                          value={form.ownerUserId}
-                          onChange={(event) =>
-                            patchForm({ ownerUserId: event.target.value })
+                          value={form.ownerUserId || null}
+                          onChange={(value) =>
+                            patchForm({ ownerUserId: value ?? '' })
                           }
-                        >
-                          <option value="">Sem produtor (Triagem)</option>
-                          {options.owners.map((owner) => (
-                            <option key={owner.id} value={owner.id}>
-                              {owner.name}
-                            </option>
-                          ))}
-                        </Select>
+                          placeholder="Sem produtor (Triagem)"
+                          searchPlaceholder="Buscar produtor..."
+                          allowClear
+                          options={options.owners.map((owner) => ({
+                            value: owner.id,
+                            label: owner.name,
+                          }))}
+                          disabled={!canEdit}
+                        />
                       </div>
 
                       <div className="space-y-2 sm:col-span-2">

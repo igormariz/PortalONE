@@ -152,8 +152,9 @@ export function VenuesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader
+        eyebrow="DIRETÓRIO DE ESPAÇOS"
         title="Locais de eventos"
         description="Hotéis, centros de convenções, buffets e outros espaços usados nos eventos."
         actions={
@@ -187,8 +188,8 @@ export function VenuesPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden py-0">
-        <div className="grid gap-3 border-b border-border/70 p-4 md:grid-cols-[minmax(0,1fr)_190px_190px_150px]">
+      <Card className="gap-0 overflow-hidden rounded-3xl py-0">
+        <div className="grid gap-3 border-b border-zinc-200/80 bg-[#faf9f6] p-4 md:grid-cols-[minmax(0,1fr)_190px_190px_150px]">
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -258,12 +259,12 @@ export function VenuesPage() {
               {venues.map((venue) => (
                 <article
                   key={venue.id}
-                  className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                  className="sv-surface sv-surface-interactive rounded-2xl p-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{venue.name}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="truncate text-sm font-bold text-zinc-900">{venue.name}</p>
+                      <p className="mt-1 text-xs text-zinc-500">
                         {venue.venueTypeName}
                       </p>
                     </div>

@@ -142,21 +142,25 @@ function SidebarContent({
   })).filter((group) => group.items.length > 0);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-border/70 px-5">
-        <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-sm">
+    <div className="flex h-full min-h-0 flex-col bg-[#fcfbf9]">
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-200/80 px-5">
+        <div className="sv-stencil flex size-9 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-amber-400 shadow-sm ring-1 ring-amber-400/30">
           P1
         </div>
-        <div className="leading-tight">
-          <p className="text-sm font-semibold tracking-tight">PortalONE</p>
-          <p className="text-xs text-muted-foreground">Gestão empresarial</p>
+        <div className="min-w-0 leading-tight">
+          <p className="truncate text-sm font-bold tracking-tight text-zinc-900">
+            PortalONE
+          </p>
+          <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+            Gestão empresarial
+          </p>
         </div>
       </div>
 
       <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-5">
         {visibleGroups.map((group) => (
           <div key={group.label} className="space-y-1">
-            <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="px-3 pb-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
               {group.label}
             </p>
             {group.items.map((item) => (
@@ -167,15 +171,29 @@ function SidebarContent({
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                    'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
                     isActive
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      ? 'bg-zinc-900 text-white shadow-sm ring-1 ring-zinc-900/10'
+                      : 'text-zinc-600 hover:bg-[#efede7]/75 hover:text-zinc-900',
                   )
                 }
               >
-                <item.icon className="size-4 shrink-0" />
-                {item.label}
+                {({ isActive }) => (
+                  <>
+                    <item.icon
+                      className={cn(
+                        'size-4 shrink-0 transition-colors',
+                        isActive
+                          ? 'text-amber-400'
+                          : 'text-zinc-400 group-hover:text-amber-600',
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {isActive ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
+                    ) : null}
+                  </>
+                )}
               </NavLink>
             ))}
           </div>
@@ -203,14 +221,14 @@ function MobileAccountActions({
   }
 
   return (
-    <div className="shrink-0 space-y-3 border-t border-border/70 bg-muted/20 p-4">
+    <div className="shrink-0 space-y-3 border-t border-zinc-200/80 bg-[#faf9f6] p-4">
       <div className="flex items-center gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+        <div className="sv-stencil flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-amber-400 ring-2 ring-amber-400/25">
           {initials(user.name)}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{user.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-sm font-semibold text-zinc-900">{user.name}</p>
+          <p className="truncate text-xs text-zinc-500">
             {roles.length > 0 ? roles.map((role) => role.name).join(' · ') : 'Sem perfil'}
           </p>
         </div>
@@ -218,7 +236,7 @@ function MobileAccountActions({
 
       <div className="grid grid-cols-2 gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onChangePassword}>
-          <KeyRound className="size-4" />
+          <KeyRound className="size-4 text-amber-600" />
           Senha
         </Button>
         <Button
@@ -263,10 +281,10 @@ export function AppLayout() {
                   : location.pathname.startsWith('/logistica')
                     ? 'Logística'
                     : location.pathname.startsWith('/modelos-contrato')
-                ? 'Modelos de Contrato'
-                : location.pathname.startsWith('/contratos')
-                  ? 'Contratos'
-                  : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
+                      ? 'Modelos de Contrato'
+                      : location.pathname.startsWith('/contratos')
+                        ? 'Contratos'
+                        : (PAGE_TITLES[location.pathname] ?? 'PortalONE');
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -284,15 +302,15 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex h-dvh max-w-full overflow-hidden bg-muted/20">
-      <aside className="hidden h-dvh w-64 shrink-0 border-r border-border/70 bg-card lg:flex lg:flex-col">
+    <div className="flex h-dvh max-w-full overflow-hidden bg-[#f6f5f1]">
+      <aside className="sv-no-print hidden h-dvh w-64 shrink-0 border-r border-zinc-200/80 bg-[#fcfbf9] lg:flex lg:flex-col">
         <SidebarContent />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-20 shrink-0 border-b border-border/70 bg-background/90 backdrop-blur-md">
+        <header className="sv-no-print z-20 shrink-0 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md">
           <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6 lg:h-16">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 type="button"
                 variant="ghost"
@@ -304,26 +322,33 @@ export function AppLayout() {
                 <Menu className="size-5" />
               </Button>
 
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground lg:hidden">
+              <div className="sv-stencil flex size-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-[11px] font-bold text-amber-400 lg:hidden">
                 P1
               </div>
 
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{pageTitle}</p>
-                <p className="hidden text-xs text-muted-foreground sm:block">
+                <div className="flex items-center gap-2">
+                  <span className="hidden size-1.5 shrink-0 rounded-full bg-amber-500 sm:inline-block" />
+                  <p className="truncate text-sm font-bold tracking-tight text-zinc-900">
+                    {pageTitle}
+                  </p>
+                </div>
+                <p className="hidden font-mono text-[10px] font-medium tracking-wider text-zinc-500 uppercase sm:block">
                   Painel administrativo
                 </p>
               </div>
             </div>
 
             <div className="hidden items-center gap-2 lg:flex lg:gap-3">
-              <div className="flex items-center gap-3 border-r border-border/70 pr-3">
-                <div className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+              <div className="flex items-center gap-3 border-r border-zinc-200/80 pr-3">
+                <div className="sv-stencil flex size-9 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-amber-400 ring-2 ring-amber-400/20">
                   {initials(user.name)}
                 </div>
                 <div className="max-w-48 leading-tight">
-                  <p className="truncate text-sm font-medium">{user.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="truncate text-sm font-semibold text-zinc-900">
+                    {user.name}
+                  </p>
+                  <p className="truncate text-xs text-zinc-500">
                     {roles.length > 0
                       ? roles.map((role) => role.name).join(' · ')
                       : 'Sem perfil'}
@@ -337,7 +362,7 @@ export function AppLayout() {
                 size="sm"
                 onClick={() => setPasswordOpen(true)}
               >
-                <KeyRound className="size-4" />
+                <KeyRound className="size-4 text-amber-600" />
                 Trocar senha
               </Button>
 
@@ -359,7 +384,7 @@ export function AppLayout() {
               className="flex size-11 items-center justify-center rounded-full lg:hidden"
               aria-label="Abrir conta e navegação"
             >
-              <span className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+              <span className="sv-stencil flex size-9 items-center justify-center rounded-full bg-zinc-900 text-xs font-bold text-amber-400 ring-2 ring-amber-400/20">
                 {initials(user.name)}
               </span>
             </button>

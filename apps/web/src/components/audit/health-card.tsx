@@ -186,11 +186,11 @@ export function HealthCard() {
       <section
         aria-live="polite"
         aria-busy={isChecking}
-        className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
+        className="sv-surface sv-spotlight-cone overflow-hidden rounded-3xl"
       >
-        <div className="flex flex-col gap-4 border-b border-border/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-4 border-b border-zinc-200/75 bg-[#faf9f6]/90 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
+            <div className="flex size-9 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-700">
               <Activity className="size-4" />
             </div>
             <div>
@@ -254,7 +254,7 @@ export function HealthCard() {
           />
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-border/70 bg-muted/30 px-5 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-2 border-t border-zinc-200/75 bg-[#faf9f6] px-5 py-3 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="size-3.5 text-emerald-600" />
             Resposta validada com schema Zod compartilhado

@@ -2,7 +2,7 @@ import type { CrmUserSummary } from '@portalone/shared';
 import { X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { initials } from '@/lib/format';
 
 export function UserMultiSelect({
@@ -33,16 +33,16 @@ export function UserMultiSelect({
       {selected.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {selected.map((user) => (
-            <Badge key={user.id} variant="outline" className="gap-1 py-1">
-              <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground">
+            <Badge key={user.id} variant="outline" className="gap-1.5 py-1 pr-1.5">
+              <span className="sv-stencil flex size-5 items-center justify-center rounded-full bg-zinc-900 text-[9px] font-bold text-amber-400">
                 {initials(user.name)}
               </span>
-              <span className="max-w-40 truncate">{user.name}</span>
+              <span className="max-w-40 truncate text-zinc-800">{user.name}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="size-5 text-muted-foreground"
+                className="size-5 rounded-full text-zinc-500 hover:text-rose-700"
                 aria-label={`Remover colaborador ${user.name}`}
                 disabled={disabled}
                 onClick={() => onChange(selectedIds.filter((id) => id !== user.id))}
@@ -54,21 +54,23 @@ export function UserMultiSelect({
         </div>
       ) : null}
 
-      <Select
-        value=""
-        onChange={(event) => add(event.target.value)}
+      <SearchableSelect
+        value={null}
+        onChange={(value) => {
+          if (value) add(value);
+        }}
         disabled={disabled || available.length === 0}
+        placeholder={
+          available.length === 0 ? 'Todos já adicionados' : 'Adicionar colaborador...'
+        }
+        searchPlaceholder="Buscar colaborador por nome ou e-mail..."
+        options={available.map((user) => ({
+          value: user.id,
+          label: `${user.name} · ${user.email}`,
+          searchText: `${user.name} ${user.email}`,
+        }))}
         aria-label={ariaLabel}
-      >
-        <option value="">
-          {available.length === 0 ? 'Todos já adicionados' : 'Adicionar colaborador...'}
-        </option>
-        {available.map((user) => (
-          <option key={user.id} value={user.id}>
-            {user.name} · {user.email}
-          </option>
-        ))}
-      </Select>
+      />
     </div>
   );
 }

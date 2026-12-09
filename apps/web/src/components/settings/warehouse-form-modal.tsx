@@ -259,13 +259,13 @@ export function WarehouseFormModal({
               idPrefix="warehouse-address"
             />
 
-            <section className="space-y-3">
+            <section className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4">
               <div className="space-y-1">
-                <p className="flex items-center gap-2 text-sm font-semibold">
-                  <UserRoundPlus className="size-4 text-muted-foreground" />
+                <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                  <UserRoundPlus className="size-4 text-amber-600" />
                   Contatos do armazém
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-zinc-500">
                   Selecione usuários ativos do sistema. Eles serão exibidos como
                   responsáveis pelo armazém.
                 </p>
@@ -315,7 +315,7 @@ export function WarehouseFormModal({
                   {form.contacts.map((contact) => (
                     <span
                       key={contact.id}
-                      className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/20 py-1 pr-1 pl-3 text-xs"
+                      className="inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-200/80 bg-white py-1 pr-1.5 pl-3 text-xs shadow-xs"
                     >
                       <span className="min-w-0">
                         <span className="block max-w-56 truncate font-medium">

@@ -225,7 +225,7 @@ export function PriorityQueueTable({ items }: { items: CrmDashboardPriorityLead[
     <Card className="min-w-0 gap-4">
       <CardHeader className="gap-1.5">
         <CardTitle className="flex items-center gap-2">
-          <ClipboardList className="size-4 text-muted-foreground" />
+          <ClipboardList className="size-4 text-amber-600" />
           Radar de Prioridades
         </CardTitle>
         <CardDescription>
@@ -234,7 +234,7 @@ export function PriorityQueueTable({ items }: { items: CrmDashboardPriorityLead[
       </CardHeader>
       <CardContent className="min-w-0">
         {items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-2xl border border-dashed border-zinc-300 bg-[#faf9f6] p-6 text-center text-sm text-zinc-500">
             Nenhuma ação pendente no momento.
           </div>
         ) : (
@@ -245,7 +245,7 @@ export function PriorityQueueTable({ items }: { items: CrmDashboardPriorityLead[
                   key={item.leadId}
                   type="button"
                   onClick={() => openLead(item.leadId)}
-                  className="w-full min-w-0 rounded-xl border border-border/70 bg-card p-4 text-left shadow-xs transition-shadow hover:shadow-md"
+                  className="sv-surface sv-surface-interactive w-full min-w-0 rounded-2xl p-4 text-left"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">

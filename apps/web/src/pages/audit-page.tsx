@@ -58,6 +58,7 @@ export function AuditPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="RASTREABILIDADE & SEGURANÇA"
         title="Auditoria"
         description="Registro das ações relevantes de autenticação e administração do sistema."
         actions={
@@ -76,7 +77,7 @@ export function AuditPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="gap-0 overflow-hidden rounded-3xl py-0">
         {loading && !data ? (
           <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
@@ -94,19 +95,19 @@ export function AuditPage() {
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
-              <p className="text-xs text-muted-foreground">
+            <div className="flex items-center justify-between border-b border-zinc-200/75 bg-[#faf9f6] px-4 py-3">
+              <p className="sv-stencil text-xs text-zinc-500">
                 {data.total} registro{data.total === 1 ? '' : 's'} · página {data.page} de{' '}
                 {Math.max(data.totalPages, 1)}
               </p>
-              {loading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
+              {loading ? <Loader2 className="size-4 animate-spin text-amber-600" /> : null}
             </div>
 
             <div className="space-y-3 p-3 md:hidden">
               {data.items.map((log: AuditLog) => (
                 <article
                   key={log.id}
-                  className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                  className="sv-surface sv-surface-interactive rounded-2xl p-4"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -162,7 +163,7 @@ export function AuditPage() {
                     <TableCell>
                       {log.actor ? (
                         <div className="flex items-center gap-2.5">
-                          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                          <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 font-mono text-[10px] font-bold text-amber-400">
                             {initials(log.actor.name)}
                           </div>
                           <div className="min-w-0">
@@ -204,7 +205,7 @@ export function AuditPage() {
             </Table>
             </div>
 
-            <div className="flex items-center justify-between border-t border-border/70 px-4 py-3">
+            <div className="flex items-center justify-between border-t border-zinc-200/75 bg-[#faf9f6] px-4 py-3">
               <Button
                 type="button"
                 variant="outline"

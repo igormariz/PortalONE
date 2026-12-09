@@ -97,19 +97,23 @@ export function PendingContractLeads() {
 
   return (
     <section className="space-y-3" aria-labelledby="pending-contract-leads-title">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
+          <div className="sv-eyebrow mb-1 text-zinc-500">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            FILA COMERCIAL → CONTRATOS
+          </div>
           <h2
             id="pending-contract-leads-title"
-            className="flex flex-wrap items-center gap-2 text-base font-semibold"
+            className="flex flex-wrap items-center gap-2 text-base font-bold tracking-tight text-zinc-950"
           >
-            <UsersRound className="size-4 text-emerald-600" />
+            <UsersRound className="size-4 text-amber-600" />
             Leads ganhos aguardando contrato
             <Badge variant={leads.length > 0 ? 'warning' : 'muted'}>
               {leads.length}
             </Badge>
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs text-zinc-500">
             Leads concluídos pelo comercial e enviados para Ganho, prontos para
             elaboração do contrato.
           </p>
@@ -147,18 +151,20 @@ export function PendingContractLeads() {
       ) : null}
 
       {loading && leads.length === 0 ? (
-        <div className="flex min-h-24 items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="flex min-h-24 items-center justify-center gap-2 rounded-3xl border border-dashed border-zinc-200 bg-white/80 text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando leads ganhos...
         </div>
       ) : leads.length === 0 ? (
-        <Card className="flex-row items-center gap-3 border-dashed p-4 text-left">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+        <Card className="flex-row items-center gap-3 rounded-3xl border-dashed border-zinc-200/90 bg-white/85 p-4 text-left shadow-none">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-200/70 bg-emerald-50 text-emerald-700">
             <ClipboardCheck className="size-5" />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-medium">Nenhum lead aguardando contrato</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="text-sm font-semibold text-zinc-900">
+              Nenhum lead aguardando contrato
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-500">
               Quando o comercial concluir um lead para Ganho, ele aparece aqui
               para o Adm/Financeiro elaborar o contrato.
             </p>
@@ -170,7 +176,7 @@ export function PendingContractLeads() {
             {leads.map((lead) => (
               <article
                 key={lead.leadId}
-                className="min-w-0 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs"
+                className="sv-surface sv-surface-interactive min-w-0 rounded-3xl border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/40 p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -256,7 +262,7 @@ export function PendingContractLeads() {
             ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
+          <div className="sv-table-surface hidden lg:block">
             <Table>
               <TableHeader>
                 <TableRow>

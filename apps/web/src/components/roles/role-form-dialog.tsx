@@ -248,22 +248,22 @@ export function RoleFormDialog({
                 ) : null}
               </div>
 
-              <div className="max-h-80 space-y-4 overflow-y-auto rounded-lg border border-border/70 p-4">
+              <div className="max-h-80 space-y-4 overflow-y-auto rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4">
                 {permissionGroups.map((group) => {
                   const groupIds = group.permissions.map((permission) => permission.id);
                   const allSelected = groupIds.every((id) => effectiveSelectedIds.has(id));
 
                   return (
                     <div key={group.module}>
-                      <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-2">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="flex items-center justify-between gap-3 border-b border-zinc-200/75 pb-2">
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
                           {moduleLabel(group.module)}
                         </p>
                         {isAdminRole ? null : (
                           <button
                             type="button"
                             onClick={() => toggleModule(groupIds, !allSelected)}
-                            className="text-[11px] font-medium text-primary hover:underline"
+                            className="text-[11px] font-semibold text-amber-700 hover:underline"
                           >
                             {allSelected ? 'Desmarcar módulo' : 'Marcar módulo'}
                           </button>

@@ -32,6 +32,7 @@ import {
 import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { getErrorMessage } from '@/lib/format';
@@ -355,21 +356,19 @@ export function NewLeadDialog({
 
                 <div className="space-y-2">
                   <Label htmlFor="crm-new-owner">Produtor responsável</Label>
-                  <Select
+                  <SearchableSelect
                     id="crm-new-owner"
-                    value={ownerUserId}
-                    onChange={(event) => setOwnerUserId(event.target.value)}
+                    value={ownerUserId || null}
+                    onChange={(value) => setOwnerUserId(value ?? '')}
                     disabled={lockOwnerToCurrentUser}
-                  >
-                    {!lockOwnerToCurrentUser ? (
-                      <option value="">Sem produtor (enviar para Triagem / Etapa 0)</option>
-                    ) : null}
-                    {owners.map((owner) => (
-                      <option key={owner.id} value={owner.id}>
-                        {owner.name}
-                      </option>
-                    ))}
-                  </Select>
+                    allowClear={!lockOwnerToCurrentUser}
+                    placeholder="Sem produtor (enviar para Triagem / Etapa 0)"
+                    searchPlaceholder="Buscar produtor..."
+                    options={owners.map((owner) => ({
+                      value: owner.id,
+                      label: owner.name,
+                    }))}
+                  />
                   {!ownerUserId ? (
                     <p className="text-xs text-muted-foreground">
                       O lead ficará em Triagem e avançará automaticamente quando um
@@ -411,7 +410,7 @@ export function NewLeadDialog({
                 </div>
               </div>
 
-              <section className="space-y-3 rounded-xl border border-border/70 p-4">
+              <section className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h3 className="flex items-center gap-2 text-sm font-semibold">

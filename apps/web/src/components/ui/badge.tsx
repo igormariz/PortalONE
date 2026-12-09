@@ -4,17 +4,17 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const badgeVariants = cva(
-  'inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,box-shadow] [&>svg]:pointer-events-none [&>svg]:size-3',
+  'inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap transition-[color,box-shadow] [&>svg]:pointer-events-none [&>svg]:size-3',
   {
     variants: {
       variant: {
-        default: 'border-transparent bg-primary text-primary-foreground',
-        secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        destructive: 'border-transparent bg-destructive text-white',
-        outline: 'border-border bg-background text-foreground',
+        default: 'border-transparent bg-zinc-900 text-white',
+        secondary: 'border-zinc-200/80 bg-[#efede7] text-zinc-800',
+        destructive: 'border-rose-200 bg-rose-50 text-rose-700',
+        outline: 'border-zinc-200/90 bg-white text-zinc-700',
         success: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-        warning: 'border-amber-200 bg-amber-50 text-amber-700',
-        muted: 'border-border bg-muted text-muted-foreground',
+        warning: 'border-amber-300/80 bg-amber-50 text-amber-800',
+        muted: 'border-zinc-200/80 bg-zinc-100 text-zinc-500',
       },
     },
     defaultVariants: {

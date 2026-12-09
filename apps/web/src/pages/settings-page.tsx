@@ -21,6 +21,7 @@ import { WarehousesSettingsPanel } from '@/components/settings/warehouses-settin
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
 import {
   Dialog,
   DialogBody,
@@ -152,6 +153,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="PARÂMETROS DO SISTEMA"
         title="Configurações de cadastros"
         description="Gerencie classificações, tipos de locais, armazéns e opções do CRM."
         actions={
@@ -185,56 +187,33 @@ export function SettingsPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-card p-2 sm:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => selectTab('person-categories')}
-          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
-            tab === 'person-categories'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted'
-          }`}
-        >
-          <Tags className="size-4" />
-          Classificações
-        </button>
-        <button
-          type="button"
-          onClick={() => selectTab('venue-types')}
-          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
-            tab === 'venue-types'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted'
-          }`}
-        >
-          <Building2 className="size-4" />
-          Tipos de Locais
-        </button>
-        <button
-          type="button"
-          onClick={() => selectTab('armazens')}
-          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
-            tab === 'armazens'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted'
-          }`}
-        >
-          <WarehouseIcon className="size-4" />
-          Armazéns
-        </button>
-        <button
-          type="button"
-          onClick={() => selectTab('crm')}
-          className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
-            tab === 'crm'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:bg-muted'
-          }`}
-        >
-          <Kanban className="size-4" />
-          CRM / Kanban
-        </button>
-      </div>
+      <StudioSlidingTabs
+        ariaLabel="Seções de configurações"
+        activeTab={tab}
+        onChange={selectTab}
+        tabs={[
+          {
+            id: 'person-categories',
+            label: 'Classificações',
+            icon: <Tags className="size-4" />,
+          },
+          {
+            id: 'venue-types',
+            label: 'Tipos de Locais',
+            icon: <Building2 className="size-4" />,
+          },
+          {
+            id: 'armazens',
+            label: 'Armazéns',
+            icon: <WarehouseIcon className="size-4" />,
+          },
+          {
+            id: 'crm',
+            label: 'CRM / Kanban',
+            icon: <Kanban className="size-4" />,
+          },
+        ]}
+      />
 
       {tab === 'crm' ? (
         <CrmSettingsPanel canManage={canManage} />
@@ -262,7 +241,7 @@ export function SettingsPage() {
             return (
               <article
                 key={item.id}
-                className="rounded-xl border border-border/70 bg-card p-4 shadow-sm"
+                className="sv-surface sv-surface-interactive rounded-3xl p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

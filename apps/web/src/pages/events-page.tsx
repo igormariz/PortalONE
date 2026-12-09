@@ -21,10 +21,14 @@ import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
+import {
+  DateTicketStamp,
+  StudioEmptyState,
+} from '@/components/ui/studio-primitives';
 import {
   Table,
   TableBody,
@@ -174,20 +178,21 @@ export function EventsPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <PageHeader
+        eyebrow="OPERAÇÃO DE EVENTOS"
         title="Eventos"
         description="Agenda operacional criada automaticamente a partir dos leads concluídos para Ganho no CRM."
       />
 
       {error ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="border-red-200 bg-white/70"
+            className="border-rose-200 bg-white/80"
             onClick={() => void load()}
           >
             <RefreshCw className="size-4" />
@@ -196,10 +201,10 @@ export function EventsPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 p-3">
+      <section className="sv-glass-bar rounded-3xl p-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="relative xl:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => {
@@ -207,7 +212,7 @@ export function EventsPage() {
                 setPage(1);
               }}
               placeholder="Buscar EVT-0001, #0001, evento, cliente ou local..."
-              className="pl-9"
+              className="pl-10"
               aria-label="Buscar eventos"
             />
           </div>
@@ -243,13 +248,15 @@ export function EventsPage() {
           </Select>
         </div>
 
-        <div className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="mt-3 flex flex-col gap-3 border-t border-zinc-200/80 pt-3 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">Escopo</p>
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Escopo
+            </p>
             <div
               role="group"
               aria-label="Escopo dos eventos"
-              className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit"
+              className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1 sm:w-fit"
             >
               {[
                 { value: 'ALL' as const, label: 'Todos' },
@@ -265,8 +272,8 @@ export function EventsPage() {
                     onClick={() => changeScope(option.value)}
                     className={
                       selected
-                        ? 'min-h-11 rounded-lg bg-primary px-2 text-xs font-medium text-primary-foreground shadow-sm sm:px-3 sm:text-sm'
-                        : 'min-h-11 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:px-3 sm:text-sm'
+                        ? 'min-h-10 rounded-xl bg-white px-2 text-xs font-semibold text-zinc-900 shadow-sm ring-1 ring-zinc-900/10 sm:px-3 sm:text-sm'
+                        : 'min-h-10 rounded-xl px-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-white/60 hover:text-zinc-900 sm:px-3 sm:text-sm'
                     }
                   >
                     {option.label}
@@ -278,7 +285,7 @@ export function EventsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2 lg:w-[34rem]">
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">
+              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
                 Janela logística
               </p>
               <Select
@@ -298,30 +305,30 @@ export function EventsPage() {
             </div>
             {canViewAll ? (
               <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground">
+                <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
                   Produtor
                 </p>
-                <Select
-                  value={ownerUserId}
-                  onChange={(event) => {
-                    const nextOwner = event.target.value;
+                <SearchableSelect
+                  value={ownerUserId || null}
+                  onChange={(value) => {
+                    const nextOwner = value ?? '';
                     setOwnerUserId(nextOwner);
                     setScope(nextOwner ? 'ALL' : scope);
                     setPage(1);
                   }}
+                  placeholder="Todos os produtores"
+                  searchPlaceholder="Buscar produtor..."
+                  allowClear
+                  options={(result?.producers ?? []).map((producer) => ({
+                    value: producer.id,
+                    label: producer.name,
+                  }))}
                   aria-label="Filtrar por produtor"
-                >
-                  <option value="">Todos os produtores</option>
-                  {(result?.producers ?? []).map((producer) => (
-                    <option key={producer.id} value={producer.id}>
-                      {producer.name}
-                    </option>
-                  ))}
-                </Select>
+                />
               </div>
             ) : null}
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">
+              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
                 Data inicial
               </p>
               <DatePicker
@@ -336,7 +343,7 @@ export function EventsPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">
+              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
                 Data final
               </p>
               <DatePicker
@@ -352,32 +359,31 @@ export function EventsPage() {
             </div>
           </div>
         </div>
-      </Card>
+      </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+        <span className="sv-stencil font-semibold">
           {total} evento{total === 1 ? '' : 's'} encontrado{total === 1 ? '' : 's'}
         </span>
-        {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+        {loading ? <Loader2 className="size-4 animate-spin text-amber-600" /> : null}
       </div>
 
       {loading && events.length === 0 ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando eventos...
         </div>
       ) : events.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <CalendarCheck className="size-9 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium">Nenhum evento encontrado</p>
-          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-            Os eventos aparecem aqui automaticamente assim que um lead é
-            concluído como Ganho no CRM.
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-4">
-            <Link to="/crm">Abrir CRM</Link>
-          </Button>
-        </Card>
+        <StudioEmptyState
+          icon={<CalendarCheck className="size-5" />}
+          title="Nenhum evento encontrado"
+          description="Os eventos aparecem aqui automaticamente assim que um lead é concluído como Ganho no CRM."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/crm">Abrir CRM</Link>
+            </Button>
+          }
+        />
       ) : (
         <>
           <div className="grid gap-3 md:grid-cols-2 lg:hidden">
@@ -385,41 +391,49 @@ export function EventsPage() {
               <Link
                 key={event.id}
                 to={`/eventos/${event.id}`}
-                className="min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-colors hover:border-primary/40"
+                className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-mono text-xs font-semibold tracking-tight text-muted-foreground">
-                      {event.eventCode} · {event.leadCode}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold">
+                <div className="flex items-start gap-3">
+                  <DateTicketStamp
+                    isoDate={event.eventStartAt}
+                    highlight={event.status === 'EM_EXECUCAO'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                        {event.eventCode} · {event.leadCode}
+                      </span>
+                      <EventStatusBadge status={event.status} />
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-sm font-bold text-zinc-900">
                       {event.name}
                     </p>
                   </div>
-                  <EventStatusBadge status={event.status} />
                 </div>
 
-                <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <div className="mt-3 space-y-1 text-xs text-zinc-600">
                   <p className="flex items-center gap-1.5">
-                    <UsersRound className="size-3" />
-                    {event.clientDisplayName}
+                    <UsersRound className="size-3.5 shrink-0 text-amber-600" />
+                    <span className="truncate">{event.clientDisplayName}</span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <MapPin className="size-3" />
-                    {event.venueName}
-                    {event.venueCityUf ? ` · ${event.venueCityUf}` : ''}
+                    <MapPin className="size-3.5 shrink-0 text-amber-600" />
+                    <span className="truncate">
+                      {event.venueName}
+                      {event.venueCityUf ? ` · ${event.venueCityUf}` : ''}
+                    </span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <CalendarRange className="size-3" />
-                    {formatDateTime(event.eventStartAt)}
+                    <CalendarRange className="size-3.5 shrink-0 text-amber-600" />
+                    <span className="sv-stencil">{formatDateTime(event.eventStartAt)}</span>
                   </p>
                 </div>
 
-                <div className="mt-3 border-t border-border/60 pt-2">
+                <div className="mt-3 border-t border-zinc-100 pt-2.5">
                   <LogisticsBadge event={event} />
                 </div>
 
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <Badge variant="outline" className="max-w-40 truncate">
                     <UserRound className="mr-1 size-3" />
                     {event.owner.name}
@@ -433,14 +447,14 @@ export function EventsPage() {
             ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
+          <div className="sv-table-surface hidden lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-64 pl-4">Evento</TableHead>
-                  <TableHead className="min-w-48">Cliente / Local</TableHead>
+                  <TableHead className="min-w-52 pl-4">Evento</TableHead>
+                  <TableHead className="min-w-40">Cliente / Local</TableHead>
                   <TableHead>Data do evento</TableHead>
-                  <TableHead className="min-w-44">Janela logística</TableHead>
+                  <TableHead className="min-w-36">Janela logística</TableHead>
                   <TableHead>Produtor / Colab</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="pr-4 text-right">Ações</TableHead>
@@ -450,37 +464,47 @@ export function EventsPage() {
                 {events.map((event) => (
                   <TableRow key={event.id}>
                     <TableCell className="pl-4 align-top">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          {event.eventCode}
-                        </Badge>
-                        <Badge variant="muted" className="font-mono text-[10px]">
-                          {event.leadCode}
-                        </Badge>
+                      <div className="flex items-start gap-3">
+                        <DateTicketStamp
+                          isoDate={event.eventStartAt}
+                          highlight={event.status === 'EM_EXECUCAO'}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                              {event.eventCode}
+                            </span>
+                            <Badge variant="muted" className="font-mono text-[10px]">
+                              {event.leadCode}
+                            </Badge>
+                          </div>
+                          <Link
+                            to={`/eventos/${event.id}`}
+                            className="mt-1 block font-bold text-zinc-900 hover:text-amber-800"
+                          >
+                            {event.name}
+                          </Link>
+                          <p className="mt-0.5 text-xs text-zinc-500">
+                            {event.eventTypeName}
+                            {event.eventLines.length > 0
+                              ? ` · ${event.eventLines.map((line) => line.name).join(', ')}`
+                              : ''}
+                          </p>
+                        </div>
                       </div>
-                      <Link
-                        to={`/eventos/${event.id}`}
-                        className="mt-1 block font-semibold hover:text-primary"
-                      >
-                        {event.name}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {event.eventTypeName}
-                        {event.eventLines.length > 0
-                          ? ` · ${event.eventLines.map((line) => line.name).join(', ')}`
-                          : ''}
-                      </p>
                     </TableCell>
                     <TableCell className="align-top">
-                      <p className="font-medium">{event.clientDisplayName}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
+                      <p className="font-semibold text-zinc-900">{event.clientDisplayName}</p>
+                      <p className="mt-0.5 text-xs text-zinc-500">
                         {event.venueName}
                         {event.venueCityUf ? ` · ${event.venueCityUf}` : ''}
                       </p>
                     </TableCell>
                     <TableCell className="align-top text-xs">
-                      <p>{formatDateTime(event.eventStartAt)}</p>
-                      <p className="text-muted-foreground">
+                      <p className="sv-stencil font-semibold text-zinc-900">
+                        {formatDateTime(event.eventStartAt)}
+                      </p>
+                      <p className="sv-stencil text-zinc-500">
                         até {formatDateTime(event.eventEndAt)}
                       </p>
                     </TableCell>
@@ -488,8 +512,8 @@ export function EventsPage() {
                       <LogisticsBadge event={event} />
                     </TableCell>
                     <TableCell className="align-top">
-                      <p className="flex items-center gap-1 text-xs">
-                        <UserRound className="size-3" />
+                      <p className="flex items-center gap-1 text-xs font-medium text-zinc-800">
+                        <UserRound className="size-3 text-amber-600" />
                         {event.owner.name}
                       </p>
                       <div className="mt-1">

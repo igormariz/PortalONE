@@ -36,6 +36,7 @@ import {
 import { DateTimePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
@@ -460,8 +461,9 @@ export function EventDetailPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <PageHeader
+        eyebrow="OPERAÇÃO DE EVENTOS"
         title={event.name}
         description={`${event.eventCode} · ${event.eventType.name} · ${event.leadSummary.leadCode}`}
         actions={
@@ -502,12 +504,12 @@ export function EventDetailPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 p-4">
+      <Card className="sv-spotlight-cone gap-0 rounded-3xl p-4 sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-mono">
+            <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950">
               {event.eventCode}
-            </Badge>
+            </span>
             <Badge variant={statusVariant(event.status)}>
               {EVENT_STATUS_LABELS[event.status]}
             </Badge>
@@ -777,21 +779,20 @@ export function EventDetailPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="event-venue">Local *</Label>
-              <Select
+              <SearchableSelect
                 id="event-venue"
-                value={form.venueId}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, venueId: event.target.value }))
+                value={form.venueId || null}
+                onChange={(value) =>
+                  setForm((current) => ({ ...current, venueId: value ?? '' }))
                 }
+                placeholder="Selecione o local"
+                searchPlaceholder="Buscar local..."
+                options={venues.map((venue) => ({
+                  value: venue.id,
+                  label: venue.name,
+                }))}
                 disabled={!canEdit}
-              >
-                <option value="">Selecione o local</option>
-                {venues.map((venue) => (
-                  <option key={venue.id} value={venue.id}>
-                    {venue.name}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="event-type">Tipo de evento *</Label>
@@ -814,21 +815,20 @@ export function EventDetailPage() {
             {canViewAll ? (
               <div className="space-y-1.5">
                 <Label htmlFor="event-owner">Produtor responsável</Label>
-                <Select
+                <SearchableSelect
                   id="event-owner"
-                  value={form.ownerUserId}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, ownerUserId: event.target.value }))
+                  value={form.ownerUserId || null}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, ownerUserId: value ?? '' }))
                   }
+                  placeholder="Selecione o produtor"
+                  searchPlaceholder="Buscar produtor..."
+                  options={ownerOptions.map((owner) => ({
+                    value: owner.id,
+                    label: owner.name,
+                  }))}
                   disabled={!canEdit}
-                >
-                  <option value="">Selecione o produtor</option>
-                  {ownerOptions.map((owner) => (
-                    <option key={owner.id} value={owner.id}>
-                      {owner.name}
-                    </option>
-                  ))}
-                </Select>
+                />
               </div>
             ) : null}
           </div>
@@ -884,24 +884,25 @@ export function EventDetailPage() {
               ))}
             </div>
             {canEdit ? (
-              <Select
-                value=""
-                onChange={(event) => addCollaborator(event.target.value)}
-                aria-label="Adicionar colaborador"
-              >
-                <option value="">Adicionar colaborador...</option>
-                {ownerOptions
+              <SearchableSelect
+                value={null}
+                onChange={(value) => {
+                  if (value) addCollaborator(value);
+                }}
+                placeholder="Adicionar colaborador..."
+                searchPlaceholder="Buscar colaborador..."
+                options={ownerOptions
                   .filter(
                     (owner) =>
                       owner.id !== form.ownerUserId &&
                       !form.collaboratorUserIds.includes(owner.id),
                   )
-                  .map((owner) => (
-                    <option key={owner.id} value={owner.id}>
-                      {owner.name}
-                    </option>
-                  ))}
-              </Select>
+                  .map((owner) => ({
+                    value: owner.id,
+                    label: owner.name,
+                  }))}
+                aria-label="Adicionar colaborador"
+              />
             ) : null}
           </div>
 
@@ -983,11 +984,14 @@ export function EventDetailPage() {
           </div>
         </Card>
 
-        <Card className="gap-0 self-start p-4">
+        <Card className="sv-spotlight-cone gap-0 self-start rounded-3xl p-5">
           <div className="flex flex-col gap-3">
             <div>
-              <h2 className="text-base font-semibold">Equipamentos & Logística</h2>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              <p className="sv-eyebrow">INTEGRAÇÃO ARMAZÉM &amp; LOGÍSTICA</p>
+              <h2 className="mt-1 text-base font-bold text-zinc-900">
+                Equipamentos &amp; Logística
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-zinc-600">
                 Resumo vivo das demandas, reservas, expedição e retorno deste evento.
               </p>
             </div>

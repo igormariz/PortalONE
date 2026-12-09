@@ -6,7 +6,7 @@ function Card({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="card"
       className={cn(
-        'flex flex-col gap-6 rounded-xl border border-border/70 bg-card py-6 text-card-foreground shadow-sm',
+        'flex flex-col gap-6 rounded-2xl border border-zinc-200/85 bg-white py-6 text-card-foreground shadow-[0_1px_2px_rgba(24,24,27,0.04),0_8px_24px_-12px_rgba(24,24,27,0.08)]',
         className,
       )}
       {...props}
@@ -28,7 +28,10 @@ function CardTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-title"
-      className={cn('text-base leading-none font-semibold tracking-tight', className)}
+      className={cn(
+        'text-base leading-none font-bold tracking-tight text-zinc-900',
+        className,
+      )}
       {...props}
     />
   );
@@ -38,7 +41,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-description"
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn('text-sm text-zinc-500', className)}
       {...props}
     />
   );

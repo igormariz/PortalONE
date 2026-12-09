@@ -23,7 +23,6 @@ import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import {
   Dialog,
   DialogBody,
@@ -35,6 +34,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { StudioEmptyState } from '@/components/ui/studio-primitives';
 import {
   Table,
   TableBody,
@@ -199,6 +199,7 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
         ) : null
       ) : (
         <PageHeader
+          eyebrow="BIBLIOTECA DE CONTRATOS"
           title="Modelos de Contrato"
           description="Biblioteca de modelos públicos e privados, com classificação por parte, linha e tipo de evento."
           actions={
@@ -234,15 +235,15 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
         </div>
       ) : null}
 
-      <Card className="gap-0 p-3">
+      <section className="sv-glass-bar rounded-3xl p-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           <div className="relative xl:col-span-2">
-            <Filter className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Filter className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Buscar modelo..."
-              className="pl-9"
+              className="pl-10"
               aria-label="Buscar modelos de contrato"
             />
           </div>
@@ -302,36 +303,34 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
             <option value="inactive">Somente inativos</option>
           </Select>
         </div>
-      </Card>
+      </section>
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{totalLabel}</span>
-        {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+      <div className="flex items-center justify-between text-xs text-zinc-500">
+        <span className="sv-stencil font-semibold">{totalLabel}</span>
+        {loading ? <Loader2 className="size-4 animate-spin text-amber-600" /> : null}
       </div>
 
       {loading && templates.length === 0 ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando modelos...
         </div>
       ) : templates.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <FileText className="size-9 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium">Nenhum modelo encontrado</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Ajuste os filtros ou crie um novo modelo de contrato.
-          </p>
-        </Card>
+        <StudioEmptyState
+          icon={<FileText className="size-5" />}
+          title="Nenhum modelo encontrado"
+          description="Ajuste os filtros ou crie um novo modelo de contrato."
+        />
       ) : (
         <>
           <div className="grid gap-3 md:grid-cols-2 lg:hidden">
             {templates.map((template) => (
             <article
               key={template.id}
-              className={`rounded-xl border p-4 shadow-xs ${
+              className={`rounded-3xl border p-4 shadow-xs ${
                 template.isOtherUsersPrivate
-                  ? 'border-amber-300 bg-amber-50/70'
-                  : 'border-border/70 bg-card'
+                  ? 'sv-warm-amber-glow'
+                  : 'sv-surface sv-surface-interactive'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -454,7 +453,7 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
           ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
+          <div className="sv-table-surface hidden lg:block">
             <Table>
               <TableHeader>
                 <TableRow>

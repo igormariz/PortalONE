@@ -194,8 +194,9 @@ export function PeoplePage() {
   const firstPhone = (person: PersonListItem) => person.phones[0]?.number;
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader
+        eyebrow="DIRETÓRIO DE CADASTROS"
         title="Pessoas"
         description="Cadastro unificado de clientes, assessorias, fornecedores e MEIs - PF, PJ ou ambos."
         actions={
@@ -230,8 +231,8 @@ export function PeoplePage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden py-0">
-        <div className="grid gap-3 border-b border-border/70 p-4 md:grid-cols-[minmax(0,1fr)_170px_190px_150px]">
+      <Card className="gap-0 overflow-hidden rounded-3xl py-0">
+        <div className="grid gap-3 border-b border-zinc-200/80 bg-[#faf9f6] p-4 md:grid-cols-[minmax(0,1fr)_170px_190px_150px]">
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -303,18 +304,18 @@ export function PeoplePage() {
                 return (
                   <article
                     key={person.id}
-                    className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                    className="sv-surface sv-surface-interactive rounded-2xl p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-700">
                           <PersonIcon isPf={person.isPf} isPj={person.isPj} />
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">
+                          <p className="truncate text-sm font-bold text-zinc-900">
                             {person.displayName}
                           </p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <p className="sv-stencil truncate text-xs text-zinc-500">
                             {documentLabel(person)}
                           </p>
                         </div>

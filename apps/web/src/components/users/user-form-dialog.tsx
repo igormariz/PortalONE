@@ -260,10 +260,10 @@ export function UserFormDialog({
 
                   {isEditing ? (
                     linkedPerson ? (
-                      <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
+                      <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex min-w-0 gap-3">
-                            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
                               <UserRound className="size-4" />
                             </div>
                             <div className="min-w-0">
@@ -370,7 +370,7 @@ export function UserFormDialog({
                       ) : null}
                     </div>
 
-                    <div className="flex items-center justify-between rounded-lg border border-border/70 p-3 sm:col-span-2">
+                    <div className="flex items-center justify-between rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 sm:col-span-2">
                       <div>
                         <p className="text-sm font-medium">Usuário ativo</p>
                         <p className="text-xs text-muted-foreground">
@@ -405,7 +405,7 @@ export function UserFormDialog({
                     <div
                       id="user-roles"
                       tabIndex={-1}
-                      className="grid gap-2 rounded-lg border border-border/70 p-3 outline-none sm:grid-cols-2"
+                      className="grid gap-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 outline-none sm:grid-cols-2"
                     >
                       {roles.length === 0 ? (
                         <p className="text-sm text-muted-foreground">

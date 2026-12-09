@@ -269,6 +269,7 @@ export function ContractTemplateEditorPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        eyebrow="EDITOR DE MODELO"
         title={template ? template.name : 'Novo modelo de contrato'}
         description={
           template
@@ -341,7 +342,7 @@ export function ContractTemplateEditorPage() {
         </div>
       ) : null}
 
-      <Card className="space-y-4 p-4">
+      <Card className="space-y-4 rounded-3xl p-5">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-2 xl:col-span-2">
             <Label htmlFor="template-name">Nome do modelo *</Label>

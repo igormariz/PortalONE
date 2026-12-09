@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
 import { Switch } from '@/components/ui/switch';
 import {
   Table,
@@ -190,6 +191,7 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="CONTROLE DE ACESSO"
         title={activeTab === 'perfis' ? 'Perfis e permissões' : 'Usuários'}
         description={
           activeTab === 'perfis'
@@ -207,39 +209,21 @@ export function UsersPage() {
       />
 
       {tabs.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="Seções de usuários e permissões"
-          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
-        >
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => switchTab(tab.id)}
-                className={
-                  selected
-                    ? 'min-h-11 flex-1 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm sm:flex-none'
-                    : 'min-h-11 flex-1 rounded-lg px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none'
-                }
-              >
-                {tab.id === 'perfis' ? (
-                  <span className="inline-flex items-center justify-center gap-2">
-                    <ShieldCheck className="size-4" />
-                    {tab.label}
-                  </span>
-                ) : (
-                  tab.label
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <StudioSlidingTabs
+          ariaLabel="Seções de usuários e permissões"
+          activeTab={activeTab}
+          onChange={switchTab}
+          tabs={tabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            icon:
+              tab.id === 'perfis' ? (
+                <ShieldCheck className="size-4" />
+              ) : (
+                <UsersRound className="size-4" />
+              ),
+          }))}
+        />
       ) : null}
 
       {activeTab === 'perfis' ? (
@@ -276,10 +260,10 @@ export function UsersPage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden py-0">
-        <div className="flex flex-col gap-3 border-b border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="gap-0 overflow-hidden rounded-3xl py-0">
+        <div className="flex flex-col gap-3 border-b border-zinc-200/75 bg-[#faf9f6] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full max-w-sm">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -289,8 +273,8 @@ export function UsersPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {loading ? <Loader2 className="size-3.5 animate-spin" /> : null}
+          <div className="sv-stencil flex items-center gap-2 text-xs text-zinc-500">
+            {loading ? <Loader2 className="size-3.5 animate-spin text-amber-600" /> : null}
             {filteredUsers.length} usuário{filteredUsers.length === 1 ? '' : 's'}
             {normalizedSearch ? ` de ${users.length}` : ''}
           </div>
@@ -325,11 +309,11 @@ export function UsersPage() {
                 return (
                   <article
                     key={user.id}
-                    className="rounded-xl border border-border/70 bg-background p-4 shadow-xs"
+                    className="sv-surface sv-surface-interactive rounded-2xl p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 font-mono text-xs font-bold text-amber-400 shadow-xs">
                           {initials(user.name)}
                         </div>
                         <div className="min-w-0">
@@ -458,7 +442,7 @@ export function UsersPage() {
                   <TableRow key={user.id}>
                     <TableCell className="pl-4">
                       <div className="flex items-center gap-3">
-                        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 font-mono text-xs font-bold text-amber-400">
                           {initials(user.name)}
                         </div>
                         <div className="min-w-0">

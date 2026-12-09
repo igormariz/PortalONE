@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
+import { FileSignature, FileText } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { PageHeader } from '@/components/page-header';
+import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
 import { ContractTemplatesPage } from '@/pages/contract-templates-page';
 import { ContractsPage } from '@/pages/contracts-page';
 
@@ -22,10 +24,22 @@ export function AdmFinanceiroPage() {
   ].some((permission) => hasPermission(permission));
   const tabs = [
     ...(canAccessContracts
-      ? [{ id: 'contratos' as const, label: 'Contratos' }]
+      ? [
+          {
+            id: 'contratos' as const,
+            label: 'Contratos',
+            icon: <FileSignature className="size-4" />,
+          },
+        ]
       : []),
     ...(canAccessTemplates
-      ? [{ id: 'modelos' as const, label: 'Modelos de contrato' }]
+      ? [
+          {
+            id: 'modelos' as const,
+            label: 'Modelos de contrato',
+            icon: <FileText className="size-4" />,
+          },
+        ]
       : []),
   ];
   const defaultTab: 'contratos' | 'modelos' = canAccessContracts
@@ -50,39 +64,20 @@ export function AdmFinanceiroPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <PageHeader
+        eyebrow="GESTÃO CONTRATUAL & FINANCEIRA"
         title="Adm/Financeiro"
         description="Contratos e modelos liberados pelo comercial após a conclusão do lead para Ganho."
       />
 
       {tabs.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="Seções do Adm/Financeiro"
-          className="flex w-full gap-1 rounded-xl border border-border/70 bg-card p-1 sm:w-fit"
-        >
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => switchTab(tab.id)}
-                className={
-                  selected
-                    ? 'min-h-11 min-w-0 flex-1 rounded-lg bg-primary px-2 text-xs font-medium text-primary-foreground shadow-sm sm:flex-none sm:px-4 sm:text-sm'
-                    : 'min-h-11 min-w-0 flex-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex-none sm:px-4 sm:text-sm'
-                }
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <StudioSlidingTabs<'contratos' | 'modelos'>
+          ariaLabel="Seções do Adm/Financeiro"
+          activeTab={activeTab}
+          onChange={switchTab}
+          tabs={tabs}
+        />
       ) : null}
 
       {activeTab === 'modelos' ? (

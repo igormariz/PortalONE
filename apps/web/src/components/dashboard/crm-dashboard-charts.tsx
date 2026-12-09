@@ -56,10 +56,12 @@ function numberLabel(value: number): string {
 
 function ChartEmptyState({ message }: { message?: string }) {
   return (
-    <div className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 bg-muted/20 p-6 text-center">
-      <CircleSlash2 className="size-7 text-muted-foreground" />
-      <p className="text-sm font-medium">{message ?? 'Sem dados no período selecionado'}</p>
-      <p className="text-xs text-muted-foreground">
+    <div className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-300 bg-[#faf9f6] p-6 text-center">
+      <CircleSlash2 className="size-7 text-amber-600/80" />
+      <p className="text-sm font-semibold text-zinc-900">
+        {message ?? 'Sem dados no período selecionado'}
+      </p>
+      <p className="text-xs text-zinc-500">
         Ajuste os filtros ou registre novas movimentações no CRM.
       </p>
     </div>
@@ -76,7 +78,7 @@ function ToggleGroup({
   options: Array<{ value: string; label: string }>;
 }) {
   return (
-    <div className="flex w-full flex-wrap gap-1 rounded-lg border border-border/70 bg-muted/30 p-1 sm:w-auto">
+    <div className="flex w-full flex-wrap gap-1 rounded-xl border border-zinc-200/80 bg-[#efede7]/85 p-1 sm:w-auto">
       {options.map((option) => {
         const selected = value === option.value;
 
@@ -87,10 +89,10 @@ function ToggleGroup({
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-9 flex-1 rounded-md px-2 text-xs font-medium transition-colors sm:flex-none sm:px-3',
+              'min-h-9 flex-1 rounded-lg px-2.5 text-xs font-semibold transition-all sm:flex-none sm:px-3',
               selected
-                ? 'bg-background text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
+                ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                : 'text-zinc-600 hover:bg-white/60 hover:text-zinc-900',
             )}
           >
             {option.label}
@@ -128,22 +130,22 @@ export function FunnelCard({
     if (!row) return null;
 
     return (
-      <div className="min-w-44 rounded-lg border border-border/70 bg-background p-3 text-xs shadow-lg">
-        <p className="font-semibold text-foreground">{row.name}</p>
-        <dl className="mt-2 space-y-1 text-muted-foreground">
+      <div className="min-w-44 rounded-2xl border border-zinc-200/90 bg-white p-3 text-xs shadow-xl">
+        <p className="font-bold text-zinc-900">{row.name}</p>
+        <dl className="mt-2 space-y-1 text-zinc-500">
           <div className="flex items-center justify-between gap-4">
             <dt>Leads</dt>
-            <dd className="font-medium text-foreground">{numberLabel(row.count)}</dd>
+            <dd className="sv-stencil font-bold text-zinc-900">{numberLabel(row.count)}</dd>
           </div>
           <div className="flex items-center justify-between gap-4">
             <dt>Valor</dt>
-            <dd className="font-medium text-foreground">
+            <dd className="sv-stencil font-bold text-zinc-900">
               {formatCurrencyCents(row.totalValueCents)}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4">
             <dt>% do funil</dt>
-            <dd className="font-medium text-foreground">{formatPercent(row.sharePct)}</dd>
+            <dd className="sv-stencil font-bold text-zinc-900">{formatPercent(row.sharePct)}</dd>
           </div>
         </dl>
       </div>
@@ -155,7 +157,7 @@ export function FunnelCard({
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <CardTitle className="flex items-center gap-2">
-            <BarChart3 className="size-4 text-muted-foreground" />
+            <BarChart3 className="size-4 text-amber-600" />
             Funil de Vendas por Etapa
           </CardTitle>
           <CardDescription>

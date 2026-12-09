@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { StudioEmptyState } from '@/components/ui/studio-primitives';
 import {
   Table,
   TableBody,
@@ -129,10 +129,10 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="sv-glass-bar flex flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-end sm:justify-between">
         <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
           <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={q}
               onChange={(event) => setQ(event.target.value)}
@@ -189,31 +189,30 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
       ) : null}
 
       {loading && warehouses.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando armazéns...
         </div>
       ) : warehouses.length === 0 ? (
-        <Card className="items-center justify-center py-10 text-center">
-          <MapPin className="size-8 text-muted-foreground" />
-          <p className="mt-2 text-sm font-medium">Nenhum armazém encontrado</p>
-          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-            Cadastre o primeiro armazém para vincular patrimônios, cases e
-            contatos responsáveis.
-          </p>
-        </Card>
+        <StudioEmptyState
+          icon={<MapPin className="size-6" />}
+          title="Nenhum armazém encontrado"
+          description="Cadastre o primeiro armazém para vincular patrimônios, cases e contatos responsáveis."
+        />
       ) : (
         <>
-          <div className="grid gap-2 lg:hidden">
+          <div className="grid gap-3 lg:hidden">
             {warehouses.map((warehouse) => (
               <article
                 key={warehouse.id}
-                className="min-w-0 rounded-xl border border-border/70 bg-card p-3 shadow-xs"
+                className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{warehouse.name}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="truncate text-sm font-bold tracking-tight text-zinc-950">
+                      {warehouse.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-500">
                       {warehouse.addressSummary}
                     </p>
                   </div>
@@ -222,17 +221,17 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                   </Badge>
                 </div>
 
-                <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
-                  <Users className="mt-0.5 size-3.5 shrink-0" />
+                <div className="mt-2.5 flex items-start gap-1.5 text-xs text-zinc-500">
+                  <Users className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
                   <ContactChips contacts={warehouse.contacts} />
                 </div>
 
-                <p className="mt-2 text-[11px] text-muted-foreground">
+                <p className="sv-stencil mt-2.5 text-[11px] font-medium text-zinc-600">
                   {warehouse.assetCount} patrimônio(s) · {warehouse.caseCount} case(s)
                 </p>
 
                 {canManage ? (
-                  <div className="mt-2 flex flex-wrap gap-1 border-t border-border/60 pt-2">
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200/70 pt-3">
                     <Button
                       type="button"
                       variant="outline"
@@ -262,7 +261,7 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
             ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
+          <div className="sv-table-surface hidden lg:block">
             <Table>
               <TableHeader>
                 <TableRow>

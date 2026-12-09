@@ -25,9 +25,10 @@ import {
 import { PendingContractLeads } from '@/components/contracts/pending-contract-leads';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
+import { StudioEmptyState } from '@/components/ui/studio-primitives';
 import {
   Table,
   TableBody,
@@ -171,6 +172,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
     <div className="space-y-6">
       {!embedded ? (
         <PageHeader
+          eyebrow="GESTÃO CONTRATUAL"
           title="Contratos"
           description="Contratos versionados por lead, com status do contrato atual e rascunhos em andamento."
         />
@@ -194,15 +196,15 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
         </div>
       ) : null}
 
-      <Card className="gap-0 p-3">
+      <section className="sv-glass-bar rounded-3xl p-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="relative xl:col-span-2">
-            <Filter className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Filter className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Buscar por número, evento ou cliente..."
-              className="pl-9"
+              className="pl-10"
               aria-label="Buscar contratos"
             />
           </div>
@@ -232,13 +234,15 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
           </Select>
         </div>
 
-        <div className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="mt-3 flex flex-col gap-3 border-t border-zinc-200/80 pt-3 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">Escopo</p>
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Escopo
+            </p>
             <div
               role="group"
               aria-label="Escopo dos contratos"
-              className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit"
+              className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1 sm:w-fit"
             >
               {SCOPE_OPTIONS.map((option) => {
                 const selected = scope === option.value;
@@ -251,8 +255,8 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                     onClick={() => handleScopeChange(option.value)}
                     className={
                       selected
-                        ? 'min-h-11 rounded-lg bg-primary px-2 text-xs font-medium text-primary-foreground shadow-sm sm:px-3 sm:text-sm'
-                        : 'min-h-11 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:px-3 sm:text-sm'
+                        ? 'min-h-10 rounded-xl bg-white px-2 text-xs font-semibold text-zinc-900 shadow-sm ring-1 ring-zinc-900/10 sm:px-3 sm:text-sm'
+                        : 'min-h-10 rounded-xl px-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-white/60 hover:text-zinc-900 sm:px-3 sm:text-sm'
                     }
                   >
                     {option.label}
@@ -264,65 +268,66 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
 
           {canViewAll ? (
             <div className="w-full space-y-1.5 lg:w-64">
-              <p className="text-xs font-medium text-muted-foreground">Produtor</p>
-              <Select
-                value={ownerUserId}
-                onChange={(event) => handleOwnerChange(event.target.value)}
+              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                Produtor
+              </p>
+              <SearchableSelect
+                value={ownerUserId || null}
+                onChange={(value) => handleOwnerChange(value ?? '')}
+                placeholder="Todos os produtores"
+                searchPlaceholder="Buscar produtor..."
+                allowClear
+                options={(options?.owners ?? []).map((owner) => ({
+                  value: owner.id,
+                  label: owner.name,
+                }))}
                 aria-label="Filtrar por produtor"
-              >
-                <option value="">Todos os produtores</option>
-                {options?.owners.map((owner) => (
-                  <option key={owner.id} value={owner.id}>
-                    {owner.name}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
           ) : null}
         </div>
-      </Card>
+      </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+        <span className="sv-stencil font-semibold">
           {total} contrato{total === 1 ? '' : 's'} encontrado{total === 1 ? '' : 's'}
         </span>
-        {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+        {loading ? <Loader2 className="size-4 animate-spin text-amber-600" /> : null}
       </div>
 
       {loading && contracts.length === 0 ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando contratos...
         </div>
       ) : contracts.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <FileSignature className="size-9 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium">Nenhum contrato encontrado</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Contratos são criados a partir de um lead ganho na fila do
-            Adm/Financeiro.
-          </p>
-          <Button asChild variant="outline" size="sm" className="mt-4">
-            <Link to="/crm">Abrir CRM</Link>
-          </Button>
-        </Card>
+        <StudioEmptyState
+          icon={<FileSignature className="size-5" />}
+          title="Nenhum contrato encontrado"
+          description="Contratos são criados a partir de um lead ganho na fila do Adm/Financeiro."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/crm">Abrir CRM</Link>
+            </Button>
+          }
+        />
       ) : (
         <>
           <div className="grid gap-3 md:grid-cols-2 lg:hidden">
             {contracts.map((contract) => (
               <article
                 key={contract.id}
-                className="min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-xs"
+                className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-mono text-xs font-semibold tracking-tight text-muted-foreground">
+                    <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-950">
                       {contract.contractNumber}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold">
+                    </span>
+                    <p className="mt-1.5 line-clamp-2 text-sm font-bold text-zinc-900">
                       {contract.eventName}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
                       <Badge
                         variant="outline"
                         className="shrink-0 font-mono text-[10px] tracking-tight"
@@ -352,18 +357,18 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                   </Badge>
                 </div>
 
-                <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
-                  <p className="text-sm font-semibold text-foreground">
+                <div className="mt-3 space-y-1 text-[11px] text-zinc-500">
+                  <p className="sv-stencil text-sm font-bold text-zinc-900">
                     {formatCurrencyCents(contract.valueCents)}
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <UserRound className="size-3" />
+                    <UserRound className="size-3 text-amber-600" />
                     {contract.owner.name}
                   </p>
                   <p>Atualizado em {formatDateTime(contract.updatedAt)}</p>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-border/60 pt-3">
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
                   <Button asChild size="sm">
                     <Link to={`/contratos/${contract.id}`}>
                       <FileText className="size-4" />
@@ -392,7 +397,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
             ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
+          <div className="sv-table-surface hidden lg:block">
             <Table>
               <TableHeader>
                 <TableRow>

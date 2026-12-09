@@ -365,3 +365,20 @@
     border: 1px solid #d4d4d8 !important;
   }
 }
+/* Studio Glow app-wide canvas & table utilities */
+body {
+  background-color: var(--sv-bg);
+  color: #18181b;
+}
+
+.sv-canvas-bg {
+  background-color: var(--sv-bg);
+}
+
+.sv-table-surface {
+  background-color: var(--sv-card);
+  border: 1px solid var(--sv-border);
+  box-shadow: var(--sv-shadow-card);
+  border-radius: 1.5rem;
+  overflow: hidden;
+}

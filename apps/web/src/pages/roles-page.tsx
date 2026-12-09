@@ -128,6 +128,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
         </div>
       ) : (
         <PageHeader
+          eyebrow="CONTROLE DE ACESSO"
           title="Perfis e permissões"
           description="Combine permissões granulares em perfis. Alterações valem imediatamente para todas as sessões vinculadas."
           actions={
@@ -176,13 +177,13 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
               key={role.id}
               className={
                 role.slug === 'admin'
-                  ? 'gap-0 border-primary/20 bg-primary/[0.015] py-0 shadow-sm'
-                  : 'gap-0 py-0 shadow-sm'
+                  ? 'sv-warm-amber-glow gap-0 rounded-3xl py-0'
+                  : 'gap-0 rounded-3xl py-0'
               }
             >
               <div className="flex items-start justify-between gap-4 p-5">
                 <div className="flex min-w-0 gap-3">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/50 text-muted-foreground">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-amber-200/70 bg-amber-50 text-amber-700">
                     {role.slug === 'admin' ? (
                       <LockKeyhole className="size-4" />
                     ) : (
@@ -263,7 +264,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
           ))}
           </div>
 
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card md:block">
+          <div className="sv-table-surface hidden md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -362,8 +363,14 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
 
       <section>
         <div className="mb-3">
-          <h2 className="text-sm font-semibold">Catálogo de permissões</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <div className="sv-eyebrow mb-1 text-zinc-500">
+            <span className="size-1.5 rounded-full bg-amber-500" />
+            MATRIZ RBAC
+          </div>
+          <h2 className="text-sm font-bold tracking-tight text-zinc-950">
+            Catálogo de permissões
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">
             Permissões disponíveis, agrupadas por módulo. Novos módulos serão adicionados a
             este catálogo via seed versionado.
           </p>
@@ -373,13 +380,13 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
           {permissionGroups.map((group) => (
             <div
               key={group.module}
-              className="rounded-xl border border-border/70 bg-card p-4 shadow-sm"
+              className="sv-surface rounded-2xl p-4"
             >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="flex items-center justify-between border-b border-zinc-200/70 pb-2">
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
                   {moduleLabel(group.module)}
                 </p>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="sv-stencil rounded-full border border-zinc-200/80 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
                   {group.permissions.length}
                 </span>
               </div>

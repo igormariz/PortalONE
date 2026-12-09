@@ -104,7 +104,9 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <KeyRound className="size-4" />
+            <span className="flex size-8 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
+              <KeyRound className="size-4" />
+            </span>
             Trocar senha
           </DialogTitle>
           <DialogDescription>
@@ -119,13 +121,13 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
         >
           <DialogBody className="space-y-4">
             {success ? (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
                 Senha alterada com sucesso. Sua sessão atual continua ativa.
               </div>
             ) : null}
 
             {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {error}
               </div>
             ) : null}

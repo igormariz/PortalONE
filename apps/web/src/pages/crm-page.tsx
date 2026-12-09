@@ -33,10 +33,11 @@ import { NewLeadDialog } from '@/components/crm/new-lead-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { StudioEmptyState } from '@/components/ui/studio-primitives';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import {
   formatCurrencyCents,
@@ -121,17 +122,14 @@ function LeadCard({
     usePermission('events:read') || usePermission('events:manage');
 
   return (
-    <article className="rounded-xl border border-border/70 bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
+    <article className="sv-surface sv-surface-interactive rounded-2xl p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Badge
-              variant="outline"
-              className="shrink-0 font-mono text-[10px] tracking-tight"
-            >
+            <span className="sv-stencil shrink-0 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950">
               {card.leadCode}
-            </Badge>
-            <p className="line-clamp-2 min-w-0 text-sm font-semibold">
+            </span>
+            <p className="line-clamp-2 min-w-0 text-sm font-bold text-zinc-900">
               {card.eventName}
             </p>
           </div>
@@ -273,18 +271,20 @@ function StageColumnHeader({
   );
 
   return (
-    <div className="shrink-0 rounded-t-xl border-b border-border/70 bg-card p-3">
+    <div className="shrink-0 rounded-t-3xl border-b border-zinc-200/80 bg-white p-3.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className="size-2.5 shrink-0 rounded-full"
+            className="size-2.5 shrink-0 rounded-full ring-2 ring-zinc-900/5"
             style={{ backgroundColor: stage.color }}
           />
-          <p className="truncate text-sm font-semibold">{stage.name}</p>
-          <Badge variant="muted">{cards.length}</Badge>
+          <p className="truncate text-sm font-bold text-zinc-900">{stage.name}</p>
+          <span className="sv-stencil shrink-0 rounded-full bg-[#efede7] px-2 py-0.5 text-[11px] font-bold text-zinc-700">
+            {cards.length}
+          </span>
         </div>
       </div>
-      <p className="mt-1 text-[11px] text-muted-foreground">
+      <p className="sv-stencil mt-1.5 text-[11px] font-semibold text-zinc-500">
         {total > 0 ? formatCurrencyCents(total) : 'Sem valor'}
       </p>
     </div>
@@ -465,14 +465,15 @@ function CrmWorkspacePage() {
   const mobileCards = mobileStage ? (cardsByStage.get(mobileStage.id) ?? []) : [];
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <PageHeader
+        eyebrow="COMERCIAL & FUNIL"
         title="CRM / Pipeline"
         description="Kanban comercial com avanço automático, Colab, checklist de fechamento e acompanhamento de contrato."
         actions={
           <div className="flex flex-wrap gap-2">
             {canManage ? (
-              <Button onClick={() => setNewLeadOpen(true)}>
+              <Button onClick={() => setNewLeadOpen(true)} className="rounded-xl">
                 <Plus className="size-4" />
                 Novo Lead
               </Button>
@@ -518,7 +519,7 @@ function CrmWorkspacePage() {
         </div>
       ) : null}
 
-      <Card className="gap-0 p-3">
+      <section className="sv-glass-bar rounded-3xl p-4">
         <div
           className={cn(
             'grid gap-3 md:grid-cols-2',
@@ -543,21 +544,21 @@ function CrmWorkspacePage() {
             <option value="COLLAB">Sou Colab</option>
           </Select>
           {canViewAll ? (
-            <Select
-              value={ownerFilter}
-              onChange={(event) => setOwnerFilter(event.target.value)}
+            <SearchableSelect
+              value={ownerFilter || null}
+              onChange={(value) => setOwnerFilter(value ?? '')}
+              placeholder="Todos os produtores"
+              searchPlaceholder="Buscar produtor..."
+              allowClear
+              options={(board?.owners ?? options?.owners ?? []).map((owner) => ({
+                value: owner.id,
+                label: owner.name,
+              }))}
               aria-label="Filtrar por produtor"
-            >
-              <option value="">Todos os produtores</option>
-              {(board?.owners ?? options?.owners ?? []).map((owner) => (
-                <option key={owner.id} value={owner.id}>
-                  {owner.name}
-                </option>
-              ))}
-            </Select>
+            />
           ) : null}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3">
-            <span className="text-sm text-muted-foreground">Mostrar Perdidos</span>
+          <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-zinc-200/90 bg-white px-3.5 md:min-h-9">
+            <span className="text-sm font-medium text-zinc-600">Mostrar Perdidos</span>
             <Switch
               checked={includeLost}
               onCheckedChange={setIncludeLost}
@@ -565,21 +566,19 @@ function CrmWorkspacePage() {
             />
           </div>
         </div>
-      </Card>
+      </section>
 
       {loading && !board ? (
-        <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+        <div className="sv-surface flex min-h-64 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
           Carregando pipeline...
         </div>
       ) : !board || board.stages.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <Kanban className="size-8 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium">Nenhuma etapa ativa no Kanban</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Configure as etapas do funil para começar a usar o CRM.
-          </p>
-        </Card>
+        <StudioEmptyState
+          icon={<Kanban className="size-5" />}
+          title="Nenhuma etapa ativa no Kanban"
+          description="Configure as etapas do funil para começar a usar o CRM."
+        />
       ) : (
         <>
           {/* Mobile */}
@@ -595,21 +594,21 @@ function CrmWorkspacePage() {
                     type="button"
                     onClick={() => setMobileStageId(stage.id)}
                     className={cn(
-                      'flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-sm font-medium',
+                      'flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-all',
                       selected
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-card text-muted-foreground',
+                        ? 'border-zinc-900 bg-zinc-900 text-white shadow-sm'
+                        : 'border-zinc-200/90 bg-white text-zinc-600 hover:text-zinc-900',
                     )}
                   >
                     <span
                       className="size-2 rounded-full"
-                      style={{ backgroundColor: selected ? '#fff' : stage.color }}
+                      style={{ backgroundColor: selected ? '#fbbf24' : stage.color }}
                     />
                     {stage.name}
                     <span
                       className={cn(
-                        'rounded-full px-1.5 py-0.5 text-[10px]',
-                        selected ? 'bg-white/20' : 'bg-muted',
+                        'sv-stencil rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+                        selected ? 'bg-white/15 text-amber-300' : 'bg-[#efede7] text-zinc-700',
                       )}
                     >
                       {count}
@@ -621,9 +620,9 @@ function CrmWorkspacePage() {
 
             {mobileStage ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold">{mobileStage.name}</p>
-                  <span className="text-xs text-muted-foreground">
+                <div className="flex items-center justify-between px-1">
+                  <p className="text-sm font-bold text-zinc-900">{mobileStage.name}</p>
+                  <span className="sv-stencil text-xs font-semibold text-zinc-500">
                     {formatCurrencyCents(
                       mobileCards.reduce(
                         (sum, card) => sum + (card.latestBudgetAmountCents ?? 0),
@@ -634,7 +633,7 @@ function CrmWorkspacePage() {
                 </div>
 
                 {mobileCards.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                  <div className="rounded-2xl border border-dashed border-zinc-300 bg-[#faf9f6] p-8 text-center text-sm text-zinc-500">
                     Nenhum lead nesta etapa.
                   </div>
                 ) : (
@@ -658,12 +657,12 @@ function CrmWorkspacePage() {
               return (
                 <div
                   key={stage.id}
-                  className="flex max-h-[calc(100dvh-17rem)] w-[320px] min-w-[320px] flex-col overflow-hidden rounded-xl border border-border/70 bg-muted/20"
+                  className="flex max-h-[calc(100dvh-17rem)] w-[326px] min-w-[326px] flex-col overflow-hidden rounded-3xl border border-zinc-200/80 bg-[#efede7]/65 shadow-xs"
                 >
                   <StageColumnHeader stage={stage} cards={cards} />
                   <div className="min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
                     {cards.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                      <div className="rounded-2xl border border-dashed border-zinc-300/80 bg-white/50 p-6 text-center text-xs text-zinc-500">
                         Nenhum lead nesta etapa.
                       </div>
                     ) : (

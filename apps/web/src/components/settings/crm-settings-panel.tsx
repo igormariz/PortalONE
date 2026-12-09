@@ -988,14 +988,14 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-border/70 bg-card p-4">
+      <div className="sv-surface sv-spotlight-cone rounded-3xl p-4 sm:p-5">
         <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-amber-200/80 bg-amber-50 text-amber-700">
             <Kanban className="size-5" />
           </div>
           <div>
-            <h2 className="text-base font-semibold">CRM / Kanban</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">
+            <h2 className="text-base font-bold tracking-tight text-zinc-950">CRM / Kanban</h2>
+            <p className="mt-0.5 text-sm text-zinc-600">
               Configure etapas, tarefas automáticas, travas de avanço e catálogos
               usados nos leads. Alterações não sobrescrevem leads existentes.
             </p>
@@ -1020,10 +1020,10 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
             key={item.id}
             type="button"
             onClick={() => setSection(item.id)}
-            className={`min-h-11 shrink-0 rounded-full border px-3 text-sm font-medium ${
+            className={`min-h-11 shrink-0 rounded-full border px-3.5 text-sm font-medium transition-colors ${
               section === item.id
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                ? 'border-zinc-900 bg-zinc-900 text-white shadow-xs'
+                : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
             }`}
           >
             {item.label}
@@ -1073,7 +1073,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
               .map((stage, index, sorted) => (
                 <article
                   key={stage.id}
-                  className="rounded-xl border border-border/70 bg-card p-4 shadow-xs"
+                  className="sv-surface sv-surface-interactive rounded-2xl p-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -1186,7 +1186,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
               .map((item) => (
                 <article
                   key={item.id}
-                  className="rounded-xl border border-border/70 bg-card p-4 shadow-xs"
+                  className="sv-surface sv-surface-interactive rounded-2xl p-4"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

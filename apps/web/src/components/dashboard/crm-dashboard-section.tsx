@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
 import {
   ChannelAnalysisCard,
@@ -90,33 +91,63 @@ function KpiCard({
   icon: React.ReactNode;
   tone?: 'default' | 'success' | 'warning' | 'danger';
 }) {
+  const surfaceClass =
+    tone === 'warning'
+      ? 'sv-warm-amber-glow sv-spotlight-cone'
+      : tone === 'success'
+        ? 'border-emerald-200/85 bg-gradient-to-br from-emerald-50/70 via-white to-white'
+        : tone === 'danger'
+          ? 'border-rose-200/85 bg-gradient-to-br from-rose-50/70 via-white to-white'
+          : 'sv-surface sv-spotlight-cone';
+
+  const iconClass =
+    tone === 'warning'
+      ? 'border-amber-200 bg-amber-100/80 text-amber-700'
+      : tone === 'success'
+        ? 'border-emerald-200 bg-emerald-100/80 text-emerald-700'
+        : tone === 'danger'
+          ? 'border-rose-200 bg-rose-100/80 text-rose-700'
+          : 'border-zinc-200 bg-zinc-100 text-zinc-700';
+
+  const valueClass =
+    tone === 'warning'
+      ? 'text-amber-900'
+      : tone === 'success'
+        ? 'text-emerald-800'
+        : tone === 'danger'
+          ? 'text-rose-700'
+          : 'text-zinc-900';
+
   return (
-    <Card
+    <div
       className={cn(
-        'min-w-0 gap-2 p-4 shadow-sm',
-        tone === 'success' && 'border-emerald-200/80',
-        tone === 'warning' && 'border-amber-200/80',
-        tone === 'danger' && 'border-red-200/80',
+        'min-w-0 space-y-2 rounded-2xl border p-4 shadow-xs',
+        surfaceClass,
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="font-mono text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
+          {label}
+        </p>
         <span
           className={cn(
-            'flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground',
-            tone === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-700',
-            tone === 'warning' && 'border-amber-200 bg-amber-50 text-amber-700',
-            tone === 'danger' && 'border-red-200 bg-red-50 text-red-600',
+            'flex size-8 shrink-0 items-center justify-center rounded-xl border',
+            iconClass,
           )}
         >
           {icon}
         </span>
       </div>
-      <p className="min-w-0 text-xl font-semibold tracking-tight break-words tabular-nums sm:text-2xl">
+      <p
+        className={cn(
+          'sv-stencil min-w-0 text-xl font-bold tracking-tight break-words sm:text-2xl',
+          valueClass,
+        )}
+      >
         {value}
       </p>
-      <div className="min-w-0 text-xs leading-5 text-muted-foreground">{detail}</div>
-    </Card>
+      <div className="min-w-0 text-xs leading-5 text-zinc-500">{detail}</div>
+    </div>
   );
 }
 
@@ -280,33 +311,41 @@ export function CrmDashboardSection() {
 
   return (
     <section id="comercial-crm" className="scroll-mt-24 space-y-5">
-      <div className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-card p-5 shadow-sm sm:p-6 lg:flex-row lg:items-start lg:justify-between">
+      <div className="sv-surface sv-spotlight-cone flex flex-col gap-4 rounded-3xl p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-            Seção comercial
-          </p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">
+          <div className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-full bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.75)]" />
+            <p className="sv-eyebrow">Seção comercial</p>
+          </div>
+          <h2 className="mt-1.5 text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
             Comercial & CRM
           </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-zinc-600">
             Acompanhe leads, tarefas, conversão e receita fechada do seu recorte
             comercial. Os gráficos e a tabela reagem aos mesmos filtros.
           </p>
         </div>
-        <Button asChild variant="outline" className="min-h-11 w-full shrink-0 sm:w-auto">
+        <Button
+          asChild
+          variant="outline"
+          className="min-h-11 w-full shrink-0 rounded-xl sm:w-auto"
+        >
           <Link to="/crm?tab=pipeline">
             Ir para o Pipeline
-            <ArrowRight className="size-4" />
+            <ArrowRight className="size-4 text-amber-600" />
           </Link>
         </Button>
       </div>
 
-      <Card id="crm-dashboard-filters" className="scroll-mt-24 gap-0 p-3">
+      <section
+        id="crm-dashboard-filters"
+        className="sv-glass-bar scroll-mt-24 rounded-3xl p-4"
+      >
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="dashboard-period"
-              className="text-xs font-medium text-muted-foreground"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
             >
               Período
             </label>
@@ -326,11 +365,13 @@ export function CrmDashboardSection() {
           </div>
 
           <div className="min-w-0 space-y-1.5 md:col-span-2">
-            <p className="text-xs font-medium text-muted-foreground">Escopo</p>
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Escopo
+            </p>
             <div
               role="group"
               aria-label="Escopo do dashboard"
-              className="grid w-full grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1"
+              className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1"
             >
               {SCOPE_OPTIONS.map((option) => {
                 const selected = scope === option.value;
@@ -342,10 +383,10 @@ export function CrmDashboardSection() {
                     aria-pressed={selected}
                     onClick={() => handleScopeChange(option.value)}
                     className={cn(
-                      'min-h-11 rounded-lg px-2 text-xs font-medium transition-colors sm:text-sm',
+                      'min-h-10 rounded-xl px-2 text-xs font-semibold transition-all sm:text-sm',
                       selected
-                        ? 'bg-primary text-primary-foreground shadow-sm'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                        ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                        : 'text-zinc-600 hover:bg-white/60 hover:text-zinc-900',
                     )}
                   >
                     {option.label}
@@ -359,22 +400,22 @@ export function CrmDashboardSection() {
             <div className="min-w-0 space-y-1.5">
               <label
                 htmlFor="dashboard-owner"
-                className="text-xs font-medium text-muted-foreground"
+                className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
               >
                 Produtor
               </label>
-              <Select
+              <SearchableSelect
                 id="dashboard-owner"
-                value={ownerUserId}
-                onChange={(event) => handleOwnerChange(event.target.value)}
-              >
-                <option value="">Todos os produtores</option>
-                {(data?.meta.producers ?? []).map((producer) => (
-                  <option key={producer.id} value={producer.id}>
-                    {producer.name}
-                  </option>
-                ))}
-              </Select>
+                value={ownerUserId || null}
+                onChange={(value) => handleOwnerChange(value ?? '')}
+                placeholder="Todos os produtores"
+                searchPlaceholder="Buscar produtor..."
+                allowClear
+                options={(data?.meta.producers ?? []).map((producer) => ({
+                  value: producer.id,
+                  label: producer.name,
+                }))}
+              />
             </div>
           ) : null}
         </div>
@@ -513,10 +554,10 @@ export function CrmDashboardSection() {
             </div>
           </div>
         ) : null}
-      </Card>
+      </section>
 
       {error ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between">
           <span className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             {error}
@@ -615,7 +656,7 @@ export function CrmDashboardSection() {
           {data.meta.canViewAll && data.kpis.triageUnassignedCount > 0 ? (
             <Link
               to="/crm?tab=pipeline"
-              className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 transition-colors hover:bg-amber-100"
+              className="sv-warm-amber-glow flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-sm text-amber-950 transition-all hover:shadow-md"
             >
               <span className="flex items-center gap-2 font-medium">
                 <AlertTriangle className="size-4 shrink-0" />

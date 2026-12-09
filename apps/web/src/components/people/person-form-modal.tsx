@@ -235,14 +235,14 @@ function SectionHeading({
   description?: string;
 }) {
   return (
-    <div className="flex items-start gap-3 border-b border-border/70 pb-3">
-      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+    <div className="flex items-start gap-3 border-b border-zinc-200/75 pb-3">
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
         <Icon className="size-4" />
       </div>
       <div>
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
         {description ? (
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
         ) : null}
       </div>
     </div>
