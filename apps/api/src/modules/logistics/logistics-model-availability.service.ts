@@ -3,6 +3,7 @@ import type {
   LogisticsCatalogModel,
   LogisticsCatalogModelsQuery,
   LogisticsTargetType,
+  WarehouseCaseType,
 } from '@portalone/shared';
 import {
   and,
@@ -15,6 +16,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   events,
@@ -262,7 +264,9 @@ export async function listLogisticsCatalogModels(
       .select({
         id: warehouseItemModels.id,
         name: warehouseItemModels.name,
+        categoryId: warehouseItemModels.categoryId,
         categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
         thumbPath: warehouseItemModels.thumbPath,
         trackByAsset: warehouseItemModels.trackByAsset,
       })
@@ -274,6 +278,10 @@ export async function listLogisticsCatalogModels(
       .where(
         and(
           eq(warehouseItemModels.isActive, true),
+          eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
+          query.categoryId
+            ? eq(warehouseItemModels.categoryId, query.categoryId)
+            : undefined,
           pattern
             ? or(
                 ilike(warehouseItemModels.name, pattern),
@@ -299,7 +307,10 @@ export async function listLogisticsCatalogModels(
       targetType: 'ITEM_MODEL' as const,
       id: row.id,
       name: row.name,
+      caseType: null,
+      categoryId: row.categoryId,
       categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
       thumbPath: row.thumbPath,
       trackByAsset: row.trackByAsset,
       requestedQuantity:
@@ -317,7 +328,10 @@ export async function listLogisticsCatalogModels(
     .select({
       id: warehouseCaseModels.id,
       name: warehouseCaseModels.name,
+      caseType: warehouseCaseModels.caseType,
+      categoryId: warehouseCaseModels.categoryId,
       categoryName: warehouseCategories.name,
+      categoryColor: warehouseCategories.color,
       thumbPath: warehouseCaseModels.thumbPath,
     })
     .from(warehouseCaseModels)
@@ -328,6 +342,9 @@ export async function listLogisticsCatalogModels(
     .where(
       and(
         eq(warehouseCaseModels.isActive, true),
+        query.categoryId
+          ? eq(warehouseCaseModels.categoryId, query.categoryId)
+          : undefined,
         pattern
           ? or(
               ilike(warehouseCaseModels.name, pattern),
@@ -352,7 +369,10 @@ export async function listLogisticsCatalogModels(
     targetType: 'CASE_MODEL' as const,
     id: row.id,
     name: row.name,
+    caseType: row.caseType as WarehouseCaseType,
+    categoryId: row.categoryId,
     categoryName: row.categoryName,
+    categoryColor: row.categoryColor,
     thumbPath: row.thumbPath,
     trackByAsset: true,
     requestedQuantity: requested.get(modelKey('CASE_MODEL', row.id)) ?? 0,
@@ -368,6 +388,9 @@ export async function listLogisticsCatalogModels(
 export async function listEventModelAvailability(
   eventId: string,
 ): Promise<LogisticsCatalogModel[]> {
+  const itemCategory = alias(warehouseCategories, 'avail_item_cat');
+  const caseCategory = alias(warehouseCategories, 'avail_case_cat');
+
   const demandRows = await db
     .select({
       targetType: logisticsDemands.targetType,
@@ -377,9 +400,15 @@ export async function listEventModelAvailability(
       itemModelName: warehouseItemModels.name,
       itemModelThumbPath: warehouseItemModels.thumbPath,
       itemModelTrackByAsset: warehouseItemModels.trackByAsset,
-      itemCategoryName: warehouseCategories.name,
+      itemCategoryId: warehouseItemModels.categoryId,
+      itemCategoryName: itemCategory.name,
+      itemCategoryColor: itemCategory.color,
       caseModelName: warehouseCaseModels.name,
+      caseModelType: warehouseCaseModels.caseType,
       caseModelThumbPath: warehouseCaseModels.thumbPath,
+      caseCategoryId: warehouseCaseModels.categoryId,
+      caseCategoryName: caseCategory.name,
+      caseCategoryColor: caseCategory.color,
     })
     .from(logisticsDemands)
     .leftJoin(
@@ -387,12 +416,16 @@ export async function listEventModelAvailability(
       eq(warehouseItemModels.id, logisticsDemands.itemModelId),
     )
     .leftJoin(
-      warehouseCategories,
-      eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      itemCategory,
+      eq(itemCategory.id, warehouseItemModels.categoryId),
     )
     .leftJoin(
       warehouseCaseModels,
       eq(warehouseCaseModels.id, logisticsDemands.caseModelId),
+    )
+    .leftJoin(
+      caseCategory,
+      eq(caseCategory.id, warehouseCaseModels.categoryId),
     )
     .where(eq(logisticsDemands.eventId, eventId))
     .groupBy(
@@ -402,9 +435,15 @@ export async function listEventModelAvailability(
       warehouseItemModels.name,
       warehouseItemModels.thumbPath,
       warehouseItemModels.trackByAsset,
-      warehouseCategories.name,
+      warehouseItemModels.categoryId,
+      itemCategory.name,
+      itemCategory.color,
       warehouseCaseModels.name,
+      warehouseCaseModels.caseType,
       warehouseCaseModels.thumbPath,
+      warehouseCaseModels.categoryId,
+      caseCategory.name,
+      caseCategory.color,
     );
 
   const models: ModelRef[] = demandRows
@@ -435,10 +474,22 @@ export async function listEventModelAvailability(
           targetType === 'ITEM_MODEL'
             ? (row.itemModelName ?? 'Modelo')
             : (row.caseModelName ?? 'Modelo'),
+        caseType:
+          targetType === 'CASE_MODEL'
+            ? ((row.caseModelType as WarehouseCaseType | null) ?? null)
+            : null,
+        categoryId:
+          targetType === 'ITEM_MODEL'
+            ? (row.itemCategoryId ?? null)
+            : (row.caseCategoryId ?? null),
         categoryName:
           targetType === 'ITEM_MODEL'
             ? row.itemCategoryName
-            : null,
+            : row.caseCategoryName,
+        categoryColor:
+          targetType === 'ITEM_MODEL'
+            ? (row.itemCategoryColor ?? null)
+            : (row.caseCategoryColor ?? null),
         thumbPath:
           targetType === 'ITEM_MODEL'
             ? row.itemModelThumbPath

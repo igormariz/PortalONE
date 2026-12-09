@@ -2,16 +2,48 @@ import type {
   WarehouseAsset,
   WarehouseCase,
   WarehouseCaseModel,
+  WarehouseCategory,
   WarehouseItemModel,
   WarehouseLocation,
 } from '@portalone/shared';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
+import { CASE_TYPE_LABELS } from './studio-primitives';
 import {
   WarehouseIntegrityBadge,
   WarehouseModelImage,
   WarehouseStatusBadge,
 } from './warehouse-common';
+
+export function categoryOption(
+  category: WarehouseCategory,
+): SearchableSelectOption {
+  return {
+    value: category.id,
+    label: `${category.name} (${category.prefix})`,
+    searchText: `${category.name} ${category.prefix} ${category.description ?? ''}`,
+    meta: category,
+  };
+}
+
+export function renderCategoryOption(option: SearchableSelectOption) {
+  const category = option.meta as WarehouseCategory | undefined;
+  if (!category) return <span className="truncate">{option.label}</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span
+        className="size-2.5 shrink-0 rounded-full"
+        style={{ backgroundColor: category.color }}
+      />
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {category.name}
+      </span>
+      <span className="sv-stencil shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+        {category.prefix}
+      </span>
+    </span>
+  );
+}
 
 export function itemModelOption(
   model: WarehouseItemModel,
@@ -47,8 +79,10 @@ export function assetOption(asset: WarehouseAsset): SearchableSelectOption {
 export function caseOption(caseItem: WarehouseCase): SearchableSelectOption {
   return {
     value: caseItem.id,
-    label: caseItem.caseCode,
-    searchText: `${caseItem.caseCode} ${caseItem.caseModelName} ${caseItem.locationLabel ?? ''} ${caseItem.warehouse?.name ?? ''}`,
+    label: caseItem.nickname
+      ? `${caseItem.caseCode} · ${caseItem.nickname}`
+      : caseItem.caseCode,
+    searchText: `${caseItem.caseCode} ${caseItem.nickname ?? ''} ${caseItem.caseModelName} ${caseItem.locationLabel ?? ''} ${caseItem.warehouse?.name ?? ''}`,
     meta: caseItem,
   };
 }
@@ -96,8 +130,15 @@ export function renderItemModelOption(option: SearchableSelectOption) {
             {model.brand ? ` · ${model.brand}` : ''}
             {model.modelCode ? ` · ${model.modelCode}` : ''}
           </span>
-          <Badge variant="outline" className="text-[9px]">
-            {model.itemKind === 'EQUIPAMENTO' ? 'Equipamento' : 'Acessório'}
+          <Badge
+            variant={model.itemKind === 'ACESSORIO' ? 'warning' : 'outline'}
+            className="text-[9px]"
+          >
+            {model.itemKind === 'EQUIPAMENTO'
+              ? model.trackByAsset
+                ? 'Equipamento (Patrimônio)'
+                : 'Equipamento (Qtd)'
+              : 'Acessório (Só em Case)'}
           </Badge>
         </span>
       </span>
@@ -122,7 +163,7 @@ export function renderCaseModelOption(option: SearchableSelectOption) {
             {model.categoryName} · {model.categoryPrefix}
           </span>
           <Badge variant="outline" className="text-[9px]">
-            Case
+            {CASE_TYPE_LABELS[model.caseType] ?? 'Case'}
           </Badge>
         </span>
       </span>
@@ -172,6 +213,7 @@ export function renderCaseOption(option: SearchableSelectOption) {
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
           {caseItem.caseModelName}
+          {caseItem.nickname ? ` · ${caseItem.nickname}` : ''}
         </span>
       </span>
     </span>

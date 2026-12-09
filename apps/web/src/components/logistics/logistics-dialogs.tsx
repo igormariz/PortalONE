@@ -10,12 +10,18 @@ import type {
 } from '@portalone/shared';
 import {
   AlertTriangle,
+  Briefcase,
   CalendarClock,
   CheckCircle2,
+  Cpu,
   Loader2,
+  Minus,
   PackagePlus,
+  Plus,
   Save,
+  Wrench,
 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -32,6 +38,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  AvailabilityBadge,
+  CategoryPill,
+  PhysicalWarehouseChip,
+} from '@/components/warehouse/studio-primitives';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
@@ -47,6 +58,7 @@ import {
   updateLogisticsDemand,
   updateLogisticsWindow,
 } from '@/lib/resources';
+import { cn } from '@/lib/utils';
 import {
   LogisticsAllocationStatusBadge,
   kitOption,
@@ -75,7 +87,7 @@ function fromDateTimeLocal(value: string): string | null {
 function DialogError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
       {message}
     </div>
   );
@@ -94,7 +106,7 @@ export function LogisticsDemandDialog({
 }) {
   const validation = useFormValidation();
   const [targetType, setTargetType] = useState<'ITEM_MODEL' | 'CASE_MODEL'>(
-    'ITEM_MODEL',
+    'CASE_MODEL',
   );
   const [itemModelId, setItemModelId] = useState('');
   const [caseModelId, setCaseModelId] = useState('');
@@ -108,7 +120,7 @@ export function LogisticsDemandDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTargetType('ITEM_MODEL');
+    setTargetType('CASE_MODEL');
     setItemModelId('');
     setCaseModelId('');
     setSelectedModel(null);
@@ -143,7 +155,7 @@ export function LogisticsDemandDialog({
         fieldId: 'logistics-demand-model',
         message:
           targetType === 'ITEM_MODEL'
-            ? 'Selecione o modelo de item.'
+            ? 'Selecione o modelo de equipamento.'
             : 'Selecione o modelo de case.',
       });
     }
@@ -173,7 +185,7 @@ export function LogisticsDemandDialog({
         quantity: numericQuantity,
         notes: notes.trim() || null,
       });
-      onSaved('Demanda adicionada ao evento.');
+      onSaved('Demanda adicionada à lista do evento.');
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
@@ -195,53 +207,69 @@ export function LogisticsDemandDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Adicionar equipamento ou case</DialogTitle>
+            <DialogTitle>Adicionar Case ou Equipamento</DialogTitle>
             <DialogDescription>
-              Planeje a quantidade por modelo. Se já existir uma demanda solta do
-              mesmo modelo, as quantidades serão somadas.
+              Planeje a quantidade por modelo consultando a disponibilidade real
+              no intervalo do evento. Acessórios acompanham automaticamente os Cases.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             <DialogError message={error} />
             <div className="space-y-1.5">
-              <Label>Tipo de equipamento *</Label>
+              <Label>Tipo de modelo *</Label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { value: 'ITEM_MODEL' as const, label: 'Patrimônio avulso' },
-                  { value: 'CASE_MODEL' as const, label: 'Case físico' },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={targetType === option.value}
-                    onClick={() => {
-                      setTargetType(option.value);
-                      setItemModelId('');
-                      setCaseModelId('');
-                      setSelectedModel(null);
-                    }}
-                    className={
-                      targetType === option.value
-                        ? 'min-h-11 rounded-lg border border-primary bg-primary px-3 text-sm font-medium text-primary-foreground'
-                        : 'min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-medium text-muted-foreground hover:bg-muted'
-                    }
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                  {
+                    value: 'CASE_MODEL' as const,
+                    label: 'Modelo de Case',
+                    icon: Briefcase,
+                  },
+                  {
+                    value: 'ITEM_MODEL' as const,
+                    label: 'Equipamento Avulso',
+                    icon: Cpu,
+                  },
+                ].map((option) => {
+                  const Icon = option.icon;
+                  const active = targetType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setTargetType(option.value);
+                        setItemModelId('');
+                        setCaseModelId('');
+                        setSelectedModel(null);
+                      }}
+                      className={cn(
+                        'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors',
+                        active
+                          ? 'border-amber-400 bg-amber-50 text-amber-950 shadow-2xs'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900',
+                      )}
+                    >
+                      <Icon className="size-4 text-amber-600" />
+                      {option.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="logistics-demand-model">
                 {targetType === 'ITEM_MODEL'
-                  ? 'Modelo de item *'
+                  ? 'Modelo de equipamento *'
                   : 'Modelo de case *'}
               </Label>
               <SearchableSelect
                 id="logistics-demand-model"
                 value={
-                  targetType === 'ITEM_MODEL' ? itemModelId || null : caseModelId || null
+                  targetType === 'ITEM_MODEL'
+                    ? itemModelId || null
+                    : caseModelId || null
                 }
                 onChange={(value, option) => {
                   if (targetType === 'ITEM_MODEL') {
@@ -251,13 +279,14 @@ export function LogisticsDemandDialog({
                   }
                   setSelectedModel(
                     option
-                      ? ((option.meta as LogisticsCatalogModel | undefined) ?? null)
+                      ? ((option.meta as LogisticsCatalogModel | undefined) ??
+                          null)
                       : null,
                   );
                 }}
                 placeholder={
                   targetType === 'ITEM_MODEL'
-                    ? 'Buscar modelo de item...'
+                    ? 'Buscar modelo de equipamento...'
                     : 'Buscar modelo de case...'
                 }
                 searchPlaceholder={
@@ -286,27 +315,32 @@ export function LogisticsDemandDialog({
             </div>
 
             {selectedModel ? (
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 text-xs sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 text-xs sm:grid-cols-4">
                 <div>
-                  <p className="text-muted-foreground">Estoque</p>
-                  <p className="font-medium">{selectedModel.operationalStock}</p>
+                  <p className="text-zinc-500">Estoque</p>
+                  <p className="sv-stencil mt-0.5 text-sm font-bold text-zinc-900">
+                    {selectedModel.operationalStock}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Reservado</p>
-                  <p className="font-medium">{selectedModel.reservedByOtherEvents}</p>
+                  <p className="text-zinc-500">Reservado</p>
+                  <p className="sv-stencil mt-0.5 text-sm font-bold text-zinc-900">
+                    {selectedModel.reservedByOtherEvents}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Disponível</p>
-                  <p className="font-medium">{selectedModel.availableForEvent}</p>
+                  <p className="text-zinc-500">Disponível</p>
+                  <p className="sv-stencil mt-0.5 text-sm font-bold text-emerald-700">
+                    {selectedModel.availableForEvent}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Faltando</p>
+                  <p className="text-zinc-500">Faltando</p>
                   <p
-                    className={
-                      liveShortage > 0
-                        ? 'font-medium text-red-700'
-                        : 'font-medium text-emerald-700'
-                    }
+                    className={cn(
+                      'sv-stencil mt-0.5 text-sm font-bold',
+                      liveShortage > 0 ? 'text-rose-700' : 'text-emerald-700',
+                    )}
                   >
                     {liveShortage}
                   </p>
@@ -316,17 +350,46 @@ export function LogisticsDemandDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="logistics-demand-quantity">Quantidade *</Label>
-              <Input
-                id="logistics-demand-quantity"
-                type="number"
-                min="1"
-                max="999"
-                step="1"
-                inputMode="numeric"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-                required
-              />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  onClick={() => {
+                    const current = Number(quantity) || 1;
+                    setQuantity(String(Math.max(1, current - 1)));
+                  }}
+                  aria-label="Diminuir quantidade"
+                >
+                  <Minus className="size-4" />
+                </Button>
+                <Input
+                  id="logistics-demand-quantity"
+                  type="number"
+                  min="1"
+                  max="999"
+                  step="1"
+                  inputMode="numeric"
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  className="sv-stencil text-center font-bold"
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  onClick={() => {
+                    const current = Number(quantity) || 1;
+                    setQuantity(String(Math.min(999, current + 1)));
+                  }}
+                  aria-label="Aumentar quantidade"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -336,7 +399,7 @@ export function LogisticsDemandDialog({
                 rows={3}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                placeholder="Necessidade específica, acessórios, prioridade..."
+                placeholder="Posição de palco, prioridade ou observação operacional..."
                 maxLength={2000}
               />
             </div>
@@ -356,7 +419,7 @@ export function LogisticsDemandDialog({
               ) : (
                 <PackagePlus className="size-4" />
               )}
-              {submitting ? 'Adicionando...' : 'Adicionar demanda'}
+              {submitting ? 'Adicionando...' : 'Adicionar à Lista'}
             </Button>
           </DialogFooter>
         </form>
@@ -432,7 +495,7 @@ export function LogisticsKitApplyDialog({
         multiplier: numericMultiplier,
       });
       onSaved(
-        `Kit aplicado ${numericMultiplier}x. As linhas foram criadas como demandas independentes.`,
+        `Kit aplicado ${numericMultiplier}x. As linhas foram explodidas como demandas independentes.`,
       );
       onOpenChange(false);
     } catch (caught) {
@@ -455,10 +518,10 @@ export function LogisticsKitApplyDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Aplicar kit</DialogTitle>
+            <DialogTitle>Aplicar Kit na Lista</DialogTitle>
             <DialogDescription>
-              O kit será explodido em demandas independentes. Editar ou remover
-              uma linha depois não altera a composição base do kit.
+              O Kit será explodido em demandas independentes. Editar ou remover
+              uma linha depois não altera a composição base do Kit.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -481,6 +544,7 @@ export function LogisticsKitApplyDialog({
                 loadOptions={async (query) => {
                   const kits = await listLogisticsKits({
                     q: query || undefined,
+                    eventId,
                     isActive: 'true',
                   });
                   return {
@@ -495,13 +559,42 @@ export function LogisticsKitApplyDialog({
             </div>
 
             {selectedKit ? (
-              <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs">
-                <p className="font-medium">{selectedKit.name}</p>
-                <ul className="mt-2 space-y-1 text-muted-foreground">
+              <div className="space-y-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-semibold text-zinc-900">
+                      {selectedKit.name}
+                    </p>
+                    {selectedKit.categoryName ? (
+                      <CategoryPill
+                        name={selectedKit.categoryName}
+                        color={selectedKit.categoryColor}
+                      />
+                    ) : null}
+                  </div>
+                  <AvailabilityBadge
+                    available={
+                      selectedKit.availableForEvent ??
+                      selectedKit.maxPhysicalKits
+                    }
+                    label="kits no período"
+                  />
+                </div>
+                <ul className="divide-y divide-zinc-200/70 rounded-xl border border-zinc-200/80 bg-white">
                   {selectedKit.items.map((item) => (
-                    <li key={item.id}>
-                      {item.quantity}x{' '}
-                      {item.itemModelName ?? item.caseModelName ?? 'Item'}
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-zinc-700"
+                    >
+                      <span className="min-w-0 truncate">
+                        <strong className="sv-stencil text-zinc-900">
+                          {item.quantity}x
+                        </strong>{' '}
+                        {item.itemModelName ?? item.caseModelName ?? 'Item'}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
+                        {item.caseModelId ? 'Case' : 'Equipamento'}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -510,21 +603,50 @@ export function LogisticsKitApplyDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="logistics-kit-multiplier">
-                Multiplicador do kit *
+                Multiplicador do Kit *
               </Label>
-              <Input
-                id="logistics-kit-multiplier"
-                type="number"
-                min="1"
-                max="99"
-                step="1"
-                inputMode="numeric"
-                value={multiplier}
-                onChange={(event) => setMultiplier(event.target.value)}
-                required
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Ex.: 2 gera o dobro de cada item do kit.
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  onClick={() => {
+                    const current = Number(multiplier) || 1;
+                    setMultiplier(String(Math.max(1, current - 1)));
+                  }}
+                  aria-label="Diminuir multiplicador"
+                >
+                  <Minus className="size-4" />
+                </Button>
+                <Input
+                  id="logistics-kit-multiplier"
+                  type="number"
+                  min="1"
+                  max="99"
+                  step="1"
+                  inputMode="numeric"
+                  value={multiplier}
+                  onChange={(event) => setMultiplier(event.target.value)}
+                  className="sv-stencil text-center font-bold"
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0"
+                  onClick={() => {
+                    const current = Number(multiplier) || 1;
+                    setMultiplier(String(Math.min(99, current + 1)));
+                  }}
+                  aria-label="Aumentar multiplicador"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Ex.: 2 gera o dobro de cada componente do Kit na lista do evento.
               </p>
             </div>
           </DialogBody>
@@ -543,7 +665,7 @@ export function LogisticsKitApplyDialog({
               ) : (
                 <PackagePlus className="size-4" />
               )}
-              {submitting ? 'Aplicando...' : 'Aplicar kit'}
+              {submitting ? 'Aplicando...' : 'Aplicar Kit'}
             </Button>
           </DialogFooter>
         </form>
@@ -595,7 +717,7 @@ export function LogisticsAllocationDialog({
     if (!unit) {
       issues.push({
         fieldId: 'logistics-allocation-unit',
-        message: 'Selecione uma unidade disponível.',
+        message: 'Selecione uma unidade física disponível.',
       });
     }
     if (incomplete && !allowIncomplete) {
@@ -640,12 +762,12 @@ export function LogisticsAllocationDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Alocar unidade</DialogTitle>
+            <DialogTitle>Alocar Unidade Física</DialogTitle>
             <DialogDescription>
               {demand
                 ? `${demand.itemModelName ?? demand.caseModelName} · ${
                     demand.allocatedCount
-                  }/${demand.quantity} alocado(s)`
+                  }/${demand.quantity} separado(s)`
                 : 'Selecione uma unidade compatível com a demanda.'}
             </DialogDescription>
           </DialogHeader>
@@ -653,7 +775,7 @@ export function LogisticsAllocationDialog({
             <DialogError message={error} />
             <div className="space-y-1.5">
               <Label htmlFor="logistics-allocation-unit">
-                Unidade disponível *
+                Unidade disponível no período *
               </Label>
               <SearchableSelect
                 id="logistics-allocation-unit"
@@ -671,7 +793,7 @@ export function LogisticsAllocationDialog({
                     ? 'Buscar case físico disponível...'
                     : 'Buscar patrimônio disponível...'
                 }
-                searchPlaceholder="Digite código, modelo, série ou localização..."
+                searchPlaceholder="Digite código, apelido, modelo, série ou armazém..."
                 loadOptions={async (query) => {
                   if (!demand) return { options: [] };
                   const response = await getLogisticsAvailableUnits(eventId, {
@@ -692,39 +814,51 @@ export function LogisticsAllocationDialog({
             </div>
 
             {unit ? (
-              <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs">
-                <p className="font-medium">
-                  {unit.code} · {unit.modelName}
-                </p>
-                <p className="mt-1 text-muted-foreground">
-                  {unit.categoryName ?? 'Categoria não informada'}
+              <div className="space-y-2 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="sv-stencil font-bold text-zinc-900">
+                    {unit.code}
+                  </span>
+                  {unit.nickname ? (
+                    <span className="font-medium text-zinc-700">
+                      ({unit.nickname})
+                    </span>
+                  ) : null}
+                  {unit.categoryName ? (
+                    <CategoryPill
+                      name={unit.categoryName}
+                      color={unit.categoryColor}
+                    />
+                  ) : null}
+                </div>
+                <p className="text-zinc-600">
+                  {unit.modelName}
                   {unit.serialNumber ? ` · Série ${unit.serialNumber}` : ''}
                   {unit.entityType === 'CASE' && unit.linkedAssetCount !== null
                     ? ` · ${unit.linkedAssetCount} patrimônio(s) no snapshot`
                     : ''}
                 </p>
-                {unit.warehouse ? (
-                  <p className="mt-1 text-muted-foreground">
-                    Armazém: {unit.warehouse.name} · {unit.warehouse.city}/
-                    {unit.warehouse.state}
-                  </p>
-                ) : null}
+                <PhysicalWarehouseChip
+                  warehouse={unit.warehouse}
+                  locationLabel={unit.locationLabel}
+                />
               </div>
             ) : null}
 
             {incomplete ? (
-              <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="space-y-3 rounded-2xl border border-amber-300/80 bg-amber-50 p-3.5 text-sm text-amber-950">
                 <div className="flex gap-2">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
                   <div>
-                    <p className="font-medium">Case incompleto</p>
+                    <p className="font-semibold">Case incompleto</p>
                     <p className="mt-1 text-xs leading-5">
-                      Este case não possui todos os patrimônios esperados. A
-                      reserva do snapshot será feita apenas com os itens presentes.
+                      Este case possui pendência de equipamentos ou acessórios em
+                      relação à composição esperada. O snapshot reservará os
+                      itens atualmente presentes.
                     </p>
                   </div>
                 </div>
-                <label className="flex cursor-pointer items-start gap-2 text-xs">
+                <label className="flex cursor-pointer items-start gap-2 text-xs font-medium">
                   <Checkbox
                     checked={allowIncomplete}
                     onCheckedChange={(checked) =>
@@ -746,18 +880,13 @@ export function LogisticsAllocationDialog({
             >
               Cancelar
             </Button>
-            <Button
-              type="submit"
-              disabled={
-                submitting || !unit || (incomplete && !allowIncomplete)
-              }
-            >
+            <Button type="submit" disabled={submitting}>
               {submitting ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <CheckCircle2 className="size-4" />
               )}
-              {submitting ? 'Alocando...' : 'Confirmar alocação'}
+              {submitting ? 'Alocando...' : 'Confirmar Alocação'}
             </Button>
           </DialogFooter>
         </form>
@@ -855,10 +984,10 @@ export function LogisticsWindowDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Janela logística</DialogTitle>
+            <DialogTitle>Janela Logística [Saída, Retorno)</DialogTitle>
             <DialogDescription>
-              Defina quando o equipamento sai e retorna ao armazém. A reserva
-              física usa este período com intervalo semiaberto.
+              Defina quando os equipamentos saem e retornam ao Armazém. O cálculo
+              de disponibilidade e o anti-overbooking usam este período.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -883,10 +1012,10 @@ export function LogisticsWindowDialog({
                 placeholder="Selecione o retorno"
               />
             </div>
-            <p className="rounded-lg border border-border/70 bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
+            <p className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 text-xs leading-5 text-zinc-600">
               Limpar a janela é bloqueado enquanto houver alocações ativas.
-              Alterar a janela atualiza todas as reservas ativas do evento na mesma
-              transação.
+              Alterar a janela revalida todas as reservas ativas do evento no
+              PostgreSQL (<code>tstzrange</code>) na mesma transação.
             </p>
           </DialogBody>
           <DialogFooter>
@@ -904,7 +1033,7 @@ export function LogisticsWindowDialog({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Salvando...' : 'Salvar janela'}
+              {submitting ? 'Salvando...' : 'Salvar Janela'}
             </Button>
           </DialogFooter>
         </form>
@@ -994,7 +1123,7 @@ export function LogisticsDemandEditDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Editar demanda</DialogTitle>
+            <DialogTitle>Editar Demanda</DialogTitle>
             <DialogDescription>
               {demand?.itemModelName ?? demand?.caseModelName}
             </DialogDescription>
@@ -1013,12 +1142,13 @@ export function LogisticsDemandEditDialog({
                 step="1"
                 value={quantity}
                 onChange={(event) => setQuantity(event.target.value)}
+                className="sv-stencil font-bold"
                 required
               />
               {demand && demand.allocatedCount > 0 ? (
-                <p className="text-[11px] text-muted-foreground">
-                  Já alocadas: {demand.allocatedCount}. A quantidade não pode ficar
-                  abaixo desse valor.
+                <p className="text-[11px] text-zinc-500">
+                  Já separadas pelo Armazém: {demand.allocatedCount}. A
+                  quantidade não pode ficar abaixo desse valor.
                 </p>
               ) : null}
             </div>
@@ -1048,7 +1178,7 @@ export function LogisticsDemandEditDialog({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Salvando...' : 'Salvar demanda'}
+              {submitting ? 'Salvando...' : 'Salvar Demanda'}
             </Button>
           </DialogFooter>
         </form>
@@ -1129,7 +1259,7 @@ export function LogisticsDamageDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Registrar avaria</DialogTitle>
+            <DialogTitle>Registrar Avaria</DialogTitle>
             <DialogDescription>
               {allocation
                 ? `${allocation.entityCode} · ${allocation.modelName}`
@@ -1138,11 +1268,11 @@ export function LogisticsDamageDialog({
           </DialogHeader>
           <DialogBody className="space-y-4">
             <DialogError message={error} />
-            <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div className="flex gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <p>
-                A unidade será devolvida como avariada e o equipamento do Armazém
-                será marcado como <strong>AVARIADO</strong>.
+                A unidade será devolvida como avariada e o registro físico no
+                Armazém será marcado como <strong>AVARIADO</strong>.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -1175,7 +1305,7 @@ export function LogisticsDamageDialog({
               ) : (
                 <AlertTriangle className="size-4" />
               )}
-              {submitting ? 'Registrando...' : 'Registrar avaria'}
+              {submitting ? 'Registrando...' : 'Registrar Avaria'}
             </Button>
           </DialogFooter>
         </form>
@@ -1198,6 +1328,9 @@ export function LogisticsCheckinDialog({
   const validation = useFormValidation();
   const [damaged, setDamaged] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [accessoryQuantities, setAccessoryQuantities] = useState<
+    Record<string, number>
+  >({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1205,8 +1338,13 @@ export function LogisticsCheckinDialog({
     if (!open) return;
     setDamaged({});
     setNotes({});
+    const initialAccessories: Record<string, number> = {};
+    for (const acc of allocation?.caseAccessories ?? []) {
+      initialAccessories[acc.itemModelId] = acc.currentQuantity;
+    }
+    setAccessoryQuantities(initialAccessories);
     setError(null);
-  }, [open, allocation?.id]);
+  }, [open, allocation]);
 
   const damagedChildren = useMemo(
     () =>
@@ -1236,6 +1374,14 @@ export function LogisticsCheckinDialog({
           });
         }
       }
+      for (const acc of allocation.caseAccessories) {
+        const qty = accessoryQuantities[acc.itemModelId];
+        if (qty === undefined || !Number.isInteger(qty) || qty < 0) {
+          issues.push({
+            message: `Informe uma quantidade válida para o acessório ${acc.itemModelName}.`,
+          });
+        }
+      }
     }
 
     if (
@@ -1250,13 +1396,36 @@ export function LogisticsCheckinDialog({
     setSubmitting(true);
     setError(null);
     try {
+      const accessoryChecks =
+        allocation.entityType === 'CASE' &&
+        allocation.caseAccessories.length > 0
+          ? allocation.caseAccessories.map((acc) => ({
+              itemModelId: acc.itemModelId,
+              currentQuantity:
+                accessoryQuantities[acc.itemModelId] ?? acc.currentQuantity,
+              notes: acc.notes,
+            }))
+          : undefined;
+
       await checkinLogisticsAllocation(allocation.id, {
         damagedChildren,
+        accessoryChecks,
       });
+
+      const hasMissingAccessory =
+        allocation.entityType === 'CASE' &&
+        allocation.caseAccessories.some(
+          (acc) =>
+            (accessoryQuantities[acc.itemModelId] ?? acc.currentQuantity) <
+            acc.expectedQuantity,
+        );
+
       onSaved(
         damagedChildren.length > 0
           ? 'Check-in concluído com avaria registrada.'
-          : 'Check-in concluído.',
+          : hasMissingAccessory
+            ? 'Check-in concluído. Case sinalizado como INCOMPLETO por falta de acessório.'
+            : 'Check-in concluído.',
       );
       onOpenChange(false);
     } catch (caught) {
@@ -1272,98 +1441,208 @@ export function LogisticsCheckinDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-w-xl">
         <form
           onSubmit={handleSubmit}
           noValidate
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Check-in / conferência de retorno</DialogTitle>
+            <DialogTitle>Check-in / Conferência de Retorno</DialogTitle>
             <DialogDescription>
               {allocation
-                ? `${allocation.entityCode} · ${allocation.modelName}`
+                ? `${allocation.entityCode}${
+                    allocation.caseNickname
+                      ? ` (${allocation.caseNickname})`
+                      : ''
+                  } · ${allocation.modelName}`
                 : ''}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             <DialogError message={error} />
-            <div className="flex gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
-              <CalendarClock className="mt-0.5 size-4 shrink-0" />
+            <div className="flex gap-2 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 text-xs text-zinc-600">
+              <CalendarClock className="mt-0.5 size-4 shrink-0 text-amber-600" />
               <p>
                 Retirado em{' '}
-                {formatDateTime(allocation?.checkedOutAt ?? null)}. Confira os
-                itens abaixo antes de confirmar o retorno.
+                <strong>{formatDateTime(allocation?.checkedOutAt ?? null)}</strong>
+                . Confira os patrimônios e acessórios internos antes de confirmar
+                o retorno ao Armazém.
               </p>
             </div>
 
             {allocation?.entityType === 'CASE' ? (
-              allocation.children.length === 0 ? (
-                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                  O case foi alocado sem patrimônios no snapshot.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {allocation.children.map((child) => (
-                    <div
-                      key={child.id}
-                      className="rounded-xl border border-border/70 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-mono text-xs font-semibold">
-                            {child.entityCode}
-                          </p>
-                          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                            {child.modelName}
-                          </p>
-                        </div>
-                        <LogisticsAllocationStatusBadge status={child.status} />
-                      </div>
-                      {child.status === 'RETIRADO' ? (
-                        <div className="mt-3 space-y-2">
-                          <label className="flex cursor-pointer items-center gap-2 text-xs">
-                            <Checkbox
-                              checked={Boolean(damaged[child.id])}
-                              onCheckedChange={(checked) =>
-                                setDamaged((current) => ({
-                                  ...current,
-                                  [child.id]: checked === true,
-                                }))
-                              }
-                              aria-label={`Marcar ${child.entityCode} como avariado`}
+              <div className="space-y-4">
+                <div className="space-y-2.5">
+                  <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-600">
+                    Equipamentos Patrimoniados ({allocation.children.length})
+                  </p>
+                  {allocation.children.length === 0 ? (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      Este case foi alocado sem patrimônios no snapshot.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {allocation.children.map((child) => (
+                        <div
+                          key={child.id}
+                          className="rounded-2xl border border-zinc-200/90 bg-white p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="sv-stencil text-xs font-bold text-zinc-900">
+                                {child.entityCode}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                                {child.modelName}
+                              </p>
+                            </div>
+                            <LogisticsAllocationStatusBadge
+                              status={child.status}
                             />
-                            <span>Voltou avariado</span>
-                          </label>
-                          {damaged[child.id] ? (
-                            <Textarea
-                              id={`logistics-checkin-damage-${child.id}`}
-                              rows={2}
-                              value={notes[child.id] ?? ''}
-                              onChange={(event) =>
-                                setNotes((current) => ({
-                                  ...current,
-                                  [child.id]: event.target.value,
-                                }))
-                              }
-                              placeholder="Descreva a avaria do item..."
-                              aria-label={`Descrição da avaria de ${child.entityCode}`}
-                              required
-                            />
+                          </div>
+                          {child.status === 'RETIRADO' ? (
+                            <div className="mt-3 space-y-2">
+                              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-700">
+                                <Checkbox
+                                  checked={Boolean(damaged[child.id])}
+                                  onCheckedChange={(checked) =>
+                                    setDamaged((current) => ({
+                                      ...current,
+                                      [child.id]: checked === true,
+                                    }))
+                                  }
+                                  aria-label={`Marcar ${child.entityCode} como avariado`}
+                                />
+                                <span>Voltou avariado</span>
+                              </label>
+                              {damaged[child.id] ? (
+                                <Textarea
+                                  id={`logistics-checkin-damage-${child.id}`}
+                                  rows={2}
+                                  value={notes[child.id] ?? ''}
+                                  onChange={(event) =>
+                                    setNotes((current) => ({
+                                      ...current,
+                                      [child.id]: event.target.value,
+                                    }))
+                                  }
+                                  placeholder="Descreva a avaria do item..."
+                                  aria-label={`Descrição da avaria de ${child.entityCode}`}
+                                  required
+                                />
+                              ) : null}
+                            </div>
+                          ) : child.status === 'AVARIADO' ? (
+                            <p className="mt-2 text-[11px] text-rose-700">
+                              Avaria já registrada:{' '}
+                              {child.damageNotes ?? 'sem descrição'}
+                            </p>
                           ) : null}
                         </div>
-                      ) : child.status === 'AVARIADO' ? (
-                        <p className="mt-2 text-[11px] text-red-700">
-                          Avaria já registrada: {child.damageNotes ?? 'sem descrição'}
-                        </p>
-                      ) : null}
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
-              )
+
+                {allocation.caseAccessories.length > 0 ? (
+                  <div className="space-y-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5">
+                    <div className="flex items-center gap-2">
+                      <Wrench className="size-4 text-amber-600" />
+                      <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-950">
+                        Conferência de Acessórios Internos (
+                        {allocation.caseAccessories.length})
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-zinc-600">
+                      Ajuste a quantidade retornada dentro do Case. Se faltar
+                      algum acessório, o Case ficará sinalizado como{' '}
+                      <strong>INCOMPLETO</strong>.
+                    </p>
+                    <div className="space-y-2">
+                      {allocation.caseAccessories.map((acc) => {
+                        const qty =
+                          accessoryQuantities[acc.itemModelId] ??
+                          acc.currentQuantity;
+                        const missing = qty < acc.expectedQuantity;
+                        return (
+                          <div
+                            key={acc.itemModelId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/90 bg-white px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate text-xs font-semibold text-zinc-900">
+                                  {acc.itemModelName}
+                                </p>
+                                <Badge
+                                  variant={missing ? 'warning' : 'success'}
+                                  className="text-[10px]"
+                                >
+                                  {qty}/{acc.expectedQuantity}x
+                                </Badge>
+                              </div>
+                              <p className="text-[11px] text-zinc-500">
+                                Esperado no Case: {acc.expectedQuantity} un.
+                              </p>
+                            </div>
+                            <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAccessoryQuantities((current) => ({
+                                    ...current,
+                                    [acc.itemModelId]: Math.max(0, qty - 1),
+                                  }))
+                                }
+                                className="flex size-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-white"
+                                aria-label={`Diminuir retorno de ${acc.itemModelName}`}
+                              >
+                                <Minus className="size-3.5" />
+                              </button>
+                              <Input
+                                type="number"
+                                min="0"
+                                max="9999"
+                                step="1"
+                                value={String(qty)}
+                                onChange={(event) => {
+                                  const parsed = Number(event.target.value);
+                                  setAccessoryQuantities((current) => ({
+                                    ...current,
+                                    [acc.itemModelId]:
+                                      Number.isInteger(parsed) && parsed >= 0
+                                        ? parsed
+                                        : 0,
+                                  }));
+                                }}
+                                className="sv-stencil h-9 w-14 border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0"
+                                aria-label={`Quantidade retornada de ${acc.itemModelName}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAccessoryQuantities((current) => ({
+                                    ...current,
+                                    [acc.itemModelId]: Math.min(9999, qty + 1),
+                                  }))
+                                }
+                                className="flex size-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-white"
+                                aria-label={`Aumentar retorno de ${acc.itemModelName}`}
+                              >
+                                <Plus className="size-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             ) : (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-                Confirma a devolução limpa deste patrimônio ao armazém?
+              <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
+                Confirma a devolução limpa deste patrimônio ao Armazém?
               </p>
             )}
           </DialogBody>
@@ -1382,7 +1661,7 @@ export function LogisticsCheckinDialog({
               ) : (
                 <CheckCircle2 className="size-4" />
               )}
-              {submitting ? 'Concluindo...' : 'Confirmar check-in'}
+              {submitting ? 'Concluindo...' : 'Confirmar Check-in'}
             </Button>
           </DialogFooter>
         </form>
@@ -1390,4 +1669,3 @@ export function LogisticsCheckinDialog({
     </Dialog>
   );
 }
-

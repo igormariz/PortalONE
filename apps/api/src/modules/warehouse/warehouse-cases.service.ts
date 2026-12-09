@@ -2,10 +2,13 @@ import type {
   WarehouseAsset,
   WarehouseAvailableAssetsQuery,
   WarehouseCase,
+  WarehouseCaseAccessoriesUpdateRequest,
   WarehouseCaseBatchCreateRequest,
   WarehouseCaseDetail,
   WarehouseCaseLinkAssetsRequest,
   WarehouseCaseListQuery,
+  WarehouseCaseMissingItem,
+  WarehouseCaseType,
   WarehouseCaseUpdateRequest,
   WarehouseCasesResponse,
 } from '@portalone/shared';
@@ -15,6 +18,7 @@ import {
   cities,
   states,
   warehouseAssets,
+  warehouseCaseAccessories,
   warehouseCaseModelItems,
   warehouseCaseModels,
   warehouseCases,
@@ -50,31 +54,40 @@ import {
 type CaseRow = WarehouseJoinRow & {
   case: typeof warehouseCases.$inferSelect;
   caseModelName: string;
+  caseType: string;
   categoryId: string;
   categoryName: string;
   categoryPrefix: string;
+  categoryColor: string;
   imagePath: string | null;
   thumbPath: string | null;
 };
 
-function toCase(
-  row: CaseRow,
-  linkedAssetCount: number,
-  expectedItemCount: number,
-): WarehouseCase {
+type CaseAggregate = {
+  linkedAssetCount: number;
+  linkedAccessoryCount: number;
+  activeItemCount: number;
+  expectedItemCount: number;
+  missingItems: WarehouseCaseMissingItem[];
+};
+
+function toCase(row: CaseRow, agg: CaseAggregate): WarehouseCase {
   return {
     id: row.case.id,
     caseCode: row.case.caseCode,
     caseModelId: row.case.caseModelId,
     caseModelName: row.caseModelName,
+    caseType: row.caseType as WarehouseCaseType,
     warehouseId: row.case.warehouseId,
     warehouse: warehouseReferenceFromRow(row),
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
+    categoryColor: row.categoryColor,
     status: row.case.status as WarehouseCase['status'],
     integrityStatus:
       row.case.integrityStatus as WarehouseCase['integrityStatus'],
+    nickname: row.case.nickname,
     serialNumber: row.case.serialNumber,
     locationLabel: row.case.locationLabel,
     notes: row.case.notes,
@@ -82,8 +95,11 @@ function toCase(
     retiredReason: row.case.retiredReason,
     imagePath: row.imagePath,
     thumbPath: row.thumbPath,
-    linkedAssetCount,
-    expectedItemCount,
+    linkedAssetCount: agg.linkedAssetCount,
+    linkedAccessoryCount: agg.linkedAccessoryCount,
+    activeItemCount: agg.activeItemCount,
+    expectedItemCount: agg.expectedItemCount,
+    missingItems: agg.missingItems,
     createdAt: row.case.createdAt.toISOString(),
     updatedAt: row.case.updatedAt.toISOString(),
   };
@@ -94,9 +110,11 @@ function baseCaseQuery() {
     .select({
       case: warehouseCases,
       caseModelName: warehouseCaseModels.name,
+      caseType: warehouseCaseModels.caseType,
       categoryId: warehouseCaseModels.categoryId,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
+      categoryColor: warehouseCategories.color,
       imagePath: warehouseCaseModels.imagePath,
       thumbPath: warehouseCaseModels.thumbPath,
       warehouse: warehouses,
@@ -118,54 +136,147 @@ function baseCaseQuery() {
     .leftJoin(states, eq(states.id, warehouses.addressStateId));
 }
 
-async function loadCaseAggregates(caseIds: string[], caseModelIds: string[]) {
-  const linkedMap = new Map<string, number>();
-  const expectedMap = new Map<string, number>();
+async function loadCaseAggregates(
+  cases: Array<{ id: string; caseModelId: string }>,
+): Promise<Map<string, CaseAggregate>> {
+  const result = new Map<string, CaseAggregate>();
+  if (cases.length === 0) return result;
 
-  if (caseIds.length > 0) {
-    const linkedRows = await db
-      .select({ caseId: warehouseAssets.caseId, value: count() })
-      .from(warehouseAssets)
-      .where(inArray(warehouseAssets.caseId, caseIds))
-      .groupBy(warehouseAssets.caseId);
-    for (const row of linkedRows) {
-      if (row.caseId) linkedMap.set(row.caseId, row.value);
-    }
-  }
+  const caseIds = cases.map((item) => item.id);
+  const caseModelIds = [...new Set(cases.map((item) => item.caseModelId))];
 
-  if (caseModelIds.length > 0) {
-    const expectedRows = await db
+  const [assetRows, accessoryRows, compositionRows] = await Promise.all([
+    db
       .select({
-        caseModelId: warehouseCaseModelItems.caseModelId,
-        value: count(),
+        caseId: warehouseAssets.caseId,
+        itemModelId: warehouseAssets.itemModelId,
+        status: warehouseAssets.status,
       })
-      .from(warehouseCaseModelItems)
-      .where(inArray(warehouseCaseModelItems.caseModelId, caseModelIds))
-      .groupBy(warehouseCaseModelItems.caseModelId);
-    for (const row of expectedRows) {
-      expectedMap.set(row.caseModelId, row.value);
-    }
-
-    const quantityRows = await db
+      .from(warehouseAssets)
+      .where(inArray(warehouseAssets.caseId, caseIds)),
+    db
+      .select({
+        caseId: warehouseCaseAccessories.caseId,
+        itemModelId: warehouseCaseAccessories.itemModelId,
+        currentQuantity: warehouseCaseAccessories.currentQuantity,
+      })
+      .from(warehouseCaseAccessories)
+      .where(inArray(warehouseCaseAccessories.caseId, caseIds)),
+    db
       .select({
         caseModelId: warehouseCaseModelItems.caseModelId,
+        itemModelId: warehouseCaseModelItems.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        itemModelKind: warehouseItemModels.itemKind,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
       })
       .from(warehouseCaseModelItems)
-      .where(inArray(warehouseCaseModelItems.caseModelId, caseModelIds));
-    const quantityMap = new Map<string, number>();
-    for (const row of quantityRows) {
-      quantityMap.set(
-        row.caseModelId,
-        (quantityMap.get(row.caseModelId) ?? 0) + row.expectedQuantity,
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+      )
+      .where(inArray(warehouseCaseModelItems.caseModelId, caseModelIds))
+      .orderBy(asc(warehouseItemModels.name)),
+  ]);
+
+  const totalAssetsByCase = new Map<string, number>();
+  const availableAssetsByCaseModel = new Map<string, number>();
+  for (const row of assetRows) {
+    if (!row.caseId) continue;
+    totalAssetsByCase.set(
+      row.caseId,
+      (totalAssetsByCase.get(row.caseId) ?? 0) + 1,
+    );
+    if (row.status === 'DISPONIVEL') {
+      const key = `${row.caseId}:${row.itemModelId}`;
+      availableAssetsByCaseModel.set(
+        key,
+        (availableAssetsByCaseModel.get(key) ?? 0) + 1,
       );
-    }
-    for (const [id, value] of quantityMap.entries()) {
-      expectedMap.set(id, value);
     }
   }
 
-  return { linkedMap, expectedMap };
+  const accessoryByCaseModel = new Map<string, number>();
+  for (const row of accessoryRows) {
+    accessoryByCaseModel.set(
+      `${row.caseId}:${row.itemModelId}`,
+      row.currentQuantity,
+    );
+  }
+
+  const compositionByModel = new Map<
+    string,
+    Array<{
+      itemModelId: string;
+      itemModelName: string;
+      itemModelKind: 'EQUIPAMENTO' | 'ACESSORIO';
+      expectedQuantity: number;
+    }>
+  >();
+  for (const row of compositionRows) {
+    const list = compositionByModel.get(row.caseModelId) ?? [];
+    list.push({
+      itemModelId: row.itemModelId,
+      itemModelName: row.itemModelName,
+      itemModelKind: row.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO',
+      expectedQuantity: row.expectedQuantity,
+    });
+    compositionByModel.set(row.caseModelId, list);
+  }
+
+  for (const caseItem of cases) {
+    const composition = compositionByModel.get(caseItem.caseModelId) ?? [];
+    let expectedItemCount = 0;
+    let activeItemCount = 0;
+    let linkedAccessoryCount = 0;
+    const missingItems: WarehouseCaseMissingItem[] = [];
+
+    for (const line of composition) {
+      expectedItemCount += line.expectedQuantity;
+      const key = `${caseItem.id}:${line.itemModelId}`;
+      const current =
+        line.itemModelKind === 'ACESSORIO'
+          ? (accessoryByCaseModel.get(key) ?? 0)
+          : (availableAssetsByCaseModel.get(key) ?? 0);
+
+      if (line.itemModelKind === 'ACESSORIO') {
+        linkedAccessoryCount += current;
+      }
+
+      activeItemCount += Math.min(current, line.expectedQuantity);
+
+      if (current < line.expectedQuantity) {
+        missingItems.push({
+          itemModelId: line.itemModelId,
+          itemModelName: line.itemModelName,
+          itemModelKind: line.itemModelKind,
+          expectedQuantity: line.expectedQuantity,
+          currentQuantity: current,
+          missingQuantity: line.expectedQuantity - current,
+        });
+      }
+    }
+
+    result.set(caseItem.id, {
+      linkedAssetCount: totalAssetsByCase.get(caseItem.id) ?? 0,
+      linkedAccessoryCount,
+      activeItemCount,
+      expectedItemCount,
+      missingItems,
+    });
+  }
+
+  return result;
+}
+
+function emptyCaseAggregate(): CaseAggregate {
+  return {
+    linkedAssetCount: 0,
+    linkedAccessoryCount: 0,
+    activeItemCount: 0,
+    expectedItemCount: 0,
+    missingItems: [],
+  };
 }
 
 export async function listWarehouseCases(
@@ -190,6 +301,7 @@ export async function listWarehouseCases(
     conditions.push(
       or(
         ilike(warehouseCases.caseCode, pattern),
+        ilike(warehouseCases.nickname, pattern),
         ilike(warehouseCases.serialNumber, pattern),
         ilike(warehouseCases.locationLabel, pattern),
         ilike(warehouseCaseModels.name, pattern),
@@ -226,19 +338,18 @@ export async function listWarehouseCases(
       .where(where),
   ]);
 
-  const caseIds = rows.map((row) => row.case.id);
-  const caseModelIds = [...new Set(rows.map((row) => row.case.caseModelId))];
-  const { linkedMap, expectedMap } = await loadCaseAggregates(
-    caseIds,
-    caseModelIds,
+  const aggregates = await loadCaseAggregates(
+    rows.map((row) => ({
+      id: row.case.id,
+      caseModelId: row.case.caseModelId,
+    })),
   );
 
   return {
     items: rows.map((row) =>
       toCase(
         row as CaseRow,
-        linkedMap.get(row.case.id) ?? 0,
-        expectedMap.get(row.case.caseModelId) ?? 0,
+        aggregates.get(row.case.id) ?? emptyCaseAggregate(),
       ),
     ),
     total: totalRow[0]?.value ?? 0,
@@ -252,19 +363,15 @@ export async function loadWarehouseCasesByIds(ids: string[]): Promise<WarehouseC
   const rows = await baseCaseQuery()
     .where(inArray(warehouseCases.id, ids))
     .orderBy(asc(warehouseCases.caseCode));
-  const caseIds = rows.map((row) => row.case.id);
-  const caseModelIds = [...new Set(rows.map((row) => row.case.caseModelId))];
-  const { linkedMap, expectedMap } = await loadCaseAggregates(
-    caseIds,
-    caseModelIds,
+  const aggregates = await loadCaseAggregates(
+    rows.map((row) => ({
+      id: row.case.id,
+      caseModelId: row.case.caseModelId,
+    })),
   );
 
   return rows.map((row) =>
-    toCase(
-      row as CaseRow,
-      linkedMap.get(row.case.id) ?? 0,
-      expectedMap.get(row.case.caseModelId) ?? 0,
-    ),
+    toCase(row as CaseRow, aggregates.get(row.case.id) ?? emptyCaseAggregate()),
   );
 }
 
@@ -279,42 +386,86 @@ async function loadCaseRow(caseId: string): Promise<CaseRow> {
 }
 
 async function loadCaseCompositionWithLinked(caseId: string, caseModelId: string) {
-  const composition = await db
-    .select({
-      id: warehouseCaseModelItems.id,
-      itemModelId: warehouseCaseModelItems.itemModelId,
-      itemModelName: warehouseItemModels.name,
-      itemModelKind: warehouseItemModels.itemKind,
-      expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-    })
-    .from(warehouseCaseModelItems)
-    .innerJoin(
-      warehouseItemModels,
-      eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
-    )
-    .where(eq(warehouseCaseModelItems.caseModelId, caseModelId))
-    .orderBy(asc(warehouseItemModels.name));
+  const [composition, linkedRows, accessoryRows] = await Promise.all([
+    db
+      .select({
+        id: warehouseCaseModelItems.id,
+        itemModelId: warehouseCaseModelItems.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        itemModelKind: warehouseItemModels.itemKind,
+        expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+      })
+      .from(warehouseCaseModelItems)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+      )
+      .where(eq(warehouseCaseModelItems.caseModelId, caseModelId))
+      .orderBy(asc(warehouseItemModels.name)),
+    db
+      .select({
+        itemModelId: warehouseAssets.itemModelId,
+        status: warehouseAssets.status,
+      })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.caseId, caseId)),
+    db
+      .select({
+        itemModelId: warehouseCaseAccessories.itemModelId,
+        currentQuantity: warehouseCaseAccessories.currentQuantity,
+        notes: warehouseCaseAccessories.notes,
+      })
+      .from(warehouseCaseAccessories)
+      .where(eq(warehouseCaseAccessories.caseId, caseId)),
+  ]);
 
-  const linkedRows = await db
-    .select({ itemModelId: warehouseAssets.itemModelId, value: count() })
-    .from(warehouseAssets)
-    .where(eq(warehouseAssets.caseId, caseId))
-    .groupBy(warehouseAssets.itemModelId);
-  const linkedMap = new Map(linkedRows.map((row) => [row.itemModelId, row.value]));
+  const linkedMap = new Map<string, number>();
+  const availableMap = new Map<string, number>();
+  for (const row of linkedRows) {
+    linkedMap.set(row.itemModelId, (linkedMap.get(row.itemModelId) ?? 0) + 1);
+    if (row.status === 'DISPONIVEL') {
+      availableMap.set(
+        row.itemModelId,
+        (availableMap.get(row.itemModelId) ?? 0) + 1,
+      );
+    }
+  }
 
-  return composition.map((line) => ({
-    ...line,
-    itemModelKind: line.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO',
-    linkedQuantity: linkedMap.get(line.itemModelId) ?? 0,
-  }));
+  const accessoryMap = new Map(
+    accessoryRows.map((row) => [row.itemModelId, row]),
+  );
+
+  return composition.map((line) => {
+    const kind = line.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO';
+    if (kind === 'ACESSORIO') {
+      const acc = accessoryMap.get(line.itemModelId);
+      const qty = acc?.currentQuantity ?? 0;
+      return {
+        ...line,
+        itemModelKind: kind,
+        linkedQuantity: qty,
+        availableQuantity: qty,
+        notes: acc?.notes ?? null,
+      };
+    }
+
+    return {
+      ...line,
+      itemModelKind: kind,
+      linkedQuantity: linkedMap.get(line.itemModelId) ?? 0,
+      availableQuantity: availableMap.get(line.itemModelId) ?? 0,
+      notes: null,
+    };
+  });
 }
 
 export async function getWarehouseCaseDetail(
   caseId: string,
 ): Promise<WarehouseCaseDetail> {
   const row = await loadCaseRow(caseId);
-  const [composition, linkedAssets, history] = await Promise.all([
+  const [composition, aggregates, linkedAssets, history] = await Promise.all([
     loadCaseCompositionWithLinked(caseId, row.case.caseModelId),
+    loadCaseAggregates([{ id: caseId, caseModelId: row.case.caseModelId }]),
     loadWarehouseAssetsByIds(
       (
         await db
@@ -326,13 +477,8 @@ export async function getWarehouseCaseDetail(
     loadWarehouseHistory('CASE', caseId),
   ]);
 
-  const expectedItemCount = composition.reduce(
-    (sum, line) => sum + line.expectedQuantity,
-    0,
-  );
-
   return {
-    ...toCase(row, linkedAssets.length, expectedItemCount),
+    ...toCase(row, aggregates.get(caseId) ?? emptyCaseAggregate()),
     warehouse: row.case.warehouseId
       ? await getWarehouseLocation(row.case.warehouseId)
       : null,
@@ -350,10 +496,20 @@ export async function listWarehouseCaseAvailableAssets(
   const composition = await db
     .select({
       itemModelId: warehouseCaseModelItems.itemModelId,
+      itemModelKind: warehouseItemModels.itemKind,
       expectedQuantity: warehouseCaseModelItems.expectedQuantity,
     })
     .from(warehouseCaseModelItems)
-    .where(eq(warehouseCaseModelItems.caseModelId, row.case.caseModelId));
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+    )
+    .where(
+      and(
+        eq(warehouseCaseModelItems.caseModelId, row.case.caseModelId),
+        eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
+      ),
+    );
 
   const linkedRows = await db
     .select({ itemModelId: warehouseAssets.itemModelId, value: count() })
@@ -457,10 +613,16 @@ export async function createWarehouseCasesBatch(
     const insertedCases = await tx
       .insert(warehouseCases)
       .values(
-        numbers.map((number) => ({
+        numbers.map((number, index) => ({
           caseCode: formatWarehouseCode(category.prefix, number, 'CASE'),
           caseModelId: caseModel.id,
           warehouseId: warehouse?.id ?? null,
+          nickname:
+            input.nickname
+              ? input.quantity > 1
+                ? `${input.nickname} #${index + 1}`
+                : input.nickname
+              : null,
           serialNumber,
           locationLabel: input.locationLabel ?? null,
           notes: input.notes ?? null,
@@ -486,6 +648,30 @@ export async function createWarehouseCasesBatch(
       for (const caseRow of insertedCases) {
         for (const line of composition) {
           const itemModel = await getItemModelOrThrow(tx, line.itemModelId);
+          if (itemModel.itemKind === 'ACESSORIO') {
+            await tx
+              .insert(warehouseCaseAccessories)
+              .values({
+                caseId: caseRow.id,
+                itemModelId: itemModel.id,
+                currentQuantity: line.expectedQuantity,
+                updatedAt: new Date(),
+              })
+              .onConflictDoUpdate({
+                target: [
+                  warehouseCaseAccessories.caseId,
+                  warehouseCaseAccessories.itemModelId,
+                ],
+                set: {
+                  currentQuantity: line.expectedQuantity,
+                  updatedAt: new Date(),
+                },
+              });
+            continue;
+          }
+
+          if (!itemModel.trackByAsset) continue;
+
           const itemCategory = await getCategoryOrThrow(tx, itemModel.categoryId);
           const assetNumbers = await allocateWarehouseNumbers(
             tx,
@@ -576,6 +762,7 @@ export async function updateWarehouseCase(
       .update(warehouseCases)
       .set({
         ...(warehouseChanged ? { warehouseId: nextWarehouseId } : {}),
+        ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
         ...(input.serialNumber !== undefined
           ? { serialNumber: input.serialNumber }
           : {}),
@@ -852,4 +1039,100 @@ export async function getWarehouseCaseByCode(
     .where(eq(warehouseCases.caseCode, caseCode))
     .limit(1);
   return caseRow ?? null;
+}
+
+export async function updateWarehouseCaseAccessories(
+  caseId: string,
+  input: WarehouseCaseAccessoriesUpdateRequest,
+  actorUserId: string,
+): Promise<WarehouseCaseDetail> {
+  await db.transaction(async (tx) => {
+    const caseRow = await assertCaseNotTerminal(tx, caseId);
+    await tx
+      .select({ id: warehouseCases.id })
+      .from(warehouseCases)
+      .where(eq(warehouseCases.id, caseId))
+      .limit(1)
+      .for('update');
+
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
+
+    const compositionAccessories = await tx
+      .select({
+        itemModelId: warehouseCaseModelItems.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+      })
+      .from(warehouseCaseModelItems)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+      )
+      .where(
+        and(
+          eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId),
+          eq(warehouseItemModels.itemKind, 'ACESSORIO'),
+        ),
+      );
+
+    const allowedMap = new Map(
+      compositionAccessories.map((line) => [line.itemModelId, line]),
+    );
+
+    const seen = new Set<string>();
+    const summaryParts: string[] = [];
+
+    for (const item of input.items) {
+      if (seen.has(item.itemModelId)) continue;
+      seen.add(item.itemModelId);
+
+      const allowed = allowedMap.get(item.itemModelId);
+      if (!allowed) {
+        throw new HttpError(
+          409,
+          'CASE_ACCESSORY_NOT_IN_COMPOSITION',
+          'Um ou mais acessórios informados não pertencem à receita deste modelo de case.',
+        );
+      }
+
+      await tx
+        .insert(warehouseCaseAccessories)
+        .values({
+          caseId,
+          itemModelId: item.itemModelId,
+          currentQuantity: item.currentQuantity,
+          notes: item.notes ?? null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [
+            warehouseCaseAccessories.caseId,
+            warehouseCaseAccessories.itemModelId,
+          ],
+          set: {
+            currentQuantity: item.currentQuantity,
+            notes: item.notes ?? null,
+            updatedAt: new Date(),
+          },
+        });
+
+      summaryParts.push(
+        `${allowed.itemModelName}: ${item.currentQuantity}/${allowed.expectedQuantity}`,
+      );
+    }
+
+    if (summaryParts.length > 0) {
+      await addWarehouseHistory(tx, {
+        entityType: 'CASE',
+        caseId,
+        action: 'UPDATED',
+        notes: `Conferência de acessórios internos (${summaryParts.join(', ')}).`,
+        actorUserId,
+      });
+    }
+
+    await recalculateCaseIntegrity(tx, caseId);
+  });
+
+  return getWarehouseCaseDetail(caseId);
 }

@@ -2,12 +2,14 @@ import {
   getPersonDisplayName,
   type LogisticsAllocation,
   type LogisticsAllocationBase,
+  type LogisticsAllocationCaseAccessory,
   type LogisticsDemand,
   type LogisticsEventDetailResponse,
   type LogisticsEventListQuery,
   type LogisticsEventListResponse,
   type LogisticsEventSummary,
   type LogisticsKpiSummary,
+  type WarehouseCaseType,
 } from '@portalone/shared';
 import {
   and,
@@ -36,6 +38,8 @@ import {
   users,
   venues,
   warehouseAssets,
+  warehouseCaseAccessories,
+  warehouseCaseModelItems,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
@@ -345,10 +349,15 @@ async function buildLogisticsEventDetail(
       itemModelName: warehouseItemModels.name,
       itemModelThumbPath: warehouseItemModels.thumbPath,
       itemModelTrackByAsset: warehouseItemModels.trackByAsset,
+      itemCategoryId: warehouseItemModels.categoryId,
       itemCategoryName: itemCategory.name,
+      itemCategoryColor: itemCategory.color,
       caseModelName: warehouseCaseModels.name,
+      caseModelType: warehouseCaseModels.caseType,
       caseModelThumbPath: warehouseCaseModels.thumbPath,
+      caseCategoryId: warehouseCaseModels.categoryId,
       caseCategoryName: caseCategory.name,
+      caseCategoryColor: caseCategory.color,
       bulkCheckout: logisticsBulkCheckouts,
       allocatedCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO')::int`,
       activeAllocationCount: sql<number>`(select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO'))::int`,
@@ -387,7 +396,10 @@ async function buildLogisticsEventDetail(
     caseModelId: row.demand.caseModelId,
     caseModelName: row.caseModelName,
     caseModelThumbPath: row.caseModelThumbPath,
+    caseType: (row.caseModelType as WarehouseCaseType | null) ?? null,
+    categoryId: row.itemCategoryId ?? row.caseCategoryId ?? null,
     categoryName: row.itemCategoryName ?? row.caseCategoryName ?? null,
+    categoryColor: row.itemCategoryColor ?? row.caseCategoryColor ?? null,
     trackByAsset:
       row.demand.targetType === 'ITEM_MODEL'
         ? Boolean(row.itemModelTrackByAsset)
@@ -484,6 +496,7 @@ async function buildLogisticsEventDetail(
             asset: warehouseAssets,
             model: warehouseItemModels,
             categoryName: warehouseCategories.name,
+            categoryColor: warehouseCategories.color,
             warehouse: warehouses,
             cityName: cities.name,
             stateUf: states.uf,
@@ -511,6 +524,7 @@ async function buildLogisticsEventDetail(
             caseRow: warehouseCases,
             model: warehouseCaseModels,
             categoryName: warehouseCategories.name,
+            categoryColor: warehouseCategories.color,
             warehouse: warehouses,
             cityName: cities.name,
             stateUf: states.uf,
@@ -553,6 +567,84 @@ async function buildLogisticsEventDetail(
     userRows.map((row) => [row.id, getPersonDisplayName(row)]),
   );
 
+  const caseAccessoriesByCaseId = new Map<
+    string,
+    LogisticsAllocationCaseAccessory[]
+  >();
+  if (caseRows.length > 0) {
+    const caseModelIds = [...new Set(caseRows.map((row) => row.model.id))];
+    const [compAccRows, presentAccRows] = await Promise.all([
+      db
+        .select({
+          caseModelId: warehouseCaseModelItems.caseModelId,
+          itemModelId: warehouseCaseModelItems.itemModelId,
+          itemModelName: warehouseItemModels.name,
+          expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+        })
+        .from(warehouseCaseModelItems)
+        .innerJoin(
+          warehouseItemModels,
+          eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+        )
+        .where(
+          and(
+            inArray(warehouseCaseModelItems.caseModelId, caseModelIds),
+            eq(warehouseItemModels.itemKind, 'ACESSORIO'),
+          ),
+        )
+        .orderBy(asc(warehouseItemModels.name)),
+      db
+        .select({
+          caseId: warehouseCaseAccessories.caseId,
+          itemModelId: warehouseCaseAccessories.itemModelId,
+          currentQuantity: warehouseCaseAccessories.currentQuantity,
+          notes: warehouseCaseAccessories.notes,
+        })
+        .from(warehouseCaseAccessories)
+        .where(inArray(warehouseCaseAccessories.caseId, caseIds)),
+    ]);
+
+    const presentMap = new Map(
+      presentAccRows.map((row) => [`${row.caseId}:${row.itemModelId}`, row]),
+    );
+    const compByCaseModel = new Map<
+      string,
+      Array<{
+        itemModelId: string;
+        itemModelName: string;
+        expectedQuantity: number;
+      }>
+    >();
+    for (const row of compAccRows) {
+      const list = compByCaseModel.get(row.caseModelId) ?? [];
+      list.push({
+        itemModelId: row.itemModelId,
+        itemModelName: row.itemModelName,
+        expectedQuantity: row.expectedQuantity,
+      });
+      compByCaseModel.set(row.caseModelId, list);
+    }
+
+    for (const cRow of caseRows) {
+      const lines = compByCaseModel.get(cRow.model.id) ?? [];
+      caseAccessoriesByCaseId.set(
+        cRow.caseRow.id,
+        lines.map((line) => {
+          const present = presentMap.get(
+            `${cRow.caseRow.id}:${line.itemModelId}`,
+          );
+          return {
+            itemModelId: line.itemModelId,
+            itemModelName: line.itemModelName,
+            expectedQuantity: line.expectedQuantity,
+            currentQuantity: present?.currentQuantity ?? 0,
+            notes: present?.notes ?? null,
+          };
+        }),
+      );
+    }
+  }
+
   const allocationById = new Map<string, LogisticsAllocation>();
 
   for (const row of allocationRows) {
@@ -568,11 +660,14 @@ async function buildLogisticsEventDetail(
       caseId: row.caseId,
       entityCode:
         assetInfo?.asset.assetCode ?? caseInfo?.caseRow.caseCode ?? '—',
+      caseNickname: caseInfo?.caseRow.nickname ?? null,
       modelId:
         assetInfo?.model.id ?? caseInfo?.model.id ?? row.assetId ?? row.caseId!,
       modelName: assetInfo?.model.name ?? caseInfo?.model.name ?? '—',
       categoryName:
         assetInfo?.categoryName ?? caseInfo?.categoryName ?? null,
+      categoryColor:
+        assetInfo?.categoryColor ?? caseInfo?.categoryColor ?? null,
       thumbPath:
         assetInfo?.model.thumbPath ?? caseInfo?.model.thumbPath ?? null,
       warehouseStatus:
@@ -603,7 +698,13 @@ async function buildLogisticsEventDetail(
       createdAt: row.createdAt.toISOString(),
     };
 
-    allocationById.set(row.id, { ...base, children: [] });
+    allocationById.set(row.id, {
+      ...base,
+      children: [],
+      caseAccessories: row.caseId
+        ? (caseAccessoriesByCaseId.get(row.caseId) ?? [])
+        : [],
+    });
   }
 
   const roots: LogisticsAllocation[] = [];
@@ -620,9 +721,11 @@ async function buildLogisticsEventDetail(
           assetId: allocation.assetId,
           caseId: allocation.caseId,
           entityCode: allocation.entityCode,
+          caseNickname: allocation.caseNickname,
           modelId: allocation.modelId,
           modelName: allocation.modelName,
           categoryName: allocation.categoryName,
+          categoryColor: allocation.categoryColor,
           thumbPath: allocation.thumbPath,
           warehouseStatus: allocation.warehouseStatus,
           integrityStatus: allocation.integrityStatus,

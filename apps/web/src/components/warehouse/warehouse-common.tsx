@@ -111,5 +111,5 @@ export function WarehouseKpi({
 }
 
 export function caseItemSummary(item: WarehouseCase): string {
-  return `${item.linkedAssetCount}/${item.expectedItemCount} itens`;
+  return `${item.activeItemCount}/${item.expectedItemCount} itens`;
 }

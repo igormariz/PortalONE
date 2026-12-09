@@ -2,17 +2,21 @@ import type {
   WarehouseCaseModel,
   WarehouseCaseModelCreateRequest,
   WarehouseCaseModelUpdateRequest,
+  WarehouseCaseType,
+  WarehouseItemKind,
   WarehouseItemModel,
   WarehouseItemModelCreateRequest,
   WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, gt, ilike, inArray, or } from 'drizzle-orm';
+import { and, asc, count, eq, gt, ilike, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   logisticsAllocations,
   logisticsBulkCheckouts,
   logisticsDemands,
   warehouseAssets,
+  warehouseBundleItems,
+  warehouseCaseAccessories,
   warehouseCaseModelItems,
   warehouseCaseModels,
   warehouseCases,
@@ -33,6 +37,7 @@ type ItemModelRow = {
   itemModel: typeof warehouseItemModels.$inferSelect;
   categoryName: string;
   categoryPrefix: string;
+  categoryColor: string;
 };
 
 async function loadAssetCountsByModel(itemModelIds: string[]) {
@@ -77,24 +82,59 @@ async function loadAssetCountsByModel(itemModelIds: string[]) {
   return map;
 }
 
-function toItemModel(row: ItemModelRow, counts: {
-  total: number;
-  available: number;
-  maintenance: number;
-  damaged: number;
-  retired: number;
-}): WarehouseItemModel {
+async function loadCaseAccessoryQuantitiesByModel(itemModelIds: string[]) {
+  const uniqueIds = [...new Set(itemModelIds)];
+  const map = new Map<string, number>();
+  if (uniqueIds.length === 0) return map;
+
+  const rows = await db
+    .select({
+      itemModelId: warehouseCaseAccessories.itemModelId,
+      total: sql<number>`coalesce(sum(${warehouseCaseAccessories.currentQuantity}), 0)::int`,
+    })
+    .from(warehouseCaseAccessories)
+    .innerJoin(
+      warehouseCases,
+      eq(warehouseCases.id, warehouseCaseAccessories.caseId),
+    )
+    .where(
+      and(
+        inArray(warehouseCaseAccessories.itemModelId, uniqueIds),
+        ne(warehouseCases.status, 'BAIXADO'),
+      ),
+    )
+    .groupBy(warehouseCaseAccessories.itemModelId);
+
+  for (const row of rows) {
+    map.set(row.itemModelId, Number(row.total));
+  }
+  return map;
+}
+
+function toItemModel(
+  row: ItemModelRow,
+  counts: {
+    total: number;
+    available: number;
+    maintenance: number;
+    damaged: number;
+    retired: number;
+  },
+  caseAccessoryQuantity = 0,
+): WarehouseItemModel {
   return {
     id: row.itemModel.id,
     categoryId: row.itemModel.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
+    categoryColor: row.categoryColor,
     name: row.itemModel.name,
     brand: row.itemModel.brand,
     modelCode: row.itemModel.modelCode,
     itemKind: row.itemModel.itemKind as WarehouseItemModel['itemKind'],
     trackByAsset: row.itemModel.trackByAsset,
     bulkStockQuantity: row.itemModel.bulkStockQuantity,
+    caseAccessoryQuantity,
     description: row.itemModel.description,
     weightKg: toNullableNumber(row.itemModel.weightKg),
     powerWatts: row.itemModel.powerWatts,
@@ -112,6 +152,7 @@ async function loadItemModelRows(
     categoryId?: string;
     q?: string;
     isActive?: 'all' | 'true' | 'false';
+    itemKind?: WarehouseItemKind;
     trackByAsset?: boolean;
     limit?: number;
     pageSize?: number;
@@ -123,6 +164,9 @@ async function loadItemModelRows(
   if (query.categoryId) conditions.push(eq(warehouseItemModels.categoryId, query.categoryId));
   if (query.isActive === 'true') conditions.push(eq(warehouseItemModels.isActive, true));
   if (query.isActive === 'false') conditions.push(eq(warehouseItemModels.isActive, false));
+  if (query.itemKind) {
+    conditions.push(eq(warehouseItemModels.itemKind, query.itemKind));
+  }
   if (query.trackByAsset !== undefined) {
     conditions.push(eq(warehouseItemModels.trackByAsset, query.trackByAsset));
   }
@@ -144,6 +188,7 @@ async function loadItemModelRows(
       itemModel: warehouseItemModels,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
+      categoryColor: warehouseCategories.color,
     })
     .from(warehouseItemModels)
     .innerJoin(
@@ -161,12 +206,17 @@ export async function listWarehouseItemModels(query: {
   categoryId?: string;
   q?: string;
   isActive?: 'all' | 'true' | 'false';
+  itemKind?: WarehouseItemKind;
   trackByAsset?: boolean;
   limit?: number;
   pageSize?: number;
 }): Promise<WarehouseItemModel[]> {
   const rows = await loadItemModelRows(query);
-  const counts = await loadAssetCountsByModel(rows.map((row) => row.itemModel.id));
+  const modelIds = rows.map((row) => row.itemModel.id);
+  const [counts, accessoryQuantities] = await Promise.all([
+    loadAssetCountsByModel(modelIds),
+    loadCaseAccessoryQuantitiesByModel(modelIds),
+  ]);
 
   return rows.map((row) =>
     toItemModel(
@@ -178,6 +228,7 @@ export async function listWarehouseItemModels(query: {
         damaged: 0,
         retired: 0,
       },
+      accessoryQuantities.get(row.itemModel.id) ?? 0,
     ),
   );
 }
@@ -194,7 +245,10 @@ export async function getWarehouseItemModel(id: string): Promise<WarehouseItemMo
     );
   }
 
-  const counts = await loadAssetCountsByModel([id]);
+  const [counts, accessoryQuantities] = await Promise.all([
+    loadAssetCountsByModel([id]),
+    loadCaseAccessoryQuantitiesByModel([id]),
+  ]);
   return toItemModel(
     row,
     counts.get(id) ?? {
@@ -204,6 +258,7 @@ export async function getWarehouseItemModel(id: string): Promise<WarehouseItemMo
       damaged: 0,
       retired: 0,
     },
+    accessoryQuantities.get(id) ?? 0,
   );
 }
 
@@ -211,6 +266,7 @@ export async function createWarehouseItemModel(
   input: WarehouseItemModelCreateRequest,
 ): Promise<WarehouseItemModel> {
   await getCategoryOrThrow(db, input.categoryId);
+  const isAccessory = input.itemKind === 'ACESSORIO';
 
   const [created] = await db
     .insert(warehouseItemModels)
@@ -220,8 +276,8 @@ export async function createWarehouseItemModel(
       brand: input.brand ?? null,
       modelCode: input.modelCode ?? null,
       itemKind: input.itemKind,
-      trackByAsset: input.trackByAsset,
-      bulkStockQuantity: input.bulkStockQuantity,
+      trackByAsset: isAccessory ? false : input.trackByAsset,
+      bulkStockQuantity: isAccessory ? 0 : input.bulkStockQuantity,
       description: input.description ?? null,
       weightKg: input.weightKg === null || input.weightKg === undefined
         ? null
@@ -318,8 +374,103 @@ export async function updateWarehouseItemModel(
       await getCategoryOrThrow(tx, input.categoryId);
     }
 
-    if (input.trackByAsset !== undefined) {
-      await assertTrackingModeChangeAllowed(tx, existing, input.trackByAsset);
+    const nextItemKind = (input.itemKind ??
+      existing.itemKind) as WarehouseItemKind;
+    let nextTrackByAsset = existing.trackByAsset;
+    let nextBulkStockQuantity =
+      input.bulkStockQuantity ?? existing.bulkStockQuantity;
+
+    if (nextItemKind === 'ACESSORIO') {
+      if (input.itemKind === undefined && input.trackByAsset === true) {
+        throw new HttpError(
+          409,
+          'ACCESSORY_CANNOT_HAVE_ASSET',
+          'Modelos do tipo Acessório não possuem número de patrimônio.',
+        );
+      }
+
+      if (existing.itemKind !== 'ACESSORIO') {
+        const [assetCount] = await tx
+          .select({ value: count() })
+          .from(warehouseAssets)
+          .where(eq(warehouseAssets.itemModelId, existing.id));
+        const [bundleCount] = await tx
+          .select({ value: count() })
+          .from(warehouseBundleItems)
+          .where(eq(warehouseBundleItems.itemModelId, existing.id));
+        const [demandCount] = await tx
+          .select({ value: count() })
+          .from(logisticsDemands)
+          .where(eq(logisticsDemands.itemModelId, existing.id));
+        const [activeBulk] = await tx
+          .select({ id: logisticsBulkCheckouts.id })
+          .from(logisticsBulkCheckouts)
+          .where(
+            and(
+              eq(logisticsBulkCheckouts.itemModelId, existing.id),
+              gt(logisticsBulkCheckouts.checkedOutQuantity, 0),
+            ),
+          )
+          .limit(1);
+
+        if (
+          (assetCount?.value ?? 0) > 0 ||
+          (bundleCount?.value ?? 0) > 0 ||
+          (demandCount?.value ?? 0) > 0 ||
+          Boolean(activeBulk)
+        ) {
+          throw new HttpError(
+            409,
+            'MODEL_CANNOT_BECOME_ACCESSORY',
+            'Este modelo já possui patrimônios, kits ou demandas avulsas e não pode ser convertido em Acessório.',
+          );
+        }
+      }
+
+      nextTrackByAsset = false;
+      nextBulkStockQuantity = 0;
+    } else {
+      nextTrackByAsset =
+        input.trackByAsset ??
+        (existing.itemKind === 'ACESSORIO' ? true : existing.trackByAsset);
+
+      if (existing.itemKind === 'ACESSORIO') {
+        const [accessoryUsage] = await tx
+          .select({ value: count() })
+          .from(warehouseCaseAccessories)
+          .where(
+            and(
+              eq(warehouseCaseAccessories.itemModelId, existing.id),
+              gt(warehouseCaseAccessories.currentQuantity, 0),
+            ),
+          );
+        if ((accessoryUsage?.value ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            'MODEL_HAS_CASE_ACCESSORIES',
+            'Este acessório já possui quantidades conferidas em cases físicos e não pode ser convertido em Equipamento.',
+          );
+        }
+
+        if (!nextTrackByAsset) {
+          const [compCount] = await tx
+            .select({ value: count() })
+            .from(warehouseCaseModelItems)
+            .where(eq(warehouseCaseModelItems.itemModelId, existing.id));
+          if ((compCount?.value ?? 0) > 0) {
+            throw new HttpError(
+              409,
+              'CASE_MODEL_REQUIRES_TRACKED_ITEM',
+              'Equipamentos em composição de case devem ser controlados por patrimônio.',
+            );
+          }
+        }
+      } else if (input.trackByAsset !== undefined) {
+        await assertTrackingModeChangeAllowed(tx, existing, nextTrackByAsset);
+      }
+      if (nextTrackByAsset) {
+        nextBulkStockQuantity = 0;
+      }
     }
 
     await tx
@@ -333,13 +484,9 @@ export async function updateWarehouseItemModel(
         ...(input.modelCode !== undefined
           ? { modelCode: input.modelCode }
           : {}),
-        ...(input.itemKind !== undefined ? { itemKind: input.itemKind } : {}),
-        ...(input.trackByAsset !== undefined
-          ? { trackByAsset: input.trackByAsset }
-          : {}),
-        ...(input.bulkStockQuantity !== undefined
-          ? { bulkStockQuantity: input.bulkStockQuantity }
-          : {}),
+        itemKind: nextItemKind,
+        trackByAsset: nextTrackByAsset,
+        bulkStockQuantity: nextBulkStockQuantity,
         ...(input.description !== undefined
           ? { description: input.description }
           : {}),
@@ -389,6 +536,7 @@ type CaseModelRow = {
   caseModel: typeof warehouseCaseModels.$inferSelect;
   categoryName: string;
   categoryPrefix: string;
+  categoryColor: string;
 };
 
 async function loadCaseModelRows(
@@ -422,6 +570,7 @@ async function loadCaseModelRows(
       caseModel: warehouseCaseModels,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
+      categoryColor: warehouseCategories.color,
     })
     .from(warehouseCaseModels)
     .innerJoin(
@@ -567,7 +716,9 @@ function toCaseModel(
     categoryId: row.caseModel.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
+    categoryColor: row.categoryColor,
     name: row.caseModel.name,
+    caseType: row.caseModel.caseType as WarehouseCaseType,
     description: row.caseModel.description,
     tareWeightKg: toNullableNumber(row.caseModel.tareWeightKg),
     imagePath: row.caseModel.imagePath,
@@ -647,6 +798,7 @@ async function validateComposition(
     const existing = await executor
       .select({
         id: warehouseItemModels.id,
+        itemKind: warehouseItemModels.itemKind,
         trackByAsset: warehouseItemModels.trackByAsset,
       })
       .from(warehouseItemModels)
@@ -660,13 +812,15 @@ async function validateComposition(
       );
     }
 
-    const untracked = existing.find((item) => !item.trackByAsset);
-    if (untracked) {
+    const untrackedEquipment = existing.find(
+      (item) => item.itemKind === 'EQUIPAMENTO' && !item.trackByAsset,
+    );
+    if (untrackedEquipment) {
       throw new HttpError(
         409,
         'CASE_MODEL_REQUIRES_TRACKED_ITEM',
-        'A composição do case aceita apenas modelos de item controlados por patrimônio.',
-        { itemModelId: untracked.id },
+        'Equipamentos controlados por quantidade avulsa não entram na composição de case. Use Equipamento com patrimônio ou Acessório.',
+        { itemModelId: untrackedEquipment.id },
       );
     }
   }
@@ -689,6 +843,7 @@ export async function createWarehouseCaseModel(
       .values({
         categoryId: input.categoryId,
         name: input.name,
+        caseType: input.caseType,
         description: input.description ?? null,
         tareWeightKg:
           input.tareWeightKg === null || input.tareWeightKg === undefined
@@ -733,6 +888,7 @@ export async function updateWarehouseCaseModel(
       .set({
         ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.caseType !== undefined ? { caseType: input.caseType } : {}),
         ...(input.description !== undefined
           ? { description: input.description }
           : {}),
@@ -767,6 +923,25 @@ export async function updateWarehouseCaseModel(
         .select({ id: warehouseCases.id })
         .from(warehouseCases)
         .where(eq(warehouseCases.caseModelId, id));
+
+      if (affectedCases.length > 0) {
+        const affectedCaseIds = affectedCases.map((c) => c.id);
+        const keptIds = composition.map((item) => item.itemModelId);
+        if (keptIds.length === 0) {
+          await tx
+            .delete(warehouseCaseAccessories)
+            .where(inArray(warehouseCaseAccessories.caseId, affectedCaseIds));
+        } else {
+          await tx
+            .delete(warehouseCaseAccessories)
+            .where(
+              and(
+                inArray(warehouseCaseAccessories.caseId, affectedCaseIds),
+                notInArray(warehouseCaseAccessories.itemModelId, keptIds),
+              ),
+            );
+        }
+      }
 
       for (const caseRow of affectedCases) {
         await recalculateCaseIntegrity(tx, caseRow.id);

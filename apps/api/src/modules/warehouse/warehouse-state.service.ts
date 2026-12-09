@@ -5,8 +5,10 @@ import {
   events,
   logisticsAllocations,
   warehouseAssets,
+  warehouseCaseAccessories,
   warehouseCaseModelItems,
   warehouseCases,
+  warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
@@ -113,15 +115,32 @@ export async function recalculateCaseIntegrity(
   const composition = await executor
     .select({
       itemModelId: warehouseCaseModelItems.itemModelId,
+      itemModelKind: warehouseItemModels.itemKind,
       expectedQuantity: warehouseCaseModelItems.expectedQuantity,
     })
     .from(warehouseCaseModelItems)
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+    )
     .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId));
 
-  const linkedAssets = await executor
-    .select({ itemModelId: warehouseAssets.itemModelId, status: warehouseAssets.status })
-    .from(warehouseAssets)
-    .where(eq(warehouseAssets.caseId, caseId));
+  const [linkedAssets, caseAccessories] = await Promise.all([
+    executor
+      .select({
+        itemModelId: warehouseAssets.itemModelId,
+        status: warehouseAssets.status,
+      })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.caseId, caseId)),
+    executor
+      .select({
+        itemModelId: warehouseCaseAccessories.itemModelId,
+        currentQuantity: warehouseCaseAccessories.currentQuantity,
+      })
+      .from(warehouseCaseAccessories)
+      .where(eq(warehouseCaseAccessories.caseId, caseId)),
+  ]);
 
   let integrityStatus: 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO';
 
@@ -141,10 +160,17 @@ export async function recalculateCaseIntegrity(
       );
     }
 
+    const accessoryCounts = new Map<string, number>();
+    for (const acc of caseAccessories) {
+      accessoryCounts.set(acc.itemModelId, acc.currentQuantity);
+    }
+
     integrityStatus =
       composition.length > 0 &&
-      composition.every(
-        (line) => availableCounts.get(line.itemModelId) === line.expectedQuantity,
+      composition.every((line) =>
+        line.itemModelKind === 'ACESSORIO'
+          ? (accessoryCounts.get(line.itemModelId) ?? 0) >= line.expectedQuantity
+          : (availableCounts.get(line.itemModelId) ?? 0) === line.expectedQuantity,
       )
         ? 'COMPLETO'
         : 'INCOMPLETO';

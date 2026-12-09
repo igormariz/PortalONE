@@ -208,7 +208,9 @@ function ScanAllocationCard({
               Avaria
             </Button>
           ) : null}
-          {isCase && allocation.children.length > 0 ? (
+          {isCase &&
+          (allocation.children.length > 0 ||
+            allocation.caseAccessories.length > 0) ? (
             <Button
               type="button"
               variant="ghost"
@@ -222,30 +224,55 @@ function ScanAllocationCard({
               ) : (
                 <ChevronDown className="size-4" />
               )}
-              {expanded ? 'Recolher' : 'Conferir filhos'}
+              {expanded ? 'Recolher' : 'Conferir conteúdo'}
             </Button>
           ) : null}
         </div>
       </div>
       {isCase && expanded ? (
-        <div className="mt-2 space-y-1 border-t border-border/60 pt-2">
-          {allocation.children.length === 0 ? (
+        <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2">
+          {allocation.children.length === 0 &&
+          allocation.caseAccessories.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Sem patrimônios no snapshot deste case.
+              Sem patrimônios ou acessórios no snapshot deste case.
             </p>
           ) : (
-            allocation.children.map((child) => (
-              <div
-                key={child.id}
-                className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-border/60 bg-card px-2 py-1 text-[11px]"
-              >
-                <span className="font-mono font-semibold">{child.entityCode}</span>
-                <span className="truncate text-muted-foreground">
-                  {child.modelName}
-                </span>
-                <LogisticsAllocationStatusBadge status={child.status} />
-              </div>
-            ))
+            <>
+              {allocation.children.map((child) => (
+                <div
+                  key={child.id}
+                  className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-border/60 bg-card px-2 py-1 text-[11px]"
+                >
+                  <span className="font-mono font-semibold">
+                    {child.entityCode}
+                  </span>
+                  <span className="truncate text-muted-foreground">
+                    {child.modelName}
+                  </span>
+                  <LogisticsAllocationStatusBadge status={child.status} />
+                </div>
+              ))}
+              {allocation.caseAccessories.map((acc) => (
+                <div
+                  key={acc.itemModelId}
+                  className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-amber-200/80 bg-amber-50/40 px-2 py-1 text-[11px]"
+                >
+                  <span className="truncate font-medium text-amber-950">
+                    {acc.itemModelName} (Acessório)
+                  </span>
+                  <Badge
+                    variant={
+                      acc.currentQuantity >= acc.expectedQuantity
+                        ? 'success'
+                        : 'warning'
+                    }
+                    className="font-mono text-[10px]"
+                  >
+                    {acc.currentQuantity}/{acc.expectedQuantity}
+                  </Badge>
+                </div>
+              ))}
+            </>
           )}
         </div>
       ) : null}
@@ -506,7 +533,17 @@ export function WarehouseCheckoutScannerPage() {
       try {
         await scanner.start(
           source,
-          { fps: 10, qrbox: { width: 240, height: 240 } },
+          {
+            fps: 10,
+            qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+              const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+              const size = Math.max(
+                60,
+                Math.min(240, Math.floor(minEdge * 0.78)),
+              );
+              return { width: size, height: size };
+            },
+          },
           onDecoded,
           () => undefined,
         );
@@ -760,19 +797,27 @@ export function WarehouseCheckoutScannerPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
-      <Card className="min-w-0 gap-0 p-3 sm:p-4">
+    <div className="min-w-0 space-y-4 pb-8">
+      <Card className="sv-surface sv-spotlight-cone min-w-0 gap-0 rounded-3xl p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <Button asChild variant="ghost" size="sm" className="mb-2 -ml-2">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="mb-3 rounded-full"
+            >
               <Link to={`/armazem/expedicao/${event.eventId}`}>
                 <ArrowLeft className="size-4" />
                 Voltar para expedição
               </Link>
             </Button>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold">
-                {event.eventCode} · {event.eventName}
+              <span className="sv-stencil rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                {event.eventCode}
+              </span>
+              <h1 className="text-lg font-bold tracking-tight text-zinc-900 sm:text-xl">
+                {event.eventName}
               </h1>
               <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
             </div>
@@ -879,11 +924,12 @@ export function WarehouseCheckoutScannerPage() {
       ) : null}
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <Card className="min-w-0 gap-0 p-3 sm:p-4">
+        <Card className="sv-surface min-w-0 gap-0 rounded-3xl p-4 sm:p-5">
           <div className="flex items-center gap-2">
-            <ScanLine className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold">
-              Leitura de patrimônios e cases
+            <ScanLine className="size-4 text-amber-600" />
+            <h2 className="text-sm font-bold text-zinc-900">
+              Conferência de patrimônios e cases (Câmera QR · Leitor USB/BT ·
+              Digitação · Lista)
             </h2>
           </div>
 
@@ -1182,8 +1228,8 @@ export function WarehouseCheckoutScannerPage() {
         </Card>
 
         <div className="min-w-0 space-y-4">
-          <Card className="min-w-0 gap-0 p-3">
-            <h2 className="text-sm font-semibold">
+          <Card className="sv-surface min-w-0 gap-0 rounded-3xl p-4">
+            <h2 className="text-sm font-bold text-zinc-900">
               Itens controlados por patrimônio / case
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -1246,8 +1292,10 @@ export function WarehouseCheckoutScannerPage() {
             </div>
           </Card>
 
-          <Card className="min-w-0 gap-0 p-3">
-            <h2 className="text-sm font-semibold">Itens por quantidade</h2>
+          <Card className="sv-surface min-w-0 gap-0 rounded-3xl p-4">
+            <h2 className="text-sm font-bold text-zinc-900">
+              Itens por quantidade
+            </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Nome × quantidade, sem patrimônios individuais.
             </p>

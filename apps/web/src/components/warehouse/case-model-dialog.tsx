@@ -1,9 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseModel,
+  WarehouseCaseType,
   WarehouseCategory,
+  WarehouseItemKind,
 } from '@portalone/shared';
-import { ImagePlus, Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import {
+  Cpu,
+  ImagePlus,
+  Loader2,
+  Plug,
+  Plus,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -16,30 +27,60 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
-import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
   createWarehouseCaseModel,
   deleteWarehouseCaseModelImage,
+  listWarehouseCategories,
   listWarehouseItemModels,
   updateWarehouseCaseModel,
   uploadWarehouseCaseModelImage,
 } from '@/lib/resources';
+import { cn } from '@/lib/utils';
+import { CASE_TYPE_LABELS } from './studio-primitives';
 import { WarehouseModelImage } from './warehouse-common';
 import {
+  categoryOption,
   itemModelOption,
+  renderCategoryOption,
   renderItemModelOption,
 } from './warehouse-search-options';
 
 type CompositionRow = {
   itemModelId: string;
+  itemModelKind?: WarehouseItemKind;
   expectedQuantity: string;
   selectedOption?: SearchableSelectOption;
 };
+
+const CASE_TYPES: Array<{
+  id: WarehouseCaseType;
+  title: string;
+  description: string;
+}> = [
+  {
+    id: 'INDIVIDUAL',
+    title: CASE_TYPE_LABELS.INDIVIDUAL,
+    description: '1 equipamento principal + seus acessórios internos.',
+  },
+  {
+    id: 'MULTIPLO_IGUAL',
+    title: CASE_TYPE_LABELS.MULTIPLO_IGUAL,
+    description: 'Várias unidades iguais do mesmo equipamento + acessórios.',
+  },
+  {
+    id: 'MULTIPLO_MISTO',
+    title: CASE_TYPE_LABELS.MULTIPLO_MISTO,
+    description: 'Combinação mista de equipamentos e acessórios.',
+  },
+];
 
 export function WarehouseCaseModelDialog({
   open,
@@ -57,6 +98,7 @@ export function WarehouseCaseModelDialog({
   const validation = useFormValidation();
   const [categoryId, setCategoryId] = useState('');
   const [name, setName] = useState('');
+  const [caseType, setCaseType] = useState<WarehouseCaseType>('INDIVIDUAL');
   const [description, setDescription] = useState('');
   const [tareWeightKg, setTareWeightKg] = useState('');
   const [items, setItems] = useState<CompositionRow[]>([]);
@@ -69,8 +111,14 @@ export function WarehouseCaseModelDialog({
 
   useEffect(() => {
     if (!open) return;
-    setCategoryId(caseModel?.categoryId ?? categories[0]?.id ?? '');
+    setCategoryId(
+      caseModel?.categoryId ??
+        categories.find((c) => c.isActive)?.id ??
+        categories[0]?.id ??
+        '',
+    );
     setName(caseModel?.name ?? '');
+    setCaseType(caseModel?.caseType ?? 'INDIVIDUAL');
     setDescription(caseModel?.description ?? '');
     setTareWeightKg(
       caseModel?.tareWeightKg !== null && caseModel?.tareWeightKg !== undefined
@@ -80,6 +128,7 @@ export function WarehouseCaseModelDialog({
     setItems(
       caseModel?.items.map((item) => ({
         itemModelId: item.itemModelId,
+        itemModelKind: item.itemModelKind,
         expectedQuantity: String(item.expectedQuantity),
         selectedOption: {
           value: item.itemModelId,
@@ -118,6 +167,8 @@ export function WarehouseCaseModelDialog({
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
+  const selectedCategory = categories.find((cat) => cat.id === categoryId);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -128,11 +179,18 @@ export function WarehouseCaseModelDialog({
       },
     });
 
+    if (!categoryId) {
+      issues.push({
+        fieldId: 'warehouse-case-model-category',
+        message: 'Selecione a categoria do modelo de case.',
+      });
+    }
+
     const emptyRowIndex = items.findIndex((row) => !row.itemModelId);
     if (emptyRowIndex >= 0) {
       issues.push({
         fieldId: `warehouse-case-composition-item-${emptyRowIndex}`,
-        message: 'Selecione o modelo de item em todas as linhas da composição.',
+        message: 'Selecione o modelo em todas as linhas da receita do case.',
       });
     }
     if (
@@ -142,18 +200,36 @@ export function WarehouseCaseModelDialog({
           Number(row.expectedQuantity) < 1,
       )
     ) {
-      issues.push({ message: 'As quantidades da composição devem ser inteiras e maiores que zero.' });
+      issues.push({
+        message:
+          'As quantidades da receita do case devem ser inteiras e maiores que zero.',
+      });
     }
     const ids = items.map((row) => row.itemModelId).filter(Boolean);
     if (new Set(ids).size !== ids.length) {
-      issues.push({ message: 'Não repita o mesmo modelo de item na composição.' });
+      issues.push({
+        message: 'Não repita o mesmo modelo na receita do case.',
+      });
     }
-    if (tareWeightKg && (!Number.isFinite(Number(tareWeightKg)) || Number(tareWeightKg) < 0)) {
-      issues.push({ fieldId: 'warehouse-case-model-weight', message: 'Informe um peso de tara válido.' });
+    if (
+      tareWeightKg &&
+      (!Number.isFinite(Number(tareWeightKg)) || Number(tareWeightKg) < 0)
+    ) {
+      issues.push({
+        fieldId: 'warehouse-case-model-weight',
+        message: 'Informe um peso de tara válido.',
+      });
     }
 
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o modelo de case' })) return;
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise o modelo de case',
+      })
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -161,6 +237,7 @@ export function WarehouseCaseModelDialog({
       const payload = {
         categoryId,
         name: name.trim(),
+        caseType,
         description: description.trim() || null,
         tareWeightKg: tareWeightKg ? Number(tareWeightKg) : null,
         items: items.map((row) => ({
@@ -179,7 +256,9 @@ export function WarehouseCaseModelDialog({
         saved = await deleteWarehouseCaseModelImage(saved.id);
       }
 
-      onSaved(caseModel ? 'Modelo de case atualizado.' : 'Modelo de case criado.');
+      onSaved(
+        caseModel ? 'Modelo de case atualizado.' : 'Modelo de case criado.',
+      );
       onOpenChange(false);
       void saved;
     } catch (caught) {
@@ -196,11 +275,18 @@ export function WarehouseCaseModelDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <DialogHeader>
-            <DialogTitle>{caseModel ? 'Editar modelo de case' : 'Novo modelo de case'}</DialogTitle>
+            <DialogTitle>
+              {caseModel ? 'Editar modelo de case' : 'Novo modelo de case'}
+            </DialogTitle>
             <DialogDescription>
-              Defina a composição esperada. Ela é usada no cálculo de integridade dos cases físicos.
+              Defina a receita do case combinando equipamentos patrimoniados e
+              acessórios internos conferidos por quantidade.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -210,36 +296,87 @@ export function WarehouseCaseModelDialog({
               </div>
             ) : null}
 
+            <div className="space-y-1.5">
+              <Label>Tipologia do case *</Label>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {CASE_TYPES.map((option) => {
+                  const active = caseType === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setCaseType(option.id)}
+                      className={cn(
+                        'flex min-h-12 flex-col items-start rounded-2xl border p-3 text-left transition-all',
+                        active
+                          ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      <span className="text-xs font-bold">{option.title}</span>
+                      <span className="mt-0.5 text-[11px] leading-4 text-zinc-500">
+                        {option.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="warehouse-case-model-name">Nome do modelo *</Label>
+                <Label htmlFor="warehouse-case-model-name">
+                  Nome do modelo de case *
+                </Label>
                 <Input
                   id="warehouse-case-model-name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
+                  placeholder="Ex.: Case 6x Painel LED P2.6 + Cabos AC"
                   required
                   minLength={2}
                   maxLength={160}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="warehouse-case-model-category">Categoria *</Label>
-                <Select
+                <Label htmlFor="warehouse-case-model-category">
+                  Categoria *
+                </Label>
+                <SearchableSelect
                   id="warehouse-case-model-category"
-                  value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
+                  value={categoryId || null}
+                  selectedOption={
+                    selectedCategory ? categoryOption(selectedCategory) : null
+                  }
+                  onChange={(value) => setCategoryId(value ?? '')}
+                  placeholder="Selecione a categoria..."
+                  searchPlaceholder="Buscar categoria por nome ou prefixo..."
+                  loadOptions={async (query) => {
+                    const all = await listWarehouseCategories();
+                    const q = query.trim().toLowerCase();
+                    const filtered = all
+                      .filter(
+                        (cat) => cat.isActive || cat.id === categoryId,
+                      )
+                      .filter(
+                        (cat) =>
+                          !q ||
+                          cat.name.toLowerCase().includes(q) ||
+                          cat.prefix.toLowerCase().includes(q),
+                      );
+                    return { options: filtered.map(categoryOption) };
+                  }}
+                  renderOption={renderCategoryOption}
+                  aria-label="Categoria do modelo de case"
+                  invalid={attempted && !categoryId}
                   required
-                >
-                  <option value="">Selecione</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name} ({category.prefix})
-                    </option>
-                  ))}
-                </Select>
+                />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="warehouse-case-model-weight">Peso de tara (kg)</Label>
+                <Label htmlFor="warehouse-case-model-weight">
+                  Peso de tara (kg)
+                </Label>
                 <Input
                   id="warehouse-case-model-weight"
                   type="number"
@@ -251,7 +388,9 @@ export function WarehouseCaseModelDialog({
                 />
               </div>
               <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="warehouse-case-model-description">Descrição</Label>
+                <Label htmlFor="warehouse-case-model-description">
+                  Descrição
+                </Label>
                 <Textarea
                   id="warehouse-case-model-description"
                   rows={2}
@@ -262,46 +401,62 @@ export function WarehouseCaseModelDialog({
               </div>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-border/70 p-3">
+            <div className="space-y-3 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-medium">Composição esperada</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Informe quais modelos e quantidades um case completo deve conter.
+                  <p className="text-sm font-semibold text-zinc-900">
+                    Receita esperada do case
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Aceita <strong>Equipamentos patrimoniados</strong> e{' '}
+                    <strong>Acessórios por quantidade</strong>. A integridade do
+                    Case físico reflete ambos.
                   </p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={addRow}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addRow}
+                >
                   <Plus className="size-4" />
-                  Adicionar item
+                  Adicionar item à receita
                 </Button>
               </div>
 
               {items.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Nenhum item na composição. Cases deste modelo sempre nascerão incompletos.
+                <p className="rounded-xl border border-dashed border-border bg-white p-4 text-center text-xs text-muted-foreground">
+                  Nenhum item na receita. Cases deste modelo nascerão
+                  incompletos até que a receita seja definida.
                 </p>
               ) : (
                 <div className="space-y-2">
                   {items.map((row, index) => (
-                    <div key={index} className="grid gap-2 sm:grid-cols-[1fr_110px_44px]">
+                    <div
+                      key={index}
+                      className="grid items-center gap-2 rounded-xl border border-zinc-200/80 bg-white p-2 sm:grid-cols-[1fr_auto_96px_40px]"
+                    >
                       <SearchableSelect
                         id={`warehouse-case-composition-item-${index}`}
                         value={row.itemModelId || null}
                         selectedOption={row.selectedOption ?? null}
-                        onChange={(value, option) =>
+                        onChange={(value, option) => {
+                          const meta = option?.meta as
+                            | { itemKind?: WarehouseItemKind }
+                            | undefined;
                           updateRow(index, {
                             itemModelId: value ?? '',
+                            itemModelKind: meta?.itemKind,
                             selectedOption: option ?? undefined,
-                          })
-                        }
-                        placeholder="Buscar modelo de item..."
+                          });
+                        }}
+                        placeholder="Buscar equipamento ou acessório..."
                         searchPlaceholder="Digite nome, marca, código ou categoria..."
                         loadOptions={async (search) => {
                           const models = await listWarehouseItemModels({
                             q: search || undefined,
                             isActive: 'true',
-                            trackByAsset: true,
-                            limit: 30,
+                            limit: 50,
                           });
                           const blocked = new Set(
                             items
@@ -309,28 +464,56 @@ export function WarehouseCaseModelDialog({
                               .map((item) => item.itemModelId)
                               .filter(Boolean),
                           );
-                          const filtered = models.filter(
+                          const eligible = models.filter(
                             (item) =>
-                              item.id === row.itemModelId ||
-                              !blocked.has(item.id),
+                              (item.itemKind === 'ACESSORIO' ||
+                                item.trackByAsset) &&
+                              (item.id === row.itemModelId ||
+                                !blocked.has(item.id)),
                           );
                           return {
-                            options: filtered.map(itemModelOption),
-                            hasMore: models.length >= 30,
+                            options: eligible.map(itemModelOption),
+                            hasMore: models.length >= 50,
                           };
                         }}
                         renderOption={renderItemModelOption}
-                        aria-label={`Modelo de item ${index + 1}`}
+                        aria-label={`Item da receita ${index + 1}`}
                         invalid={attempted && !row.itemModelId}
                         required
                       />
+                      {row.itemModelKind ? (
+                        <Badge
+                          variant={
+                            row.itemModelKind === 'ACESSORIO'
+                              ? 'warning'
+                              : 'secondary'
+                          }
+                          className="w-fit text-[10px]"
+                        >
+                          {row.itemModelKind === 'ACESSORIO' ? (
+                            <>
+                              <Plug className="mr-1 size-3" />
+                              Acessório (Qtd)
+                            </>
+                          ) : (
+                            <>
+                              <Cpu className="mr-1 size-3" />
+                              Patrimônio
+                            </>
+                          )}
+                        </Badge>
+                      ) : (
+                        <span className="hidden sm:inline" />
+                      )}
                       <Input
                         type="number"
                         min="1"
                         step="1"
                         value={row.expectedQuantity}
                         onChange={(event) =>
-                          updateRow(index, { expectedQuantity: event.target.value })
+                          updateRow(index, {
+                            expectedQuantity: event.target.value,
+                          })
                         }
                         aria-label={`Quantidade esperada ${index + 1}`}
                         required
@@ -339,7 +522,11 @@ export function WarehouseCaseModelDialog({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => setItems((current) => current.filter((_, i) => i !== index))}
+                        onClick={() =>
+                          setItems((current) =>
+                            current.filter((_, i) => i !== index),
+                          )
+                        }
                         aria-label={`Remover item ${index + 1}`}
                       >
                         <Trash2 className="size-4" />
@@ -350,14 +537,14 @@ export function WarehouseCaseModelDialog({
               )}
             </div>
 
-            <div className="space-y-2 rounded-xl border border-border/70 p-3">
-              <p className="text-sm font-medium">Foto do case</p>
+            <div className="space-y-2 rounded-2xl border border-border/70 p-3.5">
+              <p className="text-sm font-medium">Foto do modelo de case</p>
               <div className="flex flex-wrap items-center gap-3">
                 <WarehouseModelImage
                   path={caseModel?.thumbPath}
                   previewUrl={imagePreview}
                   alt={name || 'Modelo de case'}
-                  className="size-20"
+                  className="size-20 rounded-xl"
                   icon="case"
                 />
                 <div className="min-w-0 flex-1 space-y-2">
@@ -371,7 +558,8 @@ export function WarehouseCaseModelDialog({
                     aria-label="Foto do modelo de case"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    PNG, JPG ou WebP até 5 MB. Será convertida para WebP com miniatura.
+                    PNG, JPG ou WebP até 5 MB. Convertida para WebP com
+                    miniatura.
                   </p>
                   {caseModel?.imagePath && !imageFile ? (
                     <Button
@@ -386,24 +574,36 @@ export function WarehouseCaseModelDialog({
                     </Button>
                   ) : null}
                   {removeImage ? (
-                    <p className="text-xs text-amber-700">A foto será removida ao salvar.</p>
+                    <p className="text-xs text-amber-700">
+                      A foto será removida ao salvar.
+                    </p>
                   ) : null}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-2 text-xs text-muted-foreground">
-              <ImagePlus className="size-4" />
-              A imagem é exibida nos cards de case e nos detalhes operacionais.
+            <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-xs text-muted-foreground">
+              <ImagePlus className="size-4 shrink-0 text-amber-600" />
+              A foto é exibida nos cards de Case físico e no seletor de
+              disponibilidade.
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-              {submitting ? 'Salvando...' : 'Salvar modelo'}
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
+              {submitting ? 'Salvando...' : 'Salvar modelo de case'}
             </Button>
           </DialogFooter>
         </form>

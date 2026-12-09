@@ -3,7 +3,7 @@ import type {
   WarehouseCategory,
   WarehouseCategoryCreateRequest,
 } from '@portalone/shared';
-import { Loader2, Save } from 'lucide-react';
+import { Check, Loader2, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -24,6 +24,8 @@ import {
   createWarehouseCategory,
   updateWarehouseCategory,
 } from '@/lib/resources';
+import { cn } from '@/lib/utils';
+import { CategoryPill, STUDIO_CATEGORY_COLORS } from './studio-primitives';
 
 export function WarehouseCategoryDialog({
   open,
@@ -39,6 +41,7 @@ export function WarehouseCategoryDialog({
   const validation = useFormValidation();
   const [name, setName] = useState('');
   const [prefix, setPrefix] = useState('');
+  const [color, setColor] = useState('#F59E0B');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +50,7 @@ export function WarehouseCategoryDialog({
     if (!open) return;
     setName(category?.name ?? '');
     setPrefix(category?.prefix ?? '');
+    setColor(category?.color ?? '#F59E0B');
     setDescription(category?.description ?? '');
     setError(null);
   }, [open, category]);
@@ -58,6 +62,7 @@ export function WarehouseCategoryDialog({
       fieldLabels: {
         'warehouse-category-name': 'Nome da categoria',
         'warehouse-category-prefix': 'Prefixo',
+        'warehouse-category-color': 'Cor hexadecimal',
       },
     });
 
@@ -65,6 +70,12 @@ export function WarehouseCategoryDialog({
       issues.push({
         fieldId: 'warehouse-category-prefix',
         message: 'Use de 2 a 8 caracteres alfanuméricos no prefixo (A-Z e 0-9).',
+      });
+    }
+    if (!/^#[0-9A-Fa-f]{6}$/.test(color.trim())) {
+      issues.push({
+        fieldId: 'warehouse-category-color',
+        message: 'Informe uma cor hexadecimal válida no formato #RRGGBB.',
       });
     }
 
@@ -77,6 +88,7 @@ export function WarehouseCategoryDialog({
     const payload: WarehouseCategoryCreateRequest = {
       name: name.trim(),
       prefix: prefix.trim().toUpperCase(),
+      color: color.trim().toUpperCase(),
       description: description.trim() || null,
     };
 
@@ -103,11 +115,18 @@ export function WarehouseCategoryDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <DialogHeader>
-            <DialogTitle>{category ? 'Editar categoria' : 'Nova categoria'}</DialogTitle>
+            <DialogTitle>
+              {category ? 'Editar categoria' : 'Nova categoria'}
+            </DialogTitle>
             <DialogDescription>
-              O prefixo é usado para gerar códigos de patrimônios e cases.
+              Defina o nome, o prefixo patrimonial e a cor visual usada nas
+              etiquetas do Armazém e da Logística.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -116,37 +135,90 @@ export function WarehouseCategoryDialog({
                 {error}
               </div>
             ) : null}
-            <div className="space-y-1.5">
-              <Label htmlFor="warehouse-category-name">Nome *</Label>
-              <Input
-                id="warehouse-category-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                minLength={2}
-                maxLength={120}
-              />
+            <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-category-name">Nome *</Label>
+                <Input
+                  id="warehouse-category-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ex.: Painéis de LED"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-category-prefix">Prefixo *</Label>
+                <Input
+                  id="warehouse-category-prefix"
+                  value={prefix}
+                  onChange={(event) =>
+                    setPrefix(
+                      event.target.value.toUpperCase().replace(/\s+/g, ''),
+                    )
+                  }
+                  required
+                  minLength={2}
+                  maxLength={8}
+                  pattern="[A-Z0-9]{2,8}"
+                  placeholder="LED"
+                  autoCapitalize="characters"
+                  className="sv-stencil uppercase"
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="warehouse-category-prefix">Prefixo *</Label>
-              <Input
-                id="warehouse-category-prefix"
-                value={prefix}
-                onChange={(event) =>
-                  setPrefix(event.target.value.toUpperCase().replace(/\s+/g, ''))
-                }
-                required
-                minLength={2}
-                maxLength={8}
-                pattern="[A-Z0-9]{2,8}"
-                placeholder="LED"
-                autoCapitalize="characters"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                2 a 8 caracteres. Exemplos: LED, SOM, CAM. O prefixo não pode ser
-                alterado depois que a categoria gerar códigos.
-              </p>
+            <p className="text-[11px] text-muted-foreground">
+              Exemplos de código gerado: <strong>{prefix || 'LED'}-0001</strong>{' '}
+              (patrimônio) e <strong>{prefix || 'LED'}-C001</strong> (case). O
+              prefixo é travado após o primeiro código gerado.
+            </p>
+
+            <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="warehouse-category-color">
+                  Cor visual da categoria
+                </Label>
+                <CategoryPill
+                  name={name.trim() || 'Prévia da categoria'}
+                  prefix={prefix.trim() || 'PRE'}
+                  color={color}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {STUDIO_CATEGORY_COLORS.map((swatch) => {
+                  const selected =
+                    color.toUpperCase() === swatch.toUpperCase();
+                  return (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => setColor(swatch)}
+                      aria-label={`Selecionar cor ${swatch}`}
+                      aria-pressed={selected}
+                      className={cn(
+                        'flex size-9 items-center justify-center rounded-full border-2 text-white transition-transform hover:scale-105',
+                        selected
+                          ? 'border-zinc-900 ring-2 ring-zinc-900/20'
+                          : 'border-white shadow-xs',
+                      )}
+                      style={{ backgroundColor: swatch }}
+                    >
+                      {selected ? <Check className="size-4" /> : null}
+                    </button>
+                  );
+                })}
+                <Input
+                  id="warehouse-category-color"
+                  value={color}
+                  onChange={(event) => setColor(event.target.value)}
+                  maxLength={7}
+                  placeholder="#F59E0B"
+                  className="sv-stencil w-28 uppercase"
+                />
+              </div>
             </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-category-description">Descrição</Label>
               <Textarea
@@ -155,6 +227,7 @@ export function WarehouseCategoryDialog({
                 onChange={(event) => setDescription(event.target.value)}
                 rows={3}
                 maxLength={2000}
+                placeholder="Observações operacionais sobre a categoria..."
               />
             </div>
           </DialogBody>
@@ -168,7 +241,11 @@ export function WarehouseCategoryDialog({
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
               {submitting ? 'Salvando...' : 'Salvar categoria'}
             </Button>
           </DialogFooter>

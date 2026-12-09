@@ -5,6 +5,11 @@ import {
   eventStatusSchema,
 } from './events.js';
 import {
+  warehouseBundleCreateRequestSchema,
+  warehouseBundleItemSchema,
+  warehouseBundleSchema,
+  warehouseBundleUpdateRequestSchema,
+  warehouseCaseTypeSchema,
   warehouseIntegrityStatusSchema,
   warehouseReferenceSchema,
   warehouseStatusSchema,
@@ -92,6 +97,7 @@ export const logisticsAvailableUnitsQuerySchema = z.object({
 
 export const logisticsCatalogModelsQuerySchema = z.object({
   targetType: logisticsTargetTypeSchema,
+  categoryId: z.uuid().optional(),
   q: optionalQueryText,
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -164,9 +170,22 @@ export const logisticsDamagedChildSchema = z.object({
   damageNotes: z.string().trim().min(2, 'Descreva a avaria do item.').max(2_000),
 });
 
+export const logisticsCaseAccessoryCheckSchema = z.object({
+  itemModelId: z.uuid(),
+  currentQuantity: z.coerce.number().int().min(0).max(9999),
+  notes: optionalText(1_000),
+});
+
 export const logisticsCheckinRequestSchema = z.object({
   damagedChildren: z.array(logisticsDamagedChildSchema).max(200).default([]),
+  accessoryChecks: z.array(logisticsCaseAccessoryCheckSchema).max(200).optional(),
 });
+
+export const warehouseAutoAllocateRequestSchema = z
+  .object({
+    demandId: z.uuid().optional(),
+  })
+  .default({});
 
 export const logisticsDamageRequestSchema = z.object({
   damageNotes: z.string().trim().min(2, 'Descreva a avaria identificada.').max(2_000),
@@ -283,11 +302,15 @@ export const warehouseScanOptionSchema = z.object({
   modelId: z.uuid(),
   modelName: z.string().min(1),
   categoryName: z.string().nullable(),
+  categoryColor: z.string().nullable().default(null),
   thumbPath: z.string().nullable(),
+  nickname: z.string().nullable().default(null),
   serialNumber: z.string().nullable(),
   locationLabel: z.string().nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
   linkedAssetCount: z.number().int().nonnegative().nullable(),
+  activeItemCount: z.number().int().nonnegative().nullable().default(null),
+  expectedItemCount: z.number().int().nonnegative().nullable().default(null),
   warehouse: warehouseReferenceSchema.nullable(),
   availabilityStatus: z.enum(['ALLOCATED', 'AVAILABLE']),
   allocationId: z.uuid().nullable(),
@@ -354,7 +377,10 @@ export const logisticsDemandSchema = logisticsAvailabilityFieldsSchema.extend({
   caseModelId: z.uuid().nullable(),
   caseModelName: z.string().nullable(),
   caseModelThumbPath: z.string().nullable(),
+  caseType: warehouseCaseTypeSchema.nullable().default(null),
+  categoryId: z.uuid().nullable().default(null),
   categoryName: z.string().nullable(),
+  categoryColor: z.string().nullable().default(null),
   trackByAsset: z.boolean(),
   bulkCheckout: logisticsBulkCheckoutSchema.nullable(),
   quantity: z.number().int().positive(),
@@ -368,6 +394,14 @@ export const logisticsDemandSchema = logisticsAvailabilityFieldsSchema.extend({
   updatedAt: z.iso.datetime(),
 });
 
+export const logisticsAllocationCaseAccessorySchema = z.object({
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  expectedQuantity: z.number().int().positive(),
+  currentQuantity: z.number().int().nonnegative(),
+  notes: z.string().nullable().default(null),
+});
+
 export const logisticsAllocationBaseSchema = z.object({
   id: z.uuid(),
   eventId: z.uuid(),
@@ -377,9 +411,11 @@ export const logisticsAllocationBaseSchema = z.object({
   assetId: z.uuid().nullable(),
   caseId: z.uuid().nullable(),
   entityCode: z.string().min(1),
+  caseNickname: z.string().nullable().default(null),
   modelId: z.uuid(),
   modelName: z.string().min(1),
   categoryName: z.string().nullable(),
+  categoryColor: z.string().nullable().default(null),
   thumbPath: z.string().nullable(),
   warehouseStatus: warehouseStatusSchema.nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
@@ -400,6 +436,7 @@ export const logisticsAllocationBaseSchema = z.object({
 
 export const logisticsAllocationSchema = logisticsAllocationBaseSchema.extend({
   children: z.array(logisticsAllocationBaseSchema),
+  caseAccessories: z.array(logisticsAllocationCaseAccessorySchema).default([]),
 });
 
 export const logisticsEventDetailResponseSchema = z.object({
@@ -415,7 +452,10 @@ export const logisticsCatalogModelSchema =
     targetType: logisticsTargetTypeSchema,
     id: z.uuid(),
     name: z.string().min(1),
+    caseType: warehouseCaseTypeSchema.nullable().default(null),
+    categoryId: z.uuid().nullable().default(null),
     categoryName: z.string().nullable(),
+    categoryColor: z.string().nullable().default(null),
     thumbPath: z.string().nullable(),
     trackByAsset: z.boolean(),
     requestedQuantity: z.number().int().nonnegative(),
@@ -429,24 +469,9 @@ export const logisticsModelAvailabilityResponseSchema = z.object({
   items: z.array(logisticsCatalogModelSchema),
 });
 
-export const logisticsKitItemSchema = z.object({
-  id: z.uuid(),
-  itemModelId: z.uuid().nullable(),
-  itemModelName: z.string().nullable(),
-  caseModelId: z.uuid().nullable(),
-  caseModelName: z.string().nullable(),
-  quantity: z.number().int().positive(),
-});
+export const logisticsKitItemSchema = warehouseBundleItemSchema;
 
-export const logisticsKitSchema = z.object({
-  id: z.uuid(),
-  name: z.string().min(1),
-  description: z.string().nullable(),
-  isActive: z.boolean(),
-  items: z.array(logisticsKitItemSchema),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
-});
+export const logisticsKitSchema = warehouseBundleSchema;
 
 export const logisticsKitsResponseSchema = z.object({
   kits: z.array(logisticsKitSchema),
@@ -458,71 +483,17 @@ export const logisticsKitResponseSchema = z.object({
 
 export const logisticsKitsQuerySchema = z.object({
   q: optionalQueryText,
+  categoryId: z.uuid().optional(),
+  eventId: z.uuid().optional(),
   isActive: z.enum(['all', 'true', 'false']).default('true'),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
-const kitItemInputSchema = z.object({
-  itemModelId: z.uuid().nullable().default(null),
-  caseModelId: z.uuid().nullable().default(null),
-  quantity: z.number().int().min(1).max(999),
-});
+export const logisticsKitCreateRequestSchema =
+  warehouseBundleCreateRequestSchema;
 
-const kitItemsInputSchema = z
-  .array(kitItemInputSchema)
-  .superRefine((items, context) => {
-    const itemIds = new Set<string>();
-    const caseIds = new Set<string>();
-
-    for (const [index, item] of items.entries()) {
-      const filled =
-        Number(Boolean(item.itemModelId)) + Number(Boolean(item.caseModelId));
-      if (filled !== 1) {
-        context.addIssue({
-          code: 'custom',
-          path: [index],
-          message:
-            'Cada linha deve referenciar um modelo de item ou um modelo de case.',
-        });
-      }
-      if (item.itemModelId) {
-        if (itemIds.has(item.itemModelId)) {
-          context.addIssue({
-            code: 'custom',
-            path: [index, 'itemModelId'],
-            message: 'Modelo de item repetido no kit.',
-          });
-        }
-        itemIds.add(item.itemModelId);
-      }
-      if (item.caseModelId) {
-        if (caseIds.has(item.caseModelId)) {
-          context.addIssue({
-            code: 'custom',
-            path: [index, 'caseModelId'],
-            message: 'Modelo de case repetido no kit.',
-          });
-        }
-        caseIds.add(item.caseModelId);
-      }
-    }
-  });
-
-export const logisticsKitCreateRequestSchema = z.object({
-  name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
-  description: optionalText(3_000),
-  items: kitItemsInputSchema.default([]),
-});
-
-export const logisticsKitUpdateRequestSchema = z
-  .object({
-    name: z.string().trim().min(2).max(160).optional(),
-    description: optionalText(3_000),
-    items: kitItemsInputSchema.optional(),
-  })
-  .refine((value) => Object.values(value).some((item) => item !== undefined), {
-    message: 'Informe ao menos um campo para atualizar.',
-  });
+export const logisticsKitUpdateRequestSchema =
+  warehouseBundleUpdateRequestSchema;
 
 export const warehouseDispatchEventListQuerySchema = z.object({
   q: optionalQueryText,
@@ -586,11 +557,15 @@ export const logisticsAvailableUnitSchema = z.object({
   modelId: z.uuid(),
   modelName: z.string().min(1),
   categoryName: z.string().nullable(),
+  categoryColor: z.string().nullable().default(null),
   thumbPath: z.string().nullable(),
+  nickname: z.string().nullable().default(null),
   serialNumber: z.string().nullable(),
   locationLabel: z.string().nullable(),
   integrityStatus: warehouseIntegrityStatusSchema.nullable(),
   linkedAssetCount: z.number().int().nonnegative().nullable(),
+  activeItemCount: z.number().int().nonnegative().nullable().default(null),
+  expectedItemCount: z.number().int().nonnegative().nullable().default(null),
   warehouse: warehouseReferenceSchema.nullable(),
 });
 
@@ -682,6 +657,15 @@ export type LogisticsKpiSummaryResponse = z.infer<
 export type LogisticsDemand = z.infer<typeof logisticsDemandSchema>;
 export type LogisticsAllocationBase = z.infer<
   typeof logisticsAllocationBaseSchema
+>;
+export type LogisticsAllocationCaseAccessory = z.infer<
+  typeof logisticsAllocationCaseAccessorySchema
+>;
+export type LogisticsCaseAccessoryCheck = z.infer<
+  typeof logisticsCaseAccessoryCheckSchema
+>;
+export type WarehouseAutoAllocateRequest = z.infer<
+  typeof warehouseAutoAllocateRequestSchema
 >;
 export type LogisticsAllocation = z.infer<typeof logisticsAllocationSchema>;
 export type LogisticsEventDetailResponse = z.infer<

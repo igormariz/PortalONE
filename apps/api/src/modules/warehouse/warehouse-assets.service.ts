@@ -43,6 +43,7 @@ type AssetRow = WarehouseJoinRow & {
   categoryId: string;
   categoryName: string;
   categoryPrefix: string;
+  categoryColor: string;
   caseCode: string | null;
   imagePath: string | null;
   thumbPath: string | null;
@@ -58,12 +59,14 @@ function toAsset(row: AssetRow): WarehouseAsset {
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
+    categoryColor: row.categoryColor,
     caseId: row.asset.caseId,
     caseCode: row.caseCode,
     warehouseId: row.asset.warehouseId,
     warehouse: warehouseReferenceFromRow(row),
     status: row.asset.status as WarehouseAsset['status'],
     serialNumber: row.asset.serialNumber,
+    acquiredAt: row.asset.acquiredAt,
     locationLabel: row.asset.locationLabel,
     notes: row.asset.notes,
     retiredAt: row.asset.retiredAt?.toISOString() ?? null,
@@ -84,6 +87,7 @@ function baseAssetQuery() {
       categoryId: warehouseItemModels.categoryId,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
+      categoryColor: warehouseCategories.color,
       caseCode: warehouseCases.caseCode,
       imagePath: warehouseItemModels.imagePath,
       thumbPath: warehouseItemModels.thumbPath,
@@ -229,6 +233,14 @@ export async function createWarehouseAssetsBatch(
       );
     }
 
+    if (itemModel.itemKind === 'ACESSORIO') {
+      throw new HttpError(
+        409,
+        'ACCESSORY_CANNOT_HAVE_ASSET',
+        'Modelos do tipo Acessório não possuem número de patrimônio e só podem ser vinculados a cases.',
+      );
+    }
+
     if (!itemModel.trackByAsset) {
       throw new HttpError(
         409,
@@ -255,6 +267,7 @@ export async function createWarehouseAssetsBatch(
           warehouseId: warehouse?.id ?? null,
           status: 'DISPONIVEL' as const,
           serialNumber,
+          acquiredAt: input.acquiredAt ?? null,
           locationLabel: input.locationLabel ?? null,
           notes: input.notes ?? null,
           updatedAt: new Date(),
@@ -323,6 +336,9 @@ export async function updateWarehouseAsset(
           : {}),
         ...(input.serialNumber !== undefined
           ? { serialNumber: input.serialNumber }
+          : {}),
+        ...(input.acquiredAt !== undefined
+          ? { acquiredAt: input.acquiredAt }
           : {}),
         ...(input.locationLabel !== undefined
           ? { locationLabel: input.locationLabel }

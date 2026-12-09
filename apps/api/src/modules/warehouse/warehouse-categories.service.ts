@@ -15,6 +15,7 @@ function toCategory(row: typeof warehouseCategories.$inferSelect): WarehouseCate
     id: row.id,
     name: row.name,
     prefix: row.prefix,
+    color: row.color,
     description: row.description,
     isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),
@@ -58,6 +59,7 @@ export async function createWarehouseCategory(
       .values({
         name: input.name,
         prefix: normalizePrefix(input.prefix),
+        color: input.color,
         description: input.description ?? null,
         updatedAt: new Date(),
       })
@@ -107,6 +109,7 @@ export async function updateWarehouseCategory(
       .set({
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.prefix !== undefined ? { prefix: nextPrefix } : {}),
+        ...(input.color !== undefined ? { color: input.color } : {}),
         ...(input.description !== undefined
           ? { description: input.description }
           : {}),

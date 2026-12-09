@@ -2,34 +2,40 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   LogisticsAllocation,
   LogisticsAllocationBase,
+  LogisticsCatalogModel,
   LogisticsDemand,
   LogisticsEventDetailResponse,
   LogisticsEventSummary,
+  LogisticsKit,
 } from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowLeft,
+  Briefcase,
   CalendarClock,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cpu,
   Edit3,
   ExternalLink,
+  Eye,
+  FileText,
   Layers,
   Loader2,
+  Minus,
   PackageCheck,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Trash2,
   Truck,
   Undo2,
+  Wrench,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { PageHeader } from '@/components/page-header';
 import {
   LogisticsAllocationStatusBadge,
   LogisticsEventStatusBadge,
@@ -41,81 +47,135 @@ import {
   LogisticsKitApplyDialog,
   LogisticsWindowDialog,
 } from '@/components/logistics/logistics-dialogs';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
+import {
+  AvailabilityBadge,
+  CaseTypePill,
+  CategoryPill,
+  EventCallSheetHeader,
+  PhysicalWarehouseChip,
+  RomaneioPackingSheet,
+  StudioAccordion,
+  StudioEmptyState,
+  StudioKpiCard,
+  StudioSlidingTabs,
+} from '@/components/warehouse/studio-primitives';
 import {
   WarehouseIntegrityBadge,
-  WarehouseKpi,
   WarehouseModelImage,
 } from '@/components/warehouse/warehouse-common';
+import {
+  categoryOption,
+  renderCategoryOption,
+} from '@/components/warehouse/warehouse-search-options';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
+  applyLogisticsKit,
+  createLogisticsDemand,
   deleteLogisticsDemand,
   deleteLogisticsKitGroup,
   getLogisticsEvent,
+  listLogisticsCatalogModels,
+  listLogisticsKits,
+  listWarehouseCategories,
   returnLogisticsListToDraft,
   sendLogisticsListToWarehouse,
+  updateLogisticsDemand,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
-type TabId = 'list' | 'tracking';
+type TabId = 'list' | 'tracking' | 'romaneio';
+type CatalogSubTab = 'kits' | 'cases' | 'equipamentos';
 
 function isTerminal(event: LogisticsEventSummary): boolean {
   return event.status === 'FINALIZADO' || event.status === 'CANCELADO';
 }
 
-function AvailabilitySummary({ demand }: { demand: LogisticsDemand }) {
-  return (
-    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-muted-foreground sm:grid-cols-4">
-      <span>Estoque: {demand.operationalStock}</span>
-      <span>Reservado: {demand.reservedByOtherEvents}</span>
-      <span
-        className={
-          demand.availableForEvent <= 0 ? 'text-amber-700' : undefined
-        }
-      >
-        Disponível: {demand.availableForEvent}
-      </span>
-      <span className={demand.shortage > 0 ? 'text-red-700' : undefined}>
-        Faltando: {demand.shortage}
-      </span>
-    </div>
-  );
-}
-
-function ReadonlyAllocationChildren({
+function ReadonlyAllocationSnapshot({
   allocation,
 }: {
   allocation: LogisticsAllocation;
 }) {
-  if (allocation.children.length === 0) {
+  const hasChildren = allocation.children.length > 0;
+  const hasAccessories = allocation.caseAccessories.length > 0;
+
+  if (!hasChildren && !hasAccessories) {
     return (
-      <p className="mt-2 rounded-lg border border-dashed border-border/70 p-2 text-[11px] text-muted-foreground">
-        Sem patrimônios no snapshot deste case.
+      <p className="mt-3 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-3 text-xs text-zinc-500">
+        Sem patrimônios ou acessórios registrados no snapshot deste case.
       </p>
     );
   }
 
   return (
-    <div className="mt-3 space-y-2 border-t border-border/60 pt-3">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-        Snapshot do case
-      </p>
-      {allocation.children.map((child: LogisticsAllocationBase) => (
-        <div
-          key={child.id}
-          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 px-2.5 py-2"
-        >
-          <div className="min-w-0">
-            <p className="font-mono text-[11px] font-semibold">
-              {child.entityCode}
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {child.modelName}
-              {child.damageNotes ? ` · ${child.damageNotes}` : ''}
-            </p>
+    <div className="mt-3 space-y-3 border-t border-zinc-200/80 pt-3">
+      {hasChildren ? (
+        <div className="space-y-1.5">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            Equipamentos Patrimoniados no Case ({allocation.children.length})
+          </p>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {allocation.children.map((child: LogisticsAllocationBase) => (
+              <div
+                key={child.id}
+                className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-[#faf9f6] px-2.5 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="sv-stencil text-xs font-bold text-zinc-900">
+                    {child.entityCode}
+                  </p>
+                  <p className="truncate text-[11px] text-zinc-500">
+                    {child.modelName}
+                    {child.damageNotes ? ` · ${child.damageNotes}` : ''}
+                  </p>
+                </div>
+                <LogisticsAllocationStatusBadge status={child.status} />
+              </div>
+            ))}
           </div>
-          <LogisticsAllocationStatusBadge status={child.status} />
         </div>
-      ))}
+      ) : null}
+
+      {hasAccessories ? (
+        <div className="space-y-1.5">
+          <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-900">
+            <Wrench className="size-3 text-amber-600" />
+            Acessórios Internos do Case ({allocation.caseAccessories.length})
+          </p>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {allocation.caseAccessories.map((acc) => {
+              const complete = acc.currentQuantity >= acc.expectedQuantity;
+              return (
+                <div
+                  key={acc.itemModelId}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50/40 px-2.5 py-2 text-xs"
+                >
+                  <span className="truncate font-medium text-zinc-800">
+                    {acc.itemModelName}
+                  </span>
+                  <span
+                    className={cn(
+                      'sv-stencil shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                      complete
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-amber-100 text-amber-900',
+                    )}
+                  >
+                    {acc.currentQuantity}/{acc.expectedQuantity}x
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -131,76 +191,496 @@ function ReadonlyAllocationCard({
   return (
     <div
       data-allocation-id={allocation.id}
-      className="min-w-0 rounded-xl border border-border/70 bg-card p-3"
+      className="sv-surface min-w-0 rounded-2xl p-3.5 sm:p-4"
     >
       <div className="flex min-w-0 items-start gap-3">
         <WarehouseModelImage
           path={allocation.thumbPath}
           alt={allocation.modelName}
-          className="size-10 rounded-md"
+          className="size-11 rounded-xl"
           icon={isCase ? 'case' : 'item'}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs font-semibold">
+            <span className="sv-stencil text-xs font-bold text-zinc-900">
               {allocation.entityCode}
             </span>
+            {allocation.caseNickname ? (
+              <span className="text-xs font-medium text-zinc-600">
+                ({allocation.caseNickname})
+              </span>
+            ) : null}
             <LogisticsAllocationStatusBadge status={allocation.status} />
             {isCase && allocation.integrityStatus ? (
               <WarehouseIntegrityBadge status={allocation.integrityStatus} />
             ) : null}
+            {allocation.categoryName ? (
+              <CategoryPill
+                name={allocation.categoryName}
+                color={allocation.categoryColor}
+              />
+            ) : null}
           </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
+
+          <p className="truncate text-xs font-semibold text-zinc-800">
             {allocation.modelName}
-            {allocation.categoryName ? ` · ${allocation.categoryName}` : ''}
           </p>
-          {allocation.warehouse ? (
-            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-              {allocation.warehouse.name} · {allocation.warehouse.city}/
-              {allocation.warehouse.state}
-            </p>
-          ) : null}
+
+          <PhysicalWarehouseChip warehouse={allocation.warehouse} />
+
           {allocation.damageNotes ? (
-            <p className="mt-1 text-[11px] text-red-700">
-              Avaria: {allocation.damageNotes}
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+              <strong>Avaria:</strong> {allocation.damageNotes}
             </p>
           ) : null}
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-zinc-500">
             {allocation.checkedOutAt ? (
-              <span>Saída: {formatDateTime(allocation.checkedOutAt)}</span>
+              <span>
+                Saída: <strong>{formatDateTime(allocation.checkedOutAt)}</strong>
+              </span>
             ) : null}
             {allocation.checkedInAt ? (
-              <span>Retorno: {formatDateTime(allocation.checkedInAt)}</span>
+              <span>
+                Retorno: <strong>{formatDateTime(allocation.checkedInAt)}</strong>
+              </span>
             ) : null}
           </div>
         </div>
+
         {isCase ? (
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
+            variant="outline"
+            size="sm"
+            className="shrink-0 rounded-xl"
             onClick={() => setExpanded((current) => !current)}
             aria-label={
               expanded
-                ? `Recolher patrimônios de ${allocation.entityCode}`
-                : `Expandir patrimônios de ${allocation.entityCode}`
+                ? `Recolher conteúdo de ${allocation.entityCode}`
+                : `Expandir conteúdo de ${allocation.entityCode}`
             }
             aria-expanded={expanded}
           >
             {expanded ? (
-              <ChevronUp className="size-4" />
+              <>
+                <ChevronUp className="size-4" />
+                <span className="hidden sm:inline">Ocultar</span>
+              </>
             ) : (
-              <ChevronDown className="size-4" />
+              <>
+                <ChevronDown className="size-4" />
+                <span className="hidden sm:inline">Conteúdo</span>
+              </>
             )}
           </Button>
         ) : null}
       </div>
 
       {isCase && expanded ? (
-        <ReadonlyAllocationChildren allocation={allocation} />
+        <ReadonlyAllocationSnapshot allocation={allocation} />
       ) : null}
     </div>
+  );
+}
+
+function LogisticsCatalogBuilder({
+  eventId,
+  refreshKey,
+  busy,
+  onOpenDemandModal,
+  onOpenKitModal,
+  onQuickAddModel,
+  onQuickApplyKit,
+}: {
+  eventId: string;
+  refreshKey: number;
+  busy: string | null;
+  onOpenDemandModal: () => void;
+  onOpenKitModal: () => void;
+  onQuickAddModel: (
+    model: LogisticsCatalogModel,
+    quantity: number,
+  ) => Promise<void>;
+  onQuickApplyKit: (kit: LogisticsKit, multiplier: number) => Promise<void>;
+}) {
+  const [subTab, setSubTab] = useState<CatalogSubTab>('kits');
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] =
+    useState<SearchableSelectOption | null>(null);
+
+  const [kits, setKits] = useState<LogisticsKit[]>([]);
+  const [models, setModels] = useState<LogisticsCatalogModel[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [draftQuantities, setDraftQuantities] = useState<
+    Record<string, number>
+  >({});
+
+  const loadCatalog = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (subTab === 'kits') {
+        const loadedKits = await listLogisticsKits({
+          eventId,
+          q: debouncedSearch.trim() || undefined,
+          categoryId: categoryId ?? undefined,
+          isActive: 'true',
+          limit: 40,
+        });
+        setKits(loadedKits);
+      } else {
+        const loadedModels = await listLogisticsCatalogModels(eventId, {
+          targetType: subTab === 'cases' ? 'CASE_MODEL' : 'ITEM_MODEL',
+          q: debouncedSearch.trim() || undefined,
+          categoryId: categoryId ?? undefined,
+          limit: 40,
+        });
+        setModels(loadedModels);
+      }
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [eventId, subTab, debouncedSearch, categoryId, refreshKey]);
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  function getQty(id: string): number {
+    return draftQuantities[id] ?? 1;
+  }
+
+  function stepQty(id: string, delta: number) {
+    setDraftQuantities((current) => {
+      const base = current[id] ?? 1;
+      return { ...current, [id]: Math.max(1, Math.min(99, base + delta)) };
+    });
+  }
+
+  return (
+    <section className="sv-surface flex min-w-0 flex-col space-y-3.5 rounded-3xl p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="sv-eyebrow">CATÁLOGO DISPONÍVEL NO PERÍODO</p>
+          <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
+            Adicionar à Lista de Reserva
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-xl"
+            onClick={onOpenDemandModal}
+            disabled={Boolean(busy)}
+          >
+            <Plus className="size-3.5" />
+            Com Observação
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-xl"
+            onClick={onOpenKitModal}
+            disabled={Boolean(busy)}
+          >
+            <Layers className="size-3.5" />
+            Aplicar Kit
+          </Button>
+        </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Tipos do catálogo de reserva"
+        className="grid grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1"
+      >
+        {(
+          [
+            { id: 'kits' as const, label: 'Kits', icon: Layers },
+            { id: 'cases' as const, label: 'Cases', icon: Briefcase },
+            { id: 'equipamentos' as const, label: 'Equipamentos', icon: Cpu },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = subTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(item.id)}
+              className={cn(
+                'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all',
+                active
+                  ? 'bg-white text-zinc-900 shadow-2xs ring-1 ring-zinc-900/10'
+                  : 'text-zinc-600 hover:text-zinc-900',
+              )}
+            >
+              <Icon className="size-3.5 shrink-0 text-amber-600" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div className="relative min-w-0">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={
+              subTab === 'kits'
+                ? 'Buscar kit...'
+                : subTab === 'cases'
+                  ? 'Buscar modelo de case...'
+                  : 'Buscar equipamento...'
+            }
+            className="rounded-xl bg-white pl-9"
+            aria-label="Buscar no catálogo do período"
+          />
+        </div>
+
+        <SearchableSelect
+          value={categoryId}
+          selectedOption={selectedCategory}
+          onChange={(value, option) => {
+            setCategoryId(value);
+            setSelectedCategory(option ?? null);
+          }}
+          placeholder="Todas as categorias"
+          searchPlaceholder="Filtrar categoria..."
+          allowClear
+          loadOptions={async (query) => {
+            const categories = await listWarehouseCategories();
+            const normalized = query.trim().toLowerCase();
+            const filtered = categories.filter(
+              (item) =>
+                !normalized ||
+                `${item.name} ${item.prefix}`
+                  .toLowerCase()
+                  .includes(normalized),
+            );
+            return {
+              options: filtered.map(categoryOption),
+              hasMore: false,
+            };
+          }}
+          renderOption={renderCategoryOption}
+          aria-label="Filtrar catálogo por categoria"
+        />
+      </div>
+
+      {error ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+          {error}
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-10 text-xs text-zinc-500">
+          <Loader2 className="mr-2 size-4 animate-spin text-amber-600" />
+          Calculando disponibilidade no período...
+        </div>
+      ) : subTab === 'kits' ? (
+        kits.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
+            Nenhum Kit ativo encontrado para os filtros selecionados.
+          </div>
+        ) : (
+          <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
+            {kits.map((kit) => {
+              const qty = getQty(kit.id);
+              const available = kit.availableForEvent ?? kit.maxPhysicalKits;
+              const actionKey = `kit:${kit.id}`;
+              return (
+                <div
+                  key={kit.id}
+                  className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-bold text-zinc-900">
+                          {kit.name}
+                        </p>
+                        {kit.categoryName ? (
+                          <CategoryPill
+                            name={kit.categoryName}
+                            color={kit.categoryColor}
+                          />
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        {kit.items.length} componente(s):{' '}
+                        {kit.items
+                          .map(
+                            (item) =>
+                              `${item.quantity}x ${
+                                item.itemModelName ?? item.caseModelName
+                              }`,
+                          )
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <AvailabilityBadge
+                      available={available}
+                      label="kits disp."
+                    />
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-2.5">
+                    <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => stepQty(kit.id, -1)}
+                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                        aria-label={`Diminuir multiplicador de ${kit.name}`}
+                      >
+                        <Minus className="size-3.5" />
+                      </button>
+                      <span className="sv-stencil min-w-10 px-2 text-center text-xs font-bold text-zinc-900">
+                        {qty}x
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepQty(kit.id, 1)}
+                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                        aria-label={`Aumentar multiplicador de ${kit.name}`}
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="rounded-xl"
+                      disabled={Boolean(busy) || kit.items.length === 0}
+                      onClick={() => void onQuickApplyKit(kit, qty)}
+                    >
+                      {busy === actionKey ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Layers className="size-3.5" />
+                      )}
+                      Aplicar Kit
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : models.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
+          Nenhum modelo encontrado para os filtros selecionados.
+        </div>
+      ) : (
+        <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
+          {models.map((model) => {
+            const qty = getQty(model.id);
+            const actionKey = `model:${model.id}`;
+            return (
+              <div
+                key={model.id}
+                className="flex flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <WarehouseModelImage
+                    path={model.thumbPath}
+                    alt={model.name}
+                    className="size-11 rounded-xl"
+                    icon={model.targetType === 'CASE_MODEL' ? 'case' : 'item'}
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold text-zinc-900">
+                        {model.name}
+                      </p>
+                      {model.targetType === 'CASE_MODEL' && model.caseType ? (
+                        <CaseTypePill caseType={model.caseType} />
+                      ) : null}
+                      {!model.trackByAsset ? (
+                        <Badge variant="warning" className="text-[10px]">
+                          Por quantidade
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {model.categoryName ? (
+                        <CategoryPill
+                          name={model.categoryName}
+                          color={model.categoryColor}
+                        />
+                      ) : null}
+                      <AvailabilityBadge
+                        available={model.availableForEvent}
+                        total={model.operationalStock}
+                      />
+                      {model.requestedQuantity > 0 ? (
+                        <span className="sv-stencil rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                          Na lista: {model.requestedQuantity}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center justify-end gap-1.5">
+                  <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => stepQty(model.id, -1)}
+                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                      aria-label={`Diminuir quantidade de ${model.name}`}
+                    >
+                      <Minus className="size-3.5" />
+                    </button>
+                    <span className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900">
+                      {qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => stepQty(model.id, 1)}
+                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                      aria-label={`Aumentar quantidade de ${model.name}`}
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-xl"
+                    disabled={Boolean(busy)}
+                    onClick={() => void onQuickAddModel(model, qty)}
+                  >
+                    {busy === actionKey ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="size-3.5" />
+                    )}
+                    Adicionar
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -210,12 +690,18 @@ export function LogisticsEventPage() {
   const canViewEvents = ['events:read', 'events:manage'].some((permission) =>
     hasPermission(permission),
   );
-  const [detail, setDetail] = useState<LogisticsEventDetailResponse | null>(null);
+  const [detail, setDetail] = useState<LogisticsEventDetailResponse | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('list');
   const [busy, setBusy] = useState<string | null>(null);
+  const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({});
 
   const [demandDialog, setDemandDialog] = useState(false);
   const [kitDialog, setKitDialog] = useState(false);
@@ -229,6 +715,7 @@ export function LogisticsEventPage() {
     try {
       const response = await getLogisticsEvent(eventId);
       setDetail(response);
+      setCatalogRefreshKey((current) => current + 1);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -252,27 +739,49 @@ export function LogisticsEventPage() {
   const terminal = detail ? isTerminal(detail.event) : false;
   const canManage = detail?.canManage ?? false;
   const listSent = detail?.event.logisticsListStatus === 'ENVIADA';
+
   const activeAllocations = (detail?.allocations ?? []).filter(
     (allocation) =>
       allocation.status === 'ALOCADO' || allocation.status === 'RETIRADO',
   );
-  const hasBulkInField = (detail?.demands ?? []).some(
+  const visibleAllocations = (detail?.allocations ?? []).filter(
+    (allocation) => allocation.status !== 'CANCELADO',
+  );
+  const bulkDemands = (detail?.demands ?? []).filter(
+    (demand) => !demand.trackByAsset,
+  );
+  const hasBulkInField = bulkDemands.some(
     (demand) =>
-      !demand.trackByAsset &&
       (demand.bulkCheckout?.checkedOutQuantity ?? 0) >
-        (demand.bulkCheckout?.checkedInQuantity ?? 0) +
-          (demand.bulkCheckout?.damagedOrMissingQuantity ?? 0),
+      (demand.bulkCheckout?.checkedInQuantity ?? 0) +
+        (demand.bulkCheckout?.damagedOrMissingQuantity ?? 0),
   );
 
-  const groups = useMemo(() => {
-    const map = new Map<string, LogisticsDemand[]>();
+  const { kitGroups, looseDemands, totalShortage } = useMemo(() => {
+    const kitMap = new Map<string, LogisticsDemand[]>();
+    const loose: LogisticsDemand[] = [];
+    let shortageSum = 0;
+
     for (const demand of detail?.demands ?? []) {
-      const key = demand.bundleGroupId ?? `single:${demand.id}`;
-      const list = map.get(key) ?? [];
-      list.push(demand);
-      map.set(key, list);
+      shortageSum += demand.shortage;
+      if (demand.bundleGroupId) {
+        const list = kitMap.get(demand.bundleGroupId) ?? [];
+        list.push(demand);
+        kitMap.set(demand.bundleGroupId, list);
+      } else {
+        loose.push(demand);
+      }
     }
-    return [...map.entries()].map(([key, demands]) => ({ key, demands }));
+
+    return {
+      kitGroups: [...kitMap.entries()].map(([groupId, demands]) => ({
+        groupId,
+        kitName: demands[0]?.sourceBundleName ?? 'Kit Aplicado',
+        demands,
+      })),
+      looseDemands: loose,
+      totalShortage: shortageSum,
+    };
   }, [detail?.demands]);
 
   async function runAction(
@@ -292,6 +801,52 @@ export function LogisticsEventPage() {
     } finally {
       setBusy(null);
     }
+  }
+
+  async function handleQuickAddModel(
+    model: LogisticsCatalogModel,
+    quantity: number,
+  ) {
+    if (!eventId) return;
+    await runAction(
+      `model:${model.id}`,
+      () =>
+        createLogisticsDemand(eventId, {
+          targetType: model.targetType,
+          itemModelId: model.targetType === 'ITEM_MODEL' ? model.id : null,
+          caseModelId: model.targetType === 'CASE_MODEL' ? model.id : null,
+          quantity,
+          notes: null,
+        }),
+      `${quantity}x ${model.name} adicionado(s) à lista.`,
+    );
+  }
+
+  async function handleQuickApplyKit(kit: LogisticsKit, multiplier: number) {
+    if (!eventId) return;
+    await runAction(
+      `kit:${kit.id}`,
+      () => applyLogisticsKit(eventId, { kitId: kit.id, multiplier }),
+      `Kit "${kit.name}" aplicado ${multiplier}x na lista.`,
+    );
+  }
+
+  async function handleStepDemandQuantity(
+    demand: LogisticsDemand,
+    delta: number,
+  ) {
+    const minAllowed = Math.max(
+      1,
+      demand.allocatedCount,
+      demand.bulkCheckout?.checkedOutQuantity ?? 0,
+    );
+    const nextQty = demand.quantity + delta;
+    if (nextQty < minAllowed || nextQty > 999) return;
+    await runAction(
+      `${demand.id}:step`,
+      () => updateLogisticsDemand(demand.id, { quantity: nextQty }),
+      'Quantidade atualizada.',
+    );
   }
 
   async function handleDeleteDemand(demand: LogisticsDemand) {
@@ -324,7 +879,7 @@ export function LogisticsEventPage() {
     if (!eventId) return;
     if (
       !window.confirm(
-        'Enviar a lista de reserva ao Armazém? O Armazém poderá iniciar a separação.',
+        'Enviar a lista de reserva ao Armazém? O Armazém poderá iniciar a separação física.',
       )
     ) {
       return;
@@ -357,12 +912,170 @@ export function LogisticsEventPage() {
     void load();
   }
 
+  function renderDemandRow(demand: LogisticsDemand) {
+    const separated = demand.trackByAsset
+      ? demand.allocatedCount
+      : (demand.bulkCheckout?.checkedOutQuantity ?? 0);
+    const minAllowed = Math.max(
+      1,
+      demand.allocatedCount,
+      demand.bulkCheckout?.checkedOutQuantity ?? 0,
+    );
+    const thumbPath =
+      demand.targetType === 'CASE_MODEL'
+        ? demand.caseModelThumbPath
+        : demand.itemModelThumbPath;
+
+    return (
+      <div
+        key={demand.id}
+        data-demand-id={demand.id}
+        className="min-w-0 rounded-2xl border border-zinc-200/90 bg-white p-3.5"
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <WarehouseModelImage
+            path={thumbPath}
+            alt={demand.itemModelName ?? demand.caseModelName ?? 'Modelo'}
+            className="size-11 rounded-xl"
+            icon={demand.targetType === 'CASE_MODEL' ? 'case' : 'item'}
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate text-sm font-bold text-zinc-900">
+                {demand.itemModelName ?? demand.caseModelName}
+              </p>
+              <Badge variant="outline" className="text-[10px]">
+                {demand.targetType === 'CASE_MODEL' ? 'Case' : 'Equipamento'}
+              </Badge>
+              {demand.caseType ? (
+                <CaseTypePill caseType={demand.caseType} />
+              ) : null}
+              {!demand.trackByAsset ? (
+                <Badge variant="warning" className="text-[10px]">
+                  Por quantidade
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+              {demand.categoryName ? (
+                <CategoryPill
+                  name={demand.categoryName}
+                  color={demand.categoryColor}
+                />
+              ) : null}
+              <span>
+                Disp:{' '}
+                <strong className="sv-stencil text-zinc-800">
+                  {demand.availableForEvent}
+                </strong>
+              </span>
+              <span>·</span>
+              <span>
+                Est:{' '}
+                <strong className="sv-stencil text-zinc-800">
+                  {demand.operationalStock}
+                </strong>
+              </span>
+              {demand.shortage > 0 ? (
+                <span className="sv-stencil rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                  Faltam {demand.shortage}
+                </span>
+              ) : null}
+            </div>
+
+            {demand.notes ? (
+              <p className="text-xs text-zinc-600">{demand.notes}</p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
+          <span className="text-[11px] text-zinc-500">
+            Separado pelo Armazém:{' '}
+            <strong className="sv-stencil text-zinc-800">
+              {separated}/{demand.quantity}
+            </strong>
+          </span>
+
+          {canManage && !terminal ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
+                <button
+                  type="button"
+                  disabled={Boolean(busy) || demand.quantity <= minAllowed}
+                  onClick={() => void handleStepDemandQuantity(demand, -1)}
+                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
+                  aria-label={`Diminuir demanda de ${
+                    demand.itemModelName ?? demand.caseModelName
+                  }`}
+                >
+                  <Minus className="size-3.5" />
+                </button>
+                <span className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900">
+                  {demand.quantity}
+                </span>
+                <button
+                  type="button"
+                  disabled={Boolean(busy) || demand.quantity >= 999}
+                  onClick={() => void handleStepDemandQuantity(demand, 1)}
+                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
+                  aria-label={`Aumentar demanda de ${
+                    demand.itemModelName ?? demand.caseModelName
+                  }`}
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </div>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setEditDemand(demand)}
+                disabled={Boolean(busy)}
+                aria-label={`Editar demanda ${
+                  demand.itemModelName ?? demand.caseModelName
+                }`}
+              >
+                <Edit3 className="size-3.5" />
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-rose-700 hover:text-rose-800"
+                onClick={() => void handleDeleteDemand(demand)}
+                disabled={Boolean(busy) || separated > 0}
+                title={
+                  separated > 0
+                    ? 'O Armazém já separou unidades desta demanda.'
+                    : 'Remover demanda'
+                }
+                aria-label={`Remover demanda ${
+                  demand.itemModelName ?? demand.caseModelName
+                }`}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </div>
+          ) : (
+            <span className="sv-stencil rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-bold text-zinc-800">
+              {demand.quantity}x
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (loading && !detail) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="text-center">
-          <Truck className="mx-auto size-8 animate-pulse text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
+          <Truck className="mx-auto size-8 animate-pulse text-amber-600" />
+          <p className="mt-2 text-sm text-zinc-600">
             Carregando logística do evento...
           </p>
         </div>
@@ -379,7 +1092,7 @@ export function LogisticsEventPage() {
             Voltar
           </Link>
         </Button>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error ?? 'Evento não encontrado.'}
         </div>
       </div>
@@ -390,15 +1103,34 @@ export function LogisticsEventPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <PageHeader
-        title={`${event.eventCode} · ${event.name}`}
-        description={`${event.clientDisplayName} · ${event.venueName} · ${event.venueCityUf}`}
+      <EventCallSheetHeader
+        backTo="/logistica"
+        backLabel="Logística"
+        eventCode={event.eventCode}
+        eventName={event.name}
+        clientName={event.clientDisplayName}
+        venueName={event.venueName}
+        venueCityUf={event.venueCityUf}
+        departureAt={event.logisticsDepartureAt}
+        eventStartAt={event.eventStartAt}
+        eventEndAt={event.eventEndAt}
+        returnAt={event.logisticsReturnAt}
+        badges={
+          <>
+            <LogisticsEventStatusBadge status={event.status} />
+            <LogisticsListStatusBadge status={event.logisticsListStatus} />
+            {detail.listRevisedAfterSend ? (
+              <Badge variant="warning">Revisada após envio</Badge>
+            ) : null}
+          </>
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="rounded-xl"
               onClick={() => void load()}
               disabled={loading}
             >
@@ -408,446 +1140,486 @@ export function LogisticsEventPage() {
               Atualizar
             </Button>
             {canViewEvents ? (
-              <Button asChild variant="outline" size="sm">
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="rounded-xl"
+              >
                 <Link to={`/eventos/${event.id}`}>
                   <ExternalLink className="size-4" />
-                  Abrir evento
+                  Abrir Evento
                 </Link>
               </Button>
             ) : null}
-            {canManage ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setWindowDialog(true)}
-              >
-                <CalendarClock className="size-4" />
-                Janela logística
-              </Button>
-            ) : null}
-          </div>
-        }
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/logistica">
-            <ArrowLeft className="size-4" />
-            Voltar para Logística
-          </Link>
-        </Button>
-        <LogisticsEventStatusBadge status={event.status} />
-        <LogisticsListStatusBadge status={event.logisticsListStatus} />
-        {windowDefined ? (
-          <Badge variant="outline" className="max-w-full truncate">
-            {formatDateTime(event.logisticsDepartureAt)} →{' '}
-            {formatDateTime(event.logisticsReturnAt)}
-          </Badge>
-        ) : (
-          <Badge variant="warning">Janela logística pendente</Badge>
-        )}
-      </div>
-
-      {!windowDefined ? (
-        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <p className="font-medium">
-              Defina a janela logística antes de enviar a lista
-            </p>
-            <p className="mt-1 text-xs leading-5">
-              A lista de modelos e quantidades pode ser planejada agora. O envio
-              ao Armazém exige saída e retorno definidos.
-            </p>
-            {canManage ? (
+            {canManage && !terminal ? (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="mt-2 border-amber-300 bg-white/80"
+                className="rounded-xl"
                 onClick={() => setWindowDialog(true)}
               >
-                Definir janela
+                <CalendarClock className="size-4 text-amber-600" />
+                Janela Logística
               </Button>
             ) : null}
+          </>
+        }
+      />
+
+      {/* Handoff Bar: Logística -> Armazém */}
+      <section
+        className={cn(
+          'sv-no-print flex flex-col gap-3 rounded-3xl border p-4 sm:flex-row sm:items-center sm:justify-between',
+          listSent
+            ? 'border-emerald-200/90 bg-emerald-50/60'
+            : 'sv-warm-amber-glow',
+        )}
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-700">
+              {listSent
+                ? 'LISTA ENVIADA PARA EXPEDIÇÃO DO ARMAZÉM'
+                : 'LISTA EM RASCUNHO NA LOGÍSTICA'}
+            </span>
           </div>
+          <p className="text-xs leading-5 text-zinc-600">
+            {listSent
+              ? `Enviada${
+                  event.logisticsListSentAt
+                    ? ` em ${formatDateTime(event.logisticsListSentAt)}`
+                    : ''
+                }. O Armazém executa a separação física dos patrimônios e cases, o check-out e o check-in.`
+              : !windowDefined
+                ? 'Defina a janela logística (saída e retorno) e adicione os itens para liberar o envio ao Armazém.'
+                : 'Revise os Kits, Cases e Equipamentos da reserva e envie a lista para a fila de Expedição do Armazém.'}
+          </p>
         </div>
-      ) : null}
+
+        {canManage && !terminal ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {!windowDefined ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl bg-white"
+                onClick={() => setWindowDialog(true)}
+              >
+                <CalendarClock className="size-4 text-amber-600" />
+                Definir Janela
+              </Button>
+            ) : null}
+
+            {listSent ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl bg-white"
+                onClick={() => void handleReturnToDraft()}
+                disabled={
+                  Boolean(busy) ||
+                  activeAllocations.length > 0 ||
+                  hasBulkInField
+                }
+                title={
+                  activeAllocations.length > 0 || hasBulkInField
+                    ? 'O Armazém já iniciou a separação ou saída. Conclua o retorno antes de voltar para rascunho.'
+                    : undefined
+                }
+              >
+                {busy === 'return-to-draft' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Undo2 className="size-4" />
+                )}
+                Voltar para Rascunho
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-xl"
+                onClick={() => void handleSendList()}
+                disabled={
+                  Boolean(busy) ||
+                  !windowDefined ||
+                  detail.demands.length === 0
+                }
+                title={
+                  !windowDefined
+                    ? 'Defina a janela logística antes de enviar.'
+                    : detail.demands.length === 0
+                      ? 'Adicione ao menos uma demanda antes de enviar.'
+                      : undefined
+                }
+              >
+                {busy === 'send-list' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Send className="size-4" />
+                )}
+                Enviar ao Armazém
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </section>
 
       {detail.listRevisedAfterSend ? (
-        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+        <div className="sv-no-print flex gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 p-4 text-sm text-amber-950">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
           <div>
-            <p className="font-medium">Lista revisada após o envio</p>
-            <p className="mt-1 text-xs leading-5">
-              A Logística alterou a lista depois de enviá-la ao Armazém. O
-              Armazém deve conferir a versão mais recente antes de concluir a
-              separação.
+            <p className="font-semibold">Lista revisada após o envio</p>
+            <p className="mt-0.5 text-xs leading-5">
+              A Logística alterou quantidades ou itens após o envio. O Armazém é
+              sinalizado automaticamente na tela de Expedição.
             </p>
           </div>
         </div>
       ) : null}
 
       {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
-        <WarehouseKpi label="Demandados" value={event.counts.demandedUnits} />
-        <WarehouseKpi
-          label="Alocados pelo Armazém"
+      <div className="sv-no-print grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
+        <StudioKpiCard
+          label="Unidades Planejadas"
+          value={event.counts.demandedUnits}
+          caption={`${detail.demands.length} linha(s) na lista`}
+          tone="amber"
+          spotlight
+          icon={<Layers className="size-4" />}
+        />
+        <StudioKpiCard
+          label="Separadas no Armazém"
           value={event.counts.allocatedUnits}
-          tone="success"
+          caption="Patrimônios e cases alocados"
+          tone="emerald"
+          icon={<PackageCheck className="size-4" />}
         />
-        <WarehouseKpi
-          label="Em campo"
+        <StudioKpiCard
+          label="Em Campo"
           value={event.counts.checkedOutUnits}
-          tone="warning"
+          caption={`Devolvidas: ${event.counts.returnedUnits}`}
+          tone="blue"
+          icon={<Truck className="size-4" />}
         />
-        <WarehouseKpi
-          label="Avariados"
+        <StudioKpiCard
+          label="Avarias"
           value={event.counts.damagedUnits}
-          tone="danger"
+          caption="Registradas na conferência"
+          tone={event.counts.damagedUnits > 0 ? 'rose' : 'default'}
+          icon={<AlertTriangle className="size-4" />}
         />
       </div>
 
-      <div className="min-w-0">
-        <div
-          role="tablist"
-          aria-label="Seções da logística do evento"
-          className="grid w-full grid-cols-2 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit"
-        >
-          {[
-            { id: 'list' as const, label: 'Lista de reserva' },
-            { id: 'tracking' as const, label: 'Acompanhamento' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={cn(
-                'min-h-11 rounded-lg px-3 text-xs font-medium sm:text-sm',
-                tab === item.id
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted',
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+      <div className="sv-no-print">
+        <StudioSlidingTabs<TabId>
+          ariaLabel="Seções da logística do evento"
+          activeTab={tab}
+          onChange={setTab}
+          tabs={[
+            {
+              id: 'list',
+              label: '1. Planejamento & Lista',
+              count: detail.demands.length,
+              icon: <Layers className="size-4" />,
+            },
+            {
+              id: 'tracking',
+              label: '2. Acompanhamento Armazém',
+              count: visibleAllocations.length,
+              icon: <Eye className="size-4" />,
+            },
+            {
+              id: 'romaneio',
+              label: '3. Romaneio',
+              icon: <FileText className="size-4" />,
+            },
+          ]}
+        />
       </div>
 
       {tab === 'list' ? (
-        <div className="min-w-0 space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {canManage && !terminal ? (
-              <>
-                <Button
-                  type="button"
-                  onClick={() => setDemandDialog(true)}
-                  disabled={Boolean(busy)}
-                >
-                  <Plus className="size-4" />
-                  Adicionar equipamento / case
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setKitDialog(true)}
-                  disabled={Boolean(busy)}
-                >
-                  <Layers className="size-4" />
-                  Aplicar kit
-                </Button>
-              </>
-            ) : null}
-            {canManage && !terminal ? (
-              listSent ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleReturnToDraft()}
-                  disabled={
-                    Boolean(busy) ||
-                    activeAllocations.length > 0 ||
-                    hasBulkInField
-                  }
-                  title={
-                    activeAllocations.length > 0 || hasBulkInField
-                      ? 'O Armazém já iniciou a separação ou há saída por quantidade. Conclua o retorno antes de voltar a lista para rascunho.'
-                      : undefined
-                  }
-                >
-                  {busy === 'return-to-draft' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Undo2 className="size-4" />
-                  )}
-                  Voltar para rascunho
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={() => void handleSendList()}
-                  disabled={
-                    Boolean(busy) ||
-                    !windowDefined ||
-                    (detail.demands.length === 0)
-                  }
-                  title={
-                    !windowDefined
-                      ? 'Defina a janela logística antes de enviar.'
-                      : detail.demands.length === 0
-                        ? 'Adicione ao menos uma demanda antes de enviar.'
-                        : undefined
-                  }
-                >
-                  {busy === 'send-list' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Send className="size-4" />
-                  )}
-                  Enviar ao Armazém
-                </Button>
-              )
-            ) : null}
-          </div>
+        <div className="grid min-w-0 gap-5 lg:grid-cols-12">
+          {canManage && !terminal ? (
+            <div className="min-w-0 lg:col-span-7">
+              <LogisticsCatalogBuilder
+                eventId={event.id}
+                refreshKey={catalogRefreshKey}
+                busy={busy}
+                onOpenDemandModal={() => setDemandDialog(true)}
+                onOpenKitModal={() => setKitDialog(true)}
+                onQuickAddModel={handleQuickAddModel}
+                onQuickApplyKit={handleQuickApplyKit}
+              />
+            </div>
+          ) : null}
 
-          <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
-            {listSent ? (
-              <p>
-                Lista enviada ao Armazém
-                {event.logisticsListSentAt
-                  ? ` em ${formatDateTime(event.logisticsListSentAt)}`
-                  : ''}
-                . Alterações na lista são registradas no histórico e sinalizadas
-                ao Armazém.
-              </p>
-            ) : (
-              <p>
-                A lista está em rascunho. O Armazém só recebe os modelos e
-                quantidades depois do envio.
-              </p>
+          <div
+            className={cn(
+              'min-w-0 space-y-3.5',
+              canManage && !terminal ? 'lg:col-span-5' : 'lg:col-span-12',
             )}
-          </div>
+          >
+            <section className="sv-surface space-y-3.5 rounded-3xl p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="sv-eyebrow">LISTA RESERVADA DO EVENTO</p>
+                  <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
+                    Demandas Planejadas
+                  </h2>
+                </div>
+                <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950">
+                  Total: {event.counts.demandedUnits} un.
+                </span>
+              </div>
 
-          {groups.length === 0 ? (
-            <Card className="items-center justify-center py-12 text-center">
-              <PackageCheck className="size-8 text-muted-foreground" />
-              <p className="mt-2 text-sm font-medium">
-                Nenhuma demanda planejada
-              </p>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                Adicione equipamentos, cases ou aplique um kit para montar a
-                lista de reserva deste evento.
-              </p>
-            </Card>
-          ) : (
-            groups.map((group) => {
-              const kitGroupId = group.demands[0]?.bundleGroupId ?? null;
-              const kitName = group.demands[0]?.sourceBundleName ?? null;
-              const groupHasAllocations = group.demands.some(
-                (demand) =>
-                  demand.allocatedCount > 0 ||
-                  (demand.bulkCheckout?.checkedOutQuantity ?? 0) > 0,
-              );
+              {totalShortage > 0 ? (
+                <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-600" />
+                  <p>
+                    <strong>Déficit de disponibilidade:</strong> faltam{' '}
+                    <span className="sv-stencil font-bold">{totalShortage}</span>{' '}
+                    unidade(s) no estoque disponível para o período selecionado.
+                  </p>
+                </div>
+              ) : null}
 
-              return (
-                <Card
-                  key={group.key}
-                  data-kit-group={kitGroupId ?? undefined}
-                  className="min-w-0 gap-0 overflow-hidden p-0"
-                >
-                  {kitGroupId && kitName ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-4 py-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Layers className="size-4 shrink-0 text-primary" />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {kitName}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground">
-                            Kit · {group.demands.length} linha(s) independentes
-                          </p>
-                        </div>
-                      </div>
-                      {canManage ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-red-700"
-                          onClick={() => void handleDeleteGroup(kitGroupId)}
-                          disabled={
-                            Boolean(busy) ||
-                            groupHasAllocations ||
-                            activeAllocations.length > 0
-                          }
-                          title={
-                            groupHasAllocations
-                              ? 'O Armazém já alocou unidades deste kit. Não é possível remover o grupo.'
-                              : undefined
-                          }
-                        >
-                          <Trash2 className="size-4" />
-                          Remover kit
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
+              {detail.demands.length === 0 ? (
+                <StudioEmptyState
+                  icon={<PackageCheck className="size-5" />}
+                  title="Lista de reserva vazia"
+                  description="Selecione Kits, Cases ou Equipamentos no catálogo ao lado para montar a lista deste evento."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {kitGroups.map((group) => {
+                    const isOpen = !collapsedGroups[group.groupId];
+                    const groupHasAllocations = group.demands.some(
+                      (demand) =>
+                        demand.allocatedCount > 0 ||
+                        (demand.bulkCheckout?.checkedOutQuantity ?? 0) > 0,
+                    );
+                    const kitUnits = group.demands.reduce(
+                      (sum, item) => sum + item.quantity,
+                      0,
+                    );
 
-                  <div className="divide-y divide-border/60">
-                    {group.demands.map((demand) => (
+                    return (
                       <div
-                        key={demand.id}
-                        data-demand-id={demand.id}
-                        className="min-w-0 p-4"
+                        key={group.groupId}
+                        data-kit-group={group.groupId}
+                        className="min-w-0"
                       >
-                        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant="outline">
-                                {demand.targetType === 'ITEM_MODEL'
-                                  ? 'Patrimônio'
-                                  : 'Case'}
-                              </Badge>
-                              {!demand.trackByAsset ? (
-                                <Badge variant="warning">Por quantidade</Badge>
-                              ) : null}
-                              <p className="min-w-0 truncate text-sm font-medium">
-                                {demand.itemModelName ?? demand.caseModelName}
+                        <StudioAccordion
+                          open={isOpen}
+                          onToggle={() =>
+                            setCollapsedGroups((current) => ({
+                              ...current,
+                              [group.groupId]: !current[group.groupId],
+                            }))
+                          }
+                          header={
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Layers className="size-4 shrink-0 text-amber-600" />
+                                <span className="truncate text-sm font-bold text-zinc-900">
+                                  {group.kitName}
+                                </span>
+                                <span className="sv-stencil rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                                  {kitUnits} un.
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-zinc-500">
+                                Kit explodido · {group.demands.length} linha(s)
+                                editáveis
                               </p>
                             </div>
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              Quantidade planejada: {demand.quantity} · Alocados
-                              pelo Armazém: {demand.allocatedCount}
-                              {demand.categoryName
-                                ? ` · ${demand.categoryName}`
-                                : ''}
-                            </p>
-                            {!demand.trackByAsset ? (
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                Saída por quantidade:{' '}
-                                {demand.bulkCheckout?.checkedOutQuantity ?? 0}/
-                                {demand.quantity} · Devolvidos{' '}
-                                {demand.bulkCheckout?.checkedInQuantity ?? 0} ·
-                                Faltantes/avariados{' '}
-                                {demand.bulkCheckout?.damagedOrMissingQuantity ??
-                                  0}
-                              </p>
-                            ) : null}
-                            {demand.notes ? (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                {demand.notes}
-                              </p>
-                            ) : null}
-                            <AvailabilitySummary demand={demand} />
-                          </div>
-                          {canManage ? (
-                            <div className="flex shrink-0 flex-wrap gap-1.5">
+                          }
+                          actions={
+                            canManage && !terminal ? (
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => setEditDemand(demand)}
-                                disabled={Boolean(busy)}
-                              >
-                                <Edit3 className="size-4" />
-                                Editar
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="text-red-700"
-                                onClick={() => void handleDeleteDemand(demand)}
+                                className="rounded-xl text-rose-700"
+                                onClick={() =>
+                                  void handleDeleteGroup(group.groupId)
+                                }
                                 disabled={
                                   Boolean(busy) ||
-                                  demand.allocatedCount > 0 ||
-                                  (demand.bulkCheckout?.checkedOutQuantity ??
-                                    0) > 0
+                                  groupHasAllocations ||
+                                  activeAllocations.length > 0
                                 }
                                 title={
-                                  demand.allocatedCount > 0 ||
-                                  (demand.bulkCheckout?.checkedOutQuantity ??
-                                    0) > 0
-                                    ? 'O Armazém já registrou unidades desta demanda.'
+                                  groupHasAllocations
+                                    ? 'O Armazém já separou unidades deste kit.'
                                     : undefined
                                 }
                               >
-                                <Trash2 className="size-4" />
-                                Remover
+                                <Trash2 className="size-3.5" />
+                                Remover kit
                               </Button>
-                            </div>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-3 max-w-md">
-                          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{
-                                width: `${
-                                  demand.quantity > 0
-                                    ? Math.min(
-                                        100,
-                                        Math.round(
-                                          (demand.allocatedCount /
-                                            demand.quantity) *
-                                            100,
-                                        ),
-                                      )
-                                    : 0
-                                }%`,
-                              }}
-                            />
+                            ) : undefined
+                          }
+                        >
+                          <div className="space-y-2.5">
+                            {group.demands.map(renderDemandRow)}
                           </div>
-                          <p className="mt-1 text-[11px] text-muted-foreground">
-                            {demand.allocatedCount}/{demand.quantity}{' '}
-                            unidade(s) separada(s) pelo Armazém
+                        </StudioAccordion>
+                      </div>
+                    );
+                  })}
+
+                  {looseDemands.length > 0 ? (
+                    <StudioAccordion
+                      open={!collapsedGroups['loose']}
+                      onToggle={() =>
+                        setCollapsedGroups((current) => ({
+                          ...current,
+                          loose: !current['loose'],
+                        }))
+                      }
+                      header={
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Briefcase className="size-4 shrink-0 text-amber-600" />
+                            <span className="truncate text-sm font-bold text-zinc-900">
+                              Cases e Equipamentos Avulsos
+                            </span>
+                            <span className="sv-stencil rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+                              {looseDemands.length} linha(s)
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-500">
+                            Itens adicionados individualmente à reserva
                           </p>
+                        </div>
+                      }
+                    >
+                      <div className="space-y-2.5">
+                        {looseDemands.map(renderDemandRow)}
+                      </div>
+                    </StudioAccordion>
+                  ) : null}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : tab === 'tracking' ? (
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-start gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 text-xs text-zinc-600">
+            <Eye className="mt-0.5 size-4 shrink-0 text-amber-600" />
+            <p className="leading-5">
+              <strong>Visão de Acompanhamento (Somente Leitura):</strong> A
+              alocação física de patrimônios e cases, a conferência de saída
+              (check-out), o retorno (check-in) e o registro de avarias são
+              executados exclusivamente no módulo de <strong>Armazém</strong>.
+            </p>
+          </div>
+
+          {visibleAllocations.length === 0 && bulkDemands.length === 0 ? (
+            <StudioEmptyState
+              icon={<Truck className="size-5" />}
+              title="Aguardando separação física pelo Armazém"
+              description="Assim que a equipe do Armazém alocar patrimônios e cases ou registrar saídas por quantidade, o progresso aparecerá aqui em tempo real."
+            />
+          ) : (
+            <div className="space-y-4">
+              {visibleAllocations.length > 0 ? (
+                <div className="space-y-2.5">
+                  <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-600">
+                    Cases e Patrimônios Separados ({visibleAllocations.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {visibleAllocations.map((allocation) => (
+                      <ReadonlyAllocationCard
+                        key={allocation.id}
+                        allocation={allocation}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {bulkDemands.length > 0 ? (
+                <div className="space-y-2.5">
+                  <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-600">
+                    Equipamentos Controlados por Quantidade (
+                    {bulkDemands.length})
+                  </h3>
+                  <div className="grid gap-2.5 md:grid-cols-2">
+                    {bulkDemands.map((demand) => (
+                      <div
+                        key={demand.id}
+                        className="sv-surface rounded-2xl p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-bold text-zinc-900">
+                            {demand.itemModelName}
+                          </p>
+                          <Badge variant="warning">Por quantidade</Badge>
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl border border-zinc-200/80 bg-[#faf9f6] p-2.5 sm:grid-cols-4">
+                          <div>
+                            <p className="text-[10px] text-zinc-500">
+                              Planejado
+                            </p>
+                            <p className="sv-stencil font-bold text-zinc-900">
+                              {demand.quantity}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-zinc-500">Saída</p>
+                            <p className="sv-stencil font-bold text-amber-800">
+                              {demand.bulkCheckout?.checkedOutQuantity ?? 0}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-zinc-500">Retorno</p>
+                            <p className="sv-stencil font-bold text-emerald-700">
+                              {demand.bulkCheckout?.checkedInQuantity ?? 0}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-zinc-500">
+                              Falt./Avar.
+                            </p>
+                            <p className="sv-stencil font-bold text-rose-700">
+                              {demand.bulkCheckout?.damagedOrMissingQuantity ??
+                                0}
+                            </p>
+                          </div>
                         </div>
                       </div>
                     ))}
                   </div>
-                </Card>
-              );
-            })
-          )}
-        </div>
-      ) : (
-        <div className="min-w-0 space-y-4">
-          <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
-            A separação, o check-out, o check-in e as avarias são registrados
-            pelo Armazém. Esta visão é somente de acompanhamento.
-          </div>
-
-          {activeAllocations.length === 0 ? (
-            <Card className="items-center justify-center py-12 text-center">
-              <Truck className="size-8 text-muted-foreground" />
-              <p className="mt-2 text-sm font-medium">
-                Nenhuma unidade separada
-              </p>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                O Armazém ainda não alocou unidades para esta lista de reserva.
-              </p>
-            </Card>
-          ) : (
-            <div className="space-y-3">
-              {activeAllocations.map((allocation) => (
-                <ReadonlyAllocationCard
-                  key={allocation.id}
-                  allocation={allocation}
-                />
-              ))}
+                </div>
+              ) : null}
             </div>
           )}
         </div>
+      ) : (
+        <RomaneioPackingSheet
+          eventCode={event.eventCode}
+          eventName={event.name}
+          clientName={event.clientDisplayName}
+          venueName={event.venueName}
+          venueCityUf={event.venueCityUf}
+          departureAt={event.logisticsDepartureAt}
+          returnAt={event.logisticsReturnAt}
+          demands={detail.demands}
+          allocations={detail.allocations}
+        />
       )}
 
       <LogisticsDemandDialog
@@ -885,12 +1657,13 @@ export function LogisticsEventPage() {
       {notice ? (
         <div
           role="status"
-          className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-lg"
+          className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 shadow-lg"
         >
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
           <span className="min-w-0">{notice}</span>
           <button
             type="button"
-            className="shrink-0 text-xs underline"
+            className="shrink-0 text-xs font-semibold underline"
             onClick={() => setNotice(null)}
           >
             Fechar

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { LogisticsKit } from '@portalone/shared';
-import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { Briefcase, Cpu, Info, Loader2, Minus, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,23 +17,26 @@ import {
   SearchableSelect,
   type SearchableSelectOption,
 } from '@/components/ui/searchable-select';
-import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  caseModelOption,
+  categoryOption,
+  itemModelOption,
+  renderCaseModelOption,
+  renderCategoryOption,
+  renderItemModelOption,
+} from '@/components/warehouse/warehouse-search-options';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
   createLogisticsKit,
   listWarehouseCaseModels,
+  listWarehouseCategories,
   listWarehouseItemModels,
   updateLogisticsKit,
 } from '@/lib/resources';
-import {
-  caseModelOption,
-  itemModelOption,
-  renderCaseModelOption,
-  renderItemModelOption,
-} from '@/components/warehouse/warehouse-search-options';
+import { cn } from '@/lib/utils';
 
 type KitKind = 'ITEM' | 'CASE';
 type KitRow = {
@@ -56,6 +59,9 @@ export function LogisticsKitDialog({
 }) {
   const validation = useFormValidation();
   const [name, setName] = useState('');
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [selectedCategoryOption, setSelectedCategoryOption] =
+    useState<SearchableSelectOption | null>(null);
   const [description, setDescription] = useState('');
   const [rows, setRows] = useState<KitRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -65,6 +71,15 @@ export function LogisticsKitDialog({
   useEffect(() => {
     if (!open) return;
     setName(kit?.name ?? '');
+    setCategoryId(kit?.categoryId ?? null);
+    setSelectedCategoryOption(
+      kit?.categoryId && kit.categoryName
+        ? {
+            value: kit.categoryId,
+            label: kit.categoryName,
+          }
+        : null,
+    );
     setDescription(kit?.description ?? '');
     setRows(
       kit?.items.map((item) => ({
@@ -81,10 +96,10 @@ export function LogisticsKitDialog({
     setError(null);
   }, [open, kit]);
 
-  function addRow() {
+  function addRow(defaultKind: KitKind = 'CASE') {
     setRows((current) => [
       ...current,
-      { kind: 'ITEM', modelId: '', quantity: '1' },
+      { kind: defaultKind, modelId: '', quantity: '1' },
     ]);
   }
 
@@ -96,12 +111,29 @@ export function LogisticsKitDialog({
     );
   }
 
+  function stepRowQuantity(index: number, delta: number) {
+    setRows((current) =>
+      current.map((row, rowIndex) => {
+        if (rowIndex !== index) return row;
+        const parsed = Number(row.quantity);
+        const base = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+        return { ...row, quantity: String(Math.max(1, Math.min(999, base + delta))) };
+      }),
+    );
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: { 'logistics-kit-name': 'Nome do kit' },
     });
+
+    if (rows.length === 0) {
+      issues.push({
+        message: 'Adicione ao menos um modelo de case ou equipamento ao kit.',
+      });
+    }
 
     const emptyRowIndex = rows.findIndex((row) => !row.modelId);
     if (emptyRowIndex >= 0) {
@@ -134,6 +166,7 @@ export function LogisticsKitDialog({
     setError(null);
     try {
       const payload = {
+        categoryId: categoryId || null,
         name: name.trim(),
         description: description.trim() || null,
         items: rows.map((row) => ({
@@ -164,73 +197,135 @@ export function LogisticsKitDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-3xl">
         <form
           onSubmit={handleSubmit}
           noValidate
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>{kit ? 'Editar kit' : 'Novo kit'}</DialogTitle>
+            <DialogTitle>{kit ? 'Editar Kit' : 'Novo Kit Operacional'}</DialogTitle>
             <DialogDescription>
-              Monte kits com modelos de item e/ou modelos de case e suas
-              quantidades. O kit é aplicado como demandas independentes.
+              Monte uma receita reutilizável de Cases e Equipamentos. Ao aplicar o
+              Kit em um evento, os itens são explodidos em demandas independentes.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {error}
               </div>
             ) : null}
-            <div className="space-y-1.5">
-              <Label htmlFor="logistics-kit-name">Nome do kit *</Label>
-              <Input
-                id="logistics-kit-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                minLength={2}
-                maxLength={160}
-              />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="logistics-kit-name">Nome do kit *</Label>
+                <Input
+                  id="logistics-kit-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Ex.: Kit P.A. Line Array Médio"
+                  required
+                  minLength={2}
+                  maxLength={160}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="logistics-kit-category">Categoria (opcional)</Label>
+                <SearchableSelect
+                  id="logistics-kit-category"
+                  value={categoryId}
+                  selectedOption={selectedCategoryOption}
+                  onChange={(value, option) => {
+                    setCategoryId(value);
+                    setSelectedCategoryOption(option ?? null);
+                  }}
+                  placeholder="Selecionar categoria..."
+                  searchPlaceholder="Buscar categoria por nome ou prefixo..."
+                  allowClear
+                  loadOptions={async (query) => {
+                    const categories = await listWarehouseCategories();
+                    const normalized = query.trim().toLowerCase();
+                    const filtered = categories.filter(
+                      (item) =>
+                        (item.isActive || item.id === categoryId) &&
+                        (!normalized ||
+                          `${item.name} ${item.prefix}`
+                            .toLowerCase()
+                            .includes(normalized)),
+                    );
+                    return {
+                      options: filtered.map(categoryOption),
+                      hasMore: false,
+                    };
+                  }}
+                  renderOption={renderCategoryOption}
+                />
+              </div>
             </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="logistics-kit-description">Descrição</Label>
+              <Label htmlFor="logistics-kit-description">Descrição técnica</Label>
               <Textarea
                 id="logistics-kit-description"
                 rows={2}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
+                placeholder="Aplicação recomendada, capacidade de público ou observações de montagem..."
                 maxLength={3000}
               />
             </div>
 
-            <div className="space-y-3 rounded-xl border border-border/70 p-3">
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950">
+              <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <p className="leading-5">
+                <strong>Regra de Acessórios:</strong> Modelos classificados como{' '}
+                <em>Acessório</em> são vinculados exclusivamente dentro dos Cases e
+                não entram avulsos em Kits.
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-sm font-medium">Composição do kit</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Busque modelos de item ou de case. O mesmo modelo não pode
-                    aparecer duas vezes.
+                  <p className="text-sm font-semibold text-zinc-900">
+                    Composição do Kit ({rows.length})
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Combine Modelos de Case e Modelos de Equipamento sem repetir o
+                    mesmo modelo.
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addRow}
-                >
-                  <Plus className="size-4" />
-                  Adicionar linha
-                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addRow('CASE')}
+                  >
+                    <Plus className="size-4" />
+                    + Case
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => addRow('ITEM')}
+                  >
+                    <Plus className="size-4" />
+                    + Equipamento
+                  </Button>
+                </div>
               </div>
 
               {rows.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Nenhum item adicionado ao kit.
-                </p>
+                <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500">
+                  Nenhum componente adicionado. Use os botões acima para incluir
+                  Cases ou Equipamentos no Kit.
+                </div>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {rows.map((row, index) => {
                     const blocked = new Set(
                       rows
@@ -245,23 +340,112 @@ export function LogisticsKitDialog({
                     return (
                       <div
                         key={index}
-                        className="grid gap-2 sm:grid-cols-[120px_1fr_100px_44px]"
+                        className="space-y-2 rounded-2xl border border-zinc-200/90 bg-white p-3 shadow-2xs"
                       >
-                        <Select
-                          value={row.kind}
-                          onChange={(event) => {
-                            const kind = event.target.value as KitKind;
-                            updateRow(index, {
-                              kind,
-                              modelId: '',
-                              selectedOption: undefined,
-                            });
-                          }}
-                          aria-label={`Tipo do modelo ${index + 1}`}
-                        >
-                          <option value="ITEM">Modelo de Item</option>
-                          <option value="CASE">Modelo de Case</option>
-                        </Select>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div
+                            role="group"
+                            aria-label={`Tipo do componente ${index + 1}`}
+                            className="inline-flex rounded-xl border border-zinc-200 bg-zinc-100/80 p-1"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={row.kind === 'CASE'}
+                              onClick={() => {
+                                if (row.kind === 'CASE') return;
+                                updateRow(index, {
+                                  kind: 'CASE',
+                                  modelId: '',
+                                  selectedOption: undefined,
+                                });
+                              }}
+                              className={cn(
+                                'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors',
+                                row.kind === 'CASE'
+                                  ? 'bg-white text-zinc-900 shadow-2xs'
+                                  : 'text-zinc-600 hover:text-zinc-900',
+                              )}
+                            >
+                              <Briefcase className="size-3.5 text-amber-600" />
+                              Case
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={row.kind === 'ITEM'}
+                              onClick={() => {
+                                if (row.kind === 'ITEM') return;
+                                updateRow(index, {
+                                  kind: 'ITEM',
+                                  modelId: '',
+                                  selectedOption: undefined,
+                                });
+                              }}
+                              className={cn(
+                                'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors',
+                                row.kind === 'ITEM'
+                                  ? 'bg-white text-zinc-900 shadow-2xs'
+                                  : 'text-zinc-600 hover:text-zinc-900',
+                              )}
+                            >
+                              <Cpu className="size-3.5 text-amber-600" />
+                              Equipamento
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => stepRowQuantity(index, -1)}
+                                className="flex size-9 items-center justify-center rounded-lg text-zinc-600 hover:bg-white hover:text-zinc-900"
+                                aria-label={`Diminuir quantidade da linha ${index + 1}`}
+                              >
+                                <Minus className="size-3.5" />
+                              </button>
+                              <Input
+                                type="number"
+                                min="1"
+                                max="999"
+                                step="1"
+                                value={row.quantity}
+                                onChange={(event) =>
+                                  updateRow(index, {
+                                    quantity: event.target.value,
+                                  })
+                                }
+                                className="sv-stencil h-9 w-16 border-0 bg-transparent px-1 text-center text-sm font-bold shadow-none focus-visible:ring-0"
+                                aria-label={`Quantidade ${index + 1}`}
+                                required
+                              />
+                              <button
+                                type="button"
+                                onClick={() => stepRowQuantity(index, 1)}
+                                className="flex size-9 items-center justify-center rounded-lg text-zinc-600 hover:bg-white hover:text-zinc-900"
+                                aria-label={`Aumentar quantidade da linha ${index + 1}`}
+                              >
+                                <Plus className="size-3.5" />
+                              </button>
+                            </div>
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-10 text-zinc-500 hover:text-rose-700"
+                              onClick={() =>
+                                setRows((current) =>
+                                  current.filter(
+                                    (_, itemIndex) => itemIndex !== index,
+                                  ),
+                                )
+                              }
+                              aria-label={`Remover linha ${index + 1}`}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+
                         <SearchableSelect
                           id={`logistics-kit-model-${index}`}
                           value={row.modelId || null}
@@ -274,7 +458,7 @@ export function LogisticsKitDialog({
                           }
                           placeholder={
                             row.kind === 'ITEM'
-                              ? 'Buscar modelo de item...'
+                              ? 'Buscar modelo de equipamento...'
                               : 'Buscar modelo de case...'
                           }
                           searchPlaceholder={
@@ -287,12 +471,14 @@ export function LogisticsKitDialog({
                               const models = await listWarehouseItemModels({
                                 q: query || undefined,
                                 isActive: 'true',
+                                itemKind: 'EQUIPAMENTO',
                                 limit: 30,
                               });
                               const filtered = models.filter(
                                 (model) =>
-                                  model.id === row.modelId ||
-                                  !blocked.has(model.id),
+                                  model.itemKind === 'EQUIPAMENTO' &&
+                                  (model.id === row.modelId ||
+                                    !blocked.has(model.id)),
                               );
                               return {
                                 options: filtered.map(itemModelOption),
@@ -323,32 +509,6 @@ export function LogisticsKitDialog({
                           invalid={attempted && !row.modelId}
                           required
                         />
-                        <Input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={row.quantity}
-                          onChange={(event) =>
-                            updateRow(index, { quantity: event.target.value })
-                          }
-                          aria-label={`Quantidade ${index + 1}`}
-                          required
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() =>
-                            setRows((current) =>
-                              current.filter(
-                                (_, itemIndex) => itemIndex !== index,
-                              ),
-                            )
-                          }
-                          aria-label={`Remover linha ${index + 1}`}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
                       </div>
                     );
                   })}
@@ -371,7 +531,7 @@ export function LogisticsKitDialog({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Salvando...' : 'Salvar kit'}
+              {submitting ? 'Salvando...' : 'Salvar Kit'}
             </Button>
           </DialogFooter>
         </form>

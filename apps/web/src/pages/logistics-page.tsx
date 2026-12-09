@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   LogisticsEventListQuery,
   LogisticsEventListResponse,
@@ -7,54 +7,72 @@ import type {
   LogisticsKpiSummary,
 } from '@portalone/shared';
 import {
+  AlertTriangle,
+  Archive,
+  ArrowRight,
+  Boxes,
+  Calendar as CalendarIcon,
   CalendarClock,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Edit3,
   Layers,
+  ListFilter,
   MapPin,
   PackageCheck,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
+  Sparkles,
   Truck,
   UserRound,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { PageHeader } from '@/components/page-header';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { usePermission } from '@/auth/use-permission';
+import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
 import {
   LogisticsEventStatusBadge,
   LogisticsListStatusBadge,
   LogisticsProgress,
 } from '@/components/logistics/logistics-common';
-import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
-import { WarehouseKpi } from '@/components/warehouse/warehouse-common';
-import { usePermission } from '@/auth/use-permission';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
+import {
+  AvailabilityBadge,
+  CategoryPill,
+  DateTicketStamp,
+  StudioEmptyState,
+  StudioKpiCard,
+  StudioPageHeader,
+  StudioSlidingTabs,
+} from '@/components/warehouse/studio-primitives';
+import { WarehouseModelImage } from '@/components/warehouse/warehouse-common';
+import {
+  categoryOption,
+  renderCategoryOption,
+} from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
   getLogisticsKpiSummary,
   listLogisticsEvents,
   listLogisticsKits,
+  listWarehouseCategories,
   setLogisticsKitActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
 type TabId = 'eventos' | 'kits';
+type EventsViewMode = 'list' | 'calendar';
 
 function tabFromQuery(value: string | null): TabId {
   return value === 'kits' ? 'kits' : 'eventos';
@@ -70,12 +88,13 @@ function FloatingNotice({
   return (
     <div
       role="status"
-      className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-lg"
+      className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 shadow-lg"
     >
+      <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
       <span className="min-w-0">{message}</span>
       <button
         type="button"
-        className="shrink-0 text-xs underline"
+        className="shrink-0 text-xs font-semibold underline"
         onClick={onClose}
       >
         Fechar
@@ -84,80 +103,368 @@ function FloatingNotice({
   );
 }
 
-function WindowBadge({ event }: { event: LogisticsEventSummary }) {
-  if (event.logisticsDepartureAt && event.logisticsReturnAt) {
-    return (
-      <div className="min-w-0 text-[11px] text-muted-foreground">
-        <p className="truncate">
-          Saída: {formatDateTime(event.logisticsDepartureAt)}
-        </p>
-        <p className="truncate">
-          Retorno: {formatDateTime(event.logisticsReturnAt)}
-        </p>
-      </div>
-    );
-  }
-
-  return <Badge variant="warning">Janela pendente</Badge>;
-}
-
-function ListRevisionBadge({ event }: { event: LogisticsEventSummary }) {
-  const revised =
-    event.logisticsListSentAt &&
-    event.logisticsListUpdatedAt &&
-    new Date(event.logisticsListUpdatedAt).getTime() >
-      new Date(event.logisticsListSentAt).getTime();
-
+function FilterPill<T extends string>({
+  active,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+  value?: T;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <LogisticsListStatusBadge status={event.logisticsListStatus} />
-      {revised ? <Badge variant="warning">Revisada após envio</Badge> : null}
-    </div>
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'min-h-9 rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+        active
+          ? 'border-amber-400 bg-amber-500/15 text-amber-950 shadow-2xs'
+          : 'border-zinc-200/90 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900',
+      )}
+    >
+      {label}
+    </button>
   );
 }
 
-function LogisticsEventCard({ event }: { event: LogisticsEventSummary }) {
+function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
+  const windowDefined = Boolean(
+    event.logisticsDepartureAt && event.logisticsReturnAt,
+  );
+  const revised =
+    Boolean(event.logisticsListSentAt && event.logisticsListUpdatedAt) &&
+    new Date(event.logisticsListUpdatedAt!).getTime() >
+      new Date(event.logisticsListSentAt!).getTime();
+
   return (
-    <Link
-      to={`/logistica/eventos/${event.id}`}
-      className="block min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-mono text-xs font-semibold text-muted-foreground">
-            {event.eventCode}
-          </p>
-          <p className="mt-0.5 truncate font-medium">{event.name}</p>
+    <article className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4 sm:p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <DateTicketStamp
+            isoDate={event.logisticsDepartureAt ?? event.eventStartAt}
+            highlight={event.logisticsListStatus === 'ENVIADA'}
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                {event.eventCode}
+              </span>
+              <LogisticsEventStatusBadge status={event.status} />
+              <LogisticsListStatusBadge status={event.logisticsListStatus} />
+              {revised ? (
+                <Badge variant="warning">Revisada após envio</Badge>
+              ) : null}
+            </div>
+
+            <Link
+              to={`/logistica/eventos/${event.id}`}
+              className="block truncate text-base font-bold text-zinc-900 hover:text-amber-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-lg"
+            >
+              {event.name}
+            </Link>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <UserRound className="size-3.5 shrink-0 text-amber-600" />
+                <span className="truncate font-medium text-zinc-800">
+                  {event.clientDisplayName}
+                </span>
+              </span>
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <MapPin className="size-3.5 shrink-0 text-amber-600" />
+                <span className="truncate">
+                  {event.venueName}
+                  {event.venueCityUf ? ` · ${event.venueCityUf}` : ''}
+                </span>
+              </span>
+            </div>
+          </div>
         </div>
-        <LogisticsEventStatusBadge status={event.status} />
+
+        <div className="grid gap-3 border-t border-zinc-200/70 pt-3 sm:grid-cols-2 lg:w-[460px] lg:shrink-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+          <div className="min-w-0 space-y-1">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              Janela Logística
+            </p>
+            {windowDefined ? (
+              <div className="space-y-0.5 text-xs text-zinc-700">
+                <p className="sv-stencil truncate">
+                  Saída: <strong>{formatDateTime(event.logisticsDepartureAt)}</strong>
+                </p>
+                <p className="sv-stencil truncate text-amber-900">
+                  Retorno: <strong>{formatDateTime(event.logisticsReturnAt)}</strong>
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Badge variant="warning">Janela pendente</Badge>
+                <p className="truncate text-[11px] text-zinc-500">
+                  Evento: {formatDateTime(event.eventStartAt)}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-between gap-2.5">
+            <LogisticsProgress counts={event.counts} compact />
+            <div className="flex items-center justify-end">
+              <Button
+                asChild
+                size="sm"
+                variant={
+                  event.logisticsListStatus === 'RASCUNHO'
+                    ? 'default'
+                    : 'outline'
+                }
+                className="w-full rounded-xl sm:w-auto"
+              >
+                <Link to={`/logistica/eventos/${event.id}`}>
+                  {event.logisticsListStatus === 'RASCUNHO'
+                    ? 'Montar Lista'
+                    : 'Abrir Reserva'}
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-        <p className="flex min-w-0 items-center gap-1.5">
-          <UserRound className="size-3 shrink-0" />
-          <span className="truncate">{event.clientDisplayName}</span>
-        </p>
-        <p className="flex min-w-0 items-center gap-1.5">
-          <MapPin className="size-3 shrink-0" />
-          <span className="truncate">
-            {event.venueName} · {event.venueCityUf}
-          </span>
-        </p>
-        <p className="flex min-w-0 items-center gap-1.5">
-          <CalendarClock className="size-3 shrink-0" />
-          <span className="truncate">
-            {formatDateTime(event.eventStartAt)} →{' '}
-            {formatDateTime(event.eventEndAt)}
-          </span>
-        </p>
+    </article>
+  );
+}
+
+const MONTH_NAMES_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function LogisticsMonthlyCalendar({
+  events,
+  cursor,
+  onChangeMonth,
+}: {
+  events: LogisticsEventSummary[];
+  cursor: { year: number; month: number };
+  onChangeMonth: (next: { year: number; month: number }) => void;
+}) {
+  const daysInMonth = new Date(cursor.year, cursor.month + 1, 0).getDate();
+  const firstWeekday = new Date(cursor.year, cursor.month, 1).getDay();
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<number, LogisticsEventSummary[]>();
+    const monthStart = new Date(cursor.year, cursor.month, 1, 0, 0, 0, 0);
+    const monthEnd = new Date(
+      cursor.year,
+      cursor.month,
+      daysInMonth,
+      23,
+      59,
+      59,
+      999,
+    );
+
+    for (const event of events) {
+      const startRaw = new Date(
+        event.logisticsDepartureAt ?? event.eventStartAt,
+      );
+      const endRaw = new Date(event.logisticsReturnAt ?? event.eventEndAt);
+      if (Number.isNaN(startRaw.getTime()) || Number.isNaN(endRaw.getTime())) {
+        continue;
+      }
+      if (endRaw < monthStart || startRaw > monthEnd) continue;
+
+      const startDay =
+        startRaw < monthStart ? 1 : Math.max(1, startRaw.getDate());
+      const endDay =
+        endRaw > monthEnd
+          ? daysInMonth
+          : Math.min(daysInMonth, endRaw.getDate());
+
+      for (let day = startDay; day <= endDay; day += 1) {
+        const list = map.get(day) ?? [];
+        list.push(event);
+        map.set(day, list);
+      }
+    }
+    return map;
+  }, [events, cursor.year, cursor.month, daysInMonth]);
+
+  const activeDays = useMemo(
+    () =>
+      Array.from({ length: daysInMonth }, (_, i) => i + 1).filter(
+        (day) => (eventsByDay.get(day)?.length ?? 0) > 0,
+      ),
+    [daysInMonth, eventsByDay],
+  );
+
+  function shiftMonth(delta: number) {
+    const date = new Date(cursor.year, cursor.month + delta, 1);
+    onChangeMonth({ year: date.getFullYear(), month: date.getMonth() });
+  }
+
+  return (
+    <section className="sv-surface space-y-4 rounded-3xl p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="sv-eyebrow">CALENDÁRIO OPERACIONAL</p>
+          <h2 className="text-lg font-bold text-zinc-900">
+            {MONTH_NAMES_PT[cursor.month]} de {cursor.year}
+          </h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => shiftMonth(-1)}
+            aria-label="Mês anterior"
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const now = new Date();
+              onChangeMonth({
+                year: now.getFullYear(),
+                month: now.getMonth(),
+              });
+            }}
+          >
+            Hoje
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => shiftMonth(1)}
+            aria-label="Próximo mês"
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
       </div>
-      <div className="mt-3 space-y-2">
-        <WindowBadge event={event} />
-        <ListRevisionBadge event={event} />
+
+      {/* Mobile agenda cards (< md): zero horizontal overflow on 390x844 */}
+      <div className="space-y-2.5 md:hidden">
+        {activeDays.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500">
+            Nenhum evento filtrado neste mês.
+          </p>
+        ) : (
+          activeDays.map((day) => {
+            const dayEvents = eventsByDay.get(day) ?? [];
+            return (
+              <div
+                key={day}
+                className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3"
+              >
+                <p className="sv-stencil text-xs font-bold text-amber-900">
+                  Dia {String(day).padStart(2, '0')}/
+                  {String(cursor.month + 1).padStart(2, '0')}
+                </p>
+                <div className="mt-2 space-y-1.5">
+                  {dayEvents.map((item) => (
+                    <Link
+                      key={item.id}
+                      to={`/logistica/eventos/${item.id}`}
+                      className="block truncate rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs font-medium text-zinc-900 hover:border-amber-400"
+                    >
+                      <span className="sv-stencil font-bold text-amber-800">
+                        {item.eventCode}
+                      </span>{' '}
+                      · {item.name}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
-      <div className="mt-3 border-t border-border/60 pt-3">
-        <LogisticsProgress counts={event.counts} compact />
+
+      {/* Desktop 7-column calendar (md+) */}
+      <div className="hidden md:block">
+        <div className="grid grid-cols-7 gap-1.5 text-center font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          {WEEKDAY_LABELS.map((label) => (
+            <div key={label} className="py-1.5">
+              {label}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 grid grid-cols-7 gap-1.5">
+          {Array.from({ length: firstWeekday }, (_, index) => (
+            <div
+              key={`pad-${index}`}
+              className="min-h-24 rounded-2xl border border-transparent bg-zinc-100/40"
+            />
+          ))}
+          {Array.from({ length: daysInMonth }, (_, index) => {
+            const day = index + 1;
+            const dayEvents = eventsByDay.get(day) ?? [];
+            return (
+              <div
+                key={day}
+                className={cn(
+                  'min-h-24 min-w-0 rounded-2xl border p-2',
+                  dayEvents.length > 0
+                    ? 'border-amber-200/90 bg-amber-50/30'
+                    : 'border-zinc-200/80 bg-[#faf9f6]/60',
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="sv-stencil text-xs font-bold text-zinc-700">
+                    {String(day).padStart(2, '0')}
+                  </span>
+                  {dayEvents.length > 0 ? (
+                    <span className="sv-stencil rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      {dayEvents.length}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-1.5 space-y-1">
+                  {dayEvents.slice(0, 3).map((item) => (
+                    <Link
+                      key={item.id}
+                      to={`/logistica/eventos/${item.id}`}
+                      className="block truncate rounded-lg border border-zinc-200/90 bg-white px-1.5 py-1 text-[10px] font-semibold text-zinc-800 hover:border-amber-400"
+                      title={`${item.eventCode} · ${item.name}`}
+                    >
+                      <span className="sv-stencil text-amber-800">
+                        {item.eventCode}
+                      </span>{' '}
+                      {item.name}
+                    </Link>
+                  ))}
+                  {dayEvents.length > 3 ? (
+                    <p className="text-[10px] font-medium text-zinc-500">
+                      +{dayEvents.length - 3} evento(s)
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </Link>
+    </section>
   );
 }
 
@@ -166,6 +473,7 @@ export function LogisticsPage() {
   const tab = tabFromQuery(searchParams.get('tab'));
   const canManage = usePermission('logistics:manage');
   const [notice, setNotice] = useState<string | null>(null);
+  const [newKitTrigger, setNewKitTrigger] = useState(0);
 
   const changeTab = (nextTab: TabId) => {
     const next = new URLSearchParams(searchParams);
@@ -181,40 +489,50 @@ export function LogisticsPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <PageHeader
-        title="Logística"
-        description="Planeje a lista de reserva por evento, gerencie Kits e envie a separação para o Armazém."
+      <StudioPageHeader
+        eyebrow="OPERAÇÃO & PLANEJAMENTO"
+        title="Logística & Reservas"
+        subtitle="Defina janelas logísticas, monte listas de reserva por evento aplicando Kits ou modelos e acompanhe a separação física do Armazém."
+        actions={
+          tab === 'kits' && canManage ? (
+            <Button
+              type="button"
+              onClick={() => setNewKitTrigger((current) => current + 1)}
+              className="rounded-xl"
+            >
+              <Plus className="size-4" />
+              Novo Kit
+            </Button>
+          ) : undefined
+        }
       />
 
-      <div className="min-w-0 overflow-x-auto rounded-xl border border-border/70 bg-card p-1">
-        <nav className="flex min-w-max gap-1" aria-label="Abas da logística">
-          {[
-            { id: 'eventos' as const, label: 'Eventos', icon: Truck },
-            { id: 'kits' as const, label: 'Kits', icon: Layers },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => changeTab(id)}
-              aria-current={tab === id ? 'page' : undefined}
-              className={cn(
-                'flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors',
-                tab === id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              <Icon className="size-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <StudioSlidingTabs<TabId>
+        ariaLabel="Abas da logística"
+        activeTab={tab}
+        onChange={changeTab}
+        tabs={[
+          {
+            id: 'eventos',
+            label: 'Reservas / Eventos',
+            icon: <Truck className="size-4" />,
+          },
+          {
+            id: 'kits',
+            label: 'Kits',
+            icon: <Layers className="size-4" />,
+          },
+        ]}
+      />
 
       {tab === 'eventos' ? (
         <LogisticsEventsTab canManage={canManage} />
       ) : (
-        <LogisticsKitsTab canManage={canManage} onNotice={setNotice} />
+        <LogisticsKitsTab
+          canManage={canManage}
+          onNotice={setNotice}
+          newKitTrigger={newKitTrigger}
+        />
       )}
 
       {notice ? (
@@ -229,6 +547,12 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const [summary, setSummary] = useState<LogisticsKpiSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<EventsViewMode>('list');
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] =
@@ -241,6 +565,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
     useState<LogisticsEventListQuery['allocationProgress']>('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -262,7 +587,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
             ? new Date(`${dateTo}T23:59:59.999`).toISOString()
             : undefined,
           page,
-          pageSize: PAGE_SIZE,
+          pageSize: viewMode === 'calendar' ? 100 : PAGE_SIZE,
         }),
         getLogisticsKpiSummary(),
       ]);
@@ -282,6 +607,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
     dateFrom,
     dateTo,
     page,
+    viewMode,
   ]);
 
   useEffect(() => {
@@ -291,49 +617,70 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const events = result?.items ?? [];
   const total = result?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasFilters =
+    Boolean(search.trim()) ||
+    status !== 'ALL' ||
+    listStatus !== 'ALL' ||
+    logisticsWindow !== 'ALL' ||
+    allocationProgress !== 'ALL' ||
+    Boolean(dateFrom) ||
+    Boolean(dateTo);
+
+  function resetFilters() {
+    setSearch('');
+    setStatus('ALL');
+    setListStatus('ALL');
+    setLogisticsWindow('ALL');
+    setAllocationProgress('ALL');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
+  }
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          <RefreshCw className={loading ? 'size-4 animate-spin' : 'size-4'} />
-          Atualizar
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
-        <WarehouseKpi
-          label="Listas em rascunho"
-          value={summary?.draftLists ?? '—'}
-          tone="warning"
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
+        <StudioKpiCard
+          label="Janela Pendente"
+          value={summary?.pendingWindow ?? '—'}
+          caption="Eventos aguardando saída/retorno"
+          tone="amber"
+          spotlight
+          icon={<CalendarClock className="size-4" />}
         />
-        <WarehouseKpi
+        <StudioKpiCard
+          label="Listas em Rascunho"
+          value={summary?.draftLists ?? '—'}
+          caption="Em montagem pela Logística"
+          tone="default"
+          icon={<Layers className="size-4" />}
+        />
+        <StudioKpiCard
           label="Enviadas ao Armazém"
           value={summary?.sentToWarehouse ?? '—'}
-          tone="success"
+          caption="Liberadas na fila de Expedição"
+          tone="emerald"
+          icon={<PackageCheck className="size-4" />}
         />
-        <WarehouseKpi label="Em campo" value={summary?.inField ?? '—'} />
-        <WarehouseKpi
-          label="Avarias (30d)"
-          value={summary?.recentDamages ?? '—'}
-          tone="danger"
+        <StudioKpiCard
+          label="Em Campo / Avarias"
+          value={
+            summary ? `${summary.inField} / ${summary.recentDamages}` : '—'
+          }
+          caption="Unidades retiradas e avarias (30d)"
+          tone={(summary?.recentDamages ?? 0) > 0 ? 'rose' : 'blue'}
+          icon={<Truck className="size-4" />}
         />
       </div>
 
       {error ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="border-red-200 bg-white/70"
+            className="border-rose-200 bg-white/80"
             onClick={() => void load()}
           >
             <RefreshCw className="size-4" />
@@ -342,10 +689,10 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
         </div>
       ) : null}
 
-      <Card className="gap-0 p-3">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-          <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <section className="sv-glass-bar space-y-3.5 rounded-3xl p-4">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => {
@@ -353,189 +700,251 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
                 setPage(1);
               }}
               placeholder="Buscar EVT-0001, evento, cliente ou local..."
-              className="pl-9"
+              className="rounded-xl bg-white pl-10"
               aria-label="Buscar eventos na logística"
             />
           </div>
-          <Select
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value as LogisticsEventListQuery['status']);
-              setPage(1);
-            }}
-            aria-label="Status do evento na logística"
-          >
-            <option value="ALL">Todos os status</option>
-            <option value="PLANEJAMENTO">Planejamento</option>
-            <option value="EM_EXECUCAO">Em execução</option>
-            <option value="FINALIZADO">Finalizado</option>
-            <option value="CANCELADO">Cancelado</option>
-          </Select>
-          <Select
-            value={listStatus}
-            onChange={(event) => {
-              setListStatus(
-                event.target.value as LogisticsEventListQuery['listStatus'],
-              );
-              setPage(1);
-            }}
-            aria-label="Status da lista de reserva"
-          >
-            <option value="ALL">Todas as listas</option>
-            <option value="RASCUNHO">Rascunho</option>
-            <option value="ENVIADA">Enviada ao Armazém</option>
-          </Select>
-          <Select
-            value={logisticsWindow}
-            onChange={(event) => {
-              setLogisticsWindow(
-                event.target.value as LogisticsEventListQuery['logisticsWindow'],
-              );
-              setPage(1);
-            }}
-            aria-label="Janela logística"
-          >
-            <option value="ALL">Todas as janelas</option>
-            <option value="PENDING">Janela pendente</option>
-            <option value="DEFINED">Janela definida</option>
-          </Select>
-          <Select
-            value={allocationProgress}
-            onChange={(event) => {
-              setAllocationProgress(
-                event.target
-                  .value as LogisticsEventListQuery['allocationProgress'],
-              );
-              setPage(1);
-            }}
-            aria-label="Progresso de separação"
-          >
-            <option value="ALL">Todo o progresso</option>
-            <option value="UNPLANNED">Sem alocação</option>
-            <option value="PARTIAL">Parcial</option>
-            <option value="COMPLETE">Completo</option>
-            <option value="IN_FIELD">Em campo</option>
-          </Select>
-        </div>
-        <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              Data inicial
-            </p>
-            <DatePicker
-              id="logistics-date-from"
-              value={dateFrom}
-              onChange={(value) => {
-                setDateFrom(value);
-                setPage(1);
-              }}
-              placeholder="Data inicial"
-              aria-label="Filtrar logística a partir de"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              Data final
-            </p>
-            <DatePicker
-              id="logistics-date-to"
-              value={dateTo}
-              onChange={(value) => {
-                setDateTo(value);
-                setPage(1);
-              }}
-              placeholder="Data final"
-              aria-label="Filtrar logística até"
-            />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Modo de visualização de eventos"
+              className="inline-flex rounded-xl border border-zinc-200/90 bg-white p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={cn(
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  viewMode === 'list'
+                    ? 'bg-amber-500/15 text-amber-950'
+                    : 'text-zinc-600 hover:text-zinc-900',
+                )}
+              >
+                <Truck className="size-3.5" />
+                Lista
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'calendar'}
+                onClick={() => setViewMode('calendar')}
+                className={cn(
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                  viewMode === 'calendar'
+                    ? 'bg-amber-500/15 text-amber-950'
+                    : 'text-zinc-600 hover:text-zinc-900',
+                )}
+              >
+                <CalendarIcon className="size-3.5" />
+                Calendário
+              </button>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-xl bg-white"
+              onClick={() => setShowAdvancedFilters((current) => !current)}
+            >
+              <ListFilter className="size-4" />
+              Filtros
+            </Button>
+
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetFilters}
+              >
+                <RotateCcw className="size-3.5" />
+                Limpar
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-xl bg-white"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={loading ? 'size-4 animate-spin' : 'size-4'}
+              />
+              Atualizar
+            </Button>
           </div>
         </div>
-      </Card>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilterPill
+            active={listStatus === 'ALL'}
+            label="Todas as listas"
+            onClick={() => {
+              setListStatus('ALL');
+              setPage(1);
+            }}
+          />
+          <FilterPill
+            active={listStatus === 'RASCUNHO'}
+            label="Em Rascunho"
+            onClick={() => {
+              setListStatus('RASCUNHO');
+              setPage(1);
+            }}
+          />
+          <FilterPill
+            active={listStatus === 'ENVIADA'}
+            label="Enviadas ao Armazém"
+            onClick={() => {
+              setListStatus('ENVIADA');
+              setPage(1);
+            }}
+          />
+          <span className="mx-1 hidden h-4 w-px bg-zinc-300 sm:inline-block" />
+          <FilterPill
+            active={logisticsWindow === 'PENDING'}
+            label="Janela Pendente"
+            onClick={() => {
+              setLogisticsWindow((current) =>
+                current === 'PENDING' ? 'ALL' : 'PENDING',
+              );
+              setPage(1);
+            }}
+          />
+          <FilterPill
+            active={logisticsWindow === 'DEFINED'}
+            label="Janela Definida"
+            onClick={() => {
+              setLogisticsWindow((current) =>
+                current === 'DEFINED' ? 'ALL' : 'DEFINED',
+              );
+              setPage(1);
+            }}
+          />
+        </div>
+
+        {showAdvancedFilters ? (
+          <div className="space-y-3 border-t border-zinc-200/80 pt-3">
+            <div className="space-y-1.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Status do Evento
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['ALL', 'Todos'],
+                    ['PLANEJAMENTO', 'Planejamento'],
+                    ['EM_EXECUCAO', 'Em execução'],
+                    ['FINALIZADO', 'Finalizado'],
+                    ['CANCELADO', 'Cancelado'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <FilterPill
+                    key={val}
+                    active={status === val}
+                    label={label}
+                    onClick={() => {
+                      setStatus(val);
+                      setPage(1);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Progresso de Separação no Armazém
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['ALL', 'Todo o progresso'],
+                    ['UNPLANNED', 'Sem alocação'],
+                    ['PARTIAL', 'Parcial'],
+                    ['COMPLETE', 'Completo'],
+                    ['IN_FIELD', 'Em campo'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <FilterPill
+                    key={val}
+                    active={allocationProgress === val}
+                    label={label}
+                    onClick={() => {
+                      setAllocationProgress(val);
+                      setPage(1);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-zinc-600">Data inicial</p>
+                <DatePicker
+                  id="logistics-date-from"
+                  value={dateFrom}
+                  onChange={(value) => {
+                    setDateFrom(value);
+                    setPage(1);
+                  }}
+                  placeholder="Data inicial"
+                  aria-label="Filtrar logística a partir de"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-zinc-600">Data final</p>
+                <DatePicker
+                  id="logistics-date-to"
+                  value={dateTo}
+                  onChange={(value) => {
+                    setDateTo(value);
+                    setPage(1);
+                  }}
+                  placeholder="Data final"
+                  aria-label="Filtrar logística até"
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </section>
 
       {loading && events.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <Truck className="size-8 animate-pulse text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Carregando logística...
+        <div className="sv-surface flex flex-col items-center justify-center rounded-3xl py-14 text-center">
+          <Truck className="size-8 animate-pulse text-amber-600" />
+          <p className="mt-2 text-sm text-zinc-600">
+            Carregando reservas e eventos...
           </p>
-        </Card>
+        </div>
       ) : events.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <PackageCheck className="size-8 text-muted-foreground" />
-          <p className="mt-2 text-sm font-medium">Nenhum evento encontrado</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Ajuste os filtros ou aguarde a criação de eventos a partir do CRM.
-          </p>
-        </Card>
+        <StudioEmptyState
+          icon={<PackageCheck className="size-5" />}
+          title="Nenhum evento encontrado"
+          description="Ajuste os filtros de busca ou aguarde novos eventos gerados a partir de contratos assinados no CRM."
+        />
+      ) : viewMode === 'calendar' ? (
+        <LogisticsMonthlyCalendar
+          events={events}
+          cursor={calendarCursor}
+          onChangeMonth={setCalendarCursor}
+        />
       ) : (
         <>
-          <div className="grid gap-3 lg:hidden">
+          <div className="space-y-3">
             {events.map((event) => (
-              <LogisticsEventCard key={event.id} event={event} />
+              <LogisticsCallSheetCard key={event.id} event={event} />
             ))}
           </div>
 
-          <Card className="hidden gap-0 overflow-hidden p-0 lg:block">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Evento</TableHead>
-                    <TableHead>Cliente / Local</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Lista de reserva</TableHead>
-                    <TableHead>Janela logística</TableHead>
-                    <TableHead>Separação</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {events.map((event) => (
-                    <TableRow key={event.id} className="align-top">
-                      <TableCell>
-                        <Link
-                          to={`/logistica/eventos/${event.id}`}
-                          className="block min-w-0 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <p className="font-mono text-xs font-semibold text-muted-foreground">
-                            {event.eventCode}
-                          </p>
-                          <p className="mt-0.5 max-w-56 truncate font-medium">
-                            {event.name}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {formatDateTime(event.eventStartAt)} →{' '}
-                            {formatDateTime(event.eventEndAt)}
-                          </p>
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <p className="max-w-48 truncate text-sm">
-                          {event.clientDisplayName}
-                        </p>
-                        <p className="mt-0.5 max-w-56 truncate text-xs text-muted-foreground">
-                          {event.venueName} · {event.venueCityUf}
-                        </p>
-                      </TableCell>
-                      <TableCell>
-                        <LogisticsEventStatusBadge status={event.status} />
-                      </TableCell>
-                      <TableCell>
-                        <ListRevisionBadge event={event} />
-                      </TableCell>
-                      <TableCell>
-                        <WindowBadge event={event} />
-                      </TableCell>
-                      <TableCell className="min-w-52">
-                        <LogisticsProgress counts={event.counts} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
-
           <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-zinc-500">
               {total} evento(s) · página {page} de {totalPages}
             </p>
             <div className="flex gap-2">
@@ -566,11 +975,12 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
         </>
       )}
 
-      {!canManage ? null : (
-        <p className="text-[11px] text-muted-foreground">
-          Abra um evento para montar a lista de reserva e enviá-la ao Armazém.
+      {canManage ? (
+        <p className="text-xs text-zinc-500">
+          Abra um evento para definir a janela logística, aplicar Kits ou modelos
+          e enviar a lista para separação no Armazém.
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -578,20 +988,31 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
 function LogisticsKitsTab({
   canManage,
   onNotice,
+  newKitTrigger,
 }: {
   canManage: boolean;
   onNotice: (message: string) => void;
+  newKitTrigger: number;
 }) {
   const [kits, setKits] = useState<LogisticsKit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
-  const [isActive, setIsActive] = useState<'all' | 'true' | 'false'>('all');
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] =
+    useState<SearchableSelectOption | null>(null);
+  const [isActive, setIsActive] = useState<'all' | 'true' | 'false'>('true');
   const [dialog, setDialog] = useState<{
     open: boolean;
     kit: LogisticsKit | null;
   }>({ open: false, kit: null });
+
+  useEffect(() => {
+    if (newKitTrigger > 0) {
+      setDialog({ open: true, kit: null });
+    }
+  }, [newKitTrigger]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -600,6 +1021,7 @@ function LogisticsKitsTab({
       setKits(
         await listLogisticsKits({
           q: debouncedSearch.trim() || undefined,
+          categoryId: categoryId ?? undefined,
           isActive,
         }),
       );
@@ -608,11 +1030,27 @@ function LogisticsKitsTab({
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, isActive]);
+  }, [debouncedSearch, categoryId, isActive]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const kpiStats = useMemo(() => {
+    const activeKits = kits.filter((item) => item.isActive);
+    const readyInStock = activeKits.filter(
+      (item) => item.maxPhysicalKits > 0,
+    ).length;
+    const totalComponents = kits.reduce(
+      (sum, item) => sum + item.items.length,
+      0,
+    );
+    return {
+      activeCount: activeKits.length,
+      readyInStock,
+      totalComponents,
+    };
+  }, [kits]);
 
   async function toggleKit(kit: LogisticsKit) {
     try {
@@ -626,134 +1064,311 @@ function LogisticsKitsTab({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3.5">
+        <StudioKpiCard
+          label="Kits Ativos"
+          value={kpiStats.activeCount}
+          caption="Receitas prontas para aplicação"
+          tone="amber"
+          spotlight
+          icon={<Layers className="size-4" />}
+        />
+        <StudioKpiCard
+          label="Prontos no Estoque"
+          value={kpiStats.readyInStock}
+          caption="Kits com saldo físico montável hoje"
+          tone="emerald"
+          icon={<PackageCheck className="size-4" />}
+        />
+        <StudioKpiCard
+          label="Componentes Mapeados"
+          value={kpiStats.totalComponents}
+          caption="Linhas de cases e equipamentos"
+          tone="blue"
+          icon={<Boxes className="size-4" />}
+        />
+      </div>
+
+      <section className="sv-warm-amber-glow flex items-start gap-3 rounded-3xl border p-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-amber-300/80 bg-amber-100/80 text-amber-800">
+          <Sparkles className="size-4" />
+        </span>
+        <div className="min-w-0 text-xs leading-5 text-zinc-700">
+          <p className="font-semibold text-zinc-900">
+            Explosão Inteligente de Kits na Lista de Reserva
+          </p>
+          <p className="mt-0.5">
+            Ao aplicar um Kit em um evento, seus Cases e Equipamentos são
+            explodidos em demandas independentes. Você pode ajustar quantidades
+            ou remover linhas específicas do evento sem alterar o Kit base.
+          </p>
+        </div>
+      </section>
+
+      <section className="sv-glass-bar space-y-3 rounded-3xl p-4">
+        <div className="grid gap-2.5 lg:grid-cols-[1fr_280px_auto]">
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar kit por nome..."
-              className="pl-9"
+              placeholder="Buscar kit por nome ou descrição..."
+              className="rounded-xl bg-white pl-10"
               aria-label="Buscar kits"
             />
           </div>
-          <Select
-            value={isActive}
-            onChange={(event) =>
-              setIsActive(event.target.value as 'all' | 'true' | 'false')
-            }
-            aria-label="Situação dos kits"
-          >
-            <option value="all">Todos os kits</option>
-            <option value="true">Somente ativos</option>
-            <option value="false">Somente arquivados</option>
-          </Select>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <RefreshCw className={loading ? 'size-4 animate-spin' : 'size-4'} />
-            Atualizar
-          </Button>
-          {canManage ? (
+
+          <SearchableSelect
+            value={categoryId}
+            selectedOption={selectedCategory}
+            onChange={(value, option) => {
+              setCategoryId(value);
+              setSelectedCategory(option ?? null);
+            }}
+            placeholder="Todas as categorias"
+            searchPlaceholder="Filtrar categoria..."
+            allowClear
+            loadOptions={async (query) => {
+              const categories = await listWarehouseCategories();
+              const normalized = query.trim().toLowerCase();
+              const filtered = categories.filter(
+                (item) =>
+                  !normalized ||
+                  `${item.name} ${item.prefix}`
+                    .toLowerCase()
+                    .includes(normalized),
+              );
+              return {
+                options: filtered.map(categoryOption),
+                hasMore: false,
+              };
+            }}
+            renderOption={renderCategoryOption}
+            aria-label="Filtrar kits por categoria"
+          />
+
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
+              variant="outline"
               size="sm"
-              onClick={() => setDialog({ open: true, kit: null })}
+              className="rounded-xl bg-white"
+              onClick={() => void load()}
+              disabled={loading}
             >
-              <Plus className="size-4" />
-              Novo kit
+              <RefreshCw
+                className={loading ? 'size-4 animate-spin' : 'size-4'}
+              />
+              Atualizar
             </Button>
-          ) : null}
+            {canManage ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-xl"
+                onClick={() => setDialog({ open: true, kit: null })}
+              >
+                <Plus className="size-4" />
+                Novo Kit
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilterPill
+            active={isActive === 'true'}
+            label="Somente Ativos"
+            onClick={() => setIsActive('true')}
+          />
+          <FilterPill
+            active={isActive === 'all'}
+            label="Todos os Kits"
+            onClick={() => setIsActive('all')}
+          />
+          <FilterPill
+            active={isActive === 'false'}
+            label="Arquivados"
+            onClick={() => setIsActive('false')}
+          />
+        </div>
+      </section>
 
       {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
+        <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+          <AlertTriangle className="size-4 shrink-0" />
+          <span>{error}</span>
         </div>
       ) : null}
 
       {loading && kits.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <Layers className="size-8 animate-pulse text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Carregando kits...
-          </p>
-        </Card>
+        <div className="sv-surface flex flex-col items-center justify-center rounded-3xl py-14 text-center">
+          <Layers className="size-8 animate-pulse text-amber-600" />
+          <p className="mt-2 text-sm text-zinc-600">Carregando kits...</p>
+        </div>
       ) : kits.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <Layers className="size-8 text-muted-foreground" />
-          <p className="mt-2 text-sm font-medium">Nenhum kit encontrado</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Monte kits reutilizáveis para agilizar a lista de reserva dos
-            eventos.
-          </p>
-        </Card>
+        <StudioEmptyState
+          icon={<Layers className="size-5" />}
+          title="Nenhum Kit encontrado"
+          description="Monte Kits reutilizáveis combinando Cases e Equipamentos para agilizar a montagem das listas de reserva."
+          action={
+            canManage ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setDialog({ open: true, kit: null })}
+              >
+                <Plus className="size-4" />
+                Criar Primeiro Kit
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {kits.map((kit) => (
-            <Card key={kit.id} className="min-w-0 gap-0 p-4">
-              <div className="flex min-w-0 items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{kit.name}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {kit.items.length} linha(s) ·{' '}
-                    {kit.items.reduce((total, item) => total + item.quantity, 0)}{' '}
-                    unidade(s)
-                  </p>
+        <div className="grid gap-4 md:grid-cols-2">
+          {kits.map((kit) => {
+            const totalUnits = kit.items.reduce(
+              (sum, item) => sum + item.quantity,
+              0,
+            );
+            return (
+              <article
+                key={kit.id}
+                className="sv-surface sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5"
+              >
+                <div className="space-y-3.5">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {kit.categoryName ? (
+                          <CategoryPill
+                            name={kit.categoryName}
+                            color={kit.categoryColor}
+                          />
+                        ) : null}
+                        <Badge variant={kit.isActive ? 'success' : 'muted'}>
+                          {kit.isActive ? 'Ativo' : 'Arquivado'}
+                        </Badge>
+                      </div>
+                      <h3 className="truncate text-base font-bold text-zinc-900 sm:text-lg">
+                        {kit.name}
+                      </h3>
+                      <p className="text-xs text-zinc-500">
+                        {kit.items.length} componente(s) ·{' '}
+                        <span className="sv-stencil font-semibold text-zinc-700">
+                          {totalUnits}
+                        </span>{' '}
+                        unidade(s) por Kit
+                      </p>
+                    </div>
+                    <AvailabilityBadge
+                      available={kit.maxPhysicalKits}
+                      label="kits montáveis"
+                    />
+                  </div>
+
+                  {kit.description ? (
+                    <p className="line-clamp-2 text-xs leading-5 text-zinc-600">
+                      {kit.description}
+                    </p>
+                  ) : null}
+
+                  <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Composição do Kit
+                    </p>
+                    {kit.items.length === 0 ? (
+                      <p className="text-xs text-zinc-400">
+                        Sem componentes vinculados.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-zinc-200/70">
+                        {kit.items.map((item) => {
+                          const isCase = Boolean(item.caseModelId);
+                          const label =
+                            item.itemModelName ??
+                            item.caseModelName ??
+                            'Modelo';
+                          const hasStock =
+                            item.operationalStock >= item.quantity;
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex min-w-0 items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <WarehouseModelImage
+                                  path={item.thumbPath}
+                                  alt={label}
+                                  className="size-8 rounded-lg"
+                                  icon={isCase ? 'case' : 'item'}
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-semibold text-zinc-900">
+                                    <span className="sv-stencil text-amber-800">
+                                      {item.quantity}x
+                                    </span>{' '}
+                                    {label}
+                                  </p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
+                                      {isCase
+                                        ? 'Case'
+                                        : item.trackByAsset
+                                          ? 'Equipamento'
+                                          : 'Por quantidade'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={cn(
+                                  'sv-stencil shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                  hasStock
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-rose-50 text-rose-700',
+                                )}
+                              >
+                                {item.operationalStock} est.
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </div>
-                <Badge variant={kit.isActive ? 'success' : 'muted'}>
-                  {kit.isActive ? 'Ativo' : 'Arquivado'}
-                </Badge>
-              </div>
-              {kit.description ? (
-                <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                  {kit.description}
-                </p>
-              ) : null}
-              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                {kit.items.slice(0, 4).map((item) => (
-                  <li key={item.id} className="truncate">
-                    {item.quantity}x{' '}
-                    {item.itemModelName ?? item.caseModelName ?? 'Modelo'}
-                  </li>
-                ))}
-                {kit.items.length > 4 ? (
-                  <li>+ {kit.items.length - 4} linha(s)</li>
+
+                {canManage ? (
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200/80 pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl"
+                      onClick={() => setDialog({ open: true, kit })}
+                    >
+                      <Edit3 className="size-3.5" />
+                      Editar Kit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={cn(
+                        'rounded-xl',
+                        kit.isActive ? 'text-zinc-600' : 'text-emerald-700',
+                      )}
+                      onClick={() => void toggleKit(kit)}
+                    >
+                      <Archive className="size-3.5" />
+                      {kit.isActive ? 'Arquivar' : 'Reativar'}
+                    </Button>
+                  </div>
                 ) : null}
-              </ul>
-              {canManage ? (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/60 pt-3">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDialog({ open: true, kit })}
-                  >
-                    Editar
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className={
-                      kit.isActive ? 'text-muted-foreground' : 'text-emerald-700'
-                    }
-                    onClick={() => void toggleKit(kit)}
-                  >
-                    {kit.isActive ? 'Arquivar' : 'Reativar'}
-                  </Button>
-                </div>
-              ) : null}
-            </Card>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
 

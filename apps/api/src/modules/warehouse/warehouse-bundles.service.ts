@@ -1,21 +1,31 @@
 import type {
+  LogisticsTargetType,
   WarehouseBundle,
   WarehouseBundleCreateRequest,
   WarehouseBundleUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, eq, ilike, inArray } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, ne } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
+  warehouseAssets,
   warehouseBundleItems,
   warehouseBundles,
   warehouseCaseModels,
+  warehouseCases,
+  warehouseCategories,
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
+import { loadModelAvailability } from '../logistics/logistics-model-availability.service.js';
+import { getCategoryOrThrow } from './warehouse-shared.service.js';
 
 async function loadBundleItems(bundleIds: string[]) {
   if (bundleIds.length === 0) return new Map<string, WarehouseBundle['items']>();
+
+  const itemCategory = alias(warehouseCategories, 'bundle_item_cat');
+  const caseCategory = alias(warehouseCategories, 'bundle_case_cat');
 
   const rows = await db
     .select({
@@ -23,8 +33,16 @@ async function loadBundleItems(bundleIds: string[]) {
       bundleId: warehouseBundleItems.bundleId,
       itemModelId: warehouseBundleItems.itemModelId,
       itemModelName: warehouseItemModels.name,
+      itemModelThumbPath: warehouseItemModels.thumbPath,
+      itemModelTrackByAsset: warehouseItemModels.trackByAsset,
+      itemModelBulkStock: warehouseItemModels.bulkStockQuantity,
+      itemCategoryName: itemCategory.name,
+      itemCategoryColor: itemCategory.color,
       caseModelId: warehouseBundleItems.caseModelId,
       caseModelName: warehouseCaseModels.name,
+      caseModelThumbPath: warehouseCaseModels.thumbPath,
+      caseCategoryName: caseCategory.name,
+      caseCategoryColor: caseCategory.color,
       quantity: warehouseBundleItems.quantity,
     })
     .from(warehouseBundleItems)
@@ -32,27 +50,108 @@ async function loadBundleItems(bundleIds: string[]) {
       warehouseItemModels,
       eq(warehouseItemModels.id, warehouseBundleItems.itemModelId),
     )
+    .leftJoin(itemCategory, eq(itemCategory.id, warehouseItemModels.categoryId))
     .leftJoin(
       warehouseCaseModels,
       eq(warehouseCaseModels.id, warehouseBundleItems.caseModelId),
     )
+    .leftJoin(caseCategory, eq(caseCategory.id, warehouseCaseModels.categoryId))
     .where(inArray(warehouseBundleItems.bundleId, bundleIds))
     .orderBy(asc(warehouseBundleItems.id));
+
+  const trackedItemIds = [
+    ...new Set(
+      rows
+        .filter((r) => r.itemModelId && r.itemModelTrackByAsset)
+        .map((r) => r.itemModelId!),
+    ),
+  ];
+  const caseModelIds = [
+    ...new Set(
+      rows.filter((r) => r.caseModelId).map((r) => r.caseModelId!),
+    ),
+  ];
+
+  const [assetStockRows, caseStockRows] = await Promise.all([
+    trackedItemIds.length > 0
+      ? db
+          .select({
+            itemModelId: warehouseAssets.itemModelId,
+            value: count(),
+          })
+          .from(warehouseAssets)
+          .where(
+            and(
+              inArray(warehouseAssets.itemModelId, trackedItemIds),
+              eq(warehouseAssets.status, 'DISPONIVEL'),
+              isNull(warehouseAssets.caseId),
+            ),
+          )
+          .groupBy(warehouseAssets.itemModelId)
+      : Promise.resolve([]),
+    caseModelIds.length > 0
+      ? db
+          .select({
+            caseModelId: warehouseCases.caseModelId,
+            value: count(),
+          })
+          .from(warehouseCases)
+          .where(
+            and(
+              inArray(warehouseCases.caseModelId, caseModelIds),
+              eq(warehouseCases.status, 'DISPONIVEL'),
+              ne(warehouseCases.integrityStatus, 'AVARIADO'),
+            ),
+          )
+          .groupBy(warehouseCases.caseModelId)
+      : Promise.resolve([]),
+  ]);
+
+  const assetStockByModel = new Map(
+    assetStockRows.map((row) => [row.itemModelId, Number(row.value)]),
+  );
+  const caseStockByModel = new Map(
+    caseStockRows.map((row) => [row.caseModelId, Number(row.value)]),
+  );
 
   const map = new Map<string, WarehouseBundle['items']>();
   for (const row of rows) {
     const list = map.get(row.bundleId) ?? [];
+    const isItem = Boolean(row.itemModelId);
+    const operationalStock = isItem
+      ? row.itemModelTrackByAsset
+        ? (assetStockByModel.get(row.itemModelId!) ?? 0)
+        : (row.itemModelBulkStock ?? 0)
+      : (caseStockByModel.get(row.caseModelId!) ?? 0);
+
     list.push({
       id: row.id,
       itemModelId: row.itemModelId,
       itemModelName: row.itemModelName,
       caseModelId: row.caseModelId,
       caseModelName: row.caseModelName,
+      categoryName: row.itemCategoryName ?? row.caseCategoryName ?? null,
+      categoryColor: row.itemCategoryColor ?? row.caseCategoryColor ?? null,
+      thumbPath: row.itemModelThumbPath ?? row.caseModelThumbPath ?? null,
+      trackByAsset: isItem ? Boolean(row.itemModelTrackByAsset) : true,
+      operationalStock,
       quantity: row.quantity,
     });
     map.set(row.bundleId, list);
   }
   return map;
+}
+
+function computeMaxKits(
+  items: WarehouseBundle['items'],
+  stockAccessor: (item: WarehouseBundle['items'][number]) => number,
+): number {
+  if (items.length === 0) return 0;
+  return Math.min(
+    ...items.map((item) =>
+      Math.floor(Math.max(0, stockAccessor(item)) / item.quantity),
+    ),
+  );
 }
 
 async function validateBundleItems(
@@ -72,7 +171,10 @@ async function validateBundleItems(
   const [itemRows, caseRows] = await Promise.all([
     itemIds.length > 0
       ? db
-          .select({ id: warehouseItemModels.id })
+          .select({
+            id: warehouseItemModels.id,
+            itemKind: warehouseItemModels.itemKind,
+          })
           .from(warehouseItemModels)
           .where(inArray(warehouseItemModels.id, itemIds))
       : Promise.resolve([]),
@@ -89,6 +191,16 @@ async function validateBundleItems(
       400,
       'WAREHOUSE_BUNDLE_INVALID_ITEM_MODEL',
       'Um ou mais modelos de item do kit não existem.',
+    );
+  }
+
+  const accessoryRow = itemRows.find((row) => row.itemKind === 'ACESSORIO');
+  if (accessoryRow) {
+    throw new HttpError(
+      409,
+      'ACCESSORY_ONLY_ALLOWED_IN_CASES',
+      'Acessórios não possuem patrimônio e só podem ser vinculados a cases, não podendo entrar avulsos em kits.',
+      { itemModelId: accessoryRow.id },
     );
   }
 
@@ -114,6 +226,8 @@ function mapBundleError(error: unknown): never {
 
 export async function listWarehouseBundles(query: {
   q?: string;
+  categoryId?: string;
+  eventId?: string;
   includeArchived?: boolean;
   isActive?: 'all' | 'true' | 'false';
   limit?: number;
@@ -125,34 +239,103 @@ export async function listWarehouseBundles(query: {
         ? eq(warehouseBundles.isActive, false)
         : eq(warehouseBundles.isActive, true);
   const statement = db
-    .select()
+    .select({
+      bundle: warehouseBundles,
+      categoryName: warehouseCategories.name,
+      categoryColor: warehouseCategories.color,
+    })
     .from(warehouseBundles)
+    .leftJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseBundles.categoryId),
+    )
     .where(
       and(
         activeCondition,
+        query.categoryId
+          ? eq(warehouseBundles.categoryId, query.categoryId)
+          : undefined,
         query.q ? ilike(warehouseBundles.name, `%${query.q}%`) : undefined,
       ),
     )
     .orderBy(asc(warehouseBundles.name));
   const rows = query.limit ? await statement.limit(query.limit) : await statement;
 
-  const itemsByBundle = await loadBundleItems(rows.map((row) => row.id));
+  const itemsByBundle = await loadBundleItems(rows.map((row) => row.bundle.id));
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    isActive: row.isActive,
-    items: itemsByBundle.get(row.id) ?? [],
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }));
+  let availabilityByKey: Map<string, { availableForEvent: number }> | null = null;
+  if (query.eventId) {
+    const uniqueRefs = new Map<
+      string,
+      { targetType: LogisticsTargetType; modelId: string; requestedQuantity: number }
+    >();
+    for (const items of itemsByBundle.values()) {
+      for (const item of items) {
+        const targetType: LogisticsTargetType = item.itemModelId
+          ? 'ITEM_MODEL'
+          : 'CASE_MODEL';
+        const modelId = item.itemModelId ?? item.caseModelId;
+        if (!modelId) continue;
+        const key = `${targetType}:${modelId}`;
+        if (!uniqueRefs.has(key)) {
+          uniqueRefs.set(key, { targetType, modelId, requestedQuantity: 0 });
+        }
+      }
+    }
+    availabilityByKey = await loadModelAvailability(query.eventId, [
+      ...uniqueRefs.values(),
+    ]);
+  }
+
+  return rows.map((row) => {
+    const items = itemsByBundle.get(row.bundle.id) ?? [];
+    const maxPhysicalKits = computeMaxKits(
+      items,
+      (item) => item.operationalStock,
+    );
+    const availableForEvent = availabilityByKey
+      ? computeMaxKits(items, (item) => {
+          const targetType: LogisticsTargetType = item.itemModelId
+            ? 'ITEM_MODEL'
+            : 'CASE_MODEL';
+          const modelId = item.itemModelId ?? item.caseModelId;
+          if (!modelId) return 0;
+          return (
+            availabilityByKey?.get(`${targetType}:${modelId}`)
+              ?.availableForEvent ?? 0
+          );
+        })
+      : undefined;
+
+    return {
+      id: row.bundle.id,
+      categoryId: row.bundle.categoryId,
+      categoryName: row.categoryName ?? null,
+      categoryColor: row.categoryColor ?? null,
+      name: row.bundle.name,
+      description: row.bundle.description,
+      isActive: row.bundle.isActive,
+      maxPhysicalKits,
+      ...(availableForEvent !== undefined ? { availableForEvent } : {}),
+      items,
+      createdAt: row.bundle.createdAt.toISOString(),
+      updatedAt: row.bundle.updatedAt.toISOString(),
+    };
+  });
 }
 
 export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
   const [row] = await db
-    .select()
+    .select({
+      bundle: warehouseBundles,
+      categoryName: warehouseCategories.name,
+      categoryColor: warehouseCategories.color,
+    })
     .from(warehouseBundles)
+    .leftJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseBundles.categoryId),
+    )
     .where(eq(warehouseBundles.id, id))
     .limit(1);
 
@@ -165,21 +348,29 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
   }
 
   const itemsByBundle = await loadBundleItems([id]);
+  const items = itemsByBundle.get(id) ?? [];
 
   return {
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    isActive: row.isActive,
-    items: itemsByBundle.get(id) ?? [],
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
+    id: row.bundle.id,
+    categoryId: row.bundle.categoryId,
+    categoryName: row.categoryName ?? null,
+    categoryColor: row.categoryColor ?? null,
+    name: row.bundle.name,
+    description: row.bundle.description,
+    isActive: row.bundle.isActive,
+    maxPhysicalKits: computeMaxKits(items, (item) => item.operationalStock),
+    items,
+    createdAt: row.bundle.createdAt.toISOString(),
+    updatedAt: row.bundle.updatedAt.toISOString(),
   };
 }
 
 export async function createWarehouseBundle(
   input: WarehouseBundleCreateRequest,
 ): Promise<WarehouseBundle> {
+  if (input.categoryId) {
+    await getCategoryOrThrow(db, input.categoryId);
+  }
   await validateBundleItems(input.items);
 
   try {
@@ -187,6 +378,7 @@ export async function createWarehouseBundle(
       const [created] = await tx
         .insert(warehouseBundles)
         .values({
+          categoryId: input.categoryId ?? null,
           name: input.name,
           description: input.description ?? null,
           updatedAt: new Date(),
@@ -220,6 +412,9 @@ export async function updateWarehouseBundle(
   input: WarehouseBundleUpdateRequest,
 ): Promise<WarehouseBundle> {
   await getWarehouseBundle(id);
+  if (input.categoryId) {
+    await getCategoryOrThrow(db, input.categoryId);
+  }
   if (input.items !== undefined) {
     await validateBundleItems(input.items);
   }
@@ -229,6 +424,9 @@ export async function updateWarehouseBundle(
       await tx
         .update(warehouseBundles)
         .set({
+          ...(input.categoryId !== undefined
+            ? { categoryId: input.categoryId }
+            : {}),
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.description !== undefined
             ? { description: input.description }

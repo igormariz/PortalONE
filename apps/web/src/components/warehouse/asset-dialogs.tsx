@@ -7,6 +7,7 @@ import type {
 import { History, Loader2, Save, ShieldAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import {
   Dialog,
   DialogBody,
@@ -18,9 +19,11 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
-import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
@@ -29,8 +32,11 @@ import {
   createWarehouseAssetsBatch,
   getWarehouseAsset,
   listWarehouseItemModels,
+  listWarehouses,
   updateWarehouseAsset,
 } from '@/lib/resources';
+import { cn } from '@/lib/utils';
+import { CategoryPill, PhysicalWarehouseChip } from './studio-primitives';
 import {
   STATUS_LABELS,
   WarehouseModelImage,
@@ -44,22 +50,31 @@ import {
   warehouseLocationOption,
 } from './warehouse-search-options';
 
+const STATUS_OPTIONS: WarehouseStatus[] = [
+  'DISPONIVEL',
+  'MANUTENCAO',
+  'AVARIADO',
+  'BAIXADO',
+];
+
 export function WarehouseAssetCreateDialog({
   open,
   onOpenChange,
-  warehouses,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  warehouses: WarehouseLocation[];
+  warehouses?: WarehouseLocation[];
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const [itemModelId, setItemModelId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
+  const [selectedWarehouseOption, setSelectedWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [serialNumber, setSerialNumber] = useState('');
+  const [acquiredAt, setAcquiredAt] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -70,8 +85,10 @@ export function WarehouseAssetCreateDialog({
     if (!open) return;
     setItemModelId('');
     setWarehouseId('');
+    setSelectedWarehouseOption(null);
     setQuantity('1');
     setSerialNumber('');
+    setAcquiredAt('');
     setLocationLabel('');
     setNotes('');
     setAttempted(false);
@@ -83,25 +100,36 @@ export function WarehouseAssetCreateDialog({
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
-        'warehouse-asset-model-select': 'Modelo de item',
+        'warehouse-asset-model-select': 'Modelo de equipamento',
         'warehouse-asset-quantity': 'Quantidade',
       },
     });
     if (!itemModelId) {
       issues.push({
         fieldId: 'warehouse-asset-model-select',
-        message: 'Selecione o modelo de item.',
+        message: 'Selecione o modelo de equipamento.',
       });
     }
     const numericQuantity = Number(quantity);
-    if (!Number.isInteger(numericQuantity) || numericQuantity < 1 || numericQuantity > 200) {
+    if (
+      !Number.isInteger(numericQuantity) ||
+      numericQuantity < 1 ||
+      numericQuantity > 200
+    ) {
       issues.push({
         fieldId: 'warehouse-asset-quantity',
         message: 'Informe uma quantidade inteira entre 1 e 200.',
       });
     }
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o novo patrimônio' })) return;
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise o novo patrimônio',
+      })
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -110,8 +138,11 @@ export function WarehouseAssetCreateDialog({
         itemModelId,
         quantity: numericQuantity,
         warehouseId: warehouseId || null,
+        acquiredAt: acquiredAt || null,
         serialNumbers:
-          numericQuantity === 1 && serialNumber.trim() ? [serialNumber.trim()] : undefined,
+          numericQuantity === 1 && serialNumber.trim()
+            ? [serialNumber.trim()]
+            : undefined,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
       });
@@ -135,11 +166,16 @@ export function WarehouseAssetCreateDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <DialogHeader>
             <DialogTitle>Novo patrimônio / lote</DialogTitle>
             <DialogDescription>
-              Os códigos são gerados automaticamente pelo prefixo da categoria.
+              Gera etiquetas patrimoniais com código sequencial automático da
+              categoria (apenas para modelos do tipo Equipamento com patrimônio).
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -149,17 +185,20 @@ export function WarehouseAssetCreateDialog({
               </div>
             ) : null}
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-model-select">Modelo de item *</Label>
+              <Label htmlFor="warehouse-asset-model-select">
+                Modelo de equipamento *
+              </Label>
               <SearchableSelect
                 id="warehouse-asset-model-select"
                 value={itemModelId || null}
                 onChange={(value) => setItemModelId(value ?? '')}
-                placeholder="Buscar modelo por nome, marca ou código..."
+                placeholder="Buscar equipamento por nome, marca ou código..."
                 searchPlaceholder="Digite nome, marca, código ou categoria..."
                 loadOptions={async (query) => {
                   const models = await listWarehouseItemModels({
                     q: query || undefined,
                     isActive: 'true',
+                    itemKind: 'EQUIPAMENTO',
                     trackByAsset: true,
                     limit: 30,
                   });
@@ -169,20 +208,36 @@ export function WarehouseAssetCreateDialog({
                   };
                 }}
                 renderOption={renderItemModelOption}
-                aria-label="Modelo de item"
+                emptyMessage="Nenhum equipamento com controle patrimonial encontrado."
+                aria-label="Modelo de equipamento"
                 invalid={attempted && !itemModelId}
                 required
               />
             </div>
+
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-warehouse-select">Armazém</Label>
+              <Label htmlFor="warehouse-asset-warehouse-select">
+                Armazém físico
+              </Label>
               <SearchableSelect
                 id="warehouse-asset-warehouse-select"
                 value={warehouseId || null}
-                onChange={(value) => setWarehouseId(value ?? '')}
-                options={warehouses
-                  .filter((warehouse) => warehouse.isActive)
-                  .map(warehouseLocationOption)}
+                selectedOption={selectedWarehouseOption}
+                onChange={(value, option) => {
+                  setWarehouseId(value ?? '');
+                  setSelectedWarehouseOption(option);
+                }}
+                loadOptions={async (query) => {
+                  const items = await listWarehouses({
+                    q: query || undefined,
+                    isActive: 'true',
+                    limit: 30,
+                  });
+                  return {
+                    options: items.map(warehouseLocationOption),
+                    hasMore: items.length >= 30,
+                  };
+                }}
                 renderOption={renderWarehouseLocationOption}
                 placeholder="Sem armazém definido"
                 searchPlaceholder="Buscar armazém por nome ou cidade..."
@@ -192,22 +247,37 @@ export function WarehouseAssetCreateDialog({
                 aria-label="Armazém do patrimônio"
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-quantity">Quantidade *</Label>
-              <Input
-                id="warehouse-asset-quantity"
-                type="number"
-                min="1"
-                max="200"
-                step="1"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-                required
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Até 200 unidades do mesmo modelo em uma única operação.
-              </p>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-asset-quantity">Quantidade *</Label>
+                <Input
+                  id="warehouse-asset-quantity"
+                  type="number"
+                  min="1"
+                  max="200"
+                  step="1"
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  required
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Até 200 unidades em uma operação.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-asset-acquired">
+                  Data de aquisição
+                </Label>
+                <DatePicker
+                  id="warehouse-asset-acquired"
+                  value={acquiredAt}
+                  onChange={setAcquiredAt}
+                  placeholder="Selecione a data"
+                />
+              </div>
             </div>
+
             {Number(quantity) === 1 ? (
               <div className="space-y-1.5">
                 <Label htmlFor="warehouse-asset-serial">Número de série</Label>
@@ -219,21 +289,25 @@ export function WarehouseAssetCreateDialog({
                 />
               </div>
             ) : null}
+
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-location">Localização</Label>
+              <Label htmlFor="warehouse-asset-location">
+                Localização interna
+              </Label>
               <Input
                 id="warehouse-asset-location"
                 value={locationLabel}
                 onChange={(event) => setLocationLabel(event.target.value)}
-                placeholder="Ex.: Prateleira A3 / Galpão 1"
+                placeholder="Ex.: Prateleira A3 / Corredor 2"
                 maxLength={200}
               />
             </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-asset-notes">Observações</Label>
               <Textarea
                 id="warehouse-asset-notes"
-                rows={3}
+                rows={2}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 maxLength={3000}
@@ -241,11 +315,20 @@ export function WarehouseAssetCreateDialog({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
               {submitting ? 'Criando...' : 'Criar patrimônio'}
             </Button>
           </DialogFooter>
@@ -259,23 +342,27 @@ export function WarehouseAssetDetailDialog({
   assetId,
   open,
   onOpenChange,
-  warehouses,
   canManage,
   onSaved,
+  onOpenCase,
 }: {
   assetId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  warehouses: WarehouseLocation[];
+  warehouses?: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
+  onOpenCase?: (caseId: string) => void;
 }) {
   const validation = useFormValidation();
   const [asset, setAsset] = useState<WarehouseAssetDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
+  const [selectedWarehouseOption, setSelectedWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
   const [serialNumber, setSerialNumber] = useState('');
+  const [acquiredAt, setAcquiredAt] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -291,7 +378,19 @@ export function WarehouseAssetDetailDialog({
       const detail = await getWarehouseAsset(assetId);
       setAsset(detail);
       setWarehouseId(detail.warehouseId ?? '');
+      setSelectedWarehouseOption(
+        detail.warehouse
+          ? {
+              value: detail.warehouse.id,
+              label: detail.warehouse.isActive
+                ? detail.warehouse.name
+                : `${detail.warehouse.name} (arquivado)`,
+              meta: detail.warehouse,
+            }
+          : null,
+      );
       setSerialNumber(detail.serialNumber ?? '');
+      setAcquiredAt(detail.acquiredAt ?? '');
       setLocationLabel(detail.locationLabel ?? '');
       setNotes(detail.notes ?? '');
       setNextStatus(detail.status);
@@ -316,7 +415,14 @@ export function WarehouseAssetDetailDialog({
     if (!asset || !canManage || terminal) return;
     const form = event.currentTarget;
     const issues = collectFormIssues(form);
-    if (validation.showIssues(issues, { form, title: 'Revise os dados do patrimônio' })) return;
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise os dados do patrimônio',
+      })
+    ) {
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -324,6 +430,7 @@ export function WarehouseAssetDetailDialog({
       const updated = await updateWarehouseAsset(asset.id, {
         warehouseId: warehouseId || null,
         serialNumber: serialNumber.trim() || null,
+        acquiredAt: acquiredAt || null,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
       });
@@ -340,18 +447,33 @@ export function WarehouseAssetDetailDialog({
     }
   }
 
-  async function handleStatus() {
+  async function handleStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!asset || !canManage) return;
+    const form = event.currentTarget;
+    const issues = [];
+    if (nextStatus === asset.status) {
+      issues.push({
+        message: 'Selecione um novo status diferente do status atual.',
+      });
+    }
     if (
       (nextStatus === 'MANUTENCAO' ||
         nextStatus === 'AVARIADO' ||
         nextStatus === 'BAIXADO') &&
       !reason.trim()
     ) {
-      validation.showIssues(
-        [{ fieldId: 'warehouse-asset-reason', message: 'Informe o motivo da alteração de status.' }],
-        { title: 'Motivo obrigatório' },
-      );
+      issues.push({
+        fieldId: 'warehouse-asset-reason',
+        message: 'Informe o motivo da alteração de status.',
+      });
+    }
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise a alteração de status',
+      })
+    ) {
       return;
     }
 
@@ -367,6 +489,7 @@ export function WarehouseAssetDetailDialog({
       onSaved(`Status alterado para ${STATUS_LABELS[nextStatus]}.`);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
+        form,
         title: 'Não foi possível alterar o status',
       });
       if (!shown) setError(getErrorMessage(caught));
@@ -380,12 +503,21 @@ export function WarehouseAssetDetailDialog({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
-            {asset?.assetCode ?? 'Patrimônio'}
+            <span className="sv-stencil">{asset?.assetCode ?? 'Patrimônio'}</span>
             {asset ? <WarehouseStatusBadge status={asset.status} /> : null}
+            {asset ? (
+              <CategoryPill
+                name={asset.categoryName}
+                prefix={asset.categoryPrefix}
+                color={asset.categoryColor}
+              />
+            ) : null}
           </DialogTitle>
           <DialogDescription>
             {asset
-              ? `${asset.itemModelName} · ${asset.categoryName} · ${asset.caseCode ? `Case ${asset.caseCode}` : 'Avulso'}`
+              ? `${asset.itemModelName} · ${
+                  asset.caseCode ? `Vinculado ao case ${asset.caseCode}` : 'Avulso no armazém'
+                }`
               : 'Carregando patrimônio...'}
           </DialogDescription>
         </DialogHeader>
@@ -406,56 +538,99 @@ export function WarehouseAssetDetailDialog({
                   {error}
                 </div>
               ) : null}
-              <div className="flex items-start gap-3 rounded-xl border border-border/70 p-3">
+
+              <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
                 <WarehouseModelImage
                   path={asset.thumbPath}
                   alt={asset.itemModelName}
-                  className="size-16"
+                  className="size-16 rounded-xl"
                 />
-                <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
-                  <p><strong className="text-foreground">Modelo:</strong> {asset.itemModelName}</p>
-                  <p><strong className="text-foreground">Categoria:</strong> {asset.categoryName}</p>
-                  <p><strong className="text-foreground">Case:</strong> {asset.caseCode ?? 'Avulso'}</p>
-                  <p><strong className="text-foreground">Armazém:</strong> {asset.warehouse?.name ?? 'Sem armazém'}</p>
-                  {asset.warehouse ? (
-                    <p>
-                      {asset.warehouse.addressSummary}
-                      {asset.warehouse.contacts.length > 0
-                        ? ` · Contatos: ${asset.warehouse.contacts.map((contact) => contact.name).join(', ')}`
-                        : ''}
+                <div className="min-w-0 flex-1 space-y-1.5 text-xs text-zinc-600">
+                  <p className="text-sm font-semibold text-zinc-900">
+                    {asset.itemModelName}
+                  </p>
+                  <PhysicalWarehouseChip
+                    warehouse={asset.warehouse}
+                    locationLabel={asset.locationLabel}
+                  />
+                  {asset.warehouse && asset.warehouse.contacts.length > 0 ? (
+                    <p className="text-[11px] text-zinc-500">
+                      Contatos do armazém:{' '}
+                      {asset.warehouse.contacts
+                        .map((contact) => contact.name)
+                        .join(', ')}
                     </p>
                   ) : null}
-                  <p><strong className="text-foreground">Criado em:</strong> {formatDateTime(asset.createdAt)}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                    <span>Criado em {formatDateTime(asset.createdAt)}</span>
+                    {asset.caseId && asset.caseCode ? (
+                      onOpenCase ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenChange(false);
+                            onOpenCase(asset.caseId!);
+                          }}
+                          className="sv-stencil rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800 hover:bg-amber-100"
+                        >
+                          Case {asset.caseCode}
+                        </button>
+                      ) : (
+                        <span className="sv-stencil font-semibold text-amber-800">
+                          Case {asset.caseCode}
+                        </span>
+                      )
+                    ) : null}
+                  </div>
                 </div>
               </div>
 
-              <WarehouseQrCode code={asset.assetCode} modelName={asset.itemModelName} />
+              <WarehouseQrCode
+                code={asset.assetCode}
+                modelName={asset.itemModelName}
+              />
 
-              <form onSubmit={handleSave} noValidate className="space-y-3 rounded-xl border border-border/70 p-3">
+              <form
+                onSubmit={handleSave}
+                noValidate
+                className="space-y-3 rounded-2xl border border-border/70 p-3.5"
+              >
                 <p className="text-sm font-semibold">Dados cadastrais</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5 sm:col-span-2">
-                    <Label htmlFor="warehouse-asset-warehouse-edit">Armazém</Label>
+                    <Label htmlFor="warehouse-asset-warehouse-edit">
+                      Armazém físico
+                    </Label>
                     <SearchableSelect
                       id="warehouse-asset-warehouse-edit"
                       value={warehouseId || null}
-                      onChange={(value) => setWarehouseId(value ?? '')}
-                      options={[
-                        ...warehouses
-                          .filter(
-                            (warehouse) =>
-                              warehouse.isActive || warehouse.id === asset.warehouseId,
-                          )
-                          .map((warehouse) => {
-                            const option = warehouseLocationOption(warehouse);
-                            return warehouse.isActive
-                              ? option
-                              : {
-                                  ...option,
-                                  label: `${warehouse.name} (arquivado)`,
-                                };
-                          }),
-                      ]}
+                      selectedOption={selectedWarehouseOption}
+                      onChange={(value, option) => {
+                        setWarehouseId(value ?? '');
+                        setSelectedWarehouseOption(option);
+                      }}
+                      loadOptions={async (query) => {
+                        const items = await listWarehouses({
+                          q: query || undefined,
+                          isActive: 'true',
+                          limit: 30,
+                        });
+                        const options = items.map(warehouseLocationOption);
+                        if (
+                          asset.warehouse &&
+                          !asset.warehouse.isActive &&
+                          !options.some((o) => o.value === asset.warehouse!.id)
+                        ) {
+                          options.unshift({
+                            ...warehouseLocationOption(asset.warehouse),
+                            label: `${asset.warehouse.name} (arquivado)`,
+                          });
+                        }
+                        return {
+                          options,
+                          hasMore: items.length >= 30,
+                        };
+                      }}
                       renderOption={renderWarehouseLocationOption}
                       placeholder="Sem armazém definido"
                       searchPlaceholder="Buscar armazém por nome ou cidade..."
@@ -465,13 +640,11 @@ export function WarehouseAssetDetailDialog({
                       aria-label="Armazém do patrimônio"
                       disabled={!canManage || terminal}
                     />
-                    <p className="text-[11px] text-muted-foreground">
-                      A localização interna continua sendo prateleira, corredor ou
-                      setor dentro do armazém.
-                    </p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="warehouse-asset-serial-edit">Número de série</Label>
+                    <Label htmlFor="warehouse-asset-serial-edit">
+                      Número de série
+                    </Label>
                     <Input
                       id="warehouse-asset-serial-edit"
                       value={serialNumber}
@@ -481,20 +654,37 @@ export function WarehouseAssetDetailDialog({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="warehouse-asset-location-edit">Localização</Label>
+                    <Label htmlFor="warehouse-asset-acquired-edit">
+                      Data de aquisição
+                    </Label>
+                    <DatePicker
+                      id="warehouse-asset-acquired-edit"
+                      value={acquiredAt}
+                      onChange={setAcquiredAt}
+                      disabled={!canManage || terminal}
+                      placeholder="Selecione a data"
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="warehouse-asset-location-edit">
+                      Localização interna
+                    </Label>
                     <Input
                       id="warehouse-asset-location-edit"
                       value={locationLabel}
                       onChange={(event) => setLocationLabel(event.target.value)}
                       disabled={!canManage || terminal}
+                      placeholder="Prateleira, corredor ou setor..."
                       maxLength={200}
                     />
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
-                    <Label htmlFor="warehouse-asset-notes-edit">Observações</Label>
+                    <Label htmlFor="warehouse-asset-notes-edit">
+                      Observações
+                    </Label>
                     <Textarea
                       id="warehouse-asset-notes-edit"
-                      rows={3}
+                      rows={2}
                       value={notes}
                       onChange={(event) => setNotes(event.target.value)}
                       disabled={!canManage || terminal}
@@ -505,91 +695,123 @@ export function WarehouseAssetDetailDialog({
                 {canManage && !terminal ? (
                   <div className="flex justify-end">
                     <Button type="submit" size="sm" disabled={saving}>
-                      {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                      {saving ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Save className="size-4" />
+                      )}
                       Salvar dados
                     </Button>
                   </div>
                 ) : null}
               </form>
 
-              <section className="space-y-3 rounded-xl border border-border/70 p-3">
+              <form
+                onSubmit={handleStatus}
+                noValidate
+                className="space-y-3 rounded-2xl border border-border/70 p-3.5"
+              >
                 <p className="flex items-center gap-2 text-sm font-semibold">
-                  <ShieldAlert className="size-4" />
-                  Alterar status
+                  <ShieldAlert className="size-4 text-amber-600" />
+                  Alterar status operacional
                 </p>
                 {terminal ? (
                   <p className="text-xs text-muted-foreground">
-                    Patrimônio baixado. O histórico permanece disponível para consulta.
+                    Patrimônio baixado. O histórico permanece imutável para
+                    auditoria.
                   </p>
                 ) : (
-                  <div className="grid gap-3 sm:grid-cols-[180px_1fr_auto] sm:items-end">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="warehouse-asset-status">Novo status</Label>
-                      <Select
-                        id="warehouse-asset-status"
-                        value={nextStatus}
-                        onChange={(event) => setNextStatus(event.target.value as WarehouseStatus)}
-                        disabled={!canManage || statusBusy}
-                      >
-                        {Object.entries(STATUS_LABELS).map(([value, label]) => (
-                          <option key={value} value={value} disabled={value === asset.status}>
-                            {label}
-                          </option>
-                        ))}
-                      </Select>
+                  <>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {STATUS_OPTIONS.map((statusOption) => {
+                        const active = nextStatus === statusOption;
+                        return (
+                          <button
+                            key={statusOption}
+                            type="button"
+                            disabled={!canManage || statusBusy}
+                            aria-pressed={active}
+                            onClick={() => setNextStatus(statusOption)}
+                            className={cn(
+                              'min-h-10 rounded-xl border px-3 py-2 text-xs font-semibold transition-all',
+                              active
+                                ? 'border-amber-400 bg-amber-50 text-amber-950 ring-1 ring-amber-300/60'
+                                : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                            )}
+                          >
+                            {STATUS_LABELS[statusOption]}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="warehouse-asset-reason">
-                        Motivo {nextStatus !== 'DISPONIVEL' ? '*' : ''}
-                      </Label>
-                      <Input
-                        id="warehouse-asset-reason"
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                        disabled={!canManage || statusBusy}
-                        maxLength={2000}
-                      />
+                    <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="warehouse-asset-reason">
+                          Motivo {nextStatus !== 'DISPONIVEL' ? '*' : ''}
+                        </Label>
+                        <Input
+                          id="warehouse-asset-reason"
+                          value={reason}
+                          onChange={(event) => setReason(event.target.value)}
+                          disabled={!canManage || statusBusy}
+                          placeholder="Descreva o motivo da manutenção, avaria ou baixa..."
+                          maxLength={2000}
+                        />
+                      </div>
+                      {canManage ? (
+                        <Button type="submit" size="sm" disabled={statusBusy}>
+                          {statusBusy ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : null}
+                          Aplicar status
+                        </Button>
+                      ) : null}
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleStatus()}
-                      disabled={!canManage || statusBusy || nextStatus === asset.status}
-                    >
-                      {statusBusy ? <Loader2 className="size-4 animate-spin" /> : null}
-                      Aplicar status
-                    </Button>
-                  </div>
+                  </>
                 )}
-              </section>
+              </form>
 
-              <section className="space-y-2 rounded-xl border border-border/70 p-3">
+              <section className="space-y-2 rounded-2xl border border-border/70 p-3.5">
                 <p className="flex items-center gap-2 text-sm font-semibold">
-                  <History className="size-4" />
+                  <History className="size-4 text-zinc-500" />
                   Histórico imutável
                 </p>
                 {asset.history.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nenhum histórico registrado.</p>
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum histórico registrado.
+                  </p>
                 ) : (
                   <div className="space-y-2">
                     {asset.history.map((entry) => (
-                      <div key={entry.id} className="rounded-lg border border-border/60 p-2 text-xs">
+                      <div
+                        key={entry.id}
+                        className="rounded-xl border border-border/60 bg-[#faf9f6] p-2.5 text-xs"
+                      >
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline">#{entry.seq}</Badge>
-                          <span className="font-medium">{entry.action}</span>
+                          <Badge variant="outline" className="sv-stencil">
+                            #{entry.seq}
+                          </Badge>
+                          <span className="font-semibold">{entry.action}</span>
                           {entry.relatedEventCode ? (
-                            <Badge variant="muted">{entry.relatedEventCode}</Badge>
+                            <Badge variant="muted" className="sv-stencil">
+                              {entry.relatedEventCode}
+                            </Badge>
                           ) : null}
                           {entry.fromStatus || entry.toStatus ? (
                             <span className="text-muted-foreground">
-                              {entry.fromStatus ?? '—'} → {entry.toStatus ?? '—'}
+                              {entry.fromStatus ?? '—'} →{' '}
+                              {entry.toStatus ?? '—'}
                             </span>
                           ) : null}
                           <span className="ml-auto text-muted-foreground">
                             {formatDateTime(entry.createdAt)}
                           </span>
                         </div>
-                        {entry.notes ? <p className="mt-1 text-muted-foreground">{entry.notes}</p> : null}
+                        {entry.notes ? (
+                          <p className="mt-1 text-muted-foreground">
+                            {entry.notes}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-[11px] text-muted-foreground">
                           {entry.actor?.name ?? 'Sistema'}
                         </p>
@@ -602,7 +824,11 @@ export function WarehouseAssetDetailDialog({
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
             Fechar
           </Button>
         </DialogFooter>

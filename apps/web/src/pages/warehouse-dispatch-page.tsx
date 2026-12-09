@@ -8,29 +8,30 @@ import type {
 import {
   AlertTriangle,
   ArrowLeft,
+  Boxes,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ClipboardList,
+  Cpu,
   ExternalLink,
+  FileText,
   Layers,
   Loader2,
   PackageCheck,
+  Plug,
   Plus,
   RefreshCw,
   ScanLine,
+  Sparkles,
   Truck,
   Undo2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { PageHeader } from '@/components/page-header';
-import { BulkQuantityPanel } from '@/components/warehouse/bulk-quantity-panel';
 import {
   LogisticsAllocationStatusBadge,
+  LogisticsEventStatusBadge,
   WarehouseDispatchStatusBadge,
 } from '@/components/logistics/logistics-common';
 import {
@@ -38,13 +39,28 @@ import {
   LogisticsCheckinDialog,
   LogisticsDamageDialog,
 } from '@/components/logistics/logistics-dialogs';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { BulkQuantityPanel } from '@/components/warehouse/bulk-quantity-panel';
+import {
+  AvailabilityBadge,
+  CaseTypePill,
+  CategoryPill,
+  EventCallSheetHeader,
+  PhysicalWarehouseChip,
+  RomaneioPackingSheet,
+  StudioAccordion,
+  StudioEmptyState,
+  StudioKpiCard,
+  StudioSlidingTabs,
+} from '@/components/warehouse/studio-primitives';
 import {
   WarehouseIntegrityBadge,
-  WarehouseKpi,
   WarehouseModelImage,
 } from '@/components/warehouse/warehouse-common';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
+  autoAllocateWarehouseDispatchEvent,
   checkinAllLogistics,
   checkoutAllLogistics,
   checkoutLogisticsAllocation,
@@ -53,83 +69,25 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
+type DispatchTab = 'separacao' | 'romaneio';
+
 function isTerminal(status: string): boolean {
   return status === 'FINALIZADO' || status === 'CANCELADO';
 }
 
-function AllocationChildren({
+function AllocationUnitCard({
   allocation,
   canManage,
-  onDamage,
-}: {
-  allocation: LogisticsAllocation;
-  canManage: boolean;
-  onDamage: (
-    allocation: LogisticsAllocation,
-    child: LogisticsAllocationBase,
-  ) => void;
-}) {
-  if (allocation.children.length === 0) {
-    return (
-      <p className="mt-2 rounded-lg border border-dashed border-border/70 p-2 text-[11px] text-muted-foreground">
-        Sem patrimônios no snapshot deste case.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-3 space-y-2 border-t border-border/60 pt-3">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-        Snapshot do case
-      </p>
-      {allocation.children.map((child) => (
-        <div
-          key={child.id}
-          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 px-2.5 py-2"
-        >
-          <div className="min-w-0">
-            <p className="font-mono text-[11px] font-semibold">
-              {child.entityCode}
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {child.modelName}
-              {child.damageNotes ? ` · ${child.damageNotes}` : ''}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <LogisticsAllocationStatusBadge status={child.status} />
-            {child.status === 'RETIRADO' && canManage ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="min-h-8 px-2 text-red-700"
-                onClick={() => onDamage(allocation, child)}
-                aria-label={`Registrar avaria em ${child.entityCode}`}
-              >
-                <Wrench className="size-3.5" />
-                Avaria
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AllocationCard({
-  allocation,
-  canManage,
+  terminal,
   busy,
   onDeallocate,
   onCheckout,
   onCheckin,
   onDamage,
-  compact = false,
 }: {
   allocation: LogisticsAllocation;
   canManage: boolean;
+  terminal: boolean;
   busy: string | null;
   onDeallocate: (allocation: LogisticsAllocation) => void;
   onCheckout: (allocation: LogisticsAllocation) => void;
@@ -138,298 +96,228 @@ function AllocationCard({
     allocation: LogisticsAllocation,
     child?: LogisticsAllocationBase,
   ) => void;
-  compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const isCase = allocation.entityType === 'CASE';
   const rootBusy = busy?.startsWith(allocation.id);
 
-  return (
-    <div
-      data-allocation-id={allocation.id}
-      className={cn(
-        'min-w-0 rounded-xl border border-border/70 bg-card p-3',
-        compact && 'bg-muted/10',
-      )}
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        <WarehouseModelImage
-          path={allocation.thumbPath}
-          alt={allocation.modelName}
-          className="size-10 rounded-md"
-          icon={isCase ? 'case' : 'item'}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-xs font-semibold">
-              {allocation.entityCode}
-            </span>
-            <LogisticsAllocationStatusBadge status={allocation.status} />
-            {isCase && allocation.integrityStatus ? (
-              <WarehouseIntegrityBadge status={allocation.integrityStatus} />
-            ) : null}
-          </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
-            {allocation.modelName}
-            {allocation.categoryName ? ` · ${allocation.categoryName}` : ''}
-          </p>
-          {allocation.warehouse ? (
-            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-              {allocation.warehouse.name} · {allocation.warehouse.city}/
-              {allocation.warehouse.state}
-            </p>
-          ) : null}
-          {allocation.damageNotes ? (
-            <p className="mt-1 text-[11px] text-red-700">
-              Avaria: {allocation.damageNotes}
-            </p>
-          ) : null}
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
-            {allocation.checkedOutAt ? (
-              <span>Saída: {formatDateTime(allocation.checkedOutAt)}</span>
-            ) : null}
-            {allocation.checkedInAt ? (
-              <span>Retorno: {formatDateTime(allocation.checkedInAt)}</span>
-            ) : null}
-          </div>
-        </div>
-        {isCase ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            onClick={() => setExpanded((current) => !current)}
-            aria-label={
-              expanded
-                ? `Recolher patrimônios de ${allocation.entityCode}`
-                : `Expandir patrimônios de ${allocation.entityCode}`
-            }
-            aria-expanded={expanded}
-          >
-            {expanded ? (
-              <ChevronUp className="size-4" />
-            ) : (
-              <ChevronDown className="size-4" />
-            )}
-          </Button>
+  const actionButtons =
+    canManage && !terminal ? (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {allocation.status === 'ALOCADO' ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-full"
+              onClick={() => onCheckout(allocation)}
+              disabled={Boolean(busy)}
+            >
+              {rootBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Truck className="size-3.5" />
+              )}
+              Check-out
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-full text-zinc-600"
+              onClick={() => onDeallocate(allocation)}
+              disabled={Boolean(busy)}
+            >
+              <Undo2 className="size-3.5" />
+              Desalocar
+            </Button>
+          </>
+        ) : null}
+        {allocation.status === 'RETIRADO' ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-full bg-emerald-600 text-white hover:bg-emerald-700"
+              onClick={() => onCheckin(allocation)}
+              disabled={Boolean(busy)}
+            >
+              {rootBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-3.5" />
+              )}
+              Check-in
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full border-rose-200 text-rose-700 hover:bg-rose-50"
+              onClick={() => onDamage(allocation)}
+              disabled={Boolean(busy)}
+            >
+              <Wrench className="size-3.5" />
+              Avaria
+            </Button>
+          </>
         ) : null}
       </div>
+    ) : null;
 
-      {isCase && expanded ? (
-        <AllocationChildren
-          allocation={allocation}
-          canManage={canManage}
-          onDamage={onDamage}
-        />
-      ) : null}
-
-      {canManage ? (
-        <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
-          {allocation.status === 'ALOCADO' ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onDeallocate(allocation)}
-                disabled={Boolean(busy)}
-              >
-                {rootBusy ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Undo2 className="size-4" />
-                )}
-                Desalocar
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => onCheckout(allocation)}
-                disabled={Boolean(busy)}
-              >
-                {rootBusy ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Truck className="size-4" />
-                )}
-                Check-out
-              </Button>
-            </>
+  const headerInfo = (
+    <div className="flex min-w-0 items-start gap-3">
+      <WarehouseModelImage
+        path={allocation.thumbPath}
+        alt={allocation.modelName}
+        className="size-10 rounded-xl"
+        icon={isCase ? 'case' : 'item'}
+      />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="sv-stencil rounded-md border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-950">
+            {allocation.entityCode}
+          </span>
+          <LogisticsAllocationStatusBadge status={allocation.status} />
+          {isCase && allocation.integrityStatus ? (
+            <WarehouseIntegrityBadge status={allocation.integrityStatus} />
           ) : null}
-          {allocation.status === 'RETIRADO' ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => onCheckin(allocation)}
-                disabled={Boolean(busy)}
-              >
-                {rootBusy ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="size-4" />
-                )}
-                Check-in
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="text-red-700"
-                onClick={() => onDamage(allocation)}
-                disabled={Boolean(busy)}
-              >
-                <Wrench className="size-4" />
-                Registrar avaria
-              </Button>
-            </>
+          {isCase ? (
+            <span className="text-[11px] text-zinc-500">
+              {allocation.children.length} patrimônio(s)
+              {allocation.caseAccessories.length > 0
+                ? ` · ${allocation.caseAccessories.reduce(
+                    (acc, item) => acc + item.currentQuantity,
+                    0,
+                  )} acessório(s)`
+                : ''}
+            </span>
           ) : null}
         </div>
-      ) : null}
+        <p className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">
+          {allocation.modelName}
+          {allocation.caseNickname ? (
+            <span className="ml-1.5 font-normal text-amber-800">
+              “{allocation.caseNickname}”
+            </span>
+          ) : null}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+          <PhysicalWarehouseChip warehouse={allocation.warehouse} />
+          {allocation.checkedOutAt ? (
+            <span>Saída: {formatDateTime(allocation.checkedOutAt)}</span>
+          ) : null}
+          {allocation.checkedInAt ? (
+            <span>Retorno: {formatDateTime(allocation.checkedInAt)}</span>
+          ) : null}
+        </div>
+        {allocation.damageNotes ? (
+          <p className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-800">
+            Avaria: {allocation.damageNotes}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
-}
 
-function DemandCard({
-  demand,
-  allocations,
-  canManage,
-  windowDefined,
-  terminal,
-  busy,
-  onAddAllocation,
-  onDeallocate,
-  onCheckout,
-  onCheckin,
-  onDamage,
-}: {
-  demand: LogisticsDemand;
-  allocations: LogisticsAllocation[];
-  canManage: boolean;
-  windowDefined: boolean;
-  terminal: boolean;
-  busy: string | null;
-  onAddAllocation: (demand: LogisticsDemand) => void;
-  onDeallocate: (allocation: LogisticsAllocation) => void;
-  onCheckout: (allocation: LogisticsAllocation) => void;
-  onCheckin: (allocation: LogisticsAllocation) => void;
-  onDamage: (
-    allocation: LogisticsAllocation,
-    child?: LogisticsAllocationBase,
-  ) => void;
-}) {
-  const canAllocate =
-    canManage &&
-    !terminal &&
-    windowDefined &&
-    demand.allocatedCount < demand.quantity;
+  if (!isCase) {
+    return (
+      <div
+        data-allocation-id={allocation.id}
+        className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3"
+      >
+        <div className="min-w-0 flex-1">{headerInfo}</div>
+        {actionButtons}
+      </div>
+    );
+  }
 
   return (
-    <div data-demand-id={demand.id} className="min-w-0 p-4">
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">
-              {demand.targetType === 'ITEM_MODEL' ? 'Patrimônio' : 'Case'}
-            </Badge>
-            {!demand.trackByAsset ? (
-              <Badge variant="warning">Por quantidade</Badge>
-            ) : null}
-            <p className="min-w-0 truncate text-sm font-medium">
-              {demand.itemModelName ?? demand.caseModelName}
+    <div data-allocation-id={allocation.id}>
+      <StudioAccordion
+        open={expanded}
+        onToggle={() => setExpanded((prev) => !prev)}
+        header={headerInfo}
+        actions={actionButtons}
+      >
+        <div className="space-y-3">
+          <div>
+            <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+              <Cpu className="size-3.5 text-amber-600" />
+              Snapshot de patrimônios filhos ({allocation.children.length})
             </p>
+            {allocation.children.length === 0 ? (
+              <p className="mt-1.5 text-xs text-zinc-500">
+                Nenhum patrimônio individual vinculado neste snapshot.
+              </p>
+            ) : (
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                {allocation.children.map((child) => (
+                  <div
+                    key={child.id}
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="sv-stencil font-bold text-zinc-900">
+                        {child.entityCode}
+                      </p>
+                      <p className="truncate text-[11px] text-zinc-500">
+                        {child.modelName}
+                        {child.damageNotes ? ` · ${child.damageNotes}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <LogisticsAllocationStatusBadge status={child.status} />
+                      {child.status === 'RETIRADO' && canManage && !terminal ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
+                          onClick={() => onDamage(allocation, child)}
+                        >
+                          <Wrench className="size-3" />
+                          Avaria
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Quantidade planejada: {demand.quantity} · Alocados:{' '}
-            {demand.allocatedCount}
-            {demand.categoryName ? ` · ${demand.categoryName}` : ''}
-          </p>
-          {demand.notes ? (
-            <p className="mt-1 text-xs text-muted-foreground">{demand.notes}</p>
+
+          {allocation.caseAccessories.length > 0 ? (
+            <div className="border-t border-zinc-200/80 pt-2.5">
+              <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                <Plug className="size-3.5 text-amber-600" />
+                Acessórios internos do case (por quantidade)
+              </p>
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                {allocation.caseAccessories.map((acc) => {
+                  const ok = acc.currentQuantity >= acc.expectedQuantity;
+                  return (
+                    <div
+                      key={acc.itemModelId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/40 px-3 py-1.5 text-xs"
+                    >
+                      <span className="truncate font-medium text-zinc-800">
+                        {acc.itemModelName}
+                      </span>
+                      <Badge
+                        variant={ok ? 'success' : 'warning'}
+                        className="sv-stencil"
+                      >
+                        {acc.currentQuantity}/{acc.expectedQuantity}
+                      </Badge>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           ) : null}
         </div>
-        <div className="text-[11px] text-muted-foreground sm:text-right">
-          <p>Estoque: {demand.operationalStock}</p>
-          <p>Reservado: {demand.reservedByOtherEvents}</p>
-          <p
-            className={
-              demand.availableForEvent <= 0 ? 'text-amber-700' : undefined
-            }
-          >
-            Disponível: {demand.availableForEvent}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-3 max-w-md">
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-emerald-500"
-            style={{
-              width: `${
-                demand.quantity > 0
-                  ? Math.min(
-                      100,
-                      Math.round(
-                        (demand.allocatedCount / demand.quantity) * 100,
-                      ),
-                    )
-                  : 0
-              }%`,
-            }}
-          />
-        </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          {demand.allocatedCount}/{demand.quantity} unidade(s) separada(s)
-        </p>
-      </div>
-
-      <div className="mt-3 space-y-2">
-        {allocations.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border/70 p-3 text-[11px] text-muted-foreground">
-            Nenhuma unidade separada nesta demanda.
-          </p>
-        ) : (
-          allocations.map((allocation) => (
-            <AllocationCard
-              key={allocation.id}
-              allocation={allocation}
-              canManage={canManage}
-              busy={busy}
-              onDeallocate={onDeallocate}
-              onCheckout={onCheckout}
-              onCheckin={onCheckin}
-              onDamage={onDamage}
-              compact
-            />
-          ))
-        )}
-      </div>
-
-      {canManage ? (
-        <div className="mt-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onAddAllocation(demand)}
-            disabled={!canAllocate || Boolean(busy)}
-            title={
-              !windowDefined
-                ? 'A janela logística precisa estar definida.'
-                : demand.allocatedCount >= demand.quantity
-                  ? 'A demanda já está totalmente atendida.'
-                  : terminal
-                    ? 'Evento finalizado ou cancelado.'
-                    : undefined
-            }
-          >
-            <Plus className="size-4" />
-            Alocar unidade
-          </Button>
-        </div>
-      ) : null}
+      </StudioAccordion>
     </div>
   );
 }
@@ -437,9 +325,11 @@ function DemandCard({
 export function WarehouseDispatchPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const { hasPermission } = useAuth();
-  const canViewEvents = ['events:read', 'events:manage'].some((permission) =>
-    hasPermission(permission),
-  );
+  const canManage = hasPermission('equipment:manage');
+  const canViewEvents =
+    hasPermission('events:read') || hasPermission('events:manage');
+
+  const [activeTab, setActiveTab] = useState<DispatchTab>('separacao');
   const [detail, setDetail] =
     useState<WarehouseDispatchEventDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -447,6 +337,7 @@ export function WarehouseDispatchPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [bulkMode, setBulkMode] = useState<'CHECKOUT' | 'CHECKIN'>('CHECKOUT');
+
   const [allocationDemand, setAllocationDemand] =
     useState<LogisticsDemand | null>(null);
   const [checkinAllocation, setCheckinAllocation] =
@@ -461,7 +352,8 @@ export function WarehouseDispatchPage() {
     setLoading(true);
     setError(null);
     try {
-      setDetail(await getWarehouseDispatchEvent(eventId));
+      const res = await getWarehouseDispatchEvent(eventId);
+      setDetail(res);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -473,49 +365,76 @@ export function WarehouseDispatchPage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
-  const event = detail?.event;
+  const event = detail?.event ?? null;
   const terminal = event ? isTerminal(event.eventStatus) : false;
-  const canManage = detail?.canManage ?? false;
   const windowDefined = Boolean(
     event?.logisticsDepartureAt && event?.logisticsReturnAt,
   );
 
-  const groups = useMemo(() => {
-    const map = new Map<string, LogisticsDemand[]>();
-    for (const demand of detail?.demands ?? []) {
-      const key = demand.bundleGroupId ?? `single:${demand.id}`;
-      const list = map.get(key) ?? [];
-      list.push(demand);
-      map.set(key, list);
-    }
-    return [...map.entries()].map(([key, demands]) => ({ key, demands }));
-  }, [detail?.demands]);
-
-  const rootAllocations = detail?.allocations ?? [];
-  const allocatedRoots = rootAllocations.filter(
-    (allocation) => allocation.status === 'ALOCADO',
+  const trackedDemands = useMemo(
+    () => (detail?.demands ?? []).filter((demand) => demand.trackByAsset),
+    [detail],
   );
-  const checkedOutRoots = rootAllocations.filter(
-    (allocation) => allocation.status === 'RETIRADO',
+  const bulkDemands = useMemo(
+    () => (detail?.demands ?? []).filter((demand) => !demand.trackByAsset),
+    [detail],
+  );
+
+  const groups = useMemo(() => {
+    const list: Array<{
+      key: string;
+      kitName: string | null;
+      demands: LogisticsDemand[];
+    }> = [];
+    const byGroup = new Map<
+      string,
+      { key: string; kitName: string | null; demands: LogisticsDemand[] }
+    >();
+
+    for (const demand of trackedDemands) {
+      const key = demand.bundleGroupId ?? 'loose';
+      const existing = byGroup.get(key);
+      if (existing) {
+        existing.demands.push(demand);
+      } else {
+        const entry = {
+          key,
+          kitName: demand.sourceBundleName,
+          demands: [demand],
+        };
+        byGroup.set(key, entry);
+        list.push(entry);
+      }
+    }
+    return list;
+  }, [trackedDemands]);
+
+  const activeAllocations = useMemo(
+    () =>
+      (detail?.allocations ?? []).filter((item) => item.status !== 'CANCELADO'),
+    [detail],
+  );
+  const allocatedRoots = activeAllocations.filter(
+    (item) => item.status === 'ALOCADO',
+  );
+  const checkedOutRoots = activeAllocations.filter(
+    (item) => item.status === 'RETIRADO',
+  );
+  const hasPendingSeparation = trackedDemands.some(
+    (demand) => demand.allocatedCount < demand.quantity,
   );
 
   async function runAction(
     key: string,
     action: () => Promise<void>,
-    successMessage: string,
+    successMessage?: string,
   ) {
     setBusy(key);
     setError(null);
     setNotice(null);
     try {
       await action();
-      setNotice(successMessage);
+      if (successMessage) setNotice(successMessage);
       await load();
     } catch (caught) {
       setError(getErrorMessage(caught));
@@ -524,18 +443,28 @@ export function WarehouseDispatchPage() {
     }
   }
 
+  async function handleAutoAllocate(demandId?: string) {
+    if (!eventId) return;
+    await runAction(
+      demandId ? `auto:${demandId}` : 'auto-all',
+      async () => {
+        const count = await autoAllocateWarehouseDispatchEvent(eventId, {
+          demandId,
+        });
+        setNotice(
+          count > 0
+            ? `${count} unidade(s) física(s) alocada(s) automaticamente.`
+            : 'Nenhuma unidade completa disponível para auto-alocação neste período.',
+        );
+      },
+    );
+  }
+
   async function handleDeallocate(allocation: LogisticsAllocation) {
-    if (
-      !window.confirm(
-        `Desalocar ${allocation.entityCode}? A unidade volta a ficar disponível para outros eventos.`,
-      )
-    ) {
-      return;
-    }
     await runAction(
       `${allocation.id}:deallocate`,
       () => deleteLogisticsAllocation(allocation.id),
-      `${allocation.entityCode} desalocado.`,
+      `${allocation.entityCode} desalocado e liberado ao estoque.`,
     );
   }
 
@@ -552,7 +481,7 @@ export function WarehouseDispatchPage() {
     await runAction(
       'checkout-all',
       () => checkoutAllLogistics(eventId),
-      'Check-out de todas as unidades alocadas concluído.',
+      'Check-out em lote concluído.',
     );
   }
 
@@ -561,7 +490,7 @@ export function WarehouseDispatchPage() {
     await runAction(
       'checkin-all',
       () => checkinAllLogistics(eventId),
-      'Check-in de todas as unidades em campo concluído.',
+      'Check-in em lote concluído.',
     );
   }
 
@@ -574,9 +503,9 @@ export function WarehouseDispatchPage() {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="text-center">
-          <Truck className="mx-auto size-8 animate-pulse text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Carregando expedição do evento...
+          <Loader2 className="mx-auto size-7 animate-spin text-amber-600" />
+          <p className="mt-2 text-sm text-zinc-500">
+            Carregando painel de expedição...
           </p>
         </div>
       </div>
@@ -586,13 +515,13 @@ export function WarehouseDispatchPage() {
   if (!detail || !event) {
     return (
       <div className="space-y-4">
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="outline" size="sm" className="rounded-full">
           <Link to="/armazem?tab=expedicao">
             <ArrowLeft className="size-4" />
-            Voltar
+            Voltar para Expedição
           </Link>
         </Button>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error ?? 'Evento não encontrado.'}
         </div>
       </div>
@@ -600,233 +529,458 @@ export function WarehouseDispatchPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-5">
-      <PageHeader
-        title={`${event.eventCode} · ${event.eventName}`}
-        description={`${event.clientDisplayName} · ${event.venueName} · ${event.venueCityUf}`}
+    <div className="min-w-0 space-y-5 pb-8">
+      <EventCallSheetHeader
+        backTo="/armazem?tab=expedicao"
+        backLabel="Fila de Expedição"
+        eventCode={event.eventCode}
+        eventName={event.eventName}
+        clientName={event.clientDisplayName}
+        venueName={event.venueName}
+        venueCityUf={event.venueCityUf}
+        departureAt={event.logisticsDepartureAt}
+        eventStartAt={event.eventStartAt}
+        eventEndAt={event.eventEndAt}
+        returnAt={event.logisticsReturnAt}
+        badges={
+          <>
+            <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
+            <LogisticsEventStatusBadge status={event.eventStatus} />
+            {detail.listRevisedAfterSend ? (
+              <Badge variant="warning">Lista revisada pela Logística</Badge>
+            ) : null}
+          </>
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="rounded-full"
               onClick={() => void load()}
               disabled={loading}
             >
               <RefreshCw
-                className={loading ? 'size-4 animate-spin' : 'size-4'}
+                className={cn('size-4', loading && 'animate-spin')}
               />
               Atualizar
             </Button>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild size="sm" className="rounded-full">
               <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
                 <ScanLine className="size-4" />
                 Abrir Conferência (QR / Leitor)
               </Link>
             </Button>
             {canViewEvents ? (
-              <Button asChild variant="outline" size="sm">
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+              >
                 <Link to={`/eventos/${event.eventId}`}>
                   <ExternalLink className="size-4" />
-                  Abrir evento
+                  Ver Evento
                 </Link>
               </Button>
             ) : null}
-          </div>
+          </>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/armazem?tab=expedicao">
-            <ArrowLeft className="size-4" />
-            Voltar para Expedição
-          </Link>
-        </Button>
-        <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
-        {windowDefined ? (
-          <Badge variant="outline" className="max-w-full truncate">
-            {formatDateTime(event.logisticsDepartureAt)} →{' '}
-            {formatDateTime(event.logisticsReturnAt)}
-          </Badge>
-        ) : (
-          <Badge variant="warning">Janela logística pendente</Badge>
-        )}
-        {detail.listRevisedAfterSend ? (
-          <Badge variant="warning">Lista revisada após envio</Badge>
-        ) : null}
-      </div>
-
       {detail.listRevisedAfterSend ? (
-        <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+        <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-4 text-sm text-amber-950">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" />
           <div>
-            <p className="font-medium">Lista revisada pela Logística</p>
-            <p className="mt-1 text-xs leading-5">
-              Confira a versão mais recente dos modelos e quantidades antes de
-              concluir a separação.
+            <p className="font-semibold">
+              Lista revisada pela Logística após o envio
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-amber-900/85">
+              Confira as quantidades solicitadas mais recentes antes de concluir
+              o check-out das unidades.
             </p>
           </div>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
+            aria-label="Fechar aviso"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
       {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="rounded-md p-1 text-rose-700 hover:bg-rose-100"
+            aria-label="Fechar erro"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5">
-        <WarehouseKpi label="Demandados" value={event.demandedUnits} />
-        <WarehouseKpi
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StudioKpiCard
+          label="Demandados"
+          value={event.demandedUnits}
+          caption="Planejados pela Logística"
+          spotlight
+        />
+        <StudioKpiCard
           label="Separados"
           value={event.allocatedUnits}
-          tone="success"
+          caption="Alocados no galpão"
+          tone="emerald"
         />
-        <WarehouseKpi
-          label="Em campo"
+        <StudioKpiCard
+          label="Em Campo"
           value={event.checkedOutUnits}
-          tone="warning"
+          caption="Saída confirmada"
+          tone="amber"
         />
-        <WarehouseKpi label="Devolvidos" value={event.returnedUnits} />
-        <WarehouseKpi
+        <StudioKpiCard
+          label="Devolvidos"
+          value={event.returnedUnits}
+          caption="Retorno conferido"
+          tone="blue"
+        />
+        <StudioKpiCard
           label="Avariados"
           value={event.damagedUnits}
-          tone="danger"
+          caption="Com registro técnico"
+          tone="rose"
         />
+      </section>
+
+      <div className="sv-no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <StudioSlidingTabs<DispatchTab>
+          ariaLabel="Visões da Expedição"
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            {
+              id: 'separacao',
+              label: '1. Separação & Expedição Física',
+              count: detail.demands.length,
+              icon: <ClipboardList className="size-4" />,
+            },
+            {
+              id: 'romaneio',
+              label: '2. Romaneio / Packing List',
+              count: activeAllocations.length,
+              icon: <FileText className="size-4" />,
+            },
+          ]}
+        />
+
+        {canManage && !terminal && activeTab === 'separacao' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {windowDefined && hasPendingSeparation ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100"
+                disabled={Boolean(busy)}
+                onClick={() => void handleAutoAllocate()}
+              >
+                {busy === 'auto-all' ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Sparkles className="size-4 text-amber-600" />
+                )}
+                Auto-alocar Disponíveis
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-full"
+              onClick={() => void handleCheckoutAll()}
+              disabled={allocatedRoots.length === 0 || Boolean(busy)}
+            >
+              {busy === 'checkout-all' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Truck className="size-4" />
+              )}
+              Check-out em lote ({allocatedRoots.length})
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => void handleCheckinAll()}
+              disabled={checkedOutRoots.length === 0 || Boolean(busy)}
+            >
+              {busy === 'checkin-all' ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4 text-emerald-600" />
+              )}
+              Check-in em lote ({checkedOutRoots.length})
+            </Button>
+          </div>
+        ) : null}
       </div>
 
-      <Card className="min-w-0 gap-0 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-sm font-semibold">Itens por quantidade</p>
-            <p className="text-[11px] text-muted-foreground">
-              Modelos sem controle por patrimônio, conferidos por nome e
-              quantidade.
-            </p>
-          </div>
-          <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-border/70 bg-muted/20 p-1 sm:w-fit">
-            {[
-              { id: 'CHECKOUT' as const, label: 'Saída (Check-out)' },
-              { id: 'CHECKIN' as const, label: 'Retorno (Check-in)' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setBulkMode(item.id)}
-                aria-pressed={bulkMode === item.id}
-                className={cn(
-                  'min-h-10 rounded-lg px-3 text-xs font-medium',
-                  bulkMode === item.id
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-muted',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="mt-3">
-          <BulkQuantityPanel
-            demands={detail.demands}
-            mode={bulkMode}
-            canManage={canManage}
-            onSaved={handleSaved}
-          />
-        </div>
-      </Card>
-
-      {canManage && !terminal ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            onClick={() => void handleCheckoutAll()}
-            disabled={allocatedRoots.length === 0 || Boolean(busy)}
-          >
-            {busy === 'checkout-all' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Truck className="size-4" />
-            )}
-            Check-out de todos os alocados
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void handleCheckinAll()}
-            disabled={checkedOutRoots.length === 0 || Boolean(busy)}
-          >
-            {busy === 'checkin-all' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <CheckCircle2 className="size-4" />
-            )}
-            Check-in de todos os retirados
-          </Button>
-        </div>
-      ) : null}
-
-      {groups.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <PackageCheck className="size-8 text-muted-foreground" />
-          <p className="mt-2 text-sm font-medium">
-            Nenhuma demanda nesta lista
-          </p>
-          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-            A Logística ainda não adicionou modelos e quantidades a este evento.
-          </p>
-        </Card>
+      {activeTab === 'romaneio' ? (
+        <RomaneioPackingSheet
+          eventCode={event.eventCode}
+          eventName={event.eventName}
+          clientName={event.clientDisplayName}
+          venueName={event.venueName}
+          venueCityUf={event.venueCityUf}
+          departureAt={event.logisticsDepartureAt}
+          returnAt={event.logisticsReturnAt}
+          demands={detail.demands}
+          allocations={detail.allocations}
+        />
       ) : (
-        groups.map((group) => {
-          const kitGroupId = group.demands[0]?.bundleGroupId ?? null;
-          const kitName = group.demands[0]?.sourceBundleName ?? null;
+        <div className="space-y-5">
+          {!windowDefined ? (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+              A janela logística (saída e retorno) ainda não foi definida pela
+              Logística. A alocação física com proteção anti-overbooking exige
+              janela definida.
+            </div>
+          ) : null}
 
-          return (
-            <Card
-              key={group.key}
-              data-kit-group={kitGroupId ?? undefined}
-              className="min-w-0 gap-0 overflow-hidden p-0"
-            >
-              {kitGroupId && kitName ? (
-                <div className="flex min-w-0 items-center gap-2 border-b border-border/70 bg-muted/20 px-4 py-3">
-                  <Layers className="size-4 shrink-0 text-primary" />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{kitName}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Kit · {group.demands.length} linha(s) independentes
-                    </p>
+          {groups.length === 0 && bulkDemands.length === 0 ? (
+            <StudioEmptyState
+              icon={<PackageCheck className="size-5" />}
+              title="Lista sem demandas de equipamentos"
+              description="A Logística ainda não incluiu itens nesta lista."
+            />
+          ) : (
+            groups.map((group) => (
+              <section
+                key={group.key}
+                data-kit-group={
+                  group.key !== 'loose' ? group.key : undefined
+                }
+                className="sv-surface space-y-4 rounded-3xl p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-8 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
+                      {group.kitName ? (
+                        <Layers className="size-4" />
+                      ) : (
+                        <Boxes className="size-4" />
+                      )}
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-bold text-zinc-900">
+                        {group.kitName
+                          ? `Kit: ${group.kitName}`
+                          : 'Cases e Equipamentos Avulsos'}
+                      </h2>
+                      <p className="text-[11px] text-zinc-500">
+                        {group.demands.length} linha(s) para separação física
+                      </p>
+                    </div>
                   </div>
                 </div>
-              ) : null}
 
-              <div className="divide-y divide-border/60">
-                {group.demands.map((demand) => (
-                  <DemandCard
-                    key={demand.id}
-                    demand={demand}
-                    allocations={rootAllocations.filter(
-                      (allocation) => allocation.demandId === demand.id,
-                    )}
-                    canManage={canManage}
-                          windowDefined={windowDefined}
-                    terminal={terminal}
-                    busy={busy}
-                    onAddAllocation={setAllocationDemand}
-                    onDeallocate={(allocation) =>
-                      void handleDeallocate(allocation)
-                    }
-                    onCheckout={(allocation) => void handleCheckout(allocation)}
-                    onCheckin={setCheckinAllocation}
-                    onDamage={(allocation, childAllocation) =>
-                      setDamageTarget({ allocation, childAllocation })
-                    }
-                  />
-                ))}
+                <div className="space-y-4">
+                  {group.demands.map((demand) => {
+                    const demandAllocations = activeAllocations.filter(
+                      (alloc) => alloc.demandId === demand.id,
+                    );
+                    const pct = Math.min(
+                      100,
+                      Math.round(
+                        (demand.allocatedCount / demand.quantity) * 100,
+                      ),
+                    );
+                    const canAllocate =
+                      canManage &&
+                      !terminal &&
+                      windowDefined &&
+                      demand.allocatedCount < demand.quantity;
+
+                    return (
+                      <div
+                        key={demand.id}
+                        data-demand-id={demand.id}
+                        className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 sm:p-4"
+                      >
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="flex min-w-0 items-start gap-3">
+                            <WarehouseModelImage
+                              path={
+                                demand.itemModelThumbPath ??
+                                demand.caseModelThumbPath
+                              }
+                              alt={
+                                demand.itemModelName ??
+                                demand.caseModelName ??
+                                'Modelo'
+                              }
+                              className="size-12 rounded-xl"
+                              icon={
+                                demand.targetType === 'CASE_MODEL'
+                                  ? 'case'
+                                  : 'item'
+                              }
+                            />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant="outline">
+                                  {demand.targetType === 'CASE_MODEL'
+                                    ? 'Case físico'
+                                    : 'Patrimônio avulso'}
+                                </Badge>
+                                {demand.caseType ? (
+                                  <CaseTypePill caseType={demand.caseType} />
+                                ) : null}
+                                <CategoryPill
+                                  name={demand.categoryName}
+                                  color={demand.categoryColor}
+                                />
+                              </div>
+                              <h3 className="truncate text-sm font-bold text-zinc-900 sm:text-base">
+                                {demand.itemModelName ?? demand.caseModelName}
+                              </h3>
+                              {demand.notes ? (
+                                <p className="text-xs text-zinc-500">
+                                  Obs.: {demand.notes}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                            <AvailabilityBadge
+                              available={demand.availableForEvent}
+                              total={demand.operationalStock}
+                              label="livres"
+                            />
+                            <span
+                              className={cn(
+                                'sv-stencil rounded-full border px-2.5 py-0.5 text-xs font-bold',
+                                demand.allocatedCount >= demand.quantity
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-amber-200 bg-amber-50 text-amber-900',
+                              )}
+                            >
+                              {demand.allocatedCount}/{demand.quantity}{' '}
+                              separado(s) ({pct}%)
+                            </span>
+                            {canAllocate ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="rounded-full"
+                                  disabled={Boolean(busy)}
+                                  onClick={() =>
+                                    void handleAutoAllocate(demand.id)
+                                  }
+                                >
+                                  {busy === `auto:${demand.id}` ? (
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="size-3.5 text-amber-600" />
+                                  )}
+                                  Auto
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="rounded-full"
+                                  onClick={() => setAllocationDemand(demand)}
+                                >
+                                  <Plus className="size-3.5" />
+                                  Escolher físico
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {demandAllocations.length > 0 ? (
+                          <div className="space-y-2 border-t border-zinc-200/70 pt-3">
+                            {demandAllocations.map((allocation) => (
+                              <AllocationUnitCard
+                                key={allocation.id}
+                                allocation={allocation}
+                                canManage={canManage}
+                                terminal={terminal}
+                                busy={busy}
+                                onDeallocate={(item) =>
+                                  void handleDeallocate(item)
+                                }
+                                onCheckout={(item) => void handleCheckout(item)}
+                                onCheckin={setCheckinAllocation}
+                                onDamage={(item, child) =>
+                                  setDamageTarget({
+                                    allocation: item,
+                                    childAllocation: child,
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="rounded-xl border border-dashed border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-500">
+                            Nenhuma unidade física separada para esta linha.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ))
+          )}
+
+          {/* Itens por Quantidade (Nome × Quantidade) */}
+          <section className="sv-surface space-y-3 rounded-3xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="sv-eyebrow">CONFERÊNCIA SEM PATRIMÔNIO</p>
+                <h2 className="text-base font-bold text-zinc-900">
+                  Equipamentos por Quantidade (Nome × Quantidade)
+                </h2>
               </div>
-            </Card>
-          );
-        })
+              <StudioSlidingTabs<'CHECKOUT' | 'CHECKIN'>
+                ariaLabel="Modo de conferência por quantidade"
+                activeTab={bulkMode}
+                onChange={setBulkMode}
+                tabs={[
+                  { id: 'CHECKOUT', label: 'Saída (Check-out)' },
+                  { id: 'CHECKIN', label: 'Retorno (Check-in)' },
+                ]}
+              />
+            </div>
+
+            <BulkQuantityPanel
+              demands={detail.demands}
+              mode={bulkMode}
+              canManage={canManage}
+              onSaved={handleSaved}
+            />
+          </section>
+        </div>
       )}
 
       <LogisticsAllocationDialog
@@ -841,6 +995,7 @@ export function WarehouseDispatchPage() {
           handleSaved(message);
         }}
       />
+
       <LogisticsCheckinDialog
         open={Boolean(checkinAllocation)}
         onOpenChange={(open) => {
@@ -852,6 +1007,7 @@ export function WarehouseDispatchPage() {
           handleSaved(message);
         }}
       />
+
       <LogisticsDamageDialog
         open={Boolean(damageTarget)}
         onOpenChange={(open) => {
@@ -865,22 +1021,6 @@ export function WarehouseDispatchPage() {
           handleSaved(message);
         }}
       />
-
-      {notice ? (
-        <div
-          role="status"
-          className="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-lg"
-        >
-          <span className="min-w-0">{notice}</span>
-          <button
-            type="button"
-            className="shrink-0 text-xs underline"
-            onClick={() => setNotice(null)}
-          >
-            Fechar
-          </button>
-        </div>
-      ) : null}
     </div>
   );
 }

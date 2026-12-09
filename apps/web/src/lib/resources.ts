@@ -171,7 +171,9 @@ import {
   type WarehouseAssetListQuery,
   type WarehouseAssetUpdateRequest,
   type WarehouseAssetsResponse,
+  type WarehouseAutoAllocateRequest,
   type WarehouseCase,
+  type WarehouseCaseAccessoriesUpdateRequest,
   type WarehouseCaseBatchCreateRequest,
   type WarehouseCaseDetail,
   type WarehouseCaseLinkAssetsRequest,
@@ -1547,6 +1549,8 @@ export async function listLogisticsKits(
 ): Promise<LogisticsKit[]> {
   const params = new URLSearchParams();
   if (query.q) params.set('q', query.q);
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.eventId) params.set('eventId', query.eventId);
   if (query.isActive) params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));
   const suffix = params.toString();
@@ -1601,6 +1605,7 @@ export async function listLogisticsCatalogModels(
 ): Promise<LogisticsCatalogModel[]> {
   const params = new URLSearchParams();
   params.set('targetType', query.targetType);
+  if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.q) params.set('q', query.q);
   params.set('limit', String(query.limit ?? 30));
   const response = await apiRequest(
@@ -1632,6 +1637,21 @@ export async function createLogisticsAllocation(
       schema: logisticsActionResponseSchema,
     },
   );
+}
+
+export async function autoAllocateWarehouseDispatchEvent(
+  eventId: string,
+  input: WarehouseAutoAllocateRequest = {},
+): Promise<number> {
+  const response = await apiRequest(
+    `/api/private/warehouse/dispatch/events/${eventId}/auto-allocate`,
+    {
+      method: 'POST',
+      body: input,
+      schema: logisticsActionResponseSchema,
+    },
+  );
+  return response.affectedCount ?? 0;
 }
 
 export async function deleteLogisticsAllocation(
@@ -1780,6 +1800,7 @@ export async function listWarehouseItemModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.itemKind) params.set('itemKind', query.itemKind);
   if (query.trackByAsset !== undefined) {
     params.set('trackByAsset', String(query.trackByAsset));
   }
@@ -2166,6 +2187,21 @@ export async function unlinkWarehouseCaseAsset(
   const response = await apiRequest(
     `/api/private/warehouse/cases/${id}/assets/${assetId}`,
     { method: 'DELETE', schema: warehouseCaseResponseSchema },
+  );
+  return response.case;
+}
+
+export async function updateWarehouseCaseAccessories(
+  id: string,
+  input: WarehouseCaseAccessoriesUpdateRequest,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(
+    `/api/private/warehouse/cases/${id}/accessories`,
+    {
+      method: 'PUT',
+      body: input,
+      schema: warehouseCaseResponseSchema,
+    },
   );
   return response.case;
 }

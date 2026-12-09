@@ -9,8 +9,10 @@ import {
   warehouseAssetUpdateRequestSchema,
   warehouseAssetsBatchResponseSchema,
   warehouseAssetsResponseSchema,
+  warehouseAutoAllocateRequestSchema,
   warehouseAvailableAssetsQuerySchema,
   warehouseAvailableAssetsResponseSchema,
+  warehouseCaseAccessoriesUpdateRequestSchema,
   warehouseCaseBatchCreateRequestSchema,
   warehouseCaseLinkAssetsRequestSchema,
   warehouseCaseListQuerySchema,
@@ -75,6 +77,7 @@ import {
   listWarehouseCases,
   unlinkWarehouseAssetFromCase,
   updateWarehouseCase,
+  updateWarehouseCaseAccessories,
 } from '../../../modules/warehouse/warehouse-cases.service.js';
 import {
   createWarehouseCategory,
@@ -112,6 +115,7 @@ import {
   listWarehouseDispatchEvents,
 } from '../../../modules/warehouse/warehouse-dispatch.service.js';
 import {
+  autoAllocateWarehouseDispatchEvent,
   checkinLogisticsAllocation,
   checkinLogisticsEvent,
   checkoutLogisticsAllocation,
@@ -624,6 +628,34 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.put(
+    '/cases/:id/accessories',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(
+        warehouseCaseAccessoriesUpdateRequestSchema,
+        request.body,
+      );
+      const actor = actorFrom(request);
+      const caseItem = await updateWarehouseCaseAccessories(
+        id,
+        input,
+        actor.userId,
+      );
+      await audit(
+        request,
+        'warehouse.case.accessories.update',
+        'warehouse_cases',
+        id,
+        {
+          itemCount: input.items.length,
+        },
+      );
+      return warehouseCaseResponseSchema.parse({ case: caseItem });
+    },
+  );
+
   // Expedição / listas recebidas da Logística
   app.get('/dispatch/events', { preHandler: readPermission }, async (request) => {
     const query = parseInput(
@@ -697,6 +729,40 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       return reply
         .code(201)
         .send(logisticsActionResponseSchema.parse({ success: true }));
+    },
+  );
+
+  app.post(
+    '/dispatch/events/:eventId/auto-allocate',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseAutoAllocateRequestSchema,
+        request.body ?? {},
+      );
+      const affectedCount = await autoAllocateWarehouseDispatchEvent(
+        eventId,
+        input,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.dispatch.event.auto_allocate',
+        'events',
+        eventId,
+        {
+          demandId: input.demandId ?? null,
+          affectedCount,
+        },
+      );
+      return logisticsActionResponseSchema.parse({
+        success: true,
+        affectedCount,
+      });
     },
   );
 

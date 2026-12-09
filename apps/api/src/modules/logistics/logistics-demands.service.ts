@@ -13,6 +13,7 @@ import {
   logisticsDemands,
   warehouseBundleItems,
   warehouseBundles,
+  warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getCaseModelOrThrow, getItemModelOrThrow } from '../warehouse/warehouse-shared.service.js';
@@ -100,6 +101,13 @@ export async function createLogisticsDemand(
           409,
           'LOGISTICS_MODEL_INACTIVE',
           'O modelo de item selecionado está arquivado.',
+        );
+      }
+      if (itemModel.itemKind === 'ACESSORIO') {
+        throw new HttpError(
+          409,
+          'ACCESSORY_ONLY_ALLOWED_IN_CASES',
+          'Acessórios não possuem patrimônio e só podem ser vinculados a cases, não podendo ser solicitados avulsos na lista.',
         );
       }
     } else {
@@ -345,6 +353,27 @@ export async function applyLogisticsKit(
         'LOGISTICS_KIT_EMPTY',
         'O kit não possui itens para aplicar.',
       );
+    }
+
+    const kitItemModelIds = items
+      .map((item) => item.itemModelId)
+      .filter((id): id is string => Boolean(id));
+    if (kitItemModelIds.length > 0) {
+      const itemModels = await tx
+        .select({
+          id: warehouseItemModels.id,
+          itemKind: warehouseItemModels.itemKind,
+        })
+        .from(warehouseItemModels)
+        .where(inArray(warehouseItemModels.id, kitItemModelIds));
+      const accessory = itemModels.find((row) => row.itemKind === 'ACESSORIO');
+      if (accessory) {
+        throw new HttpError(
+          409,
+          'ACCESSORY_ONLY_ALLOWED_IN_CASES',
+          'O kit contém acessório avulso inválido. Acessórios só podem ser vinculados a cases.',
+        );
+      }
     }
 
     const bundleGroupId = randomUUID();

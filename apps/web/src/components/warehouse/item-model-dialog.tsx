@@ -4,7 +4,15 @@ import type {
   WarehouseItemKind,
   WarehouseItemModel,
 } from '@portalone/shared';
-import { ImagePlus, Loader2, Save, Trash2 } from 'lucide-react';
+import {
+  Boxes,
+  Cpu,
+  ImagePlus,
+  Loader2,
+  Plug,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -18,7 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
@@ -26,22 +34,27 @@ import { getErrorMessage } from '@/lib/format';
 import {
   createWarehouseItemModel,
   deleteWarehouseItemModelImage,
+  listWarehouseCategories,
   updateWarehouseItemModel,
   uploadWarehouseItemModelImage,
 } from '@/lib/resources';
+import { cn } from '@/lib/utils';
 import { WarehouseModelImage } from './warehouse-common';
+import { categoryOption, renderCategoryOption } from './warehouse-search-options';
 
 export function WarehouseItemModelDialog({
   open,
   onOpenChange,
   categories,
   itemModel,
+  defaultKind = 'EQUIPAMENTO',
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: WarehouseCategory[];
   itemModel: WarehouseItemModel | null;
+  defaultKind?: WarehouseItemKind;
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
@@ -58,25 +71,47 @@ export function WarehouseItemModelDialog({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setCategoryId(itemModel?.categoryId ?? categories[0]?.id ?? '');
+    const initialKind = itemModel?.itemKind ?? defaultKind;
+    setCategoryId(
+      itemModel?.categoryId ??
+        categories.find((c) => c.isActive)?.id ??
+        categories[0]?.id ??
+        '',
+    );
     setName(itemModel?.name ?? '');
     setBrand(itemModel?.brand ?? '');
     setModelCode(itemModel?.modelCode ?? '');
-    setItemKind(itemModel?.itemKind ?? 'EQUIPAMENTO');
-    setTrackByAsset(itemModel?.trackByAsset ?? true);
-    setBulkStockQuantity(String(itemModel?.bulkStockQuantity ?? 0));
+    setItemKind(initialKind);
+    setTrackByAsset(
+      initialKind === 'ACESSORIO' ? false : (itemModel?.trackByAsset ?? true),
+    );
+    setBulkStockQuantity(
+      initialKind === 'ACESSORIO'
+        ? '0'
+        : String(itemModel?.bulkStockQuantity ?? 0),
+    );
     setDescription(itemModel?.description ?? '');
-    setWeightKg(itemModel?.weightKg !== null && itemModel?.weightKg !== undefined ? String(itemModel.weightKg) : '');
-    setPowerWatts(itemModel?.powerWatts !== null && itemModel?.powerWatts !== undefined ? String(itemModel.powerWatts) : '');
+    setWeightKg(
+      itemModel?.weightKg !== null && itemModel?.weightKg !== undefined
+        ? String(itemModel.weightKg)
+        : '',
+    );
+    setPowerWatts(
+      itemModel?.powerWatts !== null && itemModel?.powerWatts !== undefined
+        ? String(itemModel.powerWatts)
+        : '',
+    );
     setImageFile(null);
     setRemoveImage(false);
+    setAttempted(false);
     setError(null);
-  }, [open, itemModel, categories]);
+  }, [open, itemModel, categories, defaultKind]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -88,6 +123,9 @@ export function WarehouseItemModelDialog({
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
+  const isAccessory = itemKind === 'ACESSORIO';
+  const selectedCategory = categories.find((cat) => cat.id === categoryId);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -98,39 +136,66 @@ export function WarehouseItemModelDialog({
       },
     });
 
-    if (weightKg && (!Number.isFinite(Number(weightKg)) || Number(weightKg) < 0)) {
-      issues.push({ fieldId: 'warehouse-item-weight', message: 'Informe um peso válido.' });
+    if (!categoryId) {
+      issues.push({
+        fieldId: 'warehouse-item-category',
+        message: 'Selecione a categoria do modelo.',
+      });
+    }
+    if (
+      weightKg &&
+      (!Number.isFinite(Number(weightKg)) || Number(weightKg) < 0)
+    ) {
+      issues.push({
+        fieldId: 'warehouse-item-weight',
+        message: 'Informe um peso válido.',
+      });
     }
     if (
       powerWatts &&
       (!Number.isInteger(Number(powerWatts)) || Number(powerWatts) < 0)
     ) {
-      issues.push({ fieldId: 'warehouse-item-power', message: 'Informe uma potência válida em watts.' });
+      issues.push({
+        fieldId: 'warehouse-item-power',
+        message: 'Informe uma potência válida em watts.',
+      });
     }
     if (
+      !isAccessory &&
       !trackByAsset &&
       (!Number.isInteger(Number(bulkStockQuantity)) ||
         Number(bulkStockQuantity) < 0)
     ) {
       issues.push({
         fieldId: 'warehouse-item-bulk-stock',
-        message: 'Informe a quantidade total em estoque como inteiro maior ou igual a zero.',
+        message:
+          'Informe a quantidade total em estoque como inteiro maior ou igual a zero.',
       });
     }
 
-    if (validation.showIssues(issues, { form, title: 'Revise o modelo de item' })) return;
+    setAttempted(true);
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise o modelo de item',
+      })
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
     try {
+      const effectiveTrackByAsset = isAccessory ? false : trackByAsset;
       const payload = {
         categoryId,
         name: name.trim(),
         brand: brand.trim() || null,
         modelCode: modelCode.trim() || null,
         itemKind,
-        trackByAsset,
-        bulkStockQuantity: trackByAsset ? 0 : Number(bulkStockQuantity),
+        trackByAsset: effectiveTrackByAsset,
+        bulkStockQuantity:
+          isAccessory || effectiveTrackByAsset ? 0 : Number(bulkStockQuantity),
         description: description.trim() || null,
         weightKg: weightKg ? Number(weightKg) : null,
         powerWatts: powerWatts ? Number(powerWatts) : null,
@@ -146,13 +211,19 @@ export function WarehouseItemModelDialog({
         saved = await deleteWarehouseItemModelImage(saved.id);
       }
 
-      onSaved(itemModel ? 'Modelo de item atualizado.' : 'Modelo de item criado.');
+      onSaved(
+        itemModel
+          ? 'Modelo atualizado com sucesso.'
+          : isAccessory
+            ? 'Modelo de acessório criado (uso exclusivo em cases).'
+            : 'Modelo de equipamento criado.',
+      );
       onOpenChange(false);
       void saved;
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível salvar o modelo de item',
+        title: 'Não foi possível salvar o modelo',
       });
       if (!shown) setError(getErrorMessage(caught));
     } finally {
@@ -163,11 +234,18 @@ export function WarehouseItemModelDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <DialogHeader>
-            <DialogTitle>{itemModel ? 'Editar modelo de item' : 'Novo modelo de item'}</DialogTitle>
+            <DialogTitle>
+              {itemModel ? 'Editar modelo do catálogo' : 'Novo modelo do catálogo'}
+            </DialogTitle>
             <DialogDescription>
-              Cadastre o modelo comercial que dará origem aos patrimônios físicos.
+              Cadastre equipamentos (com patrimônio ou por quantidade) ou
+              acessórios exclusivos para receita e conferência interna de cases.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -177,6 +255,66 @@ export function WarehouseItemModelDialog({
               </div>
             ) : null}
 
+            <div className="space-y-1.5">
+              <Label>Classificação operacional *</Label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  aria-pressed={itemKind === 'EQUIPAMENTO'}
+                  onClick={() => {
+                    setItemKind('EQUIPAMENTO');
+                    if (itemKind === 'ACESSORIO') {
+                      setTrackByAsset(true);
+                    }
+                  }}
+                  className={cn(
+                    'flex min-h-12 items-start gap-3 rounded-2xl border p-3 text-left transition-all',
+                    itemKind === 'EQUIPAMENTO'
+                      ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
+                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                  )}
+                >
+                  <Cpu className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">
+                      Equipamento
+                    </span>
+                    <span className="block text-[11px] leading-4 text-zinc-500">
+                      Patrimônio com QR Code (avulso ou em case) ou controle por
+                      quantidade.
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={itemKind === 'ACESSORIO'}
+                  onClick={() => {
+                    setItemKind('ACESSORIO');
+                    setTrackByAsset(false);
+                    setBulkStockQuantity('0');
+                  }}
+                  className={cn(
+                    'flex min-h-12 items-start gap-3 rounded-2xl border p-3 text-left transition-all',
+                    itemKind === 'ACESSORIO'
+                      ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
+                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                  )}
+                >
+                  <Plug className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">
+                      Acessório
+                    </span>
+                    <span className="block text-[11px] leading-4 text-zinc-500">
+                      Sem número de patrimônio; vinculado exclusivamente a
+                      Cases.
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-item-name">Nome do modelo *</Label>
@@ -184,38 +322,50 @@ export function WarehouseItemModelDialog({
                   id="warehouse-item-name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
+                  placeholder={
+                    isAccessory
+                      ? 'Ex.: Cabo PowerCON AC 2m / Garra Clamp'
+                      : 'Ex.: Painel LED P2.6 Indoor / Moving Beam 380W'
+                  }
                   required
                   minLength={2}
                   maxLength={160}
                 />
               </div>
-              <div className="space-y-1.5">
+
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-item-category">Categoria *</Label>
-                <Select
+                <SearchableSelect
                   id="warehouse-item-category"
-                  value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
+                  value={categoryId || null}
+                  selectedOption={
+                    selectedCategory ? categoryOption(selectedCategory) : null
+                  }
+                  onChange={(value) => setCategoryId(value ?? '')}
+                  placeholder="Selecione a categoria..."
+                  searchPlaceholder="Buscar categoria por nome ou prefixo..."
+                  loadOptions={async (query) => {
+                    const all = await listWarehouseCategories();
+                    const q = query.trim().toLowerCase();
+                    const filtered = all
+                      .filter(
+                        (cat) => cat.isActive || cat.id === categoryId,
+                      )
+                      .filter(
+                        (cat) =>
+                          !q ||
+                          cat.name.toLowerCase().includes(q) ||
+                          cat.prefix.toLowerCase().includes(q),
+                      );
+                    return { options: filtered.map(categoryOption) };
+                  }}
+                  renderOption={renderCategoryOption}
+                  aria-label="Categoria do modelo"
+                  invalid={attempted && !categoryId}
                   required
-                >
-                  <option value="">Selecione</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name} ({category.prefix})
-                    </option>
-                  ))}
-                </Select>
+                />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="warehouse-item-kind">Tipo</Label>
-                <Select
-                  id="warehouse-item-kind"
-                  value={itemKind}
-                  onChange={(event) => setItemKind(event.target.value as WarehouseItemKind)}
-                >
-                  <option value="EQUIPAMENTO">Equipamento</option>
-                  <option value="ACESSORIO">Acessório</option>
-                </Select>
-              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="warehouse-item-brand">Marca</Label>
                 <Input
@@ -226,7 +376,7 @@ export function WarehouseItemModelDialog({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="warehouse-item-code">Código do modelo</Label>
+                <Label htmlFor="warehouse-item-code">Código comercial</Label>
                 <Input
                   id="warehouse-item-code"
                   value={modelCode}
@@ -258,55 +408,76 @@ export function WarehouseItemModelDialog({
                   onChange={(event) => setPowerWatts(event.target.value)}
                 />
               </div>
-              <div className="space-y-2 rounded-xl border border-border/70 bg-muted/10 p-3 sm:col-span-2">
-                <div className="flex items-start gap-3">
-                  <Checkbox
-                    id="warehouse-item-track-by-asset"
-                    checked={trackByAsset}
-                    onCheckedChange={(checked) =>
-                      setTrackByAsset(checked === true)
-                    }
-                    aria-label="Checkout controlado por patrimônio"
-                  />
-                  <div className="min-w-0">
-                    <Label htmlFor="warehouse-item-track-by-asset">
-                      Checkout controlado por patrimônio
-                    </Label>
-                    <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
-                      Desmarcado, o modelo é conferido por nome e quantidade,
-                      sem gerar códigos patrimoniais individuais.
+
+              {isAccessory ? (
+                <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-3.5 sm:col-span-2">
+                  <Boxes className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                  <div className="min-w-0 text-xs leading-5 text-amber-950">
+                    <p className="font-semibold">
+                      Acessório vinculado exclusivamente a Cases (sem patrimônio)
+                    </p>
+                    <p className="mt-0.5 text-amber-900/85">
+                      Acessórios não geram etiqueta patrimonial individual nem
+                      saem avulsos em Kits ou listas de eventos. Adicione-os à
+                      receita de um <strong>Modelo de Case</strong> e confira as
+                      quantidades diretamente em cada Case físico.
                     </p>
                   </div>
                 </div>
-                {!trackByAsset ? (
-                  <div className="space-y-1.5 border-t border-border/60 pt-3">
-                    <Label htmlFor="warehouse-item-bulk-stock">
-                      Quantidade total em estoque *
-                    </Label>
-                    <Input
-                      id="warehouse-item-bulk-stock"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="numeric"
-                      value={bulkStockQuantity}
-                      onChange={(event) =>
-                        setBulkStockQuantity(event.target.value)
+              ) : (
+                <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5 sm:col-span-2">
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="warehouse-item-track-by-asset"
+                      checked={trackByAsset}
+                      onCheckedChange={(checked) =>
+                        setTrackByAsset(checked === true)
                       }
-                      required
+                      aria-label="Checkout controlado por patrimônio"
                     />
-                    <p className="text-[11px] text-muted-foreground">
-                      Este saldo é usado no cálculo de disponibilidade da
-                      Logística e não cria patrimônios individuais.
-                    </p>
+                    <div className="min-w-0">
+                      <Label htmlFor="warehouse-item-track-by-asset">
+                        Checkout controlado por patrimônio
+                      </Label>
+                      <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                        Ativo: gera patrimônios com código único/QR Code (podem
+                        entrar em Cases ou sair avulsos). Desmarcado: item
+                        avulso conferido por Nome × Quantidade.
+                      </p>
+                    </div>
                   </div>
-                ) : null}
-              </div>
+                  {!trackByAsset ? (
+                    <div className="space-y-1.5 border-t border-border/60 pt-3">
+                      <Label htmlFor="warehouse-item-bulk-stock">
+                        Quantidade total em estoque *
+                      </Label>
+                      <Input
+                        id="warehouse-item-bulk-stock"
+                        type="number"
+                        min="0"
+                        step="1"
+                        inputMode="numeric"
+                        value={bulkStockQuantity}
+                        onChange={(event) =>
+                          setBulkStockQuantity(event.target.value)
+                        }
+                        required
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        Saldo operacional usado pela Logística no cálculo de
+                        disponibilidade do período e conferido por quantidade na
+                        expedição.
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-item-description">Descrição</Label>
                 <Textarea
                   id="warehouse-item-description"
-                  rows={3}
+                  rows={2}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   maxLength={3000}
@@ -314,14 +485,14 @@ export function WarehouseItemModelDialog({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-border/70 p-3">
+            <div className="space-y-2 rounded-2xl border border-border/70 p-3.5">
               <p className="text-sm font-medium">Foto do modelo</p>
               <div className="flex flex-wrap items-center gap-3">
                 <WarehouseModelImage
                   path={itemModel?.thumbPath}
                   previewUrl={imagePreview}
                   alt={name || 'Modelo de item'}
-                  className="size-20"
+                  className="size-20 rounded-xl"
                 />
                 <div className="min-w-0 flex-1 space-y-2">
                   <Input
@@ -334,7 +505,8 @@ export function WarehouseItemModelDialog({
                     aria-label="Foto do modelo de item"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    PNG, JPG ou WebP até 5 MB. Será convertida para WebP com miniatura.
+                    PNG, JPG ou WebP até 5 MB. Convertida automaticamente para
+                    WebP com miniatura.
                   </p>
                   {itemModel?.imagePath && !imageFile ? (
                     <Button
@@ -349,23 +521,35 @@ export function WarehouseItemModelDialog({
                     </Button>
                   ) : null}
                   {removeImage ? (
-                    <p className="text-xs text-amber-700">A foto será removida ao salvar.</p>
+                    <p className="text-xs text-amber-700">
+                      A foto será removida ao salvar.
+                    </p>
                   ) : null}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-2 text-xs text-muted-foreground">
-              <ImagePlus className="size-4" />
-              A imagem aparece nos patrimônios e ajuda na separação visual do armazém.
+            <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-muted/20 p-2.5 text-xs text-muted-foreground">
+              <ImagePlus className="size-4 shrink-0 text-amber-600" />
+              A foto aparece nos cards do catálogo, patrimônios e telas de
+              separação.
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {submitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Save className="size-4" />
+              )}
               {submitting ? 'Salvando...' : 'Salvar modelo'}
             </Button>
           </DialogFooter>

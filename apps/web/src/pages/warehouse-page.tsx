@@ -1,50 +1,100 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
+  EventStatusFilter,
   WarehouseAsset,
-  WarehouseAssetListQuery,
   WarehouseCase,
-  WarehouseCaseListQuery,
   WarehouseCaseModel,
   WarehouseCategory,
-  WarehouseDispatchEventListQuery,
-  WarehouseDispatchEventListResponse,
+  WarehouseDispatchEventSummary,
+  WarehouseDispatchKpi,
+  WarehouseDispatchStatusFilter,
+  WarehouseIntegrityStatus,
+  WarehouseItemKind,
   WarehouseItemModel,
-  WarehouseLocation,
+  WarehouseStatus,
   WarehouseSummary,
 } from '@portalone/shared';
 import {
+  AlertTriangle,
   Archive,
+  ArrowRight,
   Box,
   Boxes,
-  CirclePlus,
-  Edit3,
+  CheckCircle2,
+  ClipboardCheck,
+  Cpu,
+  Layers,
   Loader2,
-  Package,
+  MapPin,
+  Pencil,
+  Plug,
+  Plus,
+  QrCode,
   RefreshCw,
-  ScanLine,
+  RotateCcw,
   Search,
-  Tags,
+  Sparkles,
+  Tag,
   Truck,
+  UserRound,
+  X,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
-import { PageHeader } from '@/components/page-header';
+import {
+  LOGISTICS_EVENT_STATUS_LABELS,
+  LogisticsEventStatusBadge,
+  WAREHOUSE_DISPATCH_STATUS_LABELS,
+  WarehouseDispatchStatusBadge,
+} from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
-import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+  SearchableSelect,
+  type SearchableSelectOption,
+} from '@/components/ui/searchable-select';
+import {
+  WarehouseAssetCreateDialog,
+  WarehouseAssetDetailDialog,
+} from '@/components/warehouse/asset-dialogs';
+import {
+  WarehouseCaseCreateDialog,
+  WarehouseCaseDetailDialog,
+} from '@/components/warehouse/case-dialogs';
+import { WarehouseCaseModelDialog } from '@/components/warehouse/case-model-dialog';
+import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
+import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
+import {
+  AvailabilityBadge,
+  CaseTypePill,
+  CategoryPill,
+  DateTicketStamp,
+  PhysicalWarehouseChip,
+  StudioEmptyState,
+  StudioKpiCard,
+  StudioPageHeader,
+  StudioSlidingTabs,
+} from '@/components/warehouse/studio-primitives';
+import {
+  INTEGRITY_LABELS,
+  STATUS_LABELS,
+  WarehouseIntegrityBadge,
+  WarehouseModelImage,
+  WarehouseStatusBadge,
+} from '@/components/warehouse/warehouse-common';
+import {
+  caseModelOption,
+  categoryOption,
+  itemModelOption,
+  renderCaseModelOption,
+  renderCategoryOption,
+  renderItemModelOption,
+  renderWarehouseLocationOption,
+  warehouseLocationOption,
+} from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
@@ -61,1493 +111,2362 @@ import {
   setWarehouseItemModelActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
-import {
-  WAREHOUSE_DISPATCH_STATUS_LABELS,
-  WarehouseDispatchStatusBadge,
-} from '@/components/logistics/logistics-common';
-import { WarehouseAssetCreateDialog, WarehouseAssetDetailDialog } from '@/components/warehouse/asset-dialogs';
-import {
-  WarehouseCaseCreateDialog,
-  WarehouseCaseDetailDialog,
-} from '@/components/warehouse/case-dialogs';
-import { WarehouseCaseModelDialog } from '@/components/warehouse/case-model-dialog';
-import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
-import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
-import {
-  INTEGRITY_LABELS,
-  STATUS_LABELS,
-  WarehouseIntegrityBadge,
-  WarehouseKpi,
-  WarehouseModelImage,
-  WarehouseStatusBadge,
-  caseItemSummary,
-} from '@/components/warehouse/warehouse-common';
-import {
-  caseModelOption,
-  itemModelOption,
-  renderCaseModelOption,
-  renderItemModelOption,
-  renderWarehouseLocationOption,
-  warehouseLocationOption,
-} from '@/components/warehouse/warehouse-search-options';
 
-type TabId =
-  | 'expedicao'
-  | 'patrimonios'
-  | 'cases'
-  | 'modelos'
-  | 'categorias';
+type TabKey = 'expedicao' | 'patrimonios' | 'cases' | 'modelos' | 'categorias';
+type ModelSection = 'cases' | 'itens';
+type ItemKindFilter = 'ALL' | WarehouseItemKind;
 
-const TABS: Array<{
-  id: TabId;
-  label: string;
-  icon: typeof Box;
-}> = [
-  { id: 'expedicao', label: 'Expedição', icon: Truck },
-  { id: 'patrimonios', label: 'Patrimônios', icon: Box },
-  { id: 'cases', label: 'Cases', icon: Boxes },
-  { id: 'modelos', label: 'Modelos', icon: Package },
-  { id: 'categorias', label: 'Categorias', icon: Tags },
+const VALID_TABS: TabKey[] = [
+  'expedicao',
+  'patrimonios',
+  'cases',
+  'modelos',
+  'categorias',
 ];
 
-function tabFromQuery(value: string | null): TabId {
-  return TABS.some((tab) => tab.id === value) ? (value as TabId) : 'patrimonios';
-}
-
-function EmptyState({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon: typeof Box;
-  title: string;
-  description: string;
-}) {
-  return (
-    <Card className="items-center justify-center py-10 text-center">
-      <Icon className="size-8 text-muted-foreground" />
-      <p className="mt-2 text-sm font-medium">{title}</p>
-      <p className="mt-1 max-w-md text-xs text-muted-foreground">{description}</p>
-    </Card>
-  );
-}
-
-function ArchiveButton({
-  isActive,
-  canManage,
-  onToggle,
-  label,
-}: {
-  isActive: boolean;
-  canManage: boolean;
-  onToggle: () => void;
+const DISPATCH_FILTERS: Array<{
+  value: WarehouseDispatchStatusFilter;
   label: string;
-}) {
-  if (!canManage) return null;
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className={cn('min-h-9', isActive ? 'text-muted-foreground' : 'text-emerald-700')}
-      onClick={onToggle}
-      aria-label={isActive ? `Arquivar ${label}` : `Reativar ${label}`}
-    >
-      <Archive className="size-4" />
-      {isActive ? 'Arquivar' : 'Reativar'}
-    </Button>
-  );
+}> = [
+  { value: 'ALL', label: 'Todos' },
+  {
+    value: 'AGUARDANDO_SEPARACAO',
+    label: WAREHOUSE_DISPATCH_STATUS_LABELS.AGUARDANDO_SEPARACAO,
+  },
+  {
+    value: 'EM_SEPARACAO',
+    label: WAREHOUSE_DISPATCH_STATUS_LABELS.EM_SEPARACAO,
+  },
+  {
+    value: 'PRONTO_SAIDA',
+    label: WAREHOUSE_DISPATCH_STATUS_LABELS.PRONTO_SAIDA,
+  },
+  { value: 'EM_CAMPO', label: WAREHOUSE_DISPATCH_STATUS_LABELS.EM_CAMPO },
+  { value: 'DEVOLVIDO', label: WAREHOUSE_DISPATCH_STATUS_LABELS.DEVOLVIDO },
+  { value: 'COM_AVARIA', label: WAREHOUSE_DISPATCH_STATUS_LABELS.COM_AVARIA },
+];
+
+const EVENT_STATUS_FILTERS: Array<{ value: EventStatusFilter; label: string }> =
+  [
+    { value: 'ALL', label: 'Qualquer status' },
+    {
+      value: 'PLANEJAMENTO',
+      label: LOGISTICS_EVENT_STATUS_LABELS.PLANEJAMENTO,
+    },
+    {
+      value: 'EM_EXECUCAO',
+      label: LOGISTICS_EVENT_STATUS_LABELS.EM_EXECUCAO,
+    },
+    { value: 'FINALIZADO', label: LOGISTICS_EVENT_STATUS_LABELS.FINALIZADO },
+  ];
+
+const WAREHOUSE_STATUS_FILTERS: Array<{
+  value: 'ALL' | WarehouseStatus;
+  label: string;
+}> = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'DISPONIVEL', label: STATUS_LABELS.DISPONIVEL },
+  { value: 'MANUTENCAO', label: STATUS_LABELS.MANUTENCAO },
+  { value: 'AVARIADO', label: STATUS_LABELS.AVARIADO },
+  { value: 'BAIXADO', label: STATUS_LABELS.BAIXADO },
+];
+
+const INTEGRITY_FILTERS: Array<{
+  value: 'ALL' | WarehouseIntegrityStatus;
+  label: string;
+}> = [
+  { value: 'ALL', label: 'Qualquer integridade' },
+  { value: 'COMPLETO', label: INTEGRITY_LABELS.COMPLETO },
+  { value: 'INCOMPLETO', label: INTEGRITY_LABELS.INCOMPLETO },
+  { value: 'AVARIADO', label: INTEGRITY_LABELS.AVARIADO },
+];
+
+function resolveTab(raw: string | null): TabKey {
+  if (raw && VALID_TABS.includes(raw as TabKey)) return raw as TabKey;
+  return 'expedicao';
 }
 
 export function WarehousePage() {
   const canManage = usePermission('equipment:manage');
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = tabFromQuery(searchParams.get('tab'));
+  const activeTab = resolveTab(searchParams.get('tab'));
+
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
-  const [warehouses, setWarehouses] = useState<WarehouseLocation[]>([]);
-  const [loadingReference, setLoadingReference] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const [categoryDialog, setCategoryDialog] = useState<{
-    open: boolean;
-    category: WarehouseCategory | null;
-  }>({ open: false, category: null });
-  const [itemModelDialog, setItemModelDialog] = useState<{
-    open: boolean;
-    model: WarehouseItemModel | null;
-  }>({ open: false, model: null });
-  const [caseModelDialog, setCaseModelDialog] = useState<{
-    open: boolean;
-    model: WarehouseCaseModel | null;
-  }>({ open: false, model: null });
+  // Expedição filters & data
+  const [dispatchSearch, setDispatchSearch] = useState('');
+  const debouncedDispatchSearch = useDebouncedValue(dispatchSearch, 300);
+  const [dispatchStatus, setDispatchStatus] =
+    useState<WarehouseDispatchStatusFilter>('ALL');
+  const [dispatchEventStatus, setDispatchEventStatus] =
+    useState<EventStatusFilter>('ALL');
+  const [dispatchDateFrom, setDispatchDateFrom] = useState('');
+  const [dispatchDateTo, setDispatchDateTo] = useState('');
+  const [dispatchPage, setDispatchPage] = useState(1);
+  const [dispatchItems, setDispatchItems] = useState<
+    WarehouseDispatchEventSummary[]
+  >([]);
+  const [dispatchTotal, setDispatchTotal] = useState(0);
+  const [dispatchKpis, setDispatchKpis] = useState<WarehouseDispatchKpi>({
+    awaitingSeparation: 0,
+    readyForCheckout: 0,
+    inField: 0,
+    withDamage: 0,
+  });
+  const [dispatchLoading, setDispatchLoading] = useState(false);
+
+  // Patrimônios filters & data
+  const [assetSearch, setAssetSearch] = useState('');
+  const debouncedAssetSearch = useDebouncedValue(assetSearch, 300);
+  const [assetCategoryId, setAssetCategoryId] = useState('');
+  const [assetCategoryOption, setAssetCategoryOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [assetModelId, setAssetModelId] = useState('');
+  const [assetModelOption, setAssetModelOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [assetWarehouseId, setAssetWarehouseId] = useState('');
+  const [assetWarehouseOption, setAssetWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [assetWithoutWarehouse, setAssetWithoutWarehouse] = useState(false);
+  const [assetStatus, setAssetStatus] = useState<'ALL' | WarehouseStatus>('ALL');
+  const [assetInCase, setAssetInCase] = useState<'ALL' | 'YES' | 'NO'>('ALL');
+  const [assetPage, setAssetPage] = useState(1);
+  const [assets, setAssets] = useState<WarehouseAsset[]>([]);
+  const [assetsTotal, setAssetsTotal] = useState(0);
+  const [assetsLoading, setAssetsLoading] = useState(false);
+
+  // Cases filters & data
+  const [caseSearch, setCaseSearch] = useState('');
+  const debouncedCaseSearch = useDebouncedValue(caseSearch, 300);
+  const [caseCategoryId, setCaseCategoryId] = useState('');
+  const [caseCategoryOption, setCaseCategoryOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [caseModelId, setCaseModelId] = useState('');
+  const [caseModelOptionState, setCaseModelOptionState] =
+    useState<SearchableSelectOption | null>(null);
+  const [caseWarehouseId, setCaseWarehouseId] = useState('');
+  const [caseWarehouseOption, setCaseWarehouseOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [caseWithoutWarehouse, setCaseWithoutWarehouse] = useState(false);
+  const [caseStatus, setCaseStatus] = useState<'ALL' | WarehouseStatus>('ALL');
+  const [caseIntegrity, setCaseIntegrity] = useState<
+    'ALL' | WarehouseIntegrityStatus
+  >('ALL');
+  const [casePage, setCasePage] = useState(1);
+  const [cases, setCases] = useState<WarehouseCase[]>([]);
+  const [casesTotal, setCasesTotal] = useState(0);
+  const [casesLoading, setCasesLoading] = useState(false);
+
+  // Modelos filters & data
+  const [modelSection, setModelSection] = useState<ModelSection>('cases');
+  const [modelSearch, setModelSearch] = useState('');
+  const debouncedModelSearch = useDebouncedValue(modelSearch, 300);
+  const [modelCategoryId, setModelCategoryId] = useState('');
+  const [modelCategoryOption, setModelCategoryOption] =
+    useState<SearchableSelectOption | null>(null);
+  const [itemKindFilter, setItemKindFilter] = useState<ItemKindFilter>('ALL');
+  const [includeArchivedModels, setIncludeArchivedModels] = useState(false);
+  const [itemModels, setItemModels] = useState<WarehouseItemModel[]>([]);
+  const [caseModels, setCaseModels] = useState<WarehouseCaseModel[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+
+  // Categorias filter
+  const [includeArchivedCategories, setIncludeArchivedCategories] =
+    useState(false);
+
+  // Dialog states
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+  const [editingCategory, setEditingCategory] =
+    useState<WarehouseCategory | null>(null);
+
+  const [itemModelDialogOpen, setItemModelDialogOpen] = useState(false);
+  const [editingItemModel, setEditingItemModel] =
+    useState<WarehouseItemModel | null>(null);
+  const [defaultNewItemKind, setDefaultNewItemKind] =
+    useState<WarehouseItemKind>('EQUIPAMENTO');
+
+  const [caseModelDialogOpen, setCaseModelDialogOpen] = useState(false);
+  const [editingCaseModel, setEditingCaseModel] =
+    useState<WarehouseCaseModel | null>(null);
+
   const [assetCreateOpen, setAssetCreateOpen] = useState(false);
-  const [assetDetailId, setAssetDetailId] = useState<string | null>(null);
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+
   const [caseCreateOpen, setCaseCreateOpen] = useState(false);
-  const [caseDetailId, setCaseDetailId] = useState<string | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
 
-  const activeCategories = useMemo(
-    () => categories.filter((category) => category.isActive),
-    [categories],
-  );
+  function setTab(next: TabKey) {
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  }
 
-  const loadReference = useCallback(async () => {
-    setLoadingReference(true);
+  function notifySaved(message: string) {
+    setNotice(message);
     setError(null);
-    try {
-      const [summaryData, categoryData, warehouseData] = await Promise.all([
-        getWarehouseSummary(),
-        listWarehouseCategories(),
-        listWarehouses({ isActive: 'all', limit: 100 }),
-      ]);
-      setSummary(summaryData);
-      setCategories(categoryData);
-      setWarehouses(warehouseData);
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    } finally {
-      setLoadingReference(false);
-    }
-  }, []);
+    setRefreshTick((current) => current + 1);
+  }
 
   useEffect(() => {
-    void loadReference();
-  }, [loadReference]);
+    let active = true;
+    Promise.all([getWarehouseSummary(), listWarehouseCategories()])
+      .then(([summaryData, categoryRows]) => {
+        if (!active) return;
+        setSummary(summaryData);
+        setCategories(categoryRows);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setError(getErrorMessage(caught));
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshTick]);
 
-  function handleSaved(message: string) {
-    setNotice(message);
-    setRefreshToken((current) => current + 1);
-    void loadReference();
-  }
+  useEffect(() => {
+    if (activeTab !== 'expedicao') return;
+    let active = true;
+    setDispatchLoading(true);
+    listWarehouseDispatchEvents({
+      q: debouncedDispatchSearch || undefined,
+      eventStatus: dispatchEventStatus,
+      dispatchStatus,
+      dateFrom: dispatchDateFrom || undefined,
+      dateTo: dispatchDateTo || undefined,
+      page: dispatchPage,
+      pageSize: 20,
+    })
+      .then((res) => {
+        if (!active) return;
+        setDispatchItems(res.items);
+        setDispatchTotal(res.total);
+        setDispatchKpis(res.kpis);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setDispatchLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    debouncedDispatchSearch,
+    dispatchEventStatus,
+    dispatchStatus,
+    dispatchDateFrom,
+    dispatchDateTo,
+    dispatchPage,
+    refreshTick,
+  ]);
 
-  function changeTab(nextTab: TabId) {
-    const next = new URLSearchParams(searchParams);
-    next.set('tab', nextTab);
-    setSearchParams(next, { replace: true });
-  }
+  useEffect(() => {
+    if (activeTab !== 'patrimonios') return;
+    let active = true;
+    setAssetsLoading(true);
+    listWarehouseAssets({
+      q: debouncedAssetSearch || undefined,
+      categoryId: assetCategoryId || undefined,
+      itemModelId: assetModelId || undefined,
+      warehouseId: assetWithoutWarehouse
+        ? 'NONE'
+        : assetWarehouseId || undefined,
+      status: assetStatus,
+      inCase: assetInCase,
+      page: assetPage,
+      pageSize: 24,
+    })
+      .then((res) => {
+        if (!active) return;
+        setAssets(res.items);
+        setAssetsTotal(res.total);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setAssetsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    debouncedAssetSearch,
+    assetCategoryId,
+    assetModelId,
+    assetWarehouseId,
+    assetWithoutWarehouse,
+    assetStatus,
+    assetInCase,
+    assetPage,
+    refreshTick,
+  ]);
 
-  async function toggleCategory(category: WarehouseCategory) {
+  useEffect(() => {
+    if (activeTab !== 'cases') return;
+    let active = true;
+    setCasesLoading(true);
+    listWarehouseCases({
+      q: debouncedCaseSearch || undefined,
+      categoryId: caseCategoryId || undefined,
+      caseModelId: caseModelId || undefined,
+      warehouseId: caseWithoutWarehouse
+        ? 'NONE'
+        : caseWarehouseId || undefined,
+      status: caseStatus,
+      integrityStatus: caseIntegrity,
+      page: casePage,
+      pageSize: 24,
+    })
+      .then((res) => {
+        if (!active) return;
+        setCases(res.items);
+        setCasesTotal(res.total);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setCasesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    debouncedCaseSearch,
+    caseCategoryId,
+    caseModelId,
+    caseWarehouseId,
+    caseWithoutWarehouse,
+    caseStatus,
+    caseIntegrity,
+    casePage,
+    refreshTick,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'modelos') return;
+    let active = true;
+    setModelsLoading(true);
+    const isActiveParam = includeArchivedModels ? 'all' : 'true';
+    Promise.all([
+      listWarehouseCaseModels({
+        categoryId: modelCategoryId || undefined,
+        q: debouncedModelSearch || undefined,
+        isActive: isActiveParam,
+      }),
+      listWarehouseItemModels({
+        categoryId: modelCategoryId || undefined,
+        q: debouncedModelSearch || undefined,
+        isActive: isActiveParam,
+        itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
+      }),
+    ])
+      .then(([caseModelRows, itemModelRows]) => {
+        if (!active) return;
+        setCaseModels(caseModelRows);
+        setItemModels(itemModelRows);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        setError(getErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setModelsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    activeTab,
+    modelCategoryId,
+    debouncedModelSearch,
+    includeArchivedModels,
+    itemKindFilter,
+    refreshTick,
+  ]);
+
+  async function toggleCategoryArchive(category: WarehouseCategory) {
     try {
       await setWarehouseCategoryActive(category.id, !category.isActive);
-      handleSaved(category.isActive ? 'Categoria arquivada.' : 'Categoria reativada.');
+      notifySaved(
+        category.isActive ? 'Categoria arquivada.' : 'Categoria reativada.',
+      );
     } catch (caught) {
       setError(getErrorMessage(caught));
     }
   }
 
-  async function toggleItemModel(model: WarehouseItemModel) {
-    try {
-      await setWarehouseItemModelActive(model.id, !model.isActive);
-      handleSaved(model.isActive ? 'Modelo de item arquivado.' : 'Modelo de item reativado.');
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    }
-  }
-
-  async function toggleCaseModel(model: WarehouseCaseModel) {
+  async function toggleCaseModelArchive(model: WarehouseCaseModel) {
     try {
       await setWarehouseCaseModelActive(model.id, !model.isActive);
-      handleSaved(model.isActive ? 'Modelo de case arquivado.' : 'Modelo de case reativado.');
+      notifySaved(
+        model.isActive
+          ? 'Modelo de case arquivado.'
+          : 'Modelo de case reativado.',
+      );
     } catch (caught) {
       setError(getErrorMessage(caught));
     }
   }
 
+  async function toggleItemModelArchive(model: WarehouseItemModel) {
+    try {
+      await setWarehouseItemModelActive(model.id, !model.isActive);
+      notifySaved(
+        model.isActive ? 'Modelo arquivado.' : 'Modelo reativado.',
+      );
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    }
+  }
+
+  const visibleCategories = includeArchivedCategories
+    ? categories
+    : categories.filter((category) => category.isActive);
+
+  const totalUnavailableUnits =
+    (summary?.assets.maintenance ?? 0) +
+    (summary?.assets.damaged ?? 0) +
+    (summary?.cases.maintenance ?? 0) +
+    (summary?.cases.damaged ?? 0);
+
   return (
-    <div className="min-w-0 space-y-5">
-      <PageHeader
-        title="Armazém"
-        description="Catálogo de patrimônios e cases, separação das listas recebidas da Logística, expedição e retorno."
+    <div className="min-w-0 space-y-6 pb-8">
+      <StudioPageHeader
+        eyebrow="CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO"
+        title="Armazém & Expedição"
+        subtitle="Gerencie cases físicos, equipamentos patrimoniados, acessórios internos de cases, modelos e expedição de listas enviadas pela Logística."
         actions={
-          <Button type="button" variant="outline" onClick={() => void loadReference()}>
-            <RefreshCw className={cn('size-4', loadingReference && 'animate-spin')} />
-            Atualizar
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => setRefreshTick((current) => current + 1)}
+            >
+              <RefreshCw className="size-4" />
+              Atualizar
+            </Button>
+
+            {canManage && activeTab === 'patrimonios' ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                onClick={() => setAssetCreateOpen(true)}
+              >
+                <Plus className="size-4" />
+                Novo Patrimônio / Lote
+              </Button>
+            ) : null}
+
+            {canManage && activeTab === 'cases' ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                onClick={() => setCaseCreateOpen(true)}
+              >
+                <Plus className="size-4" />
+                Novo Case / Lote
+              </Button>
+            ) : null}
+
+            {canManage && activeTab === 'modelos' ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    setEditingItemModel(null);
+                    setDefaultNewItemKind('ACESSORIO');
+                    setItemModelDialogOpen(true);
+                  }}
+                >
+                  <Plug className="size-4 text-amber-600" />
+                  Novo Acessório
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    setEditingItemModel(null);
+                    setDefaultNewItemKind('EQUIPAMENTO');
+                    setItemModelDialogOpen(true);
+                  }}
+                >
+                  <Cpu className="size-4 text-amber-600" />
+                  Novo Equipamento
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    setEditingCaseModel(null);
+                    setCaseModelDialogOpen(true);
+                  }}
+                >
+                  <Plus className="size-4" />
+                  Novo Modelo de Case
+                </Button>
+              </>
+            ) : null}
+
+            {canManage && activeTab === 'categorias' ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  setEditingCategory(null);
+                  setCategoryDialogOpen(true);
+                }}
+              >
+                <Plus className="size-4" />
+                Nova Categoria
+              </Button>
+            ) : null}
+          </>
         }
       />
 
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      ) : null}
       {notice ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-sm text-emerald-900">
           <span>{notice}</span>
-          <button type="button" className="text-xs underline" onClick={() => setNotice(null)}>
-            Fechar
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
+            aria-label="Fechar aviso"
+          >
+            <X className="size-4" />
           </button>
         </div>
       ) : null}
 
-      {summary ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          <WarehouseKpi label="Disponíveis" value={summary.assets.available} tone="success" />
-          <WarehouseKpi label="Manutenção" value={summary.assets.maintenance} tone="warning" />
-          <WarehouseKpi label="Avariados" value={summary.assets.damaged} tone="danger" />
-          <WarehouseKpi
-            label="Cases completos / incompletos"
-            value={`${summary.cases.complete}/${summary.cases.incomplete}`}
-            tone="success"
-          />
-          <WarehouseKpi label="Modelos ativos" value={summary.itemModels.active + summary.caseModels.active} />
+      {error ? (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="rounded-md p-1 text-rose-700 hover:bg-rose-100"
+            aria-label="Fechar erro"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       ) : null}
 
-      <div className="min-w-0 overflow-x-auto rounded-xl border border-border/70 bg-card p-1">
-        <nav className="flex min-w-max gap-1" aria-label="Abas do armazém">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => changeTab(id)}
-              aria-current={tab === id ? 'page' : undefined}
-              className={cn(
-                'flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors',
-                tab === id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              <Icon className="size-4" />
-              {label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      {/* Studio KPI Hero Row */}
+      {activeTab === 'expedicao' ? (
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StudioKpiCard
+            label="Aguardando Separação"
+            value={dispatchKpis.awaitingSeparation}
+            caption="Listas enviadas pela Logística"
+            icon={<ClipboardCheck className="size-4" />}
+            spotlight
+          />
+          <StudioKpiCard
+            label="Prontos p/ Saída"
+            value={dispatchKpis.readyForCheckout}
+            caption="100% separados para check-out"
+            icon={<CheckCircle2 className="size-4" />}
+            tone="emerald"
+          />
+          <StudioKpiCard
+            label="Eventos em Campo"
+            value={dispatchKpis.inField}
+            caption="Equipamentos com saída ativa"
+            icon={<Truck className="size-4" />}
+            tone="amber"
+          />
+          <StudioKpiCard
+            label="Com Avaria"
+            value={dispatchKpis.withDamage}
+            caption="Eventos com pendência técnica"
+            icon={<AlertTriangle className="size-4" />}
+            tone="rose"
+          />
+        </section>
+      ) : (
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StudioKpiCard
+            label="Patrimônios Ativos"
+            value={summary?.assets.available ?? 0}
+            caption={`de ${summary?.assets.total ?? 0} patrimônios cadastrados`}
+            icon={<Box className="size-4" />}
+            spotlight
+          />
+          <StudioKpiCard
+            label="Cases Completos"
+            value={summary?.cases.complete ?? 0}
+            caption={`de ${summary?.cases.total ?? 0} cases físicos`}
+            icon={<Boxes className="size-4" />}
+            tone="emerald"
+          />
+          <StudioKpiCard
+            label="Cases Incompletos"
+            value={summary?.cases.incomplete ?? 0}
+            caption="Com equipamentos ou acessórios faltantes"
+            icon={<Sparkles className="size-4" />}
+            tone="amber"
+          />
+          <StudioKpiCard
+            label="Manutenção / Avaria"
+            value={totalUnavailableUnits}
+            caption={`${summary?.assets.damaged ?? 0} patrimônios · ${summary?.cases.damaged ?? 0} cases avariados`}
+            icon={<AlertTriangle className="size-4" />}
+            tone="rose"
+          />
+        </section>
+      )}
 
-      {tab === 'expedicao' ? <DispatchTab canManage={canManage} /> : null}
+      {/* Main 5-Tab Studio Bar */}
+      <StudioSlidingTabs<TabKey>
+        ariaLabel="Seções do Armazém"
+        activeTab={activeTab}
+        onChange={setTab}
+        tabs={[
+          {
+            id: 'expedicao',
+            label: 'Expedição',
+            count: dispatchTotal || undefined,
+            icon: <Truck className="size-4" />,
+          },
+          {
+            id: 'cases',
+            label: 'Cases',
+            count: summary?.cases.total,
+            icon: <Boxes className="size-4" />,
+          },
+          {
+            id: 'patrimonios',
+            label: 'Patrimônios',
+            count: summary?.assets.total,
+            icon: <Box className="size-4" />,
+          },
+          {
+            id: 'modelos',
+            label: 'Modelos',
+            count:
+              summary !== null
+                ? summary.caseModels.active + summary.itemModels.active
+                : undefined,
+            icon: <Layers className="size-4" />,
+          },
+          {
+            id: 'categorias',
+            label: 'Categorias',
+            count: summary?.categories.active,
+            icon: <Tag className="size-4" />,
+          },
+        ]}
+      />
 
-      {tab === 'patrimonios' ? (
-        <AssetsTab
-          categories={categories}
-          warehouses={warehouses}
-          canManage={canManage}
-          refreshToken={refreshToken}
-          onCreate={() => setAssetCreateOpen(true)}
-          onOpen={setAssetDetailId}
-        />
+      {/* =====================================================================
+       * TAB 1: EXPEDIÇÃO
+       * ===================================================================== */}
+      {activeTab === 'expedicao' ? (
+        <section className="space-y-4">
+          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_200px_200px]">
+              <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                <Input
+                  value={dispatchSearch}
+                  onChange={(event) => {
+                    setDispatchSearch(event.target.value);
+                    setDispatchPage(1);
+                  }}
+                  placeholder="Buscar evento, código EVT, cliente, local ou cidade..."
+                  aria-label="Buscar eventos na expedição"
+                  className="pl-9"
+                />
+              </div>
+              <DatePicker
+                value={dispatchDateFrom}
+                onChange={(val) => {
+                  setDispatchDateFrom(val);
+                  setDispatchPage(1);
+                }}
+                placeholder="Início a partir de"
+                aria-label="Filtrar data inicial"
+              />
+              <DatePicker
+                value={dispatchDateTo}
+                onChange={(val) => {
+                  setDispatchDateTo(val);
+                  setDispatchPage(1);
+                }}
+                placeholder="Fim até"
+                aria-label="Filtrar data final"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {DISPATCH_FILTERS.map((filter) => {
+                  const active = dispatchStatus === filter.value;
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      onClick={() => {
+                        setDispatchStatus(filter.value);
+                        setDispatchPage(1);
+                      }}
+                      className={cn(
+                        'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                        active
+                          ? 'border-amber-400 bg-amber-50 text-amber-950'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {EVENT_STATUS_FILTERS.map((filter) => {
+                  const active = dispatchEventStatus === filter.value;
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      onClick={() => {
+                        setDispatchEventStatus(filter.value);
+                        setDispatchPage(1);
+                      }}
+                      className={cn(
+                        'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                        active
+                          ? 'border-zinc-900 bg-zinc-900 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {dispatchLoading ? (
+            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando fila de expedição...
+            </div>
+          ) : dispatchItems.length === 0 ? (
+            <StudioEmptyState
+              icon={<Truck className="size-5" />}
+              title="Nenhuma lista na fila de expedição"
+              description="Assim que a Logística enviar uma lista de equipamentos (status ENVIADA), o evento aparecerá aqui para separação e conferência."
+            />
+          ) : (
+            <div className="space-y-3">
+              {dispatchItems.map((item) => {
+                const percent =
+                  item.demandedUnits > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (item.allocatedUnits / item.demandedUnits) * 100,
+                        ),
+                      )
+                    : 0;
+
+                return (
+                  <article
+                    key={item.eventId}
+                    className="sv-surface-interactive rounded-3xl p-4 sm:p-5"
+                  >
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <DateTicketStamp
+                          isoDate={
+                            item.logisticsDepartureAt ?? item.eventStartAt
+                          }
+                          highlight={item.dispatchStatus === 'EM_CAMPO'}
+                        />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="sv-stencil rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                              {item.eventCode}
+                            </span>
+                            <WarehouseDispatchStatusBadge
+                              status={item.dispatchStatus}
+                            />
+                            <LogisticsEventStatusBadge
+                              status={item.eventStatus}
+                            />
+                          </div>
+
+                          <h3 className="truncate text-base font-bold text-zinc-900 sm:text-lg">
+                            {item.eventName}
+                          </h3>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <UserRound className="size-3.5 shrink-0 text-amber-600" />
+                              <span className="truncate font-medium">
+                                {item.clientDisplayName}
+                              </span>
+                            </span>
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <MapPin className="size-3.5 shrink-0 text-amber-600" />
+                              <span className="truncate">
+                                {item.venueName}
+                                {item.venueCityUf
+                                  ? ` · ${item.venueCityUf}`
+                                  : ''}
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
+                            <span className="rounded-lg border border-zinc-200 bg-[#faf9f6] px-2.5 py-1 text-zinc-600">
+                              Saída:{' '}
+                              <strong className="sv-stencil text-zinc-900">
+                                {item.logisticsDepartureAt
+                                  ? formatDateTime(item.logisticsDepartureAt)
+                                  : 'Pendente'}
+                              </strong>
+                            </span>
+                            <span className="rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-amber-900">
+                              Retorno:{' '}
+                              <strong className="sv-stencil">
+                                {item.logisticsReturnAt
+                                  ? formatDateTime(item.logisticsReturnAt)
+                                  : 'Pendente'}
+                              </strong>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-3 border-t border-zinc-100 pt-3 lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-zinc-600">
+                              Separação física
+                            </span>
+                            <span className="sv-stencil font-bold text-zinc-900">
+                              {item.allocatedUnits}/{item.demandedUnits} (
+                              {percent}%)
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
+                            <div
+                              className={cn(
+                                'h-full rounded-full transition-all',
+                                item.damagedUnits > 0
+                                  ? 'bg-rose-500'
+                                  : percent >= 100
+                                    ? 'bg-emerald-500'
+                                    : 'bg-amber-500',
+                              )}
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-[11px] text-zinc-500">
+                            <span>Em campo: {item.checkedOutUnits}</span>
+                            <span>Devolvidos: {item.returnedUnits}</span>
+                            {item.damagedUnits > 0 ? (
+                              <span className="font-semibold text-rose-600">
+                                Avariados: {item.damagedUnits}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            asChild
+                            size="sm"
+                            className="flex-1 rounded-full"
+                          >
+                            <Link to={`/armazem/expedicao/${item.eventId}`}>
+                              Separar / Expedir
+                              <ArrowRight className="size-4" />
+                            </Link>
+                          </Button>
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                          >
+                            <Link
+                              to={`/armazem/expedicao/${item.eventId}/conferencia`}
+                            >
+                              <QrCode className="size-4 text-amber-600" />
+                              Conferência
+                            </Link>
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+              {dispatchTotal > 20 ? (
+                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
+                  <span>
+                    Mostrando {dispatchItems.length} de {dispatchTotal} evento(s)
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={dispatchPage <= 1}
+                      onClick={() => setDispatchPage((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={dispatchPage * 20 >= dispatchTotal}
+                      onClick={() => setDispatchPage((p) => p + 1)}
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </section>
       ) : null}
 
-      {tab === 'cases' ? (
-        <CasesTab
-          categories={categories}
-          warehouses={warehouses}
-          canManage={canManage}
-          refreshToken={refreshToken}
-          onCreate={() => setCaseCreateOpen(true)}
-          onOpen={setCaseDetailId}
-        />
+      {/* =====================================================================
+       * TAB 2: CASES FÍSICOS (3-Column Visual Studio Cards)
+       * ===================================================================== */}
+      {activeTab === 'cases' ? (
+        <section className="space-y-4">
+          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                <Input
+                  value={caseSearch}
+                  onChange={(event) => {
+                    setCaseSearch(event.target.value);
+                    setCasePage(1);
+                  }}
+                  placeholder="Código, apelido, modelo, serial..."
+                  aria-label="Buscar cases físicos"
+                  className="pl-9"
+                />
+              </div>
+
+              <SearchableSelect
+                value={caseCategoryId || null}
+                selectedOption={caseCategoryOption}
+                onChange={(val, opt) => {
+                  setCaseCategoryId(val ?? '');
+                  setCaseCategoryOption(opt);
+                  setCasePage(1);
+                }}
+                loadOptions={async (query) => {
+                  const all = await listWarehouseCategories();
+                  const q = query.trim().toLowerCase();
+                  const filtered = all.filter(
+                    (cat) =>
+                      !q ||
+                      cat.name.toLowerCase().includes(q) ||
+                      cat.prefix.toLowerCase().includes(q),
+                  );
+                  return { options: filtered.map(categoryOption) };
+                }}
+                renderOption={renderCategoryOption}
+                placeholder="Todas as categorias"
+                searchPlaceholder="Filtrar categoria..."
+                allowClear
+                aria-label="Filtrar cases por categoria"
+              />
+
+              <SearchableSelect
+                value={caseModelId || null}
+                selectedOption={caseModelOptionState}
+                onChange={(val, opt) => {
+                  setCaseModelId(val ?? '');
+                  setCaseModelOptionState(opt);
+                  setCasePage(1);
+                }}
+                loadOptions={async (query) => {
+                  const models = await listWarehouseCaseModels({
+                    q: query || undefined,
+                    categoryId: caseCategoryId || undefined,
+                    isActive: 'all',
+                    limit: 30,
+                  });
+                  return {
+                    options: models.map(caseModelOption),
+                    hasMore: models.length >= 30,
+                  };
+                }}
+                renderOption={renderCaseModelOption}
+                placeholder="Todos os modelos de case"
+                searchPlaceholder="Buscar modelo de case..."
+                allowClear
+                aria-label="Filtrar por modelo de case"
+              />
+
+              <SearchableSelect
+                value={caseWarehouseId || null}
+                selectedOption={caseWarehouseOption}
+                onChange={(val, opt) => {
+                  setCaseWarehouseId(val ?? '');
+                  setCaseWarehouseOption(opt);
+                  setCaseWithoutWarehouse(false);
+                  setCasePage(1);
+                }}
+                loadOptions={async (query) => {
+                  const items = await listWarehouses({
+                    q: query || undefined,
+                    isActive: 'all',
+                    limit: 30,
+                  });
+                  return {
+                    options: items.map(warehouseLocationOption),
+                    hasMore: items.length >= 30,
+                  };
+                }}
+                renderOption={renderWarehouseLocationOption}
+                placeholder="Todos os armazéns"
+                searchPlaceholder="Buscar armazém físico..."
+                allowClear
+                disabled={caseWithoutWarehouse}
+                aria-label="Filtrar cases por armazém"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {INTEGRITY_FILTERS.map((filter) => {
+                  const active = caseIntegrity === filter.value;
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      onClick={() => {
+                        setCaseIntegrity(filter.value);
+                        setCasePage(1);
+                      }}
+                      className={cn(
+                        'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                        active
+                          ? 'border-amber-400 bg-amber-50 text-amber-950'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {WAREHOUSE_STATUS_FILTERS.map((filter) => {
+                  const active = caseStatus === filter.value;
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      onClick={() => {
+                        setCaseStatus(filter.value);
+                        setCasePage(1);
+                      }}
+                      className={cn(
+                        'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                        active
+                          ? 'border-zinc-900 bg-zinc-900 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaseWithoutWarehouse((v) => !v);
+                    setCaseWarehouseId('');
+                    setCaseWarehouseOption(null);
+                    setCasePage(1);
+                  }}
+                  className={cn(
+                    'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    caseWithoutWarehouse
+                      ? 'border-amber-400 bg-amber-50 text-amber-950'
+                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                  )}
+                >
+                  Sem armazém
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {casesLoading ? (
+            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando cases físicos...
+            </div>
+          ) : cases.length === 0 ? (
+            <StudioEmptyState
+              icon={<Boxes className="size-5" />}
+              title="Nenhum case físico encontrado"
+              description="Cadastre cases físicos a partir de um Modelo de Case para agrupar equipamentos patrimoniados e acessórios internos."
+              action={
+                canManage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => setCaseCreateOpen(true)}
+                  >
+                    <Plus className="size-4" />
+                    Criar primeiro case
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {cases.map((caseItem) => {
+                  const pct =
+                    caseItem.expectedItemCount > 0
+                      ? Math.min(
+                          100,
+                          Math.round(
+                            (caseItem.activeItemCount /
+                              caseItem.expectedItemCount) *
+                              100,
+                          ),
+                        )
+                      : 0;
+
+                  return (
+                    <article
+                      key={caseItem.id}
+                      className="sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <WarehouseModelImage
+                              path={caseItem.thumbPath}
+                              alt={caseItem.caseModelName}
+                              className="size-13 rounded-2xl"
+                              icon="case"
+                            />
+                            <div className="min-w-0">
+                              <span className="sv-stencil inline-block rounded-lg border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                                {caseItem.caseCode}
+                              </span>
+                              <p className="mt-1 truncate text-sm font-bold text-zinc-900">
+                                {caseItem.caseModelName}
+                              </p>
+                              {caseItem.nickname ? (
+                                <p className="truncate text-xs font-medium text-amber-800">
+                                  “{caseItem.nickname}”
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <WarehouseStatusBadge status={caseItem.status} />
+                          <WarehouseIntegrityBadge
+                            status={caseItem.integrityStatus}
+                          />
+                          <CaseTypePill caseType={caseItem.caseType} />
+                          <CategoryPill
+                            name={caseItem.categoryName}
+                            prefix={caseItem.categoryPrefix}
+                            color={caseItem.categoryColor}
+                          />
+                        </div>
+
+                        <PhysicalWarehouseChip
+                          warehouse={caseItem.warehouse}
+                          locationLabel={caseItem.locationLabel}
+                        />
+
+                        <div className="space-y-1.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-zinc-600">
+                              Integridade da receita
+                            </span>
+                            <span className="sv-stencil font-bold text-zinc-900">
+                              {caseItem.activeItemCount}/
+                              {caseItem.expectedItemCount} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 overflow-hidden rounded-full bg-zinc-200/70">
+                            <div
+                              className={cn(
+                                'h-full rounded-full transition-all',
+                                caseItem.integrityStatus === 'AVARIADO'
+                                  ? 'bg-rose-500'
+                                  : caseItem.integrityStatus === 'COMPLETO'
+                                    ? 'bg-emerald-500'
+                                    : 'bg-amber-500',
+                              )}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <p className="text-[11px] text-zinc-500">
+                            {caseItem.linkedAssetCount} patrimônio(s) ·{' '}
+                            {caseItem.linkedAccessoryCount} acessório(s)
+                            conferido(s)
+                          </p>
+                        </div>
+
+                        {caseItem.missingItems.length > 0 ? (
+                          <div className="space-y-1 rounded-xl border-l-2 border-amber-500 bg-amber-50/80 px-3 py-2 text-xs text-amber-950">
+                            {caseItem.missingItems.slice(0, 3).map((missing) => (
+                              <p
+                                key={missing.itemModelId}
+                                className="truncate font-medium"
+                              >
+                                • Falta {missing.missingQuantity}x{' '}
+                                {missing.itemModelName}{' '}
+                                <span className="text-[10px] opacity-75">
+                                  (
+                                  {missing.itemModelKind === 'ACESSORIO'
+                                    ? 'Acessório'
+                                    : 'Equip.'}
+                                  )
+                                </span>
+                              </p>
+                            ))}
+                            {caseItem.missingItems.length > 3 ? (
+                              <p className="text-[11px] text-amber-800">
+                                +{caseItem.missingItems.length - 3} item(ns)
+                                faltante(s)
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full rounded-full"
+                          onClick={() => setSelectedCaseId(caseItem.id)}
+                        >
+                          <QrCode className="size-4 text-amber-600" />
+                          Gerenciar Conteúdo &amp; QR
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {casesTotal > 24 ? (
+                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
+                  <span>
+                    Mostrando {cases.length} de {casesTotal} case(s)
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={casePage <= 1}
+                      onClick={() => setCasePage((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={casePage * 24 >= casesTotal}
+                      onClick={() => setCasePage((p) => p + 1)}
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
       ) : null}
 
-      {tab === 'modelos' ? (
-        <ModelsTab
-          categories={categories}
-          canManage={canManage}
-          refreshToken={refreshToken}
-          onCreateItem={() => setItemModelDialog({ open: true, model: null })}
-          onEditItem={(model) => setItemModelDialog({ open: true, model })}
-          onToggleItem={(model) => void toggleItemModel(model)}
-          onCreateCase={() => setCaseModelDialog({ open: true, model: null })}
-          onEditCase={(model) => setCaseModelDialog({ open: true, model })}
-          onToggleCase={(model) => void toggleCaseModel(model)}
-        />
+      {/* =====================================================================
+       * TAB 3: PATRIMÔNIOS INDIVIDUAIS
+       * ===================================================================== */}
+      {activeTab === 'patrimonios' ? (
+        <section className="space-y-4">
+          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                <Input
+                  value={assetSearch}
+                  onChange={(event) => {
+                    setAssetSearch(event.target.value);
+                    setAssetPage(1);
+                  }}
+                  placeholder="Código, serial, modelo, prateleira..."
+                  aria-label="Buscar patrimônios"
+                  className="pl-9"
+                />
+              </div>
+
+              <SearchableSelect
+                value={assetCategoryId || null}
+                selectedOption={assetCategoryOption}
+                onChange={(val, opt) => {
+                  setAssetCategoryId(val ?? '');
+                  setAssetCategoryOption(opt);
+                  setAssetPage(1);
+                }}
+                loadOptions={async (query) => {
+                  const all = await listWarehouseCategories();
+                  const q = query.trim().toLowerCase();
+                  const filtered = all.filter(
+                    (cat) =>
+                      !q ||
+                      cat.name.toLowerCase().includes(q) ||
+                      cat.prefix.toLowerCase().includes(q),
+                  );
+                  return { options: filtered.map(categoryOption) };
+                }}
+                renderOption={renderCategoryOption}
+                placeholder="Todas as categorias"
+                searchPlaceholder="Filtrar categoria..."
+                allowClear
+                aria-label="Filtrar patrimônios por categoria"
+              />
+
+              <SearchableSelect
+                value={assetModelId || null}
+                selectedOption={assetModelOption}
+                onChange={(val, opt) => {
+                  setAssetModelId(val ?? '');
+                  setAssetModelOption(opt);
+                  setAssetPage(1);
+                }}
+                loadOptions={async (query) => {
+                  const models = await listWarehouseItemModels({
+                    q: query || undefined,
+                    categoryId: assetCategoryId || undefined,
+                    itemKind: 'EQUIPAMENTO',
+                    trackByAsset: true,
+                    isActive: 'all',
+                    limit: 30,
+                  });
+                  return {
+                    options: models.map(itemModelOption),
+                    hasMore: models.length >= 30,
+                  };
+                }}
+                renderOption={renderItemModelOption}
+                placeholder="Todos os modelos"
+                searchPlaceholder="Buscar modelo de equipamento..."
+                allowClear
+                aria-label="Filtrar por modelo de equipamento"
+              />
+
+              <SearchableSelect
+                value={assetWarehouseId || null}
+                selectedOption={assetWarehouseOption}
+                onChange={(val, opt) => {
+                  setAssetWarehouseId(val ?? '');
+                  setAssetWarehouseOption(opt);
+                  setAssetWithoutWarehouse(false);
+                  setAssetPage(1);
+                }}
+                loadOptions={async (query) => {
+                  const items = await listWarehouses({
+                    q: query || undefined,
+                    isActive: 'all',
+                    limit: 30,
+                  });
+                  return {
+                    options: items.map(warehouseLocationOption),
+                    hasMore: items.length >= 30,
+                  };
+                }}
+                renderOption={renderWarehouseLocationOption}
+                placeholder="Todos os armazéns"
+                searchPlaceholder="Buscar armazém físico..."
+                allowClear
+                disabled={assetWithoutWarehouse}
+                aria-label="Filtrar patrimônios por armazém"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {WAREHOUSE_STATUS_FILTERS.map((filter) => {
+                  const active = assetStatus === filter.value;
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      onClick={() => {
+                        setAssetStatus(filter.value);
+                        setAssetPage(1);
+                      }}
+                      className={cn(
+                        'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                        active
+                          ? 'border-amber-400 bg-amber-50 text-amber-950'
+                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                      )}
+                    >
+                      {filter.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { value: 'ALL' as const, label: 'Todos' },
+                  { value: 'NO' as const, label: 'Avulsos' },
+                  { value: 'YES' as const, label: 'Dentro de Case' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setAssetInCase(opt.value);
+                      setAssetPage(1);
+                    }}
+                    className={cn(
+                      'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                      assetInCase === opt.value
+                        ? 'border-zinc-900 bg-zinc-900 text-white'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssetWithoutWarehouse((v) => !v);
+                    setAssetWarehouseId('');
+                    setAssetWarehouseOption(null);
+                    setAssetPage(1);
+                  }}
+                  className={cn(
+                    'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    assetWithoutWarehouse
+                      ? 'border-amber-400 bg-amber-50 text-amber-950'
+                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                  )}
+                >
+                  Sem armazém
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {assetsLoading ? (
+            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando patrimônios...
+            </div>
+          ) : assets.length === 0 ? (
+            <StudioEmptyState
+              icon={<Box className="size-5" />}
+              title="Nenhum patrimônio encontrado"
+              description="Cadastre lotes de equipamentos patrimoniados ou gere-os automaticamente ao criar Cases físicos."
+              action={
+                canManage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => setAssetCreateOpen(true)}
+                  >
+                    <Plus className="size-4" />
+                    Criar patrimônio
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <>
+              {/* Mobile & Tablet Cards (< lg) */}
+              <div className="grid gap-3 md:grid-cols-2 lg:hidden">
+                {assets.map((asset) => (
+                  <article
+                    key={asset.id}
+                    className="sv-surface space-y-3 rounded-2xl p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <WarehouseModelImage
+                          path={asset.thumbPath}
+                          alt={asset.itemModelName}
+                          className="size-12 rounded-xl"
+                        />
+                        <div className="min-w-0">
+                          <span className="sv-stencil rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs font-bold text-zinc-900">
+                            {asset.assetCode}
+                          </span>
+                          <p className="mt-1 truncate text-sm font-semibold text-zinc-900">
+                            {asset.itemModelName}
+                          </p>
+                          {asset.serialNumber ? (
+                            <p className="sv-stencil truncate text-[11px] text-zinc-500">
+                              S/N {asset.serialNumber}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <WarehouseStatusBadge status={asset.status} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CategoryPill
+                        name={asset.categoryName}
+                        prefix={asset.categoryPrefix}
+                        color={asset.categoryColor}
+                      />
+                      {asset.caseId && asset.caseCode ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCaseId(asset.caseId!)}
+                          className="sv-stencil rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
+                        >
+                          Case {asset.caseCode}
+                        </button>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px]">
+                          Avulso
+                        </Badge>
+                      )}
+                    </div>
+
+                    <PhysicalWarehouseChip
+                      warehouse={asset.warehouse}
+                      locationLabel={asset.locationLabel}
+                    />
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full rounded-full"
+                      onClick={() => setSelectedAssetId(asset.id)}
+                    >
+                      <QrCode className="size-4 text-amber-600" />
+                      Detalhes &amp; QR Code
+                    </Button>
+                  </article>
+                ))}
+              </div>
+
+              {/* Desktop Crisp Studio Table (>= lg) */}
+              <div className="sv-surface hidden overflow-hidden rounded-3xl lg:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-zinc-200/80 bg-[#faf9f6] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                    <tr>
+                      <th className="px-4 py-3">Patrimônio</th>
+                      <th className="px-4 py-3">Equipamento</th>
+                      <th className="px-4 py-3">Categoria</th>
+                      <th className="px-4 py-3">Vínculo / Case</th>
+                      <th className="px-4 py-3">Armazém &amp; Local</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {assets.map((asset) => (
+                      <tr
+                        key={asset.id}
+                        className="transition-colors hover:bg-[#faf9f6]/80"
+                      >
+                        <td className="px-4 py-3 align-middle">
+                          <span className="sv-stencil rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold text-zinc-900">
+                            {asset.assetCode}
+                          </span>
+                          {asset.serialNumber ? (
+                            <p className="sv-stencil mt-1 text-[11px] text-zinc-500">
+                              S/N {asset.serialNumber}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <div className="flex items-center gap-3">
+                            <WarehouseModelImage
+                              path={asset.thumbPath}
+                              alt={asset.itemModelName}
+                              className="size-10 rounded-xl"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-zinc-900">
+                                {asset.itemModelName}
+                              </p>
+                              {asset.acquiredAt ? (
+                                <p className="text-[11px] text-zinc-400">
+                                  Aquisição: {asset.acquiredAt}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <CategoryPill
+                            name={asset.categoryName}
+                            prefix={asset.categoryPrefix}
+                            color={asset.categoryColor}
+                          />
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          {asset.caseId && asset.caseCode ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCaseId(asset.caseId!)}
+                              className="sv-stencil inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                            >
+                              <Boxes className="size-3" />
+                              {asset.caseCode}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-zinc-500">
+                              Avulso
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <PhysicalWarehouseChip
+                            warehouse={asset.warehouse}
+                            locationLabel={asset.locationLabel}
+                          />
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <WarehouseStatusBadge status={asset.status} />
+                        </td>
+                        <td className="px-4 py-3 text-right align-middle">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => setSelectedAssetId(asset.id)}
+                          >
+                            <QrCode className="size-3.5 text-amber-600" />
+                            Detalhes / QR
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {assetsTotal > 24 ? (
+                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
+                  <span>
+                    Mostrando {assets.length} de {assetsTotal} patrimônio(s)
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={assetPage <= 1}
+                      onClick={() => setAssetPage((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={assetPage * 24 >= assetsTotal}
+                      onClick={() => setAssetPage((p) => p + 1)}
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
       ) : null}
 
-      {tab === 'categorias' ? (
-        <CategoriesTab
-          categories={categories}
-          canManage={canManage}
-          onCreate={() => setCategoryDialog({ open: true, category: null })}
-          onEdit={(category) => setCategoryDialog({ open: true, category })}
-          onToggle={(category) => void toggleCategory(category)}
-        />
+      {/* =====================================================================
+       * TAB 4: MODELOS (Modelos de Case & Equipamentos / Acessórios)
+       * ===================================================================== */}
+      {activeTab === 'modelos' ? (
+        <section className="space-y-4">
+          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <StudioSlidingTabs<ModelSection>
+                ariaLabel="Subseções de Modelos"
+                activeTab={modelSection}
+                onChange={setModelSection}
+                tabs={[
+                  {
+                    id: 'cases',
+                    label: 'Modelos de Cases',
+                    count: caseModels.length,
+                    icon: <Boxes className="size-4" />,
+                  },
+                  {
+                    id: 'itens',
+                    label: 'Equipamentos & Acessórios',
+                    count: itemModels.length,
+                    icon: <Cpu className="size-4" />,
+                  },
+                ]}
+              />
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+                <Checkbox
+                  checked={includeArchivedModels}
+                  onCheckedChange={(checked) =>
+                    setIncludeArchivedModels(checked === true)
+                  }
+                />
+                Exibir modelos arquivados
+              </label>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-[1fr_280px]">
+              <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                <Input
+                  value={modelSearch}
+                  onChange={(event) => setModelSearch(event.target.value)}
+                  placeholder="Buscar por nome, marca, código comercial ou categoria..."
+                  aria-label="Buscar modelos"
+                  className="pl-9"
+                />
+              </div>
+
+              <SearchableSelect
+                value={modelCategoryId || null}
+                selectedOption={modelCategoryOption}
+                onChange={(val, opt) => {
+                  setModelCategoryId(val ?? '');
+                  setModelCategoryOption(opt);
+                }}
+                loadOptions={async (query) => {
+                  const all = await listWarehouseCategories();
+                  const q = query.trim().toLowerCase();
+                  const filtered = all.filter(
+                    (cat) =>
+                      !q ||
+                      cat.name.toLowerCase().includes(q) ||
+                      cat.prefix.toLowerCase().includes(q),
+                  );
+                  return { options: filtered.map(categoryOption) };
+                }}
+                renderOption={renderCategoryOption}
+                placeholder="Todas as categorias"
+                searchPlaceholder="Filtrar categoria..."
+                allowClear
+                aria-label="Filtrar modelos por categoria"
+              />
+            </div>
+
+            {modelSection === 'itens' ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { value: 'ALL' as const, label: 'Todos' },
+                  { value: 'EQUIPAMENTO' as const, label: 'Equipamentos' },
+                  {
+                    value: 'ACESSORIO' as const,
+                    label: 'Acessórios (Só em Cases)',
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setItemKindFilter(opt.value)}
+                    className={cn(
+                      'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      itemKindFilter === opt.value
+                        ? 'border-amber-400 bg-amber-50 text-amber-950'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {modelsLoading ? (
+            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando catálogo técnico...
+            </div>
+          ) : modelSection === 'cases' ? (
+            caseModels.length === 0 ? (
+              <StudioEmptyState
+                icon={<Boxes className="size-5" />}
+                title="Nenhum modelo de case cadastrado"
+                description="Defina modelos de case com sua receita de equipamentos patrimoniados e acessórios internos."
+                action={
+                  canManage ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="rounded-full"
+                      onClick={() => {
+                        setEditingCaseModel(null);
+                        setCaseModelDialogOpen(true);
+                      }}
+                    >
+                      <Plus className="size-4" />
+                      Novo Modelo de Case
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {caseModels.map((model) => {
+                  const equipItems = model.items.filter(
+                    (i) => i.itemModelKind === 'EQUIPAMENTO',
+                  );
+                  const accItems = model.items.filter(
+                    (i) => i.itemModelKind === 'ACESSORIO',
+                  );
+                  return (
+                    <article
+                      key={model.id}
+                      className={cn(
+                        'sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-5',
+                        !model.isActive && 'opacity-65',
+                      )}
+                    >
+                      <div className="space-y-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3.5">
+                            <WarehouseModelImage
+                              path={model.thumbPath}
+                              alt={model.name}
+                              className="size-15 rounded-2xl"
+                              icon="case"
+                            />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <CaseTypePill caseType={model.caseType} />
+                                <CategoryPill
+                                  name={model.categoryName}
+                                  prefix={model.categoryPrefix}
+                                  color={model.categoryColor}
+                                />
+                                {!model.isActive ? (
+                                  <Badge variant="muted">Arquivado</Badge>
+                                ) : null}
+                              </div>
+                              <h3 className="truncate text-base font-bold text-zinc-900">
+                                {model.name}
+                              </h3>
+                            </div>
+                          </div>
+
+                          <AvailabilityBadge
+                            available={model.caseCounts.available}
+                            total={model.caseCounts.total}
+                            label="cases"
+                          />
+                        </div>
+
+                        {model.description ? (
+                          <p className="line-clamp-2 text-xs leading-5 text-zinc-600">
+                            {model.description}
+                          </p>
+                        ) : null}
+
+                        <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
+                          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                            <span>Receita do Case</span>
+                            <span className="sv-stencil">
+                              {model.caseCounts.complete} completo(s) ·{' '}
+                              {model.caseCounts.incomplete} incompleto(s)
+                            </span>
+                          </div>
+
+                          {model.items.length === 0 ? (
+                            <p className="text-xs text-zinc-400">
+                              Receita ainda não configurada.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {equipItems.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {equipItems.map((item) => (
+                                    <span
+                                      key={item.id}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800"
+                                    >
+                                      <Cpu className="size-3 text-amber-600" />
+                                      <strong className="sv-stencil">
+                                        {item.expectedQuantity}x
+                                      </strong>{' '}
+                                      {item.itemModelName}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                              {accItems.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {accItems.map((item) => (
+                                    <span
+                                      key={item.id}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs font-medium text-amber-950"
+                                    >
+                                      <Plug className="size-3 text-amber-600" />
+                                      <strong className="sv-stencil">
+                                        {item.expectedQuantity}x
+                                      </strong>{' '}
+                                      {item.itemModelName}
+                                      <span className="text-[10px] opacity-70">
+                                        (Acess.)
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {canManage ? (
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-3">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => {
+                              setEditingCaseModel(model);
+                              setCaseModelDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                            Editar receita
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => void toggleCaseModelArchive(model)}
+                          >
+                            {model.isActive ? (
+                              <>
+                                <Archive className="size-3.5" />
+                                Arquivar
+                              </>
+                            ) : (
+                              <>
+                                <RotateCcw className="size-3.5" />
+                                Reativar
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : itemModels.length === 0 ? (
+            <StudioEmptyState
+              icon={<Cpu className="size-5" />}
+              title="Nenhum modelo encontrado"
+              description="Cadastre modelos de Equipamentos (com patrimônio ou por quantidade) ou Acessórios exclusivos para Cases."
+              action={
+                canManage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      setEditingItemModel(null);
+                      setDefaultNewItemKind('EQUIPAMENTO');
+                      setItemModelDialogOpen(true);
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    Novo modelo
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {itemModels.map((model) => {
+                const isAccessory = model.itemKind === 'ACESSORIO';
+                return (
+                  <article
+                    key={model.id}
+                    className={cn(
+                      'sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5',
+                      !model.isActive && 'opacity-65',
+                    )}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start gap-3">
+                        <WarehouseModelImage
+                          path={model.thumbPath}
+                          alt={model.name}
+                          className="size-14 rounded-2xl"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <CategoryPill
+                              name={model.categoryName}
+                              prefix={model.categoryPrefix}
+                              color={model.categoryColor}
+                            />
+                            <Badge
+                              variant={isAccessory ? 'warning' : 'secondary'}
+                              className="text-[10px]"
+                            >
+                              {isAccessory ? 'Acessório' : 'Equipamento'}
+                            </Badge>
+                            {!model.isActive ? (
+                              <Badge variant="muted">Arquivado</Badge>
+                            ) : null}
+                          </div>
+                          <h3 className="truncate text-sm font-bold text-zinc-900 sm:text-base">
+                            {model.name}
+                          </h3>
+                          {model.brand || model.modelCode ? (
+                            <p className="truncate text-xs text-zinc-500">
+                              {[model.brand, model.modelCode]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 text-xs">
+                        {isAccessory ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
+                              <Plug className="size-3.5 text-amber-600" />
+                              Só em Cases (sem patrimônio)
+                            </span>
+                            <span className="sv-stencil font-bold text-amber-950">
+                              {model.caseAccessoryQuantity} em cases
+                            </span>
+                          </div>
+                        ) : model.trackByAsset ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                              <QrCode className="size-3.5 text-amber-600" />
+                              Patrimônio individual
+                            </span>
+                            <AvailabilityBadge
+                              available={model.assetCounts.available}
+                              total={model.assetCounts.total}
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-zinc-700">
+                              Conferência por quantidade
+                            </span>
+                            <span className="sv-stencil font-bold text-zinc-900">
+                              {model.bulkStockQuantity} un. estoque
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {model.description ? (
+                        <p className="line-clamp-2 text-xs text-zinc-500">
+                          {model.description}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {canManage ? (
+                      <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full"
+                          onClick={() => {
+                            setEditingItemModel(model);
+                            setItemModelDialogOpen(true);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                          Editar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full"
+                          onClick={() => void toggleItemModelArchive(model)}
+                        >
+                          {model.isActive ? (
+                            <>
+                              <Archive className="size-3.5" />
+                              Arquivar
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="size-3.5" />
+                              Reativar
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       ) : null}
 
+      {/* =====================================================================
+       * TAB 5: CATEGORIAS
+       * ===================================================================== */}
+      {activeTab === 'categorias' ? (
+        <section className="space-y-4">
+          <div className="sv-glass-bar flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
+            <p className="text-xs text-zinc-600">
+              Cada categoria define o prefixo sequencial de patrimônios (
+              <span className="sv-stencil font-semibold">PRE-0001</span>) e
+              cases (<span className="sv-stencil font-semibold">PRE-C001</span>)
+              e sua cor visual.
+            </p>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+              <Checkbox
+                checked={includeArchivedCategories}
+                onCheckedChange={(checked) =>
+                  setIncludeArchivedCategories(checked === true)
+                }
+              />
+              Exibir categorias arquivadas
+            </label>
+          </div>
+
+          {visibleCategories.length === 0 ? (
+            <StudioEmptyState
+              icon={<Tag className="size-5" />}
+              title="Nenhuma categoria cadastrada"
+              description="Crie categorias como LED, Áudio, Iluminação e Estrutura para organizar o catálogo do Armazém."
+              action={
+                canManage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      setEditingCategory(null);
+                      setCategoryDialogOpen(true);
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    Nova Categoria
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleCategories.map((category) => (
+                <article
+                  key={category.id}
+                  className={cn(
+                    'sv-surface-interactive flex flex-col justify-between rounded-3xl p-5',
+                    !category.isActive && 'opacity-60',
+                  )}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="sv-stencil flex h-12 min-w-12 items-center justify-center rounded-2xl px-2.5 text-sm font-bold text-white shadow-sm"
+                          style={{ backgroundColor: category.color }}
+                        >
+                          {category.prefix}
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate text-base font-bold text-zinc-900">
+                            {category.name}
+                          </h3>
+                          <p className="sv-stencil text-[11px] text-zinc-500">
+                            {category.prefix}-0001 · {category.prefix}-C001
+                          </p>
+                        </div>
+                      </div>
+                      <Badge
+                        variant={category.isActive ? 'success' : 'muted'}
+                      >
+                        {category.isActive ? 'Ativa' : 'Arquivada'}
+                      </Badge>
+                    </div>
+
+                    {category.description ? (
+                      <p className="text-xs leading-5 text-zinc-600">
+                        {category.description}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-zinc-400">
+                        Sem descrição complementar.
+                      </p>
+                    )}
+                  </div>
+
+                  {canManage ? (
+                    <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-full"
+                        onClick={() => {
+                          setEditingCategory(category);
+                          setCategoryDialogOpen(true);
+                        }}
+                      >
+                        <Pencil className="size-3.5" />
+                        Editar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="rounded-full"
+                        onClick={() => void toggleCategoryArchive(category)}
+                      >
+                        {category.isActive ? (
+                          <>
+                            <Archive className="size-3.5" />
+                            Arquivar
+                          </>
+                        ) : (
+                          <>
+                            <RotateCcw className="size-3.5" />
+                            Reativar
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Modals */}
       <WarehouseCategoryDialog
-        open={categoryDialog.open}
-        onOpenChange={(open) => setCategoryDialog({ open, category: open ? categoryDialog.category : null })}
-        category={categoryDialog.category}
-        onSaved={handleSaved}
+        open={categoryDialogOpen}
+        onOpenChange={setCategoryDialogOpen}
+        category={editingCategory}
+        onSaved={notifySaved}
       />
+
       <WarehouseItemModelDialog
-        open={itemModelDialog.open}
-        onOpenChange={(open) => setItemModelDialog({ open, model: open ? itemModelDialog.model : null })}
-        categories={activeCategories}
-        itemModel={itemModelDialog.model}
-        onSaved={handleSaved}
+        open={itemModelDialogOpen}
+        onOpenChange={setItemModelDialogOpen}
+        categories={categories}
+        itemModel={editingItemModel}
+        defaultKind={defaultNewItemKind}
+        onSaved={notifySaved}
       />
+
       <WarehouseCaseModelDialog
-        open={caseModelDialog.open}
-        onOpenChange={(open) => setCaseModelDialog({ open, model: open ? caseModelDialog.model : null })}
-        categories={activeCategories}
-        caseModel={caseModelDialog.model}
-        onSaved={handleSaved}
+        open={caseModelDialogOpen}
+        onOpenChange={setCaseModelDialogOpen}
+        categories={categories}
+        caseModel={editingCaseModel}
+        onSaved={notifySaved}
       />
+
       <WarehouseAssetCreateDialog
         open={assetCreateOpen}
         onOpenChange={setAssetCreateOpen}
-        warehouses={warehouses}
-        onSaved={handleSaved}
+        onSaved={notifySaved}
       />
+
       <WarehouseAssetDetailDialog
-        open={Boolean(assetDetailId)}
-        assetId={assetDetailId}
-        warehouses={warehouses}
+        assetId={selectedAssetId}
+        open={Boolean(selectedAssetId)}
         onOpenChange={(open) => {
-          if (!open) setAssetDetailId(null);
+          if (!open) setSelectedAssetId(null);
         }}
         canManage={canManage}
-        onSaved={handleSaved}
+        onSaved={notifySaved}
+        onOpenCase={(caseId) => setSelectedCaseId(caseId)}
       />
+
       <WarehouseCaseCreateDialog
         open={caseCreateOpen}
         onOpenChange={setCaseCreateOpen}
-        warehouses={warehouses}
-        onSaved={handleSaved}
+        onSaved={notifySaved}
       />
+
       <WarehouseCaseDetailDialog
-        open={Boolean(caseDetailId)}
-        caseId={caseDetailId}
-        warehouses={warehouses}
+        caseId={selectedCaseId}
+        open={Boolean(selectedCaseId)}
         onOpenChange={(open) => {
-          if (!open) setCaseDetailId(null);
+          if (!open) setSelectedCaseId(null);
         }}
         canManage={canManage}
-        onSaved={handleSaved}
+        onSaved={notifySaved}
       />
-    </div>
-  );
-}
-
-function AssetsTab({
-  categories,
-  warehouses,
-  canManage,
-  refreshToken,
-  onCreate,
-  onOpen,
-}: {
-  categories: WarehouseCategory[];
-  warehouses: WarehouseLocation[];
-  canManage: boolean;
-  refreshToken: number;
-  onCreate: () => void;
-  onOpen: (id: string) => void;
-}) {
-  const [q, setQ] = useState('');
-  const debouncedQ = useDebouncedValue(q);
-  const [categoryId, setCategoryId] = useState('');
-  const [itemModelId, setItemModelId] = useState('');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [status, setStatus] = useState<WarehouseAssetListQuery['status']>('ALL');
-  const [inCase, setInCase] = useState<WarehouseAssetListQuery['inCase']>('ALL');
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<{ items: WarehouseAsset[]; total: number } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedQ, categoryId, itemModelId, warehouseId, status, inCase]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void listWarehouseAssets({
-      q: debouncedQ.trim() || undefined,
-      categoryId: categoryId || undefined,
-      itemModelId: itemModelId || undefined,
-      warehouseId: warehouseId || undefined,
-      status,
-      inCase,
-      page,
-      pageSize: 20,
-    })
-      .then((response) => {
-        if (active) setData({ items: response.items, total: response.total });
-      })
-      .catch((caught) => {
-        if (active) setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [debouncedQ, categoryId, itemModelId, warehouseId, status, inCase, page, refreshToken]);
-
-  const items = data?.items ?? [];
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
-
-  return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="relative xl:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
-              placeholder="Buscar código, serial ou modelo..."
-              className="pl-9"
-              aria-label="Buscar patrimônios"
-            />
-          </div>
-          <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} aria-label="Categoria dos patrimônios">
-            <option value="">Todas as categorias</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>{category.name}</option>
-            ))}
-          </Select>
-          <SearchableSelect
-            id="warehouse-asset-filter-model"
-            value={itemModelId || null}
-            onChange={(value) => setItemModelId(value ?? '')}
-            placeholder="Todos os modelos"
-            searchPlaceholder="Buscar modelo por nome, marca ou código..."
-            allowClear
-            clearAriaLabel="Limpar filtro de modelo"
-            loadOptions={async (query) => {
-              const models = await listWarehouseItemModels({
-                q: query || undefined,
-                categoryId: categoryId || undefined,
-                isActive: 'all',
-                limit: 30,
-              });
-              return {
-                options: models.map(itemModelOption),
-                hasMore: models.length >= 30,
-              };
-            }}
-            renderOption={renderItemModelOption}
-            aria-label="Modelo dos patrimônios"
-          />
-          <SearchableSelect
-            id="warehouse-asset-filter-warehouse"
-            value={warehouseId || null}
-            onChange={(value) => setWarehouseId(value ?? '')}
-            options={[
-              { value: 'NONE', label: 'Sem armazém' },
-              ...warehouses.map(warehouseLocationOption),
-            ]}
-            renderOption={renderWarehouseLocationOption}
-            placeholder="Todos os armazéns"
-            searchPlaceholder="Buscar armazém por nome ou cidade..."
-            allowClear
-            clearAriaLabel="Limpar filtro de armazém"
-            emptyMessage="Nenhum armazém encontrado."
-            aria-label="Armazém dos patrimônios"
-          />
-          <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseAssetListQuery['status'])} aria-label="Status dos patrimônios">
-            <option value="ALL">Todos os status</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </Select>
-          <Select value={inCase} onChange={(event) => setInCase(event.target.value as WarehouseAssetListQuery['inCase'])} aria-label="Vínculo dos patrimônios">
-            <option value="ALL">Todos os vínculos</option>
-            <option value="YES">Em case</option>
-            <option value="NO">Avulsos</option>
-          </Select>
-        </div>
-        {canManage ? (
-          <Button type="button" onClick={onCreate} className="shrink-0">
-            <CirclePlus className="size-4" />
-            Novo Patrimônio / Lote
-          </Button>
-        ) : null}
-      </div>
-
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
-      ) : null}
-
-      {loading && items.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Carregando patrimônios...
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={Box}
-          title="Nenhum patrimônio encontrado"
-          description="Cadastre um patrimônio ou lote para iniciar o estoque físico."
-        />
-      ) : (
-        <>
-          <div className="grid gap-2 md:grid-cols-2 lg:hidden">
-            {items.map((asset) => (
-              <button
-                key={asset.id}
-                type="button"
-                onClick={() => onOpen(asset.id)}
-                className="min-w-0 rounded-xl border border-border/70 bg-card p-3 text-left shadow-xs"
-              >
-                <div className="flex items-start gap-3">
-                  <WarehouseModelImage path={asset.thumbPath} alt={asset.itemModelName} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="font-mono text-[10px]">{asset.assetCode}</Badge>
-                      <WarehouseStatusBadge status={asset.status} />
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold">{asset.itemModelName}</p>
-                    <p className="text-xs text-muted-foreground">{asset.categoryName}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {asset.caseCode ? `Case ${asset.caseCode}` : 'Avulso'} · {asset.locationLabel ?? 'Sem local'}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {asset.warehouse?.name ?? 'Sem armazém'}
-                    </p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-44 pl-4">Patrimônio</TableHead>
-                  <TableHead className="min-w-56">Modelo / Categoria</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Case</TableHead>
-                  <TableHead>Armazém</TableHead>
-                  <TableHead>Localização</TableHead>
-                  <TableHead className="pr-4 text-right">Ação</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((asset) => (
-                  <TableRow key={asset.id}>
-                    <TableCell className="pl-4">
-                      <div className="flex items-center gap-3">
-                        <WarehouseModelImage path={asset.thumbPath} alt={asset.itemModelName} />
-                        <div className="min-w-0">
-                          <Badge variant="outline" className="font-mono text-[10px]">{asset.assetCode}</Badge>
-                          <p className="mt-1 truncate text-xs text-muted-foreground">{asset.serialNumber ?? 'Sem serial'}</p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <p className="font-medium">{asset.itemModelName}</p>
-                      <p className="text-xs text-muted-foreground">{asset.categoryName}</p>
-                    </TableCell>
-                    <TableCell><WarehouseStatusBadge status={asset.status} /></TableCell>
-                    <TableCell>
-                      {asset.caseCode ? <Badge variant="muted" className="font-mono text-[10px]">{asset.caseCode}</Badge> : <span className="text-xs text-muted-foreground">Avulso</span>}
-                    </TableCell>
-                    <TableCell className="min-w-36">
-                      {asset.warehouse ? (
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium">{asset.warehouse.name}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {asset.warehouse.city}/{asset.warehouse.state}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Sem armazém</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs">{asset.locationLabel ?? '—'}</TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <Button type="button" variant="outline" size="sm" onClick={() => onOpen(asset.id)}>
-                        Abrir
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <Pagination page={page} totalPages={totalPages} total={data?.total ?? 0} onChange={setPage} />
-        </>
-      )}
-    </div>
-  );
-}
-
-function CasesTab({
-  categories,
-  warehouses,
-  canManage,
-  refreshToken,
-  onCreate,
-  onOpen,
-}: {
-  categories: WarehouseCategory[];
-  warehouses: WarehouseLocation[];
-  canManage: boolean;
-  refreshToken: number;
-  onCreate: () => void;
-  onOpen: (id: string) => void;
-}) {
-  const [q, setQ] = useState('');
-  const debouncedQ = useDebouncedValue(q);
-  const [categoryId, setCategoryId] = useState('');
-  const [caseModelId, setCaseModelId] = useState('');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [status, setStatus] = useState<WarehouseCaseListQuery['status']>('ALL');
-  const [integrityStatus, setIntegrityStatus] = useState<WarehouseCaseListQuery['integrityStatus']>('ALL');
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<{ items: WarehouseCase[]; total: number } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedQ, categoryId, caseModelId, warehouseId, status, integrityStatus]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void listWarehouseCases({
-      q: debouncedQ.trim() || undefined,
-      categoryId: categoryId || undefined,
-      caseModelId: caseModelId || undefined,
-      warehouseId: warehouseId || undefined,
-      status,
-      integrityStatus,
-      page,
-      pageSize: 20,
-    })
-      .then((response) => {
-        if (active) setData({ items: response.items, total: response.total });
-      })
-      .catch((caught) => {
-        if (active) setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [debouncedQ, categoryId, caseModelId, warehouseId, status, integrityStatus, page, refreshToken]);
-
-  const items = data?.items ?? [];
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
-
-  return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="relative xl:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar código, serial ou modelo..." className="pl-9" aria-label="Buscar cases" />
-          </div>
-          <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} aria-label="Categoria dos cases">
-            <option value="">Todas as categorias</option>
-            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </Select>
-          <SearchableSelect
-            id="warehouse-case-filter-model"
-            value={caseModelId || null}
-            onChange={(value) => setCaseModelId(value ?? '')}
-            placeholder="Todos os modelos de case"
-            searchPlaceholder="Buscar modelo de case por nome ou categoria..."
-            allowClear
-            clearAriaLabel="Limpar filtro de modelo de case"
-            loadOptions={async (query) => {
-              const models = await listWarehouseCaseModels({
-                q: query || undefined,
-                categoryId: categoryId || undefined,
-                isActive: 'all',
-                limit: 30,
-              });
-              return {
-                options: models.map(caseModelOption),
-                hasMore: models.length >= 30,
-              };
-            }}
-            renderOption={renderCaseModelOption}
-            aria-label="Modelo dos cases"
-          />
-          <SearchableSelect
-            id="warehouse-case-filter-warehouse"
-            value={warehouseId || null}
-            onChange={(value) => setWarehouseId(value ?? '')}
-            options={[
-              { value: 'NONE', label: 'Sem armazém' },
-              ...warehouses.map(warehouseLocationOption),
-            ]}
-            renderOption={renderWarehouseLocationOption}
-            placeholder="Todos os armazéns"
-            searchPlaceholder="Buscar armazém por nome ou cidade..."
-            allowClear
-            clearAriaLabel="Limpar filtro de armazém"
-            emptyMessage="Nenhum armazém encontrado."
-            aria-label="Armazém dos cases"
-          />
-          <Select value={status} onChange={(event) => setStatus(event.target.value as WarehouseCaseListQuery['status'])} aria-label="Status dos cases">
-            <option value="ALL">Todos os status</option>
-            {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Select>
-          <Select value={integrityStatus} onChange={(event) => setIntegrityStatus(event.target.value as WarehouseCaseListQuery['integrityStatus'])} aria-label="Integridade dos cases">
-            <option value="ALL">Todas as integridades</option>
-            {Object.entries(INTEGRITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Select>
-        </div>
-        {canManage ? (
-          <Button type="button" onClick={onCreate} className="shrink-0">
-            <CirclePlus className="size-4" />
-            Novo Case / Lote
-          </Button>
-        ) : null}
-      </div>
-
-      {error ? <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
-
-      {loading && items.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Carregando cases...
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState icon={Boxes} title="Nenhum case encontrado" description="Crie um case ou lote para controlar a integridade dos cases físicos." />
-      ) : (
-        <>
-          <div className="grid gap-2 md:grid-cols-2 lg:hidden">
-            {items.map((caseItem) => (
-              <button key={caseItem.id} type="button" onClick={() => onOpen(caseItem.id)} className="min-w-0 rounded-xl border border-border/70 bg-card p-3 text-left shadow-xs">
-                <div className="flex items-start gap-3">
-                  <WarehouseModelImage path={caseItem.thumbPath} alt={caseItem.caseModelName} icon="case" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="font-mono text-[10px]">{caseItem.caseCode}</Badge>
-                      <WarehouseStatusBadge status={caseItem.status} />
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold">{caseItem.caseModelName}</p>
-                    <p className="text-xs text-muted-foreground">{caseItem.categoryName}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <WarehouseIntegrityBadge status={caseItem.integrityStatus} />
-                      <span className="text-xs text-muted-foreground">{caseItemSummary(caseItem)}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {caseItem.warehouse?.name ?? 'Sem armazém'}
-                    </p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card lg:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-44 pl-4">Case</TableHead>
-                  <TableHead className="min-w-48">Modelo / Categoria</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Integridade</TableHead>
-                  <TableHead>Itens</TableHead>
-                  <TableHead>Armazém</TableHead>
-                  <TableHead>Localização</TableHead>
-                  <TableHead className="pr-4 text-right">Ação</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((caseItem) => (
-                  <TableRow key={caseItem.id}>
-                    <TableCell className="pl-4">
-                      <div className="flex items-center gap-3">
-                        <WarehouseModelImage path={caseItem.thumbPath} alt={caseItem.caseModelName} icon="case" />
-                        <div className="min-w-0">
-                          <Badge variant="outline" className="font-mono text-[10px]">{caseItem.caseCode}</Badge>
-                          <p className="mt-1 text-xs text-muted-foreground">{caseItem.serialNumber ?? 'Sem serial'}</p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <p className="font-medium">{caseItem.caseModelName}</p>
-                      <p className="text-xs text-muted-foreground">{caseItem.categoryName}</p>
-                    </TableCell>
-                    <TableCell><WarehouseStatusBadge status={caseItem.status} /></TableCell>
-                    <TableCell><WarehouseIntegrityBadge status={caseItem.integrityStatus} /></TableCell>
-                    <TableCell className="text-xs">{caseItemSummary(caseItem)}</TableCell>
-                    <TableCell className="min-w-36">
-                      {caseItem.warehouse ? (
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium">{caseItem.warehouse.name}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {caseItem.warehouse.city}/{caseItem.warehouse.state}
-                          </p>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Sem armazém</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs">{caseItem.locationLabel ?? '—'}</TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <Button type="button" variant="outline" size="sm" onClick={() => onOpen(caseItem.id)}>
-                        Abrir
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <Pagination page={page} totalPages={totalPages} total={data?.total ?? 0} onChange={setPage} />
-        </>
-      )}
-    </div>
-  );
-}
-
-function ModelsTab({
-  categories,
-  canManage,
-  refreshToken,
-  onCreateItem,
-  onEditItem,
-  onToggleItem,
-  onCreateCase,
-  onEditCase,
-  onToggleCase,
-}: {
-  categories: WarehouseCategory[];
-  canManage: boolean;
-  refreshToken: number;
-  onCreateItem: () => void;
-  onEditItem: (model: WarehouseItemModel) => void;
-  onToggleItem: (model: WarehouseItemModel) => void;
-  onCreateCase: () => void;
-  onEditCase: (model: WarehouseCaseModel) => void;
-  onToggleCase: (model: WarehouseCaseModel) => void;
-}) {
-  const [kind, setKind] = useState<'item' | 'case'>('item');
-  const [categoryId, setCategoryId] = useState('');
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const [q, setQ] = useState('');
-  const debouncedQ = useDebouncedValue(q);
-  const [itemModels, setItemModels] = useState<WarehouseItemModel[]>([]);
-  const [caseModels, setCaseModels] = useState<WarehouseCaseModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    const query = {
-      q: debouncedQ.trim() || undefined,
-      categoryId: categoryId || undefined,
-      isActive: includeArchived ? ('all' as const) : ('true' as const),
-      limit: 100,
-    };
-
-    const request =
-      kind === 'item'
-        ? listWarehouseItemModels(query).then((items) => setItemModels(items))
-        : listWarehouseCaseModels(query).then((items) => setCaseModels(items));
-
-    void request
-      .catch((caught) => {
-        if (active) setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [kind, debouncedQ, categoryId, includeArchived, refreshToken]);
-
-  const models = kind === 'item' ? itemModels : caseModels;
-
-  return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex gap-1 rounded-xl border border-border/70 bg-muted/20 p-1" role="group" aria-label="Tipo de modelo">
-            <button
-              type="button"
-              onClick={() => setKind('item')}
-              aria-pressed={kind === 'item'}
-              className={cn('min-h-10 rounded-lg px-3 text-sm font-medium', kind === 'item' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
-            >
-              Modelos de Item
-            </button>
-            <button
-              type="button"
-              onClick={() => setKind('case')}
-              aria-pressed={kind === 'case'}
-              className={cn('min-h-10 rounded-lg px-3 text-sm font-medium', kind === 'case' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
-            >
-              Modelos de Case
-            </button>
-          </div>
-          {canManage ? (
-            <Button type="button" onClick={kind === 'item' ? onCreateItem : onCreateCase}>
-              <CirclePlus className="size-4" />
-              {kind === 'item' ? 'Novo Modelo de Item' : 'Novo Modelo de Case'}
-            </Button>
-          ) : null}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="relative xl:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar modelo por nome, marca, código ou categoria..." className="pl-9" aria-label="Buscar modelos" />
-          </div>
-          <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} aria-label="Categoria dos modelos">
-            <option value="">Todas as categorias</option>
-            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </Select>
-          <label className="flex min-h-10 items-center gap-2 rounded-lg border border-border/70 px-3 text-sm">
-            <Checkbox checked={includeArchived} onCheckedChange={(checked) => setIncludeArchived(checked === true)} aria-label="Mostrar arquivados" />
-            Mostrar arquivados
-          </label>
-        </div>
-      </div>
-
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
-      ) : null}
-
-      {loading && models.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Carregando modelos...
-        </div>
-      ) : kind === 'item' ? (
-        itemModels.length === 0 ? (
-          <EmptyState icon={Package} title="Nenhum modelo de item" description="Cadastre o primeiro modelo para gerar patrimônios." />
-        ) : (
-          <>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {itemModels.map((model) => (
-                <Card key={model.id} className="min-w-0 gap-0 p-3">
-                  <div className="flex items-start gap-3">
-                    <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
-                        <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
-                        <Badge variant="outline">{model.itemKind === 'EQUIPAMENTO' ? 'Equipamento' : 'Acessório'}</Badge>
-                        {!model.trackByAsset ? (
-                          <Badge variant="warning">Por quantidade</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
-                      <p className="text-xs text-muted-foreground">{model.categoryName}{model.brand ? ` · ${model.brand}` : ''}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {model.trackByAsset
-                          ? `${model.assetCounts.total} patrimônio(s) · ${model.assetCounts.available} disponível(is)`
-                          : `${model.bulkStockQuantity} unidade(s) em estoque · conferência por quantidade`}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-                    {canManage ? (
-                      <>
-                        <Button type="button" variant="outline" size="sm" onClick={() => onEditItem(model)}>
-                          <Edit3 className="size-4" />
-                          Editar
-                        </Button>
-                        <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleItem(model)} label={model.name} />
-                      </>
-                    ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
-                  </div>
-                </Card>
-              ))}
-            </div>
-            {itemModels.length >= 100 ? (
-              <p className="text-xs text-muted-foreground">Mostrando os 100 primeiros modelos — refine a busca.</p>
-            ) : null}
-          </>
-        )
-      ) : caseModels.length === 0 ? (
-        <EmptyState icon={Boxes} title="Nenhum modelo de case" description="Cadastre um modelo com composição esperada para controlar integridade." />
-      ) : (
-        <>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {caseModels.map((model) => (
-              <Card key={model.id} className="min-w-0 gap-0 p-3">
-                <div className="flex items-start gap-3">
-                  <WarehouseModelImage path={model.thumbPath} alt={model.name} className="size-16" icon="case" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="font-mono text-[10px]">{model.categoryPrefix}</Badge>
-                      <Badge variant={model.isActive ? 'success' : 'muted'}>{model.isActive ? 'Ativo' : 'Arquivado'}</Badge>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm font-semibold">{model.name}</p>
-                    <p className="text-xs text-muted-foreground">{model.categoryName}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {model.caseCounts.total} case(s) · ${model.caseCounts.complete} completo(s)
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-2 space-y-1 rounded-lg border border-border/60 bg-muted/10 p-2 text-xs text-muted-foreground">
-                  <p className="font-medium text-foreground">Composição</p>
-                  {model.items.length === 0 ? <p>Sem composição</p> : model.items.map((item) => (
-                    <p key={item.id} className="truncate">{item.expectedQuantity}× {item.itemModelName}</p>
-                  ))}
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-                  {canManage ? (
-                    <>
-                      <Button type="button" variant="outline" size="sm" onClick={() => onEditCase(model)}>
-                        <Edit3 className="size-4" />
-                        Editar
-                      </Button>
-                      <ArchiveButton isActive={model.isActive} canManage={canManage} onToggle={() => onToggleCase(model)} label={model.name} />
-                    </>
-                  ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
-                </div>
-              </Card>
-            ))}
-          </div>
-          {caseModels.length >= 100 ? (
-            <p className="text-xs text-muted-foreground">Mostrando os 100 primeiros modelos — refine a busca.</p>
-          ) : null}
-        </>
-      )}
-    </div>
-  );
-}
-
-function DispatchTab({ canManage }: { canManage: boolean }) {
-  const [q, setQ] = useState('');
-  const debouncedQ = useDebouncedValue(q);
-  const [eventStatus, setEventStatus] =
-    useState<WarehouseDispatchEventListQuery['eventStatus']>('ALL');
-  const [dispatchStatus, setDispatchStatus] =
-    useState<WarehouseDispatchEventListQuery['dispatchStatus']>('ALL');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<WarehouseDispatchEventListResponse | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const PAGE_SIZE = 20;
-
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedQ, eventStatus, dispatchStatus, dateFrom, dateTo]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void listWarehouseDispatchEvents({
-      q: debouncedQ.trim() || undefined,
-      eventStatus,
-      dispatchStatus,
-      dateFrom: dateFrom
-        ? new Date(`${dateFrom}T00:00:00`).toISOString()
-        : undefined,
-      dateTo: dateTo
-        ? new Date(`${dateTo}T23:59:59.999`).toISOString()
-        : undefined,
-      page,
-      pageSize: PAGE_SIZE,
-    })
-      .then((response) => {
-        if (active) setData(response);
-      })
-      .catch((caught) => {
-        if (active) setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [debouncedQ, eventStatus, dispatchStatus, dateFrom, dateTo, page]);
-
-  const items = data?.items ?? [];
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-
-  return (
-    <div className="min-w-0 space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
-        <WarehouseKpi
-          label="Aguardando separação"
-          value={data?.kpis.awaitingSeparation ?? '—'}
-          tone="warning"
-        />
-        <WarehouseKpi
-          label="Prontos para saída"
-          value={data?.kpis.readyForCheckout ?? '—'}
-          tone="success"
-        />
-        <WarehouseKpi label="Em campo" value={data?.kpis.inField ?? '—'} />
-        <WarehouseKpi
-          label="Com avaria"
-          value={data?.kpis.withDamage ?? '—'}
-          tone="danger"
-        />
-      </div>
-
-      <Card className="gap-0 p-3">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
-              placeholder="Buscar evento, cliente, local..."
-              className="pl-9"
-              aria-label="Buscar eventos na expedição"
-            />
-          </div>
-          <Select
-            value={eventStatus}
-            onChange={(event) =>
-              setEventStatus(
-                event.target
-                  .value as WarehouseDispatchEventListQuery['eventStatus'],
-              )
-            }
-            aria-label="Status do evento"
-          >
-            <option value="ALL">Todos os eventos</option>
-            <option value="PLANEJAMENTO">Planejamento</option>
-            <option value="EM_EXECUCAO">Em execução</option>
-            <option value="FINALIZADO">Finalizado</option>
-            <option value="CANCELADO">Cancelado</option>
-          </Select>
-          <Select
-            value={dispatchStatus}
-            onChange={(event) =>
-              setDispatchStatus(
-                event.target
-                  .value as WarehouseDispatchEventListQuery['dispatchStatus'],
-              )
-            }
-            aria-label="Status da expedição"
-          >
-            <option value="ALL">Toda a expedição</option>
-            {Object.entries(WAREHOUSE_DISPATCH_STATUS_LABELS).map(
-              ([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ),
-            )}
-          </Select>
-        </div>
-        <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              Data inicial
-            </p>
-            <DatePicker
-              id="dispatch-date-from"
-              value={dateFrom}
-              onChange={setDateFrom}
-              placeholder="Data inicial"
-              aria-label="Filtrar expedição a partir de"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              Data final
-            </p>
-            <DatePicker
-              id="dispatch-date-to"
-              value={dateTo}
-              onChange={setDateTo}
-              placeholder="Data final"
-              aria-label="Filtrar expedição até"
-            />
-          </div>
-        </div>
-      </Card>
-
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </div>
-      ) : null}
-
-      {loading && items.length === 0 ? (
-        <Card className="items-center justify-center py-12 text-center">
-          <Truck className="size-8 animate-pulse text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Carregando expedição...
-          </p>
-        </Card>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={Truck}
-          title="Nenhuma lista recebida"
-          description="A expedição mostra os eventos cuja lista de reserva foi enviada pela Logística."
-        />
-      ) : (
-        <>
-          <div className="grid gap-3 lg:hidden">
-            {items.map((event) => (
-              <div key={event.eventId} className="min-w-0 space-y-2">
-                <Link
-                  to={`/armazem/expedicao/${event.eventId}`}
-                  className="block min-w-0 rounded-xl border border-border/70 bg-card p-4 shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/10"
-                >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-mono text-xs font-semibold text-muted-foreground">
-                      {event.eventCode}
-                    </p>
-                    <p className="mt-0.5 truncate font-medium">
-                      {event.eventName}
-                    </p>
-                  </div>
-                  <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
-                </div>
-                <p className="mt-2 truncate text-xs text-muted-foreground">
-                  {event.clientDisplayName} · {event.venueName}
-                </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {formatDateTime(event.eventStartAt)} →{' '}
-                  {formatDateTime(event.eventEndAt)}
-                </p>
-                <p className="mt-2 text-[11px] text-muted-foreground">
-                  Separados {event.allocatedUnits}/{event.demandedUnits} · Em
-                  campo {event.checkedOutUnits} · Devolvidos{' '}
-                  {event.returnedUnits}
-                </p>
-                </Link>
-                <Button asChild variant="outline" size="sm" className="w-full">
-                  <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
-                    <ScanLine className="size-4" />
-                    Abrir Conferência (QR / Leitor)
-                  </Link>
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          <Card className="hidden gap-0 overflow-hidden p-0 lg:block">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Evento</TableHead>
-                    <TableHead>Cliente / Local</TableHead>
-                    <TableHead>Janela</TableHead>
-                    <TableHead>Separação</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.map((event) => (
-                    <TableRow key={event.eventId} className="align-top">
-                      <TableCell>
-                        <Link
-                          to={`/armazem/expedicao/${event.eventId}`}
-                          className="block min-w-0 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <p className="font-mono text-xs font-semibold text-muted-foreground">
-                            {event.eventCode}
-                          </p>
-                          <p className="mt-0.5 max-w-56 truncate font-medium">
-                            {event.eventName}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {formatDateTime(event.eventStartAt)} →{' '}
-                            {formatDateTime(event.eventEndAt)}
-                          </p>
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <p className="max-w-48 truncate text-sm">
-                          {event.clientDisplayName}
-                        </p>
-                        <p className="mt-0.5 max-w-56 truncate text-xs text-muted-foreground">
-                          {event.venueName} · {event.venueCityUf}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {event.logisticsDepartureAt &&
-                        event.logisticsReturnAt ? (
-                          <>
-                            <p>{formatDateTime(event.logisticsDepartureAt)}</p>
-                            <p>{formatDateTime(event.logisticsReturnAt)}</p>
-                          </>
-                        ) : (
-                          <Badge variant="warning">Pendente</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        <p>
-                          Separados {event.allocatedUnits}/
-                          {event.demandedUnits}
-                        </p>
-                        <p>Em campo: {event.checkedOutUnits}</p>
-                        <p>Devolvidos: {event.returnedUnits}</p>
-                        {event.damagedUnits > 0 ? (
-                          <p className="text-red-700">
-                            Avariados: {event.damagedUnits}
-                          </p>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <WarehouseDispatchStatusBadge
-                          status={event.dispatchStatus}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Button asChild variant="outline" size="sm">
-                          <Link
-                            to={`/armazem/expedicao/${event.eventId}/conferencia`}
-                          >
-                            <ScanLine className="size-4" />
-                            {canManage ? 'Conferência' : 'Visualizar'}
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
-
-          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-            <p className="text-xs text-muted-foreground">
-              {data?.total ?? 0} evento(s) · página {page} de {totalPages}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                disabled={page <= 1 || loading}
-              >
-                Anterior
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setPage((current) => Math.min(totalPages, current + 1))
-                }
-                disabled={page >= totalPages || loading}
-              >
-                Próxima
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function CategoriesTab({
-  categories,
-  canManage,
-  onCreate,
-  onEdit,
-  onToggle,
-}: {
-  categories: WarehouseCategory[];
-  canManage: boolean;
-  onCreate: () => void;
-  onEdit: (category: WarehouseCategory) => void;
-  onToggle: (category: WarehouseCategory) => void;
-}) {
-  const [q, setQ] = useState('');
-  const filtered = categories.filter(
-    (category) =>
-      !q ||
-      category.name.toLowerCase().includes(q.toLowerCase()) ||
-      category.prefix.toLowerCase().includes(q.toLowerCase()),
-  );
-
-  return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card p-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Buscar categoria ou prefixo..." className="pl-9" aria-label="Buscar categorias" />
-        </div>
-        {canManage ? (
-          <Button type="button" onClick={onCreate}>
-            <CirclePlus className="size-4" />
-            Nova Categoria
-          </Button>
-        ) : null}
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState icon={Tags} title="Nenhuma categoria" description="Crie categorias com prefixo para gerar códigos de patrimônios e cases." />
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((category) => (
-            <Card key={category.id} className="min-w-0 gap-0 p-3">
-              <div className="flex items-start gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted font-mono text-xs font-semibold">
-                  {category.prefix}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="min-w-0 truncate text-sm font-semibold">{category.name}</p>
-                    <Badge variant={category.isActive ? 'success' : 'muted'}>{category.isActive ? 'Ativa' : 'Arquivada'}</Badge>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{category.description ?? 'Sem descrição'}</p>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
-                {canManage ? (
-                  <>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onEdit(category)}>
-                      <Edit3 className="size-4" />
-                      Editar
-                    </Button>
-                    <ArchiveButton isActive={category.isActive} canManage={canManage} onToggle={() => onToggle(category)} label={category.name} />
-                  </>
-                ) : <span className="text-xs text-muted-foreground">Somente leitura</span>}
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Pagination({
-  page,
-  totalPages,
-  total,
-  onChange,
-}: {
-  page: number;
-  totalPages: number;
-  total: number;
-  onChange: (page: number) => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>{total} registro(s)</span>
-      {totalPages > 1 ? (
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange(Math.max(1, page - 1))} disabled={page <= 1}>
-            Anterior
-          </Button>
-          <span>Página {page} de {totalPages}</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange(Math.min(totalPages, page + 1))} disabled={page >= totalPages}>
-            Próxima
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

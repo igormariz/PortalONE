@@ -10,7 +10,16 @@ import type {
 } from '@portalone/shared';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
-import { WarehouseModelImage } from '@/components/warehouse/warehouse-common';
+import {
+  AvailabilityBadge,
+  CaseTypePill,
+  CategoryPill,
+  PhysicalWarehouseChip,
+} from '@/components/warehouse/studio-primitives';
+import {
+  WarehouseIntegrityBadge,
+  WarehouseModelImage,
+} from '@/components/warehouse/warehouse-common';
 
 export const LOGISTICS_EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   PLANEJAMENTO: 'Planejamento',
@@ -88,25 +97,44 @@ export function LogisticsProgress({
 
   return (
     <div className="min-w-0 space-y-1.5">
-      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span className="truncate">
-          Alocados {counts.allocatedUnits}/{counts.demandedUnits}
+      <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-600">
+        <span className="truncate font-medium">
+          Separados{' '}
+          <span className="sv-stencil font-bold text-zinc-900">
+            {counts.allocatedUnits}/{counts.demandedUnits}
+          </span>
         </span>
-        <span className="shrink-0">{percent}%</span>
+        <span className="sv-stencil shrink-0 font-bold text-zinc-700">
+          {percent}%
+        </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+      <div className="h-2 overflow-hidden rounded-full bg-zinc-200/80">
         <div
-          className="h-full rounded-full bg-emerald-500 transition-[width]"
+          className={
+            percent >= 100 && counts.demandedUnits > 0
+              ? 'h-full rounded-full bg-emerald-500 transition-[width]'
+              : 'h-full rounded-full bg-amber-500 transition-[width]'
+          }
           style={{ width: `${percent}%` }}
         />
       </div>
       {compact ? null : (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-          <span>Em campo: {counts.checkedOutUnits}</span>
-          <span>Devolvidos: {counts.returnedUnits}</span>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+          <span>
+            Em campo:{' '}
+            <strong className="sv-stencil text-zinc-800">
+              {counts.checkedOutUnits}
+            </strong>
+          </span>
+          <span>
+            Devolvidos:{' '}
+            <strong className="sv-stencil text-zinc-800">
+              {counts.returnedUnits}
+            </strong>
+          </span>
           {counts.damagedUnits > 0 ? (
-            <span className="text-red-600">
-              Avariados: {counts.damagedUnits}
+            <span className="font-semibold text-rose-700">
+              Avariados: <span className="sv-stencil">{counts.damagedUnits}</span>
             </span>
           ) : null}
         </div>
@@ -120,12 +148,12 @@ export function logisticsAvailableUnitOption(
 ): SearchableSelectOption {
   return {
     value: unit.id,
-    label: unit.code,
-    searchText: `${unit.code} ${unit.modelName} ${unit.categoryName ?? ''} ${
-      unit.serialNumber ?? ''
-    } ${unit.locationLabel ?? ''} ${unit.warehouse?.name ?? ''} ${
-      unit.warehouse?.city ?? ''
-    }`,
+    label: unit.nickname ? `${unit.code} · ${unit.nickname}` : unit.code,
+    searchText: `${unit.code} ${unit.nickname ?? ''} ${unit.modelName} ${
+      unit.categoryName ?? ''
+    } ${unit.serialNumber ?? ''} ${unit.locationLabel ?? ''} ${
+      unit.warehouse?.name ?? ''
+    } ${unit.warehouse?.city ?? ''}`,
     meta: unit,
   };
 }
@@ -134,48 +162,55 @@ export function renderLogisticsAvailableUnit(
   option: SearchableSelectOption,
 ) {
   const unit = option.meta as LogisticsAvailableUnit;
+  const itemSummary =
+    unit.entityType === 'CASE'
+      ? unit.expectedItemCount !== null && unit.activeItemCount !== null
+        ? `${unit.activeItemCount}/${unit.expectedItemCount} itens`
+        : unit.linkedAssetCount !== null
+          ? `${unit.linkedAssetCount} patrimônio(s)`
+          : null
+      : null;
+
   return (
     <span className="flex min-w-0 items-center gap-3">
       <WarehouseModelImage
         path={unit.thumbPath}
         alt={unit.modelName}
-        className="size-9 rounded-md"
+        className="size-10 rounded-xl"
         icon={unit.entityType === 'CASE' ? 'case' : 'item'}
       />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 space-y-0.5">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-xs font-semibold">{unit.code}</span>
+          <span className="sv-stencil text-xs font-bold text-zinc-900">
+            {unit.code}
+          </span>
+          {unit.nickname ? (
+            <span className="truncate text-xs font-medium text-zinc-600">
+              · {unit.nickname}
+            </span>
+          ) : null}
           {unit.integrityStatus ? (
-            <Badge
-              variant={
-                unit.integrityStatus === 'COMPLETO'
-                  ? 'success'
-                  : unit.integrityStatus === 'INCOMPLETO'
-                    ? 'warning'
-                    : 'destructive'
-              }
-              className="text-[9px]"
-            >
-              {unit.integrityStatus === 'COMPLETO'
-                ? 'Completo'
-                : unit.integrityStatus === 'INCOMPLETO'
-                  ? 'Incompleto'
-                  : 'Avariado'}
-            </Badge>
+            <WarehouseIntegrityBadge status={unit.integrityStatus} />
+          ) : null}
+          {unit.categoryName ? (
+            <CategoryPill
+              name={unit.categoryName}
+              color={unit.categoryColor}
+              className="py-0 text-[10px]"
+            />
           ) : null}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+        <span className="block truncate text-[11px] text-zinc-600">
           {unit.modelName}
-          {unit.categoryName ? ` · ${unit.categoryName}` : ''}
-          {unit.entityType === 'CASE' && unit.linkedAssetCount !== null
-            ? ` · ${unit.linkedAssetCount} item(ns)`
-            : ''}
-          {unit.serialNumber ? ` · ${unit.serialNumber}` : ''}
+          {itemSummary ? ` · ${itemSummary}` : ''}
+          {unit.serialNumber ? ` · Série ${unit.serialNumber}` : ''}
         </span>
-        {unit.warehouse ? (
-          <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
-            {unit.warehouse.name} · {unit.warehouse.city}/{unit.warehouse.state}
-          </span>
+        {unit.warehouse || unit.locationLabel ? (
+          <PhysicalWarehouseChip
+            warehouse={unit.warehouse}
+            locationLabel={unit.locationLabel}
+            className="text-[10px]"
+          />
         ) : null}
       </span>
     </span>
@@ -200,21 +235,35 @@ export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
       <WarehouseModelImage
         path={model.thumbPath}
         alt={model.name}
-        className="size-9 rounded-md"
+        className="size-10 rounded-xl"
         icon={model.targetType === 'CASE_MODEL' ? 'case' : 'item'}
       />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 space-y-1">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate font-medium">{model.name}</span>
+          <span className="truncate font-semibold text-zinc-900">
+            {model.name}
+          </span>
+          {model.targetType === 'CASE_MODEL' && model.caseType ? (
+            <CaseTypePill caseType={model.caseType} />
+          ) : null}
           {!model.trackByAsset ? (
             <Badge variant="warning" className="text-[9px]">
               Por quantidade
             </Badge>
           ) : null}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-          {model.categoryName ? `${model.categoryName} · ` : ''}
-          Disponível: {model.availableForEvent} · Estoque: {model.operationalStock}
+        <span className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+          {model.categoryName ? (
+            <CategoryPill
+              name={model.categoryName}
+              color={model.categoryColor}
+              className="py-0 text-[10px]"
+            />
+          ) : null}
+          <AvailabilityBadge
+            available={model.availableForEvent}
+            total={model.operationalStock}
+          />
         </span>
       </span>
     </span>
@@ -225,24 +274,45 @@ export function kitOption(kit: LogisticsKit): SearchableSelectOption {
   return {
     value: kit.id,
     label: kit.name,
-    searchText: `${kit.name} ${kit.description ?? ''}`,
+    searchText: `${kit.name} ${kit.categoryName ?? ''} ${kit.description ?? ''}`,
     meta: kit,
   };
 }
 
 export function renderKitOption(option: SearchableSelectOption) {
   const kit = option.meta as LogisticsKit;
+  const availableCount = kit.availableForEvent ?? kit.maxPhysicalKits;
+
   return (
-    <span className="min-w-0">
-      <span className="block truncate font-medium">{kit.name}</span>
-      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-        {kit.items.length} linha(s) ·{' '}
-        {kit.items
-          .slice(0, 2)
-          .map((item) => item.itemModelName ?? item.caseModelName)
-          .filter(Boolean)
-          .join(', ')}
-        {kit.items.length > 2 ? '…' : ''}
+    <span className="block min-w-0 space-y-1">
+      <span className="flex flex-wrap items-center justify-between gap-2">
+        <span className="truncate font-semibold text-zinc-900">{kit.name}</span>
+        <AvailabilityBadge
+          available={availableCount}
+          label={
+            kit.availableForEvent !== null && kit.availableForEvent !== undefined
+              ? 'kits no período'
+              : 'kits montáveis'
+          }
+        />
+      </span>
+      <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+        {kit.categoryName ? (
+          <CategoryPill
+            name={kit.categoryName}
+            color={kit.categoryColor}
+            className="py-0 text-[10px]"
+          />
+        ) : null}
+        <span className="truncate">
+          {kit.items.length} componente(s) ·{' '}
+          {kit.items
+            .slice(0, 2)
+            .map((item) => item.itemModelName ?? item.caseModelName)
+            .filter(Boolean)
+            .join(', ')}
+          {kit.items.length > 2 ? '…' : ''}
+        </span>
       </span>
     </span>
   );

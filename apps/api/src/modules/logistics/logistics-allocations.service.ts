@@ -2,14 +2,18 @@ import type {
   LogisticsAllocationCreateRequest,
   LogisticsCheckinRequest,
   LogisticsDamageRequest,
+  WarehouseAutoAllocateRequest,
 } from '@portalone/shared';
-import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   logisticsAllocations,
   logisticsDemands,
   warehouseAssets,
+  warehouseCaseAccessories,
+  warehouseCaseModelItems,
   warehouseCases,
+  warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
@@ -18,6 +22,7 @@ import {
 } from '../warehouse/warehouse-shared.service.js';
 import { recalculateCaseIntegrity } from '../warehouse/warehouse-state.service.js';
 import {
+  ACTIVE_ALLOCATION_STATUSES,
   addLogisticsActivity,
   addLogisticsHistory,
   assertLogisticsWindow,
@@ -732,6 +737,7 @@ async function checkinCaseChildren(
   eventId: string,
   parent: AllocationRow,
   damagedChildren: LogisticsCheckinRequest['damagedChildren'],
+  accessoryChecks: LogisticsCheckinRequest['accessoryChecks'],
   actor: LogisticsActor,
 ): Promise<'DEVOLVIDO' | 'AVARIADO'> {
   const children = await tx
@@ -848,6 +854,78 @@ async function checkinCaseChildren(
   }
 
   if (parent.caseId) {
+    if (accessoryChecks && accessoryChecks.length > 0) {
+      const [caseInfo] = await tx
+        .select({ caseModelId: warehouseCases.caseModelId })
+        .from(warehouseCases)
+        .where(eq(warehouseCases.id, parent.caseId))
+        .limit(1);
+
+      if (caseInfo) {
+        const compAccessories = await tx
+          .select({
+            itemModelId: warehouseCaseModelItems.itemModelId,
+            itemModelName: warehouseItemModels.name,
+            expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+          })
+          .from(warehouseCaseModelItems)
+          .innerJoin(
+            warehouseItemModels,
+            eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+          )
+          .where(
+            and(
+              eq(warehouseCaseModelItems.caseModelId, caseInfo.caseModelId),
+              eq(warehouseItemModels.itemKind, 'ACESSORIO'),
+            ),
+          );
+        const allowedAcc = new Map(
+          compAccessories.map((line) => [line.itemModelId, line]),
+        );
+        const summaryParts: string[] = [];
+
+        for (const check of accessoryChecks) {
+          const allowed = allowedAcc.get(check.itemModelId);
+          if (!allowed) continue;
+
+          await tx
+            .insert(warehouseCaseAccessories)
+            .values({
+              caseId: parent.caseId,
+              itemModelId: check.itemModelId,
+              currentQuantity: check.currentQuantity,
+              notes: check.notes ?? null,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [
+                warehouseCaseAccessories.caseId,
+                warehouseCaseAccessories.itemModelId,
+              ],
+              set: {
+                currentQuantity: check.currentQuantity,
+                notes: check.notes ?? null,
+                updatedAt: now,
+              },
+            });
+          summaryParts.push(
+            `${allowed.itemModelName}: ${check.currentQuantity}/${allowed.expectedQuantity}`,
+          );
+        }
+
+        if (summaryParts.length > 0) {
+          await addWarehouseHistory(tx, {
+            entityType: 'CASE',
+            caseId: parent.caseId,
+            action: 'UPDATED',
+            relatedEventId: eventId,
+            notes: `Conferência de acessórios no retorno (${summaryParts.join(', ')}).`,
+            actorUserId: actor.userId,
+          });
+        }
+      }
+    }
+
     await recalculateCaseIntegrity(tx, parent.caseId);
     const [caseRow] = await tx
       .select({ integrityStatus: warehouseCases.integrityStatus })
@@ -883,6 +961,7 @@ export async function checkinAllocationInTransaction(
       eventId,
       allocation,
       input.damagedChildren,
+      input.accessoryChecks,
       actor,
     );
 
@@ -1147,5 +1226,157 @@ export async function registerLogisticsDamage(
       actorUserId: actor.userId,
     });
   });
+}
+
+export async function autoAllocateWarehouseDispatchEvent(
+  eventId: string,
+  input: WarehouseAutoAllocateRequest,
+  actor: LogisticsActor,
+): Promise<number> {
+  try {
+    return await db.transaction(async (tx) => {
+      const event = await lockEventForLogistics(tx, eventId);
+      if (event.logisticsListStatus !== 'ENVIADA') {
+        throw new HttpError(
+          409,
+          'LOGISTICS_LIST_NOT_SENT',
+          'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+        );
+      }
+      const window = assertLogisticsWindow(event);
+
+      const demands = await tx
+        .select({
+          demand: logisticsDemands,
+          itemTrackByAsset: warehouseItemModels.trackByAsset,
+        })
+        .from(logisticsDemands)
+        .leftJoin(
+          warehouseItemModels,
+          eq(warehouseItemModels.id, logisticsDemands.itemModelId),
+        )
+        .where(
+          and(
+            eq(logisticsDemands.eventId, eventId),
+            input.demandId
+              ? eq(logisticsDemands.id, input.demandId)
+              : undefined,
+          ),
+        )
+        .orderBy(asc(logisticsDemands.createdAt), asc(logisticsDemands.id));
+
+      let affectedCount = 0;
+      const overlap = sql`${logisticsAllocations.reservedPeriod} && tstzrange(${window.departure}::timestamptz, ${window.ret}::timestamptz, '[)')`;
+
+      for (const row of demands) {
+        const { demand } = row;
+        if (demand.targetType === 'ITEM_MODEL' && !row.itemTrackByAsset) {
+          continue;
+        }
+
+        const currentAllocated = await countDemandAllocations(tx, demand.id);
+        const remaining = demand.quantity - currentAllocated;
+        if (remaining <= 0) continue;
+
+        if (demand.targetType === 'ITEM_MODEL' && demand.itemModelId) {
+          const candidates = await tx
+            .select({ id: warehouseAssets.id })
+            .from(warehouseAssets)
+            .where(
+              and(
+                eq(warehouseAssets.itemModelId, demand.itemModelId),
+                eq(warehouseAssets.status, 'DISPONIVEL'),
+                isNull(warehouseAssets.caseId),
+                notExists(
+                  tx
+                    .select({ one: sql`1` })
+                    .from(logisticsAllocations)
+                    .where(
+                      and(
+                        eq(logisticsAllocations.assetId, warehouseAssets.id),
+                        inArray(logisticsAllocations.status, [
+                          ...ACTIVE_ALLOCATION_STATUSES,
+                        ]),
+                        overlap,
+                      ),
+                    ),
+                ),
+              ),
+            )
+            .orderBy(asc(warehouseAssets.assetCode))
+            .limit(remaining);
+
+          for (const candidate of candidates) {
+            await createLogisticsAllocationInTransaction(
+              tx,
+              demand.id,
+              { assetId: candidate.id, caseId: null, allowIncomplete: false },
+              actor,
+            );
+            affectedCount += 1;
+          }
+        } else if (demand.targetType === 'CASE_MODEL' && demand.caseModelId) {
+          const candidates = await tx
+            .select({ id: warehouseCases.id })
+            .from(warehouseCases)
+            .where(
+              and(
+                eq(warehouseCases.caseModelId, demand.caseModelId),
+                eq(warehouseCases.status, 'DISPONIVEL'),
+                eq(warehouseCases.integrityStatus, 'COMPLETO'),
+                notExists(
+                  tx
+                    .select({ one: sql`1` })
+                    .from(logisticsAllocations)
+                    .where(
+                      and(
+                        eq(logisticsAllocations.caseId, warehouseCases.id),
+                        inArray(logisticsAllocations.status, [
+                          ...ACTIVE_ALLOCATION_STATUSES,
+                        ]),
+                        overlap,
+                      ),
+                    ),
+                ),
+                notExists(
+                  tx
+                    .select({ one: sql`1` })
+                    .from(logisticsAllocations)
+                    .innerJoin(
+                      warehouseAssets,
+                      eq(warehouseAssets.id, logisticsAllocations.assetId),
+                    )
+                    .where(
+                      and(
+                        eq(warehouseAssets.caseId, warehouseCases.id),
+                        inArray(logisticsAllocations.status, [
+                          ...ACTIVE_ALLOCATION_STATUSES,
+                        ]),
+                        overlap,
+                      ),
+                    ),
+                ),
+              ),
+            )
+            .orderBy(asc(warehouseCases.caseCode))
+            .limit(remaining);
+
+          for (const candidate of candidates) {
+            await createLogisticsAllocationInTransaction(
+              tx,
+              demand.id,
+              { assetId: null, caseId: candidate.id, allowIncomplete: false },
+              actor,
+            );
+            affectedCount += 1;
+          }
+        }
+      }
+
+      return affectedCount;
+    });
+  } catch (error) {
+    mapOverbookingDatabaseError(error);
+  }
 }
 
