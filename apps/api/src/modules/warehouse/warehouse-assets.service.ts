@@ -40,6 +40,7 @@ type AssetRow = WarehouseJoinRow & {
   asset: typeof warehouseAssets.$inferSelect;
   itemModelName: string;
   itemModelKind: string;
+  itemModelEquipmentMode: string;
   categoryId: string;
   categoryName: string;
   categoryPrefix: string;
@@ -56,6 +57,8 @@ function toAsset(row: AssetRow): WarehouseAsset {
     itemModelId: row.asset.itemModelId,
     itemModelName: row.itemModelName,
     itemModelKind: row.itemModelKind as WarehouseAsset['itemModelKind'],
+    itemModelEquipmentMode:
+      row.itemModelEquipmentMode as WarehouseAsset['itemModelEquipmentMode'],
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
@@ -84,6 +87,7 @@ function baseAssetQuery() {
       asset: warehouseAssets,
       itemModelName: warehouseItemModels.name,
       itemModelKind: warehouseItemModels.itemKind,
+      itemModelEquipmentMode: warehouseItemModels.equipmentMode,
       categoryId: warehouseItemModels.categoryId,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
@@ -119,6 +123,9 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
     conditions.push(isNull(warehouseAssets.warehouseId));
   } else if (query.warehouseId) {
     conditions.push(eq(warehouseAssets.warehouseId, query.warehouseId));
+  }
+  if (query.equipmentMode !== 'ALL') {
+    conditions.push(eq(warehouseItemModels.equipmentMode, query.equipmentMode));
   }
   if (query.status !== 'ALL') conditions.push(eq(warehouseAssets.status, query.status));
   if (query.inCase === 'YES') conditions.push(isNotNull(warehouseAssets.caseId));
@@ -195,7 +202,7 @@ async function loadAssetDetailRow(assetId: string): Promise<AssetRow> {
     throw new HttpError(
       404,
       'WAREHOUSE_ASSET_NOT_FOUND',
-      'Patrimônio não encontrado.',
+      'Equipamento não encontrado.',
     );
   }
   return rows[0] as AssetRow;
@@ -229,7 +236,7 @@ export async function createWarehouseAssetsBatch(
       throw new HttpError(
         409,
         'WAREHOUSE_ITEM_MODEL_ARCHIVED',
-        'Não é possível criar patrimônios para um modelo arquivado.',
+        'Não é possível criar equipamentos para um modelo arquivado.',
       );
     }
 
@@ -237,7 +244,7 @@ export async function createWarehouseAssetsBatch(
       throw new HttpError(
         409,
         'ACCESSORY_CANNOT_HAVE_ASSET',
-        'Modelos do tipo Acessório não possuem número de patrimônio e só podem ser vinculados a cases.',
+        'Modelos do tipo Acessório não possuem código individual e só podem ser vinculados a cases.',
       );
     }
 
@@ -245,7 +252,7 @@ export async function createWarehouseAssetsBatch(
       throw new HttpError(
         409,
         'MODEL_NOT_ASSET_TRACKED',
-        'Este modelo não é controlado por patrimônio. Ajuste a quantidade em estoque no cadastro do modelo.',
+        'Este modelo é controlado por quantidade. Ajuste o saldo total em estoque no cadastro do modelo.',
       );
     }
 
@@ -282,8 +289,8 @@ export async function createWarehouseAssetsBatch(
         action: 'CREATED',
         toStatus: 'DISPONIVEL',
         notes: warehouse
-          ? `Patrimônio criado no armazém ${warehouse.name}.`
-          : 'Patrimônio criado.',
+          ? `Equipamento criado no armazém ${warehouse.name}.`
+          : 'Equipamento criado.',
         actorUserId,
       });
     }
@@ -354,7 +361,7 @@ export async function updateWarehouseAsset(
       action: 'UPDATED',
       notes:
         warehouseNote ??
-        'Dados cadastrais do patrimônio atualizados.',
+        'Dados cadastrais do equipamento atualizados.',
       actorUserId,
     });
   });

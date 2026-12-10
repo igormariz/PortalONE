@@ -87,6 +87,7 @@ export const warehouseItemModels = pgTable(
     brand: text('brand'),
     modelCode: text('model_code'),
     itemKind: text('item_kind').notNull().default('EQUIPAMENTO'),
+    equipmentMode: text('equipment_mode').notNull().default('INDIVIDUAL'),
     trackByAsset: boolean('track_by_asset').notNull().default(true),
     bulkStockQuantity: integer('bulk_stock_quantity').notNull().default(0),
     description: text('description'),
@@ -108,6 +109,18 @@ export const warehouseItemModels = pgTable(
       sql`${table.itemKind} in ('EQUIPAMENTO', 'ACESSORIO')`,
     ),
     check(
+      'warehouse_item_models_equipment_mode_check',
+      sql`${table.equipmentMode} in ('INDIVIDUAL', 'EM_CASE')`,
+    ),
+    check(
+      'warehouse_item_models_accessory_mode_check',
+      sql`${table.itemKind} <> 'ACESSORIO' or ${table.equipmentMode} = 'EM_CASE'`,
+    ),
+    check(
+      'warehouse_item_models_case_equipment_tracked_check',
+      sql`${table.itemKind} <> 'EQUIPAMENTO' or ${table.equipmentMode} <> 'EM_CASE' or ${table.trackByAsset} = true`,
+    ),
+    check(
       'warehouse_item_models_bulk_stock_quantity_check',
       sql`${table.bulkStockQuantity} >= 0`,
     ),
@@ -117,6 +130,11 @@ export const warehouseItemModels = pgTable(
     ),
     index('warehouse_item_models_category_active_idx').on(
       table.categoryId,
+      table.isActive,
+    ),
+    index('warehouse_item_models_kind_mode_active_idx').on(
+      table.itemKind,
+      table.equipmentMode,
       table.isActive,
     ),
     index('warehouse_item_models_name_idx').on(table.name),

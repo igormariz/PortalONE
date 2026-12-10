@@ -538,7 +538,6 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'warehouse.case.batch_create', 'warehouse_cases', cases[0]?.id ?? 'batch', {
         caseModelId: input.caseModelId,
         quantity: input.quantity,
-        autoCreateAssets: input.autoCreateAssets,
         codes: cases.map((caseItem) => caseItem.caseCode),
       });
       return reply.code(201).send(warehouseCasesBatchResponseSchema.parse({ cases }));

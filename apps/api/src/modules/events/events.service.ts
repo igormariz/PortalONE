@@ -10,6 +10,7 @@ import {
   type EventStatus,
   type EventStatusChangeRequest,
   type EventUpdateRequest,
+  type LogisticsTargetType,
 } from '@portalone/shared';
 import {
   and,
@@ -42,6 +43,7 @@ import {
   eventCollaborators,
   eventEventLines,
   events,
+  logisticsDemands,
   people,
   states,
   users,
@@ -70,6 +72,7 @@ import {
   rescheduleEventAllocations,
   validateLogisticsWindowForAllocations,
 } from '../logistics/logistics-shared.service.js';
+import { assertLogisticsWindowStock } from '../logistics/logistics-model-availability.service.js';
 
 type UserSummary = { id: string; name: string; email: string };
 
@@ -967,6 +970,46 @@ async function applyLogisticsWindow(
           departure,
           ret,
         );
+
+        const existingDemands = await tx
+          .select({
+            targetType: logisticsDemands.targetType,
+            itemModelId: logisticsDemands.itemModelId,
+            caseModelId: logisticsDemands.caseModelId,
+            quantity: logisticsDemands.quantity,
+          })
+          .from(logisticsDemands)
+          .where(eq(logisticsDemands.eventId, eventId));
+
+        if (existingDemands.length > 0) {
+          await assertLogisticsWindowStock(tx, {
+            eventId,
+            departure,
+            ret,
+            ignoreCurrentEventDemands: true,
+            actionContext: 'window',
+            deltas: existingDemands
+              .map((row) => {
+                const modelId = row.itemModelId ?? row.caseModelId;
+                return modelId
+                  ? {
+                      targetType: row.targetType as LogisticsTargetType,
+                      modelId,
+                      requestedQuantity: row.quantity,
+                    }
+                  : null;
+              })
+              .filter(
+                (
+                  item,
+                ): item is {
+                  targetType: LogisticsTargetType;
+                  modelId: string;
+                  requestedQuantity: number;
+                } => Boolean(item),
+              ),
+          });
+        }
       }
 
       await tx

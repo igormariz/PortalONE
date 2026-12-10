@@ -1,4 +1,5 @@
 import type {
+  CaseCapacityShortage,
   WarehouseAsset,
   WarehouseAvailableAssetsQuery,
   WarehouseCase,
@@ -12,7 +13,7 @@ import type {
   WarehouseCaseUpdateRequest,
   WarehouseCasesResponse,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   cities,
@@ -33,10 +34,15 @@ import {
   formatWarehouseCode,
   getCaseModelOrThrow,
   getCategoryOrThrow,
-  getItemModelOrThrow,
   loadWarehouseHistory,
   type WarehouseDb,
 } from './warehouse-shared.service.js';
+import {
+  emptyEquipmentCapacitySnapshot,
+  formatCaseCapacityShortageMessage,
+  loadEquipmentCapacitySnapshots,
+  lockEquipmentModelsForCapacity,
+} from './warehouse-capacity.service.js';
 import { loadWarehouseAssetsByIds } from './warehouse-assets.service.js';
 import {
   assertActiveWarehouse,
@@ -596,10 +602,206 @@ export async function createWarehouseCasesBatch(
     const composition = await tx
       .select({
         itemModelId: warehouseCaseModelItems.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        itemModelKind: warehouseItemModels.itemKind,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
       })
       .from(warehouseCaseModelItems)
-      .where(eq(warehouseCaseModelItems.caseModelId, caseModel.id));
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+      )
+      .where(eq(warehouseCaseModelItems.caseModelId, caseModel.id))
+      .orderBy(asc(warehouseItemModels.name));
+
+    const equipmentComposition = composition.filter(
+      (line) => line.itemModelKind === 'EQUIPAMENTO',
+    );
+    const accessoryComposition = composition.filter(
+      (line) => line.itemModelKind === 'ACESSORIO',
+    );
+    const equipmentModelIds = equipmentComposition.map(
+      (line) => line.itemModelId,
+    );
+
+    if (equipmentModelIds.length > 0) {
+      await lockEquipmentModelsForCapacity(tx, equipmentModelIds);
+      const snapshots = await loadEquipmentCapacitySnapshots(
+        tx,
+        equipmentModelIds,
+      );
+
+      const shortages: CaseCapacityShortage[] = [];
+      for (const line of equipmentComposition) {
+        const cap =
+          snapshots.get(line.itemModelId) ?? emptyEquipmentCapacitySnapshot();
+        const requestedTotal = input.quantity * line.expectedQuantity;
+        const availableForNewCases = Math.min(
+          cap.remainingEquipmentCapacity,
+          cap.unlinkedAvailableAssets,
+        );
+
+        if (requestedTotal > availableForNewCases) {
+          shortages.push({
+            itemModelId: line.itemModelId,
+            itemModelName: line.itemModelName,
+            requiredPerCase: line.expectedQuantity,
+            requestedTotal,
+            totalActiveEquipment: cap.totalActiveEquipment,
+            allocatedSlotsAcrossActiveCases:
+              cap.allocatedSlotsAcrossActiveCases,
+            remainingEquipmentCapacity: cap.remainingEquipmentCapacity,
+            unlinkedAvailableAssets: cap.unlinkedAvailableAssets,
+            availableForNewCases,
+            missingQuantity: requestedTotal - availableForNewCases,
+            maxAllowedCases: Math.floor(
+              availableForNewCases / line.expectedQuantity,
+            ),
+          });
+        }
+      }
+
+      if (shortages.length > 0) {
+        throw new HttpError(
+          409,
+          'INSUFFICIENT_EQUIPMENT_FOR_CASES',
+          formatCaseCapacityShortageMessage(input.quantity, shortages),
+          { shortages },
+        );
+      }
+    }
+
+    // Validate optional explicit asset selections and reserve free physical equipment units (never invent ghost assets).
+    const explicitAssetsByModel = new Map<
+      string,
+      Array<typeof warehouseAssets.$inferSelect>
+    >();
+    const explicitAssetIds = [...new Set(input.assetIds ?? [])];
+    if (explicitAssetIds.length > 0) {
+      const expectedByModel = new Map(
+        equipmentComposition.map((line) => [
+          line.itemModelId,
+          line.expectedQuantity * input.quantity,
+        ]),
+      );
+      const selectedRows = await tx
+        .select()
+        .from(warehouseAssets)
+        .where(inArray(warehouseAssets.id, explicitAssetIds))
+        .for('update');
+
+      if (selectedRows.length !== explicitAssetIds.length) {
+        throw new HttpError(
+          400,
+          'WAREHOUSE_ASSET_NOT_FOUND',
+          'Um ou mais equipamentos selecionados não existem.',
+        );
+      }
+
+      for (const asset of selectedRows) {
+        await assertNotAllocatedInField(tx, 'ASSET', asset.id);
+        if (asset.caseId) {
+          throw new HttpError(
+            409,
+            'ASSET_ALREADY_LINKED',
+            `O equipamento ${asset.assetCode} já está vinculado a outro case.`,
+          );
+        }
+        if (asset.status === 'BAIXADO') {
+          throw new HttpError(
+            409,
+            'WAREHOUSE_TERMINAL_STATUS',
+            `O equipamento ${asset.assetCode} está baixado e não pode ser vinculado.`,
+          );
+        }
+        const maxNeeded = expectedByModel.get(asset.itemModelId);
+        if (!maxNeeded) {
+          throw new HttpError(
+            409,
+            'CASE_COMPOSITION_MISMATCH',
+            `O equipamento ${asset.assetCode} não faz parte da composição deste modelo de case.`,
+          );
+        }
+        const bucket = explicitAssetsByModel.get(asset.itemModelId) ?? [];
+        if (bucket.length + 1 > maxNeeded) {
+          throw new HttpError(
+            409,
+            'CASE_CAPACITY_EXCEEDED',
+            `Foram selecionados mais equipamentos do que o necessário para os ${input.quantity} case(s).`,
+          );
+        }
+        bucket.push(asset);
+        explicitAssetsByModel.set(asset.itemModelId, bucket);
+      }
+    }
+
+    const poolByModel = new Map<
+      string,
+      Array<typeof warehouseAssets.$inferSelect>
+    >();
+    for (const line of equipmentComposition) {
+      const totalNeeded = input.quantity * line.expectedQuantity;
+      const chosen = [...(explicitAssetsByModel.get(line.itemModelId) ?? [])];
+      const remainingToPick = totalNeeded - chosen.length;
+
+      if (remainingToPick > 0) {
+        const alreadyPickedIds = chosen.map((asset) => asset.id);
+        const candidates = await tx
+          .select()
+          .from(warehouseAssets)
+          .where(
+            and(
+              eq(warehouseAssets.itemModelId, line.itemModelId),
+              isNull(warehouseAssets.caseId),
+              ne(warehouseAssets.status, 'BAIXADO'),
+              alreadyPickedIds.length > 0
+                ? sql`${warehouseAssets.id} not in (${sql.join(
+                    alreadyPickedIds.map((id) => sql`${id}`),
+                    sql`, `,
+                  )})`
+                : undefined,
+              sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = ${warehouseAssets.id} and "la"."status" in ('ALOCADO', 'RETIRADO'))`,
+            ),
+          )
+          .orderBy(
+            ...(warehouse
+              ? [
+                  sql`case when ${warehouseAssets.warehouseId} = ${warehouse.id} then 0 when ${warehouseAssets.warehouseId} is null then 1 else 2 end asc`,
+                ]
+              : []),
+            sql`case when ${warehouseAssets.status} = 'DISPONIVEL' then 0 else 1 end asc`,
+            asc(warehouseAssets.assetCode),
+          )
+          .limit(remainingToPick)
+          .for('update');
+
+        chosen.push(...candidates);
+      }
+
+      if (chosen.length < totalNeeded) {
+        const shortage: CaseCapacityShortage = {
+          itemModelId: line.itemModelId,
+          itemModelName: line.itemModelName,
+          requiredPerCase: line.expectedQuantity,
+          requestedTotal: totalNeeded,
+          totalActiveEquipment: chosen.length,
+          allocatedSlotsAcrossActiveCases: 0,
+          remainingEquipmentCapacity: chosen.length,
+          unlinkedAvailableAssets: chosen.length,
+          availableForNewCases: chosen.length,
+          missingQuantity: totalNeeded - chosen.length,
+          maxAllowedCases: Math.floor(chosen.length / line.expectedQuantity),
+        };
+        throw new HttpError(
+          409,
+          'INSUFFICIENT_EQUIPMENT_FOR_CASES',
+          formatCaseCapacityShortageMessage(input.quantity, [shortage]),
+          { shortages: [shortage] },
+        );
+      }
+
+      poolByModel.set(line.itemModelId, chosen);
+    }
 
     const numbers = await allocateWarehouseNumbers(
       tx,
@@ -629,7 +831,9 @@ export async function createWarehouseCasesBatch(
           updatedAt: new Date(),
         })),
       )
-      .returning({ id: warehouseCases.id });
+      .returning({ id: warehouseCases.id, caseCode: warehouseCases.caseCode });
+
+    const poolCursorByModel = new Map<string, number>();
 
     for (const caseRow of insertedCases) {
       await addWarehouseHistory(tx, {
@@ -642,87 +846,52 @@ export async function createWarehouseCasesBatch(
           : 'Case físico criado.',
         actorUserId,
       });
-    }
 
-    if (input.autoCreateAssets && composition.length > 0) {
-      for (const caseRow of insertedCases) {
-        for (const line of composition) {
-          const itemModel = await getItemModelOrThrow(tx, line.itemModelId);
-          if (itemModel.itemKind === 'ACESSORIO') {
-            await tx
-              .insert(warehouseCaseAccessories)
-              .values({
-                caseId: caseRow.id,
-                itemModelId: itemModel.id,
-                currentQuantity: line.expectedQuantity,
-                updatedAt: new Date(),
-              })
-              .onConflictDoUpdate({
-                target: [
-                  warehouseCaseAccessories.caseId,
-                  warehouseCaseAccessories.itemModelId,
-                ],
-                set: {
-                  currentQuantity: line.expectedQuantity,
-                  updatedAt: new Date(),
-                },
-              });
-            continue;
-          }
+      for (const line of equipmentComposition) {
+        const pool = poolByModel.get(line.itemModelId) ?? [];
+        const start = poolCursorByModel.get(line.itemModelId) ?? 0;
+        const slice = pool.slice(start, start + line.expectedQuantity);
+        poolCursorByModel.set(
+          line.itemModelId,
+          start + line.expectedQuantity,
+        );
 
-          if (!itemModel.trackByAsset) continue;
+        for (const asset of slice) {
+          await tx
+            .update(warehouseAssets)
+            .set({
+              caseId: caseRow.id,
+              ...(warehouse && asset.warehouseId !== warehouse.id
+                ? { warehouseId: warehouse.id }
+                : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(warehouseAssets.id, asset.id));
 
-          const itemCategory = await getCategoryOrThrow(tx, itemModel.categoryId);
-          const assetNumbers = await allocateWarehouseNumbers(
-            tx,
-            itemCategory.id,
-            'ASSET',
-            line.expectedQuantity,
-          );
-
-          const createdAssets = await tx
-            .insert(warehouseAssets)
-            .values(
-              assetNumbers.map((number) => ({
-                assetCode: formatWarehouseCode(
-                  itemCategory.prefix,
-                  number,
-                  'ASSET',
-                ),
-                itemModelId: itemModel.id,
-                caseId: caseRow.id,
-                warehouseId: warehouse?.id ?? null,
-                status: 'DISPONIVEL' as const,
-                updatedAt: new Date(),
-              })),
-            )
-            .returning({ id: warehouseAssets.id });
-
-          for (const asset of createdAssets) {
-            await addWarehouseHistory(tx, {
-              entityType: 'ASSET',
-              assetId: asset.id,
-              action: 'CREATED',
-              toStatus: 'DISPONIVEL',
-              notes: warehouse
-                ? `Patrimônio criado automaticamente com o case no armazém ${warehouse.name}.`
-                : 'Patrimônio criado automaticamente com o case.',
-              actorUserId,
-            });
-            await addWarehouseHistory(tx, {
-              entityType: 'ASSET',
-              assetId: asset.id,
-              action: 'LINKED_TO_CASE',
-              toStatus: 'DISPONIVEL',
-              relatedCaseId: caseRow.id,
-              notes: 'Patrimônio vinculado automaticamente ao case.',
-              actorUserId,
-            });
-          }
+          await addWarehouseHistory(tx, {
+            entityType: 'ASSET',
+            assetId: asset.id,
+            action: 'LINKED_TO_CASE',
+            toStatus: asset.status,
+            relatedCaseId: caseRow.id,
+            notes: `Equipamento vinculado automaticamente ao case ${caseRow.caseCode}.`,
+            actorUserId,
+          });
         }
-
-        await recalculateCaseIntegrity(tx, caseRow.id);
       }
+
+      if (accessoryComposition.length > 0) {
+        await tx.insert(warehouseCaseAccessories).values(
+          accessoryComposition.map((line) => ({
+            caseId: caseRow.id,
+            itemModelId: line.itemModelId,
+            currentQuantity: line.expectedQuantity,
+            updatedAt: new Date(),
+          })),
+        );
+      }
+
+      await recalculateCaseIntegrity(tx, caseRow.id);
     }
 
     return insertedCases.map((row) => row.id);
@@ -822,9 +991,9 @@ export async function updateWarehouseCase(
         synced += 1;
       }
 
-      historyNote += ` ${synced} patrimônio(s) vinculado(s) sincronizado(s).`;
+      historyNote += ` ${synced} equipamento(s) vinculado(s) sincronizado(s).`;
     } else if (warehouseChanged) {
-      historyNote += ' Patrimônios vinculados mantidos no armazém anterior.';
+      historyNote += ' Equipamentos vinculados mantidos no armazém anterior.';
     }
 
     await addWarehouseHistory(tx, {
@@ -862,7 +1031,7 @@ export async function linkWarehouseAssetsToCase(
       throw new HttpError(
         409,
         'CASE_UNAVAILABLE_FOR_LINK',
-        'Somente cases disponíveis podem receber patrimônios.',
+        'Somente cases disponíveis podem receber equipamentos.',
       );
     }
 
@@ -888,7 +1057,7 @@ export async function linkWarehouseAssetsToCase(
       throw new HttpError(
         400,
         'WAREHOUSE_ASSET_NOT_FOUND',
-        'Um ou mais patrimônios informados não existem.',
+        'Um ou mais equipamentos informados não existem.',
       );
     }
 
@@ -910,7 +1079,7 @@ export async function linkWarehouseAssetsToCase(
         throw new HttpError(
           409,
           'ASSET_ALREADY_LINKED',
-          `O patrimônio ${asset.assetCode} já está vinculado a outro case.`,
+          `O equipamento ${asset.assetCode} já está vinculado a outro case.`,
         );
       }
 
@@ -918,7 +1087,7 @@ export async function linkWarehouseAssetsToCase(
         throw new HttpError(
           409,
           'WAREHOUSE_TERMINAL_STATUS',
-          `O patrimônio ${asset.assetCode} está baixado e não pode ser vinculado.`,
+          `O equipamento ${asset.assetCode} está baixado e não pode ser vinculado.`,
         );
       }
 
@@ -927,7 +1096,7 @@ export async function linkWarehouseAssetsToCase(
         throw new HttpError(
           409,
           'CASE_COMPOSITION_MISMATCH',
-          `O patrimônio ${asset.assetCode} não faz parte da composição deste case.`,
+          `O equipamento ${asset.assetCode} não faz parte da composição deste case.`,
         );
       }
 
@@ -953,7 +1122,7 @@ export async function linkWarehouseAssetsToCase(
         action: 'LINKED_TO_CASE',
         toStatus: asset.status,
         relatedCaseId: caseId,
-        notes: `Patrimônio vinculado ao case ${caseRow.caseCode}.`,
+        notes: `Equipamento vinculado ao case ${caseRow.caseCode}.`,
         actorUserId,
       });
     }
@@ -993,7 +1162,7 @@ export async function unlinkWarehouseAssetFromCase(
       throw new HttpError(
         404,
         'WAREHOUSE_ASSET_NOT_FOUND',
-        'Patrimônio não encontrado.',
+        'Equipamento não encontrado.',
       );
     }
 
@@ -1001,7 +1170,7 @@ export async function unlinkWarehouseAssetFromCase(
       throw new HttpError(
         409,
         'WAREHOUSE_ASSET_NOT_LINKED',
-        'Este patrimônio não está vinculado ao case informado.',
+        'Este equipamento não está vinculado ao case informado.',
       );
     }
 
@@ -1019,7 +1188,7 @@ export async function unlinkWarehouseAssetFromCase(
       fromStatus: asset.status,
       toStatus: asset.status,
       relatedCaseId: caseId,
-      notes: `Patrimônio desvinculado do case ${caseRow.id}.`,
+      notes: `Equipamento desvinculado do case ${caseRow.caseCode}.`,
       actorUserId,
     });
 

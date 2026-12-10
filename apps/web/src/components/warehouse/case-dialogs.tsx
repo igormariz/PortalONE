@@ -6,6 +6,7 @@ import type {
   WarehouseStatus,
 } from '@portalone/shared';
 import {
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   History,
@@ -21,6 +22,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -93,6 +95,7 @@ export function WarehouseCaseCreateDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [caseModelId, setCaseModelId] = useState('');
   const [selectedCaseModel, setSelectedCaseModel] =
     useState<WarehouseCaseModel | null>(null);
@@ -104,7 +107,6 @@ export function WarehouseCaseCreateDialog({
   const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
-  const [autoCreateAssets, setAutoCreateAssets] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +122,6 @@ export function WarehouseCaseCreateDialog({
     setSerialNumber('');
     setLocationLabel('');
     setNotes('');
-    setAutoCreateAssets(true);
     setAttempted(false);
     setError(null);
   }, [open]);
@@ -133,14 +134,12 @@ export function WarehouseCaseCreateDialog({
     selectedCaseModel?.items.filter(
       (item) => item.itemModelKind === 'ACESSORIO',
     ) ?? [];
-  const expectedEquipmentCount = equipmentLines.reduce(
-    (sum, item) => sum + item.expectedQuantity,
-    0,
-  );
-  const expectedAccessoryCount = accessoryLines.reduce(
-    (sum, item) => sum + item.expectedQuantity,
-    0,
-  );
+  const numericRequestedQuantity = Number(quantity);
+  const maxCreatableCases = selectedCaseModel?.maxCreatableCases ?? null;
+  const exceedsCapacity =
+    maxCreatableCases !== null &&
+    Number.isInteger(numericRequestedQuantity) &&
+    numericRequestedQuantity > maxCreatableCases;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -192,7 +191,6 @@ export function WarehouseCaseCreateDialog({
             : undefined,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
-        autoCreateAssets,
       });
       onSaved(
         created.length === 1
@@ -205,7 +203,15 @@ export function WarehouseCaseCreateDialog({
         form,
         title: 'Não foi possível criar o case',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Capacidade insuficiente para criar case(s)',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -222,8 +228,9 @@ export function WarehouseCaseCreateDialog({
           <DialogHeader>
             <DialogTitle>Novo case físico / lote</DialogTitle>
             <DialogDescription>
-              Cases físicos recebem etiqueta própria e podem nascer completos
-              com seus patrimônios internos e acessórios da receita.
+              Cases físicos recebem etiqueta própria e vinculam automaticamente
+              equipamentos livres já cadastrados no armazém conforme a receita
+              do modelo.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -284,19 +291,54 @@ export function WarehouseCaseCreateDialog({
                 ) : (
                   <div className="space-y-1.5">
                     {equipmentLines.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
-                          <Cpu className="size-3.5 text-amber-600" />
-                          Equipamentos:
-                        </span>
-                        {equipmentLines.map((item) => (
-                          <span
-                            key={item.id}
-                            className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-800"
-                          >
-                            {item.expectedQuantity}x {item.itemModelName}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 font-medium text-zinc-700">
+                            <Cpu className="size-3.5 text-amber-600" />
+                            Equipamentos livres:
                           </span>
-                        ))}
+                          {equipmentLines.map((item) => {
+                            const freeUnits = Math.min(
+                              item.remainingEquipmentCapacity,
+                              item.unlinkedAvailableAssets,
+                            );
+                            return (
+                              <span
+                                key={item.id}
+                                className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-800"
+                              >
+                                <strong className="sv-stencil">
+                                  {freeUnits}x
+                                </strong>{' '}
+                                {item.itemModelName} ({item.expectedQuantity}{' '}
+                                por case)
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <div
+                          className={cn(
+                            'flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-medium',
+                            maxCreatableCases === 0 || exceedsCapacity
+                              ? 'border-amber-300 bg-amber-50/90 text-amber-950'
+                              : 'border-emerald-200 bg-emerald-50/75 text-emerald-950',
+                          )}
+                        >
+                          {maxCreatableCases === 0 || exceedsCapacity ? (
+                            <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+                          ) : (
+                            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                          )}
+                          <span>
+                            Máximo que podem ser criados agora:{' '}
+                            <strong className="sv-stencil">
+                              {maxCreatableCases ?? 0} case(s)
+                            </strong>
+                            {maxCreatableCases === 0
+                              ? ' — cadastre mais equipamentos Em Case no armazém primeiro.'
+                              : ' (vinculando equipamentos físicos reais disponíveis).'}
+                          </span>
+                        </div>
                       </div>
                     ) : null}
                     {accessoryLines.length > 0 ? (
@@ -417,25 +459,14 @@ export function WarehouseCaseCreateDialog({
               />
             </div>
 
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-              <Checkbox
-                checked={autoCreateAssets}
-                onCheckedChange={(checked) =>
-                  setAutoCreateAssets(checked === true)
-                }
-                aria-label="Gerar equipamentos patrimoniados e preencher acessórios da receita"
-              />
-              <span className="space-y-0.5 text-xs">
-                <span className="block text-sm font-semibold text-emerald-950">
-                  Montar case completo automaticamente pela receita
-                </span>
-                <span className="block leading-5 text-emerald-900/80">
-                  Gera {expectedEquipmentCount} patrimônio(s) vinculado(s) por
-                  case e preenche {expectedAccessoryCount} unidade(s) de
-                  acessórios internos (sem número de patrimônio).
-                </span>
-              </span>
-            </label>
+            <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 text-xs leading-5 text-zinc-600">
+              Os cases são montados exclusivamente com{' '}
+              <strong className="text-zinc-900">
+                equipamentos livres já cadastrados no armazém
+              </strong>{' '}
+              (nunca gera unidades extras além do estoque real) e nascem com os
+              acessórios previstos na receita.
+            </div>
           </DialogBody>
           <DialogFooter>
             <Button
@@ -476,6 +507,7 @@ export function WarehouseCaseDetailDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [caseItem, setCaseItem] = useState<WarehouseCaseDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -588,7 +620,15 @@ export function WarehouseCaseDetailDialog({
         form,
         title: 'Não foi possível salvar o case',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar o case',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -638,7 +678,15 @@ export function WarehouseCaseDetailDialog({
         form,
         title: 'Não foi possível alterar o status do case',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível alterar o status do case',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setStatusBusy(false);
     }
@@ -653,10 +701,10 @@ export function WarehouseCaseDetailDialog({
         [
           {
             fieldId: 'warehouse-case-available-asset',
-            message: 'Selecione um patrimônio disponível compatível com o case.',
+            message: 'Selecione um equipamento disponível compatível com o case.',
           },
         ],
-        { form, title: 'Selecione um patrimônio' },
+        { form, title: 'Selecione um equipamento' },
       );
       return;
     }
@@ -667,13 +715,21 @@ export function WarehouseCaseDetailDialog({
         assetIds: [assetToLink],
       });
       syncDraftsFromDetail(updated);
-      onSaved('Patrimônio vinculado ao case.');
+      onSaved('Equipamento vinculado ao case.');
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível vincular o patrimônio',
+        title: 'Não foi possível vincular o equipamento',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível vincular o equipamento',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setLinkBusy(false);
     }
@@ -686,12 +742,20 @@ export function WarehouseCaseDetailDialog({
     try {
       const updated = await unlinkWarehouseCaseAsset(caseItem.id, assetId);
       syncDraftsFromDetail(updated);
-      onSaved('Patrimônio desvinculado do case.');
+      onSaved('Equipamento desvinculado do case.');
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
-        title: 'Não foi possível desvincular o patrimônio',
+        title: 'Não foi possível desvincular o equipamento',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível desvincular o equipamento',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setUnlinkingId(null);
     }
@@ -745,7 +809,15 @@ export function WarehouseCaseDetailDialog({
         form,
         title: 'Não foi possível salvar os acessórios',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar os acessórios',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setAccessoriesBusy(false);
     }
@@ -844,17 +916,17 @@ export function WarehouseCaseDetailDialog({
                 modelName={caseItem.caseModelName}
               />
 
-              {/* 1. Equipamentos Patrimoniados do Case */}
+              {/* 1. Equipamentos com código individual no Case */}
               <section className="space-y-3 rounded-2xl border border-border/70 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
                       <Cpu className="size-4 text-amber-600" />
-                      Equipamentos patrimoniados no case
+                      Equipamentos vinculados no case
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      Unidades individuais com código patrimonial vinculadas a
-                      este case físico.
+                      Unidades individuais com código único vinculadas a este
+                      case físico.
                     </p>
                   </div>
                   <span className="sv-stencil rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
@@ -864,7 +936,7 @@ export function WarehouseCaseDetailDialog({
 
                 {equipmentLines.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    Nenhum equipamento patrimoniado exigido pela receita deste
+                    Nenhum equipamento individual exigido pela receita deste
                     modelo.
                   </p>
                 ) : (
@@ -939,14 +1011,14 @@ export function WarehouseCaseDetailDialog({
                     className="space-y-2 border-t border-border/60 pt-2.5"
                   >
                     <Label htmlFor="warehouse-case-available-asset">
-                      Vincular patrimônio avulso compatível
+                      Vincular equipamento livre compatível
                     </Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <SearchableSelect
                         id="warehouse-case-available-asset"
                         value={assetToLink || null}
                         onChange={(value) => setAssetToLink(value ?? '')}
-                        placeholder="Buscar patrimônio por código ou nº de série..."
+                        placeholder="Buscar equipamento por código ou nº de série..."
                         searchPlaceholder="Digite código, serial, modelo ou local..."
                         loadOptions={async (query) => {
                           const result = await listWarehouseCaseAvailableAssets(
@@ -962,11 +1034,11 @@ export function WarehouseCaseDetailDialog({
                           };
                         }}
                         renderOption={renderAssetOption}
-                        emptyMessage="Nenhum patrimônio avulso compatível disponível."
-                        aria-label="Patrimônio disponível"
+                        emptyMessage="Nenhum equipamento livre compatível disponível."
+                        aria-label="Equipamento disponível"
                         className="min-w-0 flex-1"
                         allowClear
-                        clearAriaLabel="Limpar patrimônio selecionado"
+                        clearAriaLabel="Limpar equipamento selecionado"
                       />
                       <Button
                         type="submit"
@@ -994,7 +1066,7 @@ export function WarehouseCaseDetailDialog({
                       Acessórios internos do case (por quantidade)
                     </p>
                     <p className="text-[11px] text-zinc-600">
-                      Acessórios não possuem número de patrimônio. Confira as
+                      Acessórios não possuem código individual. Confira as
                       quantidades presentes para atualizar a integridade do case.
                     </p>
                   </div>
@@ -1217,14 +1289,14 @@ export function WarehouseCaseDetailDialog({
                         setSyncLinkedAssetsWarehouse(checked === true)
                       }
                       disabled={!canManage || terminal}
-                      aria-label="Sincronizar o armazém dos patrimônios vinculados"
+                      aria-label="Sincronizar o armazém dos equipamentos vinculados"
                     />
                     <span className="space-y-0.5 text-xs">
                       <span className="block font-medium text-foreground">
-                        Sincronizar o armazém dos patrimônios vinculados
+                        Sincronizar o armazém dos equipamentos vinculados
                       </span>
                       <span className="block text-muted-foreground">
-                        Aplica o armazém deste case a todos os patrimônios
+                        Aplica o armazém deste case a todos os equipamentos
                         vinculados a ele.
                       </span>
                     </span>

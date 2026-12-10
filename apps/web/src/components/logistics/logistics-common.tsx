@@ -167,7 +167,7 @@ export function renderLogisticsAvailableUnit(
       ? unit.expectedItemCount !== null && unit.activeItemCount !== null
         ? `${unit.activeItemCount}/${unit.expectedItemCount} itens`
         : unit.linkedAssetCount !== null
-          ? `${unit.linkedAssetCount} patrimônio(s)`
+          ? `${unit.linkedAssetCount} equipamento(s)`
           : null
       : null;
 
@@ -261,7 +261,10 @@ export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
             />
           ) : null}
           <AvailabilityBadge
-            available={model.availableForEvent}
+            available={
+              model.availableToAdd ??
+              Math.max(0, model.availableForEvent - model.requestedQuantity)
+            }
             total={model.operationalStock}
           />
         </span>
@@ -281,20 +284,26 @@ export function kitOption(kit: LogisticsKit): SearchableSelectOption {
 
 export function renderKitOption(option: SearchableSelectOption) {
   const kit = option.meta as LogisticsKit;
-  const availableCount = kit.availableForEvent ?? kit.maxPhysicalKits;
+  const hasWindow =
+    kit.availableKitsInWindow !== null &&
+    kit.availableKitsInWindow !== undefined;
+  const availableCount =
+    kit.availableKitsInWindow ?? kit.availableForEvent ?? kit.maxPhysicalKits;
 
   return (
     <span className="block min-w-0 space-y-1">
       <span className="flex flex-wrap items-center justify-between gap-2">
         <span className="truncate font-semibold text-zinc-900">{kit.name}</span>
-        <AvailabilityBadge
-          available={availableCount}
-          label={
-            kit.availableForEvent !== null && kit.availableForEvent !== undefined
-              ? 'kits no período'
-              : 'kits montáveis'
-          }
-        />
+        {hasWindow && availableCount === 0 ? (
+          <Badge variant="destructive" className="text-[10px]">
+            Indisponível na janela
+          </Badge>
+        ) : (
+          <AvailabilityBadge
+            available={availableCount}
+            label={hasWindow ? 'disponíveis na janela' : 'kits montáveis'}
+          />
+        )}
       </span>
       <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
         {kit.categoryName ? (

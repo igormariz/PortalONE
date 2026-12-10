@@ -131,14 +131,22 @@ export function renderItemModelOption(option: SearchableSelectOption) {
             {model.modelCode ? ` · ${model.modelCode}` : ''}
           </span>
           <Badge
-            variant={model.itemKind === 'ACESSORIO' ? 'warning' : 'outline'}
+            variant={
+              model.itemKind === 'ACESSORIO'
+                ? 'warning'
+                : model.equipmentMode === 'EM_CASE'
+                  ? 'secondary'
+                  : 'outline'
+            }
             className="text-[9px]"
           >
-            {model.itemKind === 'EQUIPAMENTO'
-              ? model.trackByAsset
-                ? 'Equipamento (Patrimônio)'
-                : 'Equipamento (Qtd)'
-              : 'Acessório (Só em Case)'}
+            {model.itemKind === 'ACESSORIO'
+              ? 'Acessório (Só em Case)'
+              : model.equipmentMode === 'EM_CASE'
+                ? 'Equipamento (Em Case)'
+                : model.trackByAsset
+                  ? 'Individual (Código/QR)'
+                  : 'Individual (Qtd)'}
           </Badge>
         </span>
       </span>
@@ -165,6 +173,17 @@ export function renderCaseModelOption(option: SearchableSelectOption) {
           <Badge variant="outline" className="text-[9px]">
             {CASE_TYPE_LABELS[model.caseType] ?? 'Case'}
           </Badge>
+          {model.maxCreatableCases !== null &&
+          model.maxCreatableCases !== undefined ? (
+            <Badge
+              variant={model.maxCreatableCases > 0 ? 'success' : 'destructive'}
+              className="text-[9px]"
+            >
+              {model.maxCreatableCases > 0
+                ? `Máx. ${model.maxCreatableCases} criáveis`
+                : 'Sem equip. livres'}
+            </Badge>
+          ) : null}
         </span>
       </span>
     </span>

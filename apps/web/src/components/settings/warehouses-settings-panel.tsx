@@ -197,7 +197,7 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
         <StudioEmptyState
           icon={<MapPin className="size-6" />}
           title="Nenhum armazém encontrado"
-          description="Cadastre o primeiro armazém para vincular patrimônios, cases e contatos responsáveis."
+          description="Cadastre o primeiro armazém para vincular equipamentos, cases e contatos responsáveis."
         />
       ) : (
         <>
@@ -227,7 +227,8 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                 </div>
 
                 <p className="sv-stencil mt-2.5 text-[11px] font-medium text-zinc-600">
-                  {warehouse.assetCount} patrimônio(s) · {warehouse.caseCount} case(s)
+                  {warehouse.assetCount} equipamento(s) · {warehouse.caseCount}{' '}
+                  case(s)
                 </p>
 
                 {canManage ? (
@@ -291,7 +292,7 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                       <ContactChips contacts={warehouse.contacts} />
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {warehouse.assetCount} patrimônio(s)
+                      {warehouse.assetCount} equipamento(s)
                       <br />
                       {warehouse.caseCount} case(s)
                     </TableCell>

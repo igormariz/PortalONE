@@ -234,7 +234,7 @@ function ScanAllocationCard({
           {allocation.children.length === 0 &&
           allocation.caseAccessories.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Sem patrimônios ou acessórios no snapshot deste case.
+              Sem equipamentos ou acessórios no snapshot deste case.
             </p>
           ) : (
             <>
@@ -717,7 +717,7 @@ export function WarehouseCheckoutScannerPage() {
         [
           {
             fieldId: 'warehouse-scan-manual',
-            message: 'Digite ou bipe o código do patrimônio ou case.',
+            message: 'Digite ou bipe o código do equipamento ou case.',
           },
         ],
         { form: event.currentTarget, title: 'Código obrigatório' },
@@ -928,7 +928,7 @@ export function WarehouseCheckoutScannerPage() {
           <div className="flex items-center gap-2">
             <ScanLine className="size-4 text-amber-600" />
             <h2 className="text-sm font-bold text-zinc-900">
-              Conferência de patrimônios e cases (Câmera QR · Leitor USB/BT ·
+              Conferência de equipamentos e cases (Câmera QR · Leitor USB/BT ·
               Digitação · Lista)
             </h2>
           </div>
@@ -1021,7 +1021,7 @@ export function WarehouseCheckoutScannerPage() {
               className="rounded-xl border border-border/70 bg-muted/10 p-3"
             >
               <Label htmlFor="warehouse-scan-manual">
-                Código do patrimônio ou case (bipe no leitor USB/Bluetooth ou
+                Código do equipamento ou case (bipe no leitor USB/Bluetooth ou
                 digite)
               </Label>
               <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
@@ -1146,7 +1146,7 @@ export function WarehouseCheckoutScannerPage() {
                   }}
                   emptyMessage="Nenhum item compatível com a lista deste evento."
                   disabled={!canManage}
-                  aria-label="Selecionar patrimônio ou case para conferência"
+                  aria-label="Selecionar equipamento ou case para conferência"
                 />
               </div>
             </div>
@@ -1230,7 +1230,7 @@ export function WarehouseCheckoutScannerPage() {
         <div className="min-w-0 space-y-4">
           <Card className="sv-surface min-w-0 gap-0 rounded-3xl p-4">
             <h2 className="text-sm font-bold text-zinc-900">
-              Itens controlados por patrimônio / case
+              Equipamentos e cases (código/QR)
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Acompanhamento vivo por demanda.
@@ -1239,7 +1239,7 @@ export function WarehouseCheckoutScannerPage() {
               {detail.demands.filter((demand) => demand.trackByAsset).length ===
               0 ? (
                 <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
-                  Nenhum item controlado por patrimônio.
+                  Nenhum equipamento ou case com código individual.
                 </p>
               ) : (
                 detail.demands
@@ -1297,7 +1297,7 @@ export function WarehouseCheckoutScannerPage() {
               Itens por quantidade
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Nome × quantidade, sem patrimônios individuais.
+              Nome × quantidade, sem código individual.
             </p>
             <div className="mt-3">
               <BulkQuantityPanel

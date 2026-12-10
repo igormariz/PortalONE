@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { LogisticsKit } from '@portalone/shared';
 import { Briefcase, Cpu, Info, Loader2, Minus, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -58,6 +59,7 @@ export function LogisticsKitDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selectedCategoryOption, setSelectedCategoryOption] =
@@ -189,7 +191,15 @@ export function LogisticsKitDialog({
         form,
         title: 'Não foi possível salvar o kit',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar o kit',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -280,9 +290,11 @@ export function LogisticsKitDialog({
             <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950">
               <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
               <p className="leading-5">
-                <strong>Regra de Acessórios:</strong> Modelos classificados como{' '}
-                <em>Acessório</em> são vinculados exclusivamente dentro dos Cases e
-                não entram avulsos em Kits.
+                <strong>Regra de Composição:</strong> Modelos classificados como{' '}
+                <em>Acessório</em> ou <em>Equipamento em Case</em> são
+                vinculados exclusivamente dentro de Cases e não entram avulsos
+                em Kits. Utilize <strong>Cases</strong> e{' '}
+                <strong>Equipamentos Individuais</strong>.
               </p>
             </div>
 
@@ -472,11 +484,13 @@ export function LogisticsKitDialog({
                                 q: query || undefined,
                                 isActive: 'true',
                                 itemKind: 'EQUIPAMENTO',
+                                equipmentMode: 'INDIVIDUAL',
                                 limit: 30,
                               });
                               const filtered = models.filter(
                                 (model) =>
                                   model.itemKind === 'EQUIPAMENTO' &&
+                                  model.equipmentMode === 'INDIVIDUAL' &&
                                   (model.id === row.modelId ||
                                     !blocked.has(model.id)),
                               );

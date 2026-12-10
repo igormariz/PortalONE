@@ -184,7 +184,7 @@ function AllocationUnitCard({
           ) : null}
           {isCase ? (
             <span className="text-[11px] text-zinc-500">
-              {allocation.children.length} patrimônio(s)
+              {allocation.children.length} equipamento(s)
               {allocation.caseAccessories.length > 0
                 ? ` · ${allocation.caseAccessories.reduce(
                     (acc, item) => acc + item.currentQuantity,
@@ -244,11 +244,11 @@ function AllocationUnitCard({
           <div>
             <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
               <Cpu className="size-3.5 text-amber-600" />
-              Snapshot de patrimônios filhos ({allocation.children.length})
+              Snapshot de equipamentos no case ({allocation.children.length})
             </p>
             {allocation.children.length === 0 ? (
               <p className="mt-1.5 text-xs text-zinc-500">
-                Nenhum patrimônio individual vinculado neste snapshot.
+                Nenhum equipamento individual vinculado neste snapshot.
               </p>
             ) : (
               <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
@@ -846,7 +846,7 @@ export function WarehouseDispatchPage() {
                                 <Badge variant="outline">
                                   {demand.targetType === 'CASE_MODEL'
                                     ? 'Case físico'
-                                    : 'Patrimônio avulso'}
+                                    : 'Equipamento individual'}
                                 </Badge>
                                 {demand.caseType ? (
                                   <CaseTypePill caseType={demand.caseType} />
@@ -957,7 +957,7 @@ export function WarehouseDispatchPage() {
           <section className="sv-surface space-y-3 rounded-3xl p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="sv-eyebrow">CONFERÊNCIA SEM PATRIMÔNIO</p>
+                <p className="sv-eyebrow">CONFERÊNCIA POR QUANTIDADE</p>
                 <h2 className="text-base font-bold text-zinc-900">
                   Equipamentos por Quantidade (Nome × Quantidade)
                 </h2>

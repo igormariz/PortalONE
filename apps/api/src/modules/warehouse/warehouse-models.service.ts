@@ -1,16 +1,33 @@
 import type {
+  CaseCapacityShortage,
   WarehouseCaseModel,
   WarehouseCaseModelCreateRequest,
+  WarehouseCaseModelItem,
   WarehouseCaseModelUpdateRequest,
   WarehouseCaseType,
+  WarehouseEquipmentMode,
   WarehouseItemKind,
   WarehouseItemModel,
   WarehouseItemModelCreateRequest,
   WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, gt, ilike, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNotNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  events,
   logisticsAllocations,
   logisticsBulkCheckouts,
   logisticsDemands,
@@ -24,6 +41,12 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  computeMaxCreatableCases,
+  emptyEquipmentCapacitySnapshot,
+  loadEquipmentCapacitySnapshots,
+  lockEquipmentModelsForCapacity,
+} from './warehouse-capacity.service.js';
 import {
   getCaseModelOrThrow,
   getCategoryOrThrow,
@@ -132,6 +155,7 @@ function toItemModel(
     brand: row.itemModel.brand,
     modelCode: row.itemModel.modelCode,
     itemKind: row.itemModel.itemKind as WarehouseItemModel['itemKind'],
+    equipmentMode: row.itemModel.equipmentMode as WarehouseEquipmentMode,
     trackByAsset: row.itemModel.trackByAsset,
     bulkStockQuantity: row.itemModel.bulkStockQuantity,
     caseAccessoryQuantity,
@@ -153,6 +177,7 @@ async function loadItemModelRows(
     q?: string;
     isActive?: 'all' | 'true' | 'false';
     itemKind?: WarehouseItemKind;
+    equipmentMode?: WarehouseEquipmentMode;
     trackByAsset?: boolean;
     limit?: number;
     pageSize?: number;
@@ -166,6 +191,9 @@ async function loadItemModelRows(
   if (query.isActive === 'false') conditions.push(eq(warehouseItemModels.isActive, false));
   if (query.itemKind) {
     conditions.push(eq(warehouseItemModels.itemKind, query.itemKind));
+  }
+  if (query.equipmentMode) {
+    conditions.push(eq(warehouseItemModels.equipmentMode, query.equipmentMode));
   }
   if (query.trackByAsset !== undefined) {
     conditions.push(eq(warehouseItemModels.trackByAsset, query.trackByAsset));
@@ -207,6 +235,7 @@ export async function listWarehouseItemModels(query: {
   q?: string;
   isActive?: 'all' | 'true' | 'false';
   itemKind?: WarehouseItemKind;
+  equipmentMode?: WarehouseEquipmentMode;
   trackByAsset?: boolean;
   limit?: number;
   pageSize?: number;
@@ -267,6 +296,18 @@ export async function createWarehouseItemModel(
 ): Promise<WarehouseItemModel> {
   await getCategoryOrThrow(db, input.categoryId);
   const isAccessory = input.itemKind === 'ACESSORIO';
+  const equipmentMode: WarehouseEquipmentMode = isAccessory
+    ? 'EM_CASE'
+    : (input.equipmentMode ?? 'INDIVIDUAL');
+  const trackByAsset = isAccessory
+    ? false
+    : equipmentMode === 'EM_CASE'
+      ? true
+      : input.trackByAsset;
+  const bulkStockQuantity =
+    isAccessory || equipmentMode === 'EM_CASE' || trackByAsset
+      ? 0
+      : input.bulkStockQuantity;
 
   const [created] = await db
     .insert(warehouseItemModels)
@@ -276,8 +317,9 @@ export async function createWarehouseItemModel(
       brand: input.brand ?? null,
       modelCode: input.modelCode ?? null,
       itemKind: input.itemKind,
-      trackByAsset: isAccessory ? false : input.trackByAsset,
-      bulkStockQuantity: isAccessory ? 0 : input.bulkStockQuantity,
+      equipmentMode,
+      trackByAsset,
+      bulkStockQuantity,
       description: input.description ?? null,
       weightKg: input.weightKg === null || input.weightKg === undefined
         ? null
@@ -324,7 +366,7 @@ async function assertTrackingModeChangeAllowed(
       throw new HttpError(
         409,
         'MODEL_TRACKING_MODE_LOCKED',
-        'Este modelo já possui patrimônios, composição de case ou alocações e não pode passar a ser controlado por quantidade.',
+        'Este modelo já possui equipamentos cadastrados, composição de case ou alocações e não pode passar a ser controlado por quantidade.',
       );
     }
     return;
@@ -345,7 +387,86 @@ async function assertTrackingModeChangeAllowed(
     throw new HttpError(
       409,
       'MODEL_TRACKING_MODE_LOCKED',
-      'Este modelo possui saídas por quantidade em aberto e não pode passar a ser controlado por patrimônio.',
+      'Este modelo possui saídas por quantidade em aberto e não pode passar a ser controlado por código individual.',
+    );
+  }
+}
+
+async function assertEquipmentModeChangeAllowed(
+  executor: WarehouseDb,
+  itemModel: typeof warehouseItemModels.$inferSelect,
+  nextEquipmentMode: WarehouseEquipmentMode,
+): Promise<void> {
+  if (itemModel.equipmentMode === nextEquipmentMode) return;
+
+  if (nextEquipmentMode === 'INDIVIDUAL') {
+    const [compositionCount] = await executor
+      .select({ value: count() })
+      .from(warehouseCaseModelItems)
+      .where(eq(warehouseCaseModelItems.itemModelId, itemModel.id));
+    if ((compositionCount?.value ?? 0) > 0) {
+      throw new HttpError(
+        409,
+        'MODEL_EQUIPMENT_MODE_LOCKED',
+        'Este equipamento faz parte da receita de um ou mais Modelos de Case e não pode ser alterado para Individual.',
+      );
+    }
+
+    const [linkedAssetCount] = await executor
+      .select({ value: count() })
+      .from(warehouseAssets)
+      .where(
+        and(
+          eq(warehouseAssets.itemModelId, itemModel.id),
+          isNotNull(warehouseAssets.caseId),
+        ),
+      );
+    if ((linkedAssetCount?.value ?? 0) > 0) {
+      throw new HttpError(
+        409,
+        'MODEL_EQUIPMENT_MODE_LOCKED',
+        'Existem unidades deste equipamento vinculadas a Cases físicos. Desvincule-as antes de alterar para Individual.',
+      );
+    }
+    return;
+  }
+
+  // Switching INDIVIDUAL -> EM_CASE
+  if (!itemModel.trackByAsset) {
+    throw new HttpError(
+      409,
+      'MODEL_EQUIPMENT_MODE_LOCKED',
+      'Modelos controlados por quantidade não podem ser alterados para Em Case. Equipamentos em case exigem controle por código individual.',
+    );
+  }
+
+  const [bundleCount] = await executor
+    .select({ value: count() })
+    .from(warehouseBundleItems)
+    .where(eq(warehouseBundleItems.itemModelId, itemModel.id));
+  if ((bundleCount?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'MODEL_EQUIPMENT_MODE_LOCKED',
+      'Este equipamento está presente em um ou mais Kits e não pode ser alterado para Em Case. Remova-o dos Kits primeiro.',
+    );
+  }
+
+  const [activeDemandCount] = await executor
+    .select({ value: count() })
+    .from(logisticsDemands)
+    .innerJoin(events, eq(events.id, logisticsDemands.eventId))
+    .where(
+      and(
+        eq(logisticsDemands.itemModelId, itemModel.id),
+        sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`,
+      ),
+    );
+  if ((activeDemandCount?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'MODEL_EQUIPMENT_MODE_LOCKED',
+      'Este equipamento possui reservas avulsas em eventos ativos e não pode ser alterado para Em Case.',
     );
   }
 }
@@ -376,6 +497,7 @@ export async function updateWarehouseItemModel(
 
     const nextItemKind = (input.itemKind ??
       existing.itemKind) as WarehouseItemKind;
+    let nextEquipmentMode = existing.equipmentMode as WarehouseEquipmentMode;
     let nextTrackByAsset = existing.trackByAsset;
     let nextBulkStockQuantity =
       input.bulkStockQuantity ?? existing.bulkStockQuantity;
@@ -385,7 +507,14 @@ export async function updateWarehouseItemModel(
         throw new HttpError(
           409,
           'ACCESSORY_CANNOT_HAVE_ASSET',
-          'Modelos do tipo Acessório não possuem número de patrimônio.',
+          'Modelos do tipo Acessório não possuem código individual.',
+        );
+      }
+      if (input.itemKind === undefined && input.equipmentMode === 'INDIVIDUAL') {
+        throw new HttpError(
+          409,
+          'MODEL_EQUIPMENT_MODE_LOCKED',
+          'Modelos do tipo Acessório são vinculados exclusivamente a Cases.',
         );
       }
 
@@ -422,17 +551,20 @@ export async function updateWarehouseItemModel(
           throw new HttpError(
             409,
             'MODEL_CANNOT_BECOME_ACCESSORY',
-            'Este modelo já possui patrimônios, kits ou demandas avulsas e não pode ser convertido em Acessório.',
+            'Este modelo já possui equipamentos, kits ou demandas avulsas e não pode ser convertido em Acessório.',
           );
         }
       }
 
+      nextEquipmentMode = 'EM_CASE';
       nextTrackByAsset = false;
       nextBulkStockQuantity = 0;
     } else {
-      nextTrackByAsset =
-        input.trackByAsset ??
-        (existing.itemKind === 'ACESSORIO' ? true : existing.trackByAsset);
+      nextEquipmentMode =
+        input.equipmentMode ??
+        (existing.itemKind === 'ACESSORIO'
+          ? 'EM_CASE'
+          : (existing.equipmentMode as WarehouseEquipmentMode));
 
       if (existing.itemKind === 'ACESSORIO') {
         const [accessoryUsage] = await tx
@@ -452,22 +584,41 @@ export async function updateWarehouseItemModel(
           );
         }
 
-        if (!nextTrackByAsset) {
-          const [compCount] = await tx
-            .select({ value: count() })
-            .from(warehouseCaseModelItems)
-            .where(eq(warehouseCaseModelItems.itemModelId, existing.id));
-          if ((compCount?.value ?? 0) > 0) {
+        if (nextEquipmentMode === 'INDIVIDUAL') {
+          await assertEquipmentModeChangeAllowed(tx, existing, 'INDIVIDUAL');
+        }
+
+        nextTrackByAsset =
+          nextEquipmentMode === 'EM_CASE'
+            ? true
+            : (input.trackByAsset ?? true);
+      } else {
+        if (nextEquipmentMode !== existing.equipmentMode) {
+          await assertEquipmentModeChangeAllowed(
+            tx,
+            existing,
+            nextEquipmentMode,
+          );
+        }
+
+        if (nextEquipmentMode === 'EM_CASE') {
+          if (input.trackByAsset === false) {
             throw new HttpError(
               409,
-              'CASE_MODEL_REQUIRES_TRACKED_ITEM',
-              'Equipamentos em composição de case devem ser controlados por patrimônio.',
+              'MODEL_TRACKING_MODE_LOCKED',
+              'Equipamentos do tipo Em Case exigem controle por código individual no Armazém.',
             );
           }
+          nextTrackByAsset = true;
+          nextBulkStockQuantity = 0;
+        } else {
+          nextTrackByAsset = input.trackByAsset ?? existing.trackByAsset;
+          if (input.trackByAsset !== undefined) {
+            await assertTrackingModeChangeAllowed(tx, existing, nextTrackByAsset);
+          }
         }
-      } else if (input.trackByAsset !== undefined) {
-        await assertTrackingModeChangeAllowed(tx, existing, nextTrackByAsset);
       }
+
       if (nextTrackByAsset) {
         nextBulkStockQuantity = 0;
       }
@@ -485,6 +636,7 @@ export async function updateWarehouseItemModel(
           ? { modelCode: input.modelCode }
           : {}),
         itemKind: nextItemKind,
+        equipmentMode: nextEquipmentMode,
         trackByAsset: nextTrackByAsset,
         bulkStockQuantity: nextBulkStockQuantity,
         ...(input.description !== undefined
@@ -586,16 +738,7 @@ async function loadCaseModelRows(
 
 async function loadCaseComposition(caseModelIds: string[]) {
   const uniqueIds = [...new Set(caseModelIds)];
-  const map = new Map<
-    string,
-    Array<{
-      id: string;
-      itemModelId: string;
-      itemModelName: string;
-      itemModelKind: 'EQUIPAMENTO' | 'ACESSORIO';
-      expectedQuantity: number;
-    }>
-  >();
+  const map = new Map<string, WarehouseCaseModelItem[]>();
 
   if (uniqueIds.length === 0) return map;
 
@@ -606,6 +749,7 @@ async function loadCaseComposition(caseModelIds: string[]) {
       itemModelId: warehouseCaseModelItems.itemModelId,
       itemModelName: warehouseItemModels.name,
       itemModelKind: warehouseItemModels.itemKind,
+      itemModelEquipmentMode: warehouseItemModels.equipmentMode,
       expectedQuantity: warehouseCaseModelItems.expectedQuantity,
     })
     .from(warehouseCaseModelItems)
@@ -616,14 +760,29 @@ async function loadCaseComposition(caseModelIds: string[]) {
     .where(inArray(warehouseCaseModelItems.caseModelId, uniqueIds))
     .orderBy(asc(warehouseItemModels.name));
 
+  const equipmentModelIds = rows
+    .filter((row) => row.itemModelKind === 'EQUIPAMENTO')
+    .map((row) => row.itemModelId);
+  const snapshots = await loadEquipmentCapacitySnapshots(db, equipmentModelIds);
+
   for (const row of rows) {
     const list = map.get(row.caseModelId) ?? [];
+    const cap =
+      row.itemModelKind === 'EQUIPAMENTO'
+        ? (snapshots.get(row.itemModelId) ?? emptyEquipmentCapacitySnapshot())
+        : emptyEquipmentCapacitySnapshot();
     list.push({
       id: row.id,
       itemModelId: row.itemModelId,
       itemModelName: row.itemModelName,
       itemModelKind: row.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO',
+      itemModelEquipmentMode:
+        row.itemModelEquipmentMode as WarehouseEquipmentMode,
       expectedQuantity: row.expectedQuantity,
+      totalActiveEquipment: cap.totalActiveEquipment,
+      allocatedSlotsAcrossActiveCases: cap.allocatedSlotsAcrossActiveCases,
+      remainingEquipmentCapacity: cap.remainingEquipmentCapacity,
+      unlinkedAvailableAssets: cap.unlinkedAvailableAssets,
     });
     map.set(row.caseModelId, list);
   }
@@ -702,15 +861,21 @@ function emptyCaseCounts() {
 
 function toCaseModel(
   row: CaseModelRow,
-  items: Array<{
-    id: string;
-    itemModelId: string;
-    itemModelName: string;
-    itemModelKind: 'EQUIPAMENTO' | 'ACESSORIO';
-    expectedQuantity: number;
-  }>,
+  items: WarehouseCaseModelItem[],
   counts: ReturnType<typeof emptyCaseCounts>,
 ): WarehouseCaseModel {
+  const snapshotMap = new Map(
+    items.map((item) => [
+      item.itemModelId,
+      {
+        totalActiveEquipment: item.totalActiveEquipment,
+        allocatedSlotsAcrossActiveCases: item.allocatedSlotsAcrossActiveCases,
+        remainingEquipmentCapacity: item.remainingEquipmentCapacity,
+        unlinkedAvailableAssets: item.unlinkedAvailableAssets,
+      },
+    ]),
+  );
+
   return {
     id: row.caseModel.id,
     categoryId: row.caseModel.categoryId,
@@ -726,6 +891,7 @@ function toCaseModel(
     isActive: row.caseModel.isActive,
     items,
     caseCounts: counts,
+    maxCreatableCases: computeMaxCreatableCases(items, snapshotMap),
     createdAt: row.caseModel.createdAt.toISOString(),
     updatedAt: row.caseModel.updatedAt.toISOString(),
   };
@@ -781,7 +947,14 @@ export async function getWarehouseCaseModel(id: string): Promise<WarehouseCaseMo
 async function validateComposition(
   executor: WarehouseDb,
   items: Array<{ itemModelId: string; expectedQuantity: number }>,
-): Promise<Array<{ itemModelId: string; expectedQuantity: number }>> {
+): Promise<
+  Array<{
+    itemModelId: string;
+    itemModelName: string;
+    itemModelKind: 'EQUIPAMENTO' | 'ACESSORIO';
+    expectedQuantity: number;
+  }>
+> {
   const unique = new Map<string, number>();
   for (const item of items) {
     if (unique.has(item.itemModelId)) {
@@ -794,11 +967,18 @@ async function validateComposition(
     unique.set(item.itemModelId, item.expectedQuantity);
   }
 
+  const metaById = new Map<
+    string,
+    { name: string; itemKind: 'EQUIPAMENTO' | 'ACESSORIO' }
+  >();
+
   if (unique.size > 0) {
     const existing = await executor
       .select({
         id: warehouseItemModels.id,
+        name: warehouseItemModels.name,
         itemKind: warehouseItemModels.itemKind,
+        equipmentMode: warehouseItemModels.equipmentMode,
         trackByAsset: warehouseItemModels.trackByAsset,
       })
       .from(warehouseItemModels)
@@ -812,6 +992,19 @@ async function validateComposition(
       );
     }
 
+    const individualEquipment = existing.find(
+      (item) =>
+        item.itemKind === 'EQUIPAMENTO' && item.equipmentMode !== 'EM_CASE',
+    );
+    if (individualEquipment) {
+      throw new HttpError(
+        409,
+        'CASE_MODEL_REQUIRES_CASE_EQUIPMENT',
+        `O equipamento "${individualEquipment.name}" é do tipo Individual e não pode compor um Modelo de Case. Altere o modelo para "Em Case" caso pertença a cases.`,
+        { itemModelId: individualEquipment.id },
+      );
+    }
+
     const untrackedEquipment = existing.find(
       (item) => item.itemKind === 'EQUIPAMENTO' && !item.trackByAsset,
     );
@@ -819,14 +1012,23 @@ async function validateComposition(
       throw new HttpError(
         409,
         'CASE_MODEL_REQUIRES_TRACKED_ITEM',
-        'Equipamentos controlados por quantidade avulsa não entram na composição de case. Use Equipamento com patrimônio ou Acessório.',
+        'Equipamentos controlados por quantidade avulsa não entram na composição de case. Use Equipamento "Em Case" ou Acessório.',
         { itemModelId: untrackedEquipment.id },
       );
+    }
+
+    for (const row of existing) {
+      metaById.set(row.id, {
+        name: row.name,
+        itemKind: row.itemKind as 'EQUIPAMENTO' | 'ACESSORIO',
+      });
     }
   }
 
   return [...unique.entries()].map(([itemModelId, expectedQuantity]) => ({
     itemModelId,
+    itemModelName: metaById.get(itemModelId)?.name ?? 'Equipamento',
+    itemModelKind: metaById.get(itemModelId)?.itemKind ?? 'EQUIPAMENTO',
     expectedQuantity,
   }));
 }
@@ -905,6 +1107,79 @@ export async function updateWarehouseCaseModel(
       .where(eq(warehouseCaseModels.id, id));
 
     if (composition !== null) {
+      const [activeCaseCountRow] = await tx
+        .select({ value: count() })
+        .from(warehouseCases)
+        .where(
+          and(
+            eq(warehouseCases.caseModelId, id),
+            ne(warehouseCases.status, 'BAIXADO'),
+          ),
+        );
+      const activeCasesOfThisModel = activeCaseCountRow?.value ?? 0;
+
+      const equipmentLines = composition.filter(
+        (line) => line.itemModelKind === 'EQUIPAMENTO',
+      );
+      if (activeCasesOfThisModel > 0 && equipmentLines.length > 0) {
+        const equipmentIds = equipmentLines.map((line) => line.itemModelId);
+        await lockEquipmentModelsForCapacity(tx, equipmentIds);
+        const snapshotsExcludingThisModel =
+          await loadEquipmentCapacitySnapshots(tx, equipmentIds, {
+            excludeCaseModelId: id,
+          });
+
+        const shortages: CaseCapacityShortage[] = [];
+        for (const line of equipmentLines) {
+          const cap =
+            snapshotsExcludingThisModel.get(line.itemModelId) ??
+            emptyEquipmentCapacitySnapshot();
+          const requiredForThisModel =
+            activeCasesOfThisModel * line.expectedQuantity;
+          const totalRequiredAcrossAllCases =
+            cap.allocatedSlotsAcrossActiveCases + requiredForThisModel;
+          const availableForThisModel = Math.max(
+            0,
+            cap.totalActiveEquipment - cap.allocatedSlotsAcrossActiveCases,
+          );
+
+          if (totalRequiredAcrossAllCases > cap.totalActiveEquipment) {
+            shortages.push({
+              itemModelId: line.itemModelId,
+              itemModelName: line.itemModelName,
+              requiredPerCase: line.expectedQuantity,
+              requestedTotal: requiredForThisModel,
+              totalActiveEquipment: cap.totalActiveEquipment,
+              allocatedSlotsAcrossActiveCases:
+                cap.allocatedSlotsAcrossActiveCases,
+              remainingEquipmentCapacity: availableForThisModel,
+              unlinkedAvailableAssets: cap.unlinkedAvailableAssets,
+              availableForNewCases: availableForThisModel,
+              missingQuantity:
+                totalRequiredAcrossAllCases - cap.totalActiveEquipment,
+              maxAllowedCases: Math.floor(
+                availableForThisModel / line.expectedQuantity,
+              ),
+            });
+          }
+        }
+
+        if (shortages.length > 0) {
+          const details = shortages
+            .map(
+              (s) =>
+                `${s.itemModelName} exigiria ${s.requestedTotal} un. para os ${activeCasesOfThisModel} case(s) ativos, mas há apenas ${s.availableForNewCases} un. disponíveis no armazém (faltam ${s.missingQuantity} un.)`,
+            )
+            .join('; ');
+          throw new HttpError(
+            409,
+            'INSUFFICIENT_EQUIPMENT_FOR_CASES',
+            `Não é possível atualizar a receita deste Modelo de Case: ${details}.`,
+            { shortages },
+          );
+        }
+      }
+
       await tx
         .delete(warehouseCaseModelItems)
         .where(eq(warehouseCaseModelItems.caseModelId, id));

@@ -49,6 +49,7 @@ import {
 } from '@/components/logistics/logistics-dialogs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import {
   SearchableSelect,
@@ -109,7 +110,7 @@ function ReadonlyAllocationSnapshot({
   if (!hasChildren && !hasAccessories) {
     return (
       <p className="mt-3 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-3 text-xs text-zinc-500">
-        Sem patrimônios ou acessórios registrados no snapshot deste case.
+        Sem equipamentos ou acessórios registrados no snapshot deste case.
       </p>
     );
   }
@@ -119,7 +120,7 @@ function ReadonlyAllocationSnapshot({
       {hasChildren ? (
         <div className="space-y-1.5">
           <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            Equipamentos Patrimoniados no Case ({allocation.children.length})
+            Equipamentos no Case ({allocation.children.length})
           </p>
           <div className="grid gap-1.5 sm:grid-cols-2">
             {allocation.children.map((child: LogisticsAllocationBase) => (
@@ -501,7 +502,10 @@ function LogisticsCatalogBuilder({
           <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
             {kits.map((kit) => {
               const qty = getQty(kit.id);
-              const available = kit.availableForEvent ?? kit.maxPhysicalKits;
+              const available =
+                kit.availableKitsInWindow ??
+                kit.availableForEvent ??
+                kit.maxPhysicalKits;
               const actionKey = `kit:${kit.id}`;
               return (
                 <div
@@ -532,11 +536,30 @@ function LogisticsCatalogBuilder({
                           )
                           .join(' · ')}
                       </p>
+                      {kit.limitingItems &&
+                      kit.limitingItems.length > 0 &&
+                      available === 0 ? (
+                        <p className="text-[11px] font-medium text-rose-700">
+                          Sem saldo na janela:{' '}
+                          {kit.limitingItems
+                            .map(
+                              (item) =>
+                                `${item.modelName} (disp.: ${item.availableToAdd}, kit exige: ${item.requiredPerKit})`,
+                            )
+                            .join(' · ')}
+                        </p>
+                      ) : null}
                     </div>
-                    <AvailabilityBadge
-                      available={available}
-                      label="kits disp."
-                    />
+                    {available === 0 ? (
+                      <Badge variant="destructive" className="text-[11px]">
+                        Indisponível na janela
+                      </Badge>
+                    ) : (
+                      <AvailabilityBadge
+                        available={available}
+                        label="disponíveis na janela"
+                      />
+                    )}
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-2.5">
@@ -625,7 +648,13 @@ function LogisticsCatalogBuilder({
                         />
                       ) : null}
                       <AvailabilityBadge
-                        available={model.availableForEvent}
+                        available={
+                          model.availableToAdd ??
+                          Math.max(
+                            0,
+                            model.availableForEvent - model.requestedQuantity,
+                          )
+                        }
                         total={model.operationalStock}
                       />
                       {model.requestedQuantity > 0 ? (
@@ -687,6 +716,7 @@ function LogisticsCatalogBuilder({
 export function LogisticsEventPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const { hasPermission } = useAuth();
+  const { showValidationAlert } = useValidationAlert();
   const canViewEvents = ['events:read', 'events:manage'].some((permission) =>
     hasPermission(permission),
   );
@@ -797,7 +827,13 @@ export function LogisticsEventPage() {
       setNotice(successMessage);
       await load();
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível atualizar a reserva',
+        messages: [message],
+        tone: 'error',
+      });
     } finally {
       setBusy(null);
     }
@@ -1191,7 +1227,7 @@ export function LogisticsEventPage() {
                   event.logisticsListSentAt
                     ? ` em ${formatDateTime(event.logisticsListSentAt)}`
                     : ''
-                }. O Armazém executa a separação física dos patrimônios e cases, o check-out e o check-in.`
+                }. O Armazém executa a separação física dos equipamentos e cases, o check-out e o check-in.`
               : !windowDefined
                 ? 'Defina a janela logística (saída e retorno) e adicione os itens para liberar o envio ao Armazém.'
                 : 'Revise os Kits, Cases e Equipamentos da reserva e envie a lista para a fila de Expedição do Armazém.'}
@@ -1300,7 +1336,7 @@ export function LogisticsEventPage() {
         <StudioKpiCard
           label="Separadas no Armazém"
           value={event.counts.allocatedUnits}
-          caption="Patrimônios e cases alocados"
+          caption="Equipamentos e cases alocados"
           tone="emerald"
           icon={<PackageCheck className="size-4" />}
         />
@@ -1521,7 +1557,7 @@ export function LogisticsEventPage() {
             <Eye className="mt-0.5 size-4 shrink-0 text-amber-600" />
             <p className="leading-5">
               <strong>Visão de Acompanhamento (Somente Leitura):</strong> A
-              alocação física de patrimônios e cases, a conferência de saída
+              alocação física de equipamentos e cases, a conferência de saída
               (check-out), o retorno (check-in) e o registro de avarias são
               executados exclusivamente no módulo de <strong>Armazém</strong>.
             </p>
@@ -1531,14 +1567,14 @@ export function LogisticsEventPage() {
             <StudioEmptyState
               icon={<Truck className="size-5" />}
               title="Aguardando separação física pelo Armazém"
-              description="Assim que a equipe do Armazém alocar patrimônios e cases ou registrar saídas por quantidade, o progresso aparecerá aqui em tempo real."
+              description="Assim que a equipe do Armazém alocar equipamentos e cases ou registrar saídas por quantidade, o progresso aparecerá aqui em tempo real."
             />
           ) : (
             <div className="space-y-4">
               {visibleAllocations.length > 0 ? (
                 <div className="space-y-2.5">
                   <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-600">
-                    Cases e Patrimônios Separados ({visibleAllocations.length})
+                    Cases e Equipamentos Separados ({visibleAllocations.length})
                   </h3>
                   <div className="space-y-2.5">
                     {visibleAllocations.map((allocation) => (

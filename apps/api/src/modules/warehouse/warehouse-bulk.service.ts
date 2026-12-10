@@ -70,7 +70,7 @@ async function loadBulkDemand(
     throw new HttpError(
       409,
       'DEMAND_NOT_BULK',
-      'Esta demanda é controlada por patrimônio e deve ser conferida por código.',
+      'Esta demanda é controlada por código individual e deve ser conferida por código.',
     );
   }
 

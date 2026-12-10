@@ -24,6 +24,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -105,6 +106,7 @@ export function LogisticsDemandDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [targetType, setTargetType] = useState<'ITEM_MODEL' | 'CASE_MODEL'>(
     'CASE_MODEL',
   );
@@ -131,11 +133,18 @@ export function LogisticsDemandDialog({
   }, [open]);
 
   const requestedQuantity = Number(quantity);
+  const availableToAdd = selectedModel
+    ? (selectedModel.availableToAdd ??
+      Math.max(
+        0,
+        selectedModel.availableForEvent - selectedModel.requestedQuantity,
+      ))
+    : 0;
   const liveShortage = selectedModel
     ? Math.max(
         0,
         (Number.isFinite(requestedQuantity) ? requestedQuantity : 0) -
-          selectedModel.availableForEvent,
+          availableToAdd,
       )
     : 0;
 
@@ -192,7 +201,15 @@ export function LogisticsDemandDialog({
         form,
         title: 'Não foi possível adicionar a demanda',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Estoque insuficiente na janela logística',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -210,7 +227,8 @@ export function LogisticsDemandDialog({
             <DialogTitle>Adicionar Case ou Equipamento</DialogTitle>
             <DialogDescription>
               Planeje a quantidade por modelo consultando a disponibilidade real
-              no intervalo do evento. Acessórios acompanham automaticamente os Cases.
+              no intervalo do evento. Equipamentos Em Case e Acessórios
+              acompanham automaticamente seus Cases.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -331,7 +349,7 @@ export function LogisticsDemandDialog({
                 <div>
                   <p className="text-zinc-500">Disponível</p>
                   <p className="sv-stencil mt-0.5 text-sm font-bold text-emerald-700">
-                    {selectedModel.availableForEvent}
+                    {availableToAdd}
                   </p>
                 </div>
                 <div>
@@ -440,6 +458,7 @@ export function LogisticsKitApplyDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [kitId, setKitId] = useState('');
   const [selectedKit, setSelectedKit] = useState<LogisticsKit | null>(null);
   const [multiplier, setMultiplier] = useState('1');
@@ -503,7 +522,15 @@ export function LogisticsKitApplyDialog({
         form,
         title: 'Não foi possível aplicar o kit',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível aplicar o kit',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -574,12 +601,28 @@ export function LogisticsKitApplyDialog({
                   </div>
                   <AvailabilityBadge
                     available={
+                      selectedKit.availableKitsInWindow ??
                       selectedKit.availableForEvent ??
                       selectedKit.maxPhysicalKits
                     }
-                    label="kits no período"
+                    label="disponíveis na janela"
                   />
                 </div>
+                {selectedKit.limitingItems &&
+                selectedKit.limitingItems.length > 0 &&
+                (selectedKit.availableKitsInWindow ??
+                  selectedKit.availableForEvent ??
+                  selectedKit.maxPhysicalKits) === 0 ? (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950">
+                    <strong>Limitado na janela por:</strong>{' '}
+                    {selectedKit.limitingItems
+                      .map(
+                        (item) =>
+                          `${item.modelName} (disp.: ${item.availableToAdd}, kit exige: ${item.requiredPerKit})`,
+                      )
+                      .join(' · ')}
+                  </p>
+                ) : null}
                 <ul className="divide-y divide-zinc-200/70 rounded-xl border border-zinc-200/80 bg-white">
                   {selectedKit.items.map((item) => (
                     <li
@@ -688,6 +731,7 @@ export function LogisticsAllocationDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [unit, setUnit] = useState<LogisticsAvailableUnit | null>(null);
   const [allowIncomplete, setAllowIncomplete] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -747,7 +791,15 @@ export function LogisticsAllocationDialog({
         form,
         title: 'Não foi possível alocar a unidade',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível alocar a unidade',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -791,7 +843,7 @@ export function LogisticsAllocationDialog({
                 placeholder={
                   demand?.targetType === 'CASE_MODEL'
                     ? 'Buscar case físico disponível...'
-                    : 'Buscar patrimônio disponível...'
+                    : 'Buscar equipamento disponível...'
                 }
                 searchPlaceholder="Digite código, apelido, modelo, série ou armazém..."
                 loadOptions={async (query) => {
@@ -835,7 +887,7 @@ export function LogisticsAllocationDialog({
                   {unit.modelName}
                   {unit.serialNumber ? ` · Série ${unit.serialNumber}` : ''}
                   {unit.entityType === 'CASE' && unit.linkedAssetCount !== null
-                    ? ` · ${unit.linkedAssetCount} patrimônio(s) no snapshot`
+                    ? ` · ${unit.linkedAssetCount} equipamento(s) no snapshot`
                     : ''}
                 </p>
                 <PhysicalWarehouseChip
@@ -907,6 +959,7 @@ export function LogisticsWindowDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [departure, setDeparture] = useState('');
   const [returnAt, setReturnAt] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -969,7 +1022,15 @@ export function LogisticsWindowDialog({
         form,
         title: 'Não foi possível salvar a janela logística',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível alterar a janela logística',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1054,6 +1115,7 @@ export function LogisticsDemandEditDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [quantity, setQuantity] = useState('1');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -1108,7 +1170,15 @@ export function LogisticsDemandEditDialog({
         form,
         title: 'Não foi possível atualizar a demanda',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Estoque insuficiente na janela logística',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1199,6 +1269,7 @@ export function LogisticsDamageDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [damageNotes, setDamageNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1244,7 +1315,15 @@ export function LogisticsDamageDialog({
         form,
         title: 'Não foi possível registrar a avaria',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível registrar a avaria',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1326,6 +1405,7 @@ export function LogisticsCheckinDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [damaged, setDamaged] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [accessoryQuantities, setAccessoryQuantities] = useState<
@@ -1433,7 +1513,15 @@ export function LogisticsCheckinDialog({
         form,
         title: 'Não foi possível concluir o check-in',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível concluir o check-in',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1466,8 +1554,8 @@ export function LogisticsCheckinDialog({
               <p>
                 Retirado em{' '}
                 <strong>{formatDateTime(allocation?.checkedOutAt ?? null)}</strong>
-                . Confira os patrimônios e acessórios internos antes de confirmar
-                o retorno ao Armazém.
+                . Confira os equipamentos e acessórios internos antes de
+                confirmar o retorno ao Armazém.
               </p>
             </div>
 
@@ -1475,11 +1563,11 @@ export function LogisticsCheckinDialog({
               <div className="space-y-4">
                 <div className="space-y-2.5">
                   <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-600">
-                    Equipamentos Patrimoniados ({allocation.children.length})
+                    Equipamentos no Case ({allocation.children.length})
                   </p>
                   {allocation.children.length === 0 ? (
                     <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                      Este case foi alocado sem patrimônios no snapshot.
+                      Este case foi alocado sem equipamentos no snapshot.
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -1642,7 +1730,7 @@ export function LogisticsCheckinDialog({
               </div>
             ) : (
               <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
-                Confirma a devolução limpa deste patrimônio ao Armazém?
+                Confirma a devolução limpa deste equipamento ao Armazém?
               </p>
             )}
           </DialogBody>

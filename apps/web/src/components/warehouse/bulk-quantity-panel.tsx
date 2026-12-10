@@ -66,7 +66,7 @@ export function BulkQuantityPanel({
     return (
       <div className="rounded-xl border border-dashed border-border/70 p-4 text-sm text-muted-foreground">
         Nenhum item por quantidade nesta lista. Todos os itens são controlados
-        por patrimônio.
+        por código individual.
       </div>
     );
   }
@@ -249,7 +249,7 @@ export function BulkQuantityPanel({
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-border/70 bg-muted/10 p-3 text-xs text-muted-foreground">
-        Itens por quantidade não geram patrimônios individuais. A conferência é
+        Itens por quantidade não geram códigos individuais. A conferência é
         feita por nome e quantidade e entra nos contadores da expedição.
       </div>
       {error ? (

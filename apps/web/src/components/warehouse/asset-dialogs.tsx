@@ -8,6 +8,7 @@ import { History, Loader2, Save, ShieldAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -68,6 +69,7 @@ export function WarehouseAssetCreateDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [itemModelId, setItemModelId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [selectedWarehouseOption, setSelectedWarehouseOption] =
@@ -125,7 +127,7 @@ export function WarehouseAssetCreateDialog({
     if (
       validation.showIssues(issues, {
         form,
-        title: 'Revise o novo patrimônio',
+        title: 'Revise o novo equipamento',
       })
     ) {
       return;
@@ -148,16 +150,24 @@ export function WarehouseAssetCreateDialog({
       });
       onSaved(
         assets.length === 1
-          ? `Patrimônio ${assets[0]?.assetCode ?? ''} criado.`
-          : `${assets.length} patrimônios criados em lote.`,
+          ? `Equipamento ${assets[0]?.assetCode ?? ''} criado.`
+          : `${assets.length} equipamentos criados em lote.`,
       );
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível criar o patrimônio',
+        title: 'Não foi possível criar o equipamento',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível criar o equipamento',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -172,10 +182,10 @@ export function WarehouseAssetCreateDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Novo patrimônio / lote</DialogTitle>
+            <DialogTitle>Novo equipamento / lote</DialogTitle>
             <DialogDescription>
-              Gera etiquetas patrimoniais com código sequencial automático da
-              categoria (apenas para modelos do tipo Equipamento com patrimônio).
+              Gera etiquetas com código individual sequencial da categoria para
+              modelos de equipamento (Individual ou Em Case).
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -208,7 +218,7 @@ export function WarehouseAssetCreateDialog({
                   };
                 }}
                 renderOption={renderItemModelOption}
-                emptyMessage="Nenhum equipamento com controle patrimonial encontrado."
+                emptyMessage="Nenhum equipamento com código individual encontrado."
                 aria-label="Modelo de equipamento"
                 invalid={attempted && !itemModelId}
                 required
@@ -244,7 +254,7 @@ export function WarehouseAssetCreateDialog({
                 allowClear
                 clearAriaLabel="Limpar armazém selecionado"
                 emptyMessage="Nenhum armazém ativo cadastrado."
-                aria-label="Armazém do patrimônio"
+                aria-label="Armazém do equipamento"
               />
             </div>
 
@@ -329,7 +339,7 @@ export function WarehouseAssetCreateDialog({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Criando...' : 'Criar patrimônio'}
+              {submitting ? 'Criando...' : 'Criar equipamento'}
             </Button>
           </DialogFooter>
         </form>
@@ -355,6 +365,7 @@ export function WarehouseAssetDetailDialog({
   onOpenCase?: (caseId: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [asset, setAsset] = useState<WarehouseAssetDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -418,7 +429,7 @@ export function WarehouseAssetDetailDialog({
     if (
       validation.showIssues(issues, {
         form,
-        title: 'Revise os dados do patrimônio',
+        title: 'Revise os dados do equipamento',
       })
     ) {
       return;
@@ -435,13 +446,21 @@ export function WarehouseAssetDetailDialog({
         notes: notes.trim() || null,
       });
       setAsset(updated);
-      onSaved('Patrimônio atualizado.');
+      onSaved('Equipamento atualizado.');
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível salvar o patrimônio',
+        title: 'Não foi possível salvar o equipamento',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar o equipamento',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -492,7 +511,15 @@ export function WarehouseAssetDetailDialog({
         form,
         title: 'Não foi possível alterar o status',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível alterar o status do equipamento',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setStatusBusy(false);
     }
@@ -503,8 +530,24 @@ export function WarehouseAssetDetailDialog({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
-            <span className="sv-stencil">{asset?.assetCode ?? 'Patrimônio'}</span>
+            <span className="sv-stencil">
+              {asset?.assetCode ?? 'Equipamento'}
+            </span>
             {asset ? <WarehouseStatusBadge status={asset.status} /> : null}
+            {asset ? (
+              <Badge
+                variant={
+                  asset.itemModelEquipmentMode === 'EM_CASE'
+                    ? 'warning'
+                    : 'outline'
+                }
+                className="text-[10px]"
+              >
+                {asset.itemModelEquipmentMode === 'EM_CASE'
+                  ? 'Em Case'
+                  : 'Individual'}
+              </Badge>
+            ) : null}
             {asset ? (
               <CategoryPill
                 name={asset.categoryName}
@@ -518,7 +561,7 @@ export function WarehouseAssetDetailDialog({
               ? `${asset.itemModelName} · ${
                   asset.caseCode ? `Vinculado ao case ${asset.caseCode}` : 'Avulso no armazém'
                 }`
-              : 'Carregando patrimônio...'}
+              : 'Carregando equipamento...'}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
@@ -637,7 +680,7 @@ export function WarehouseAssetDetailDialog({
                       allowClear
                       clearAriaLabel="Limpar armazém selecionado"
                       emptyMessage="Nenhum armazém ativo cadastrado."
-                      aria-label="Armazém do patrimônio"
+                      aria-label="Armazém do equipamento"
                       disabled={!canManage || terminal}
                     />
                   </div>
@@ -717,7 +760,7 @@ export function WarehouseAssetDetailDialog({
                 </p>
                 {terminal ? (
                   <p className="text-xs text-muted-foreground">
-                    Patrimônio baixado. O histórico permanece imutável para
+                    Equipamento baixado. O histórico permanece imutável para
                     auditoria.
                   </p>
                 ) : (

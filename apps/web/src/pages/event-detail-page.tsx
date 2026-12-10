@@ -24,6 +24,7 @@ import { LogisticsListStatusBadge } from '@/components/logistics/logistics-commo
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -104,6 +105,7 @@ export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const { hasPermission } = useAuth();
   const canViewAll =
     hasPermission('crm:view_all') || hasPermission('settings:manage');
@@ -334,7 +336,15 @@ export function EventDetailPage() {
         form: formElement,
         title: 'Não foi possível salvar a janela logística',
       });
-      if (!shown) setError(getErrorMessage(caughtError));
+      if (!shown) {
+        const message = getErrorMessage(caughtError);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar a janela logística',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setLogisticsSaving(false);
     }

@@ -98,7 +98,7 @@ export async function updateWarehouseCategory(
       throw new HttpError(
         409,
         'CATEGORY_PREFIX_LOCKED',
-        'O prefixo desta categoria já foi usado para gerar patrimônios ou cases e não pode ser alterado.',
+        'O prefixo desta categoria já foi usado para gerar equipamentos ou cases e não pode ser alterado.',
       );
     }
   }

@@ -2,9 +2,10 @@ import type {
   LogisticsTargetType,
   WarehouseBundle,
   WarehouseBundleCreateRequest,
+  WarehouseBundleLimitingItem,
   WarehouseBundleUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
@@ -33,6 +34,8 @@ async function loadBundleItems(bundleIds: string[]) {
       bundleId: warehouseBundleItems.bundleId,
       itemModelId: warehouseBundleItems.itemModelId,
       itemModelName: warehouseItemModels.name,
+      itemModelKind: warehouseItemModels.itemKind,
+      itemModelEquipmentMode: warehouseItemModels.equipmentMode,
       itemModelThumbPath: warehouseItemModels.thumbPath,
       itemModelTrackByAsset: warehouseItemModels.trackByAsset,
       itemModelBulkStock: warehouseItemModels.bulkStockQuantity,
@@ -62,7 +65,13 @@ async function loadBundleItems(bundleIds: string[]) {
   const trackedItemIds = [
     ...new Set(
       rows
-        .filter((r) => r.itemModelId && r.itemModelTrackByAsset)
+        .filter(
+          (r) =>
+            r.itemModelId &&
+            r.itemModelKind === 'EQUIPAMENTO' &&
+            r.itemModelEquipmentMode === 'INDIVIDUAL' &&
+            r.itemModelTrackByAsset,
+        )
         .map((r) => r.itemModelId!),
     ),
   ];
@@ -83,7 +92,7 @@ async function loadBundleItems(bundleIds: string[]) {
           .where(
             and(
               inArray(warehouseAssets.itemModelId, trackedItemIds),
-              eq(warehouseAssets.status, 'DISPONIVEL'),
+              sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
               isNull(warehouseAssets.caseId),
             ),
           )
@@ -99,8 +108,7 @@ async function loadBundleItems(bundleIds: string[]) {
           .where(
             and(
               inArray(warehouseCases.caseModelId, caseModelIds),
-              eq(warehouseCases.status, 'DISPONIVEL'),
-              ne(warehouseCases.integrityStatus, 'AVARIADO'),
+              sql`${warehouseCases.status} not in ('MANUTENCAO', 'BAIXADO')`,
             ),
           )
           .groupBy(warehouseCases.caseModelId)
@@ -118,10 +126,15 @@ async function loadBundleItems(bundleIds: string[]) {
   for (const row of rows) {
     const list = map.get(row.bundleId) ?? [];
     const isItem = Boolean(row.itemModelId);
+    const isIndividual =
+      row.itemModelKind === 'EQUIPAMENTO' &&
+      row.itemModelEquipmentMode === 'INDIVIDUAL';
     const operationalStock = isItem
-      ? row.itemModelTrackByAsset
-        ? (assetStockByModel.get(row.itemModelId!) ?? 0)
-        : (row.itemModelBulkStock ?? 0)
+      ? !isIndividual
+        ? 0
+        : row.itemModelTrackByAsset
+          ? (assetStockByModel.get(row.itemModelId!) ?? 0)
+          : (row.itemModelBulkStock ?? 0)
       : (caseStockByModel.get(row.caseModelId!) ?? 0);
 
     list.push({
@@ -173,7 +186,9 @@ async function validateBundleItems(
       ? db
           .select({
             id: warehouseItemModels.id,
+            name: warehouseItemModels.name,
             itemKind: warehouseItemModels.itemKind,
+            equipmentMode: warehouseItemModels.equipmentMode,
           })
           .from(warehouseItemModels)
           .where(inArray(warehouseItemModels.id, itemIds))
@@ -199,8 +214,20 @@ async function validateBundleItems(
     throw new HttpError(
       409,
       'ACCESSORY_ONLY_ALLOWED_IN_CASES',
-      'Acessórios não possuem patrimônio e só podem ser vinculados a cases, não podendo entrar avulsos em kits.',
+      'Acessórios não possuem código individual e só podem ser vinculados a cases, não podendo entrar avulsos em kits.',
       { itemModelId: accessoryRow.id },
+    );
+  }
+
+  const caseOnlyEquipment = itemRows.find(
+    (row) => row.itemKind === 'EQUIPAMENTO' && row.equipmentMode === 'EM_CASE',
+  );
+  if (caseOnlyEquipment) {
+    throw new HttpError(
+      409,
+      'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
+      `Equipamentos do tipo 'Em Case' não podem ser reservados avulsos (${caseOnlyEquipment.name}). Reserve o Case correspondente.`,
+      { itemModelId: caseOnlyEquipment.id },
     );
   }
 
@@ -263,7 +290,10 @@ export async function listWarehouseBundles(query: {
 
   const itemsByBundle = await loadBundleItems(rows.map((row) => row.bundle.id));
 
-  let availabilityByKey: Map<string, { availableForEvent: number }> | null = null;
+  let availabilityByKey: Map<
+    string,
+    { availableForEvent: number; availableToAdd: number }
+  > | null = null;
   if (query.eventId) {
     const uniqueRefs = new Map<
       string,
@@ -293,19 +323,46 @@ export async function listWarehouseBundles(query: {
       items,
       (item) => item.operationalStock,
     );
-    const availableForEvent = availabilityByKey
-      ? computeMaxKits(items, (item) => {
-          const targetType: LogisticsTargetType = item.itemModelId
-            ? 'ITEM_MODEL'
-            : 'CASE_MODEL';
-          const modelId = item.itemModelId ?? item.caseModelId;
-          if (!modelId) return 0;
-          return (
-            availabilityByKey?.get(`${targetType}:${modelId}`)
-              ?.availableForEvent ?? 0
-          );
-        })
-      : undefined;
+
+    let availableKitsInWindow: number | undefined;
+    let limitingItems: WarehouseBundleLimitingItem[] = [];
+
+    if (availabilityByKey) {
+      const evaluated = items.map((item) => {
+        const targetType: LogisticsTargetType = item.itemModelId
+          ? 'ITEM_MODEL'
+          : 'CASE_MODEL';
+        const modelId = (item.itemModelId ?? item.caseModelId)!;
+        const modelName = item.itemModelName ?? item.caseModelName ?? 'Item';
+        const availableToAdd =
+          availabilityByKey?.get(`${targetType}:${modelId}`)?.availableToAdd ??
+          0;
+        const maxKitsFromItem = Math.floor(
+          Math.max(0, availableToAdd) / item.quantity,
+        );
+        return {
+          targetType,
+          modelId,
+          modelName,
+          requiredPerKit: item.quantity,
+          availableToAdd,
+          maxKitsFromItem,
+        };
+      });
+
+      availableKitsInWindow =
+        evaluated.length === 0
+          ? 0
+          : Math.min(...evaluated.map((entry) => entry.maxKitsFromItem));
+
+      limitingItems = evaluated
+        .filter(
+          (entry) =>
+            entry.maxKitsFromItem === availableKitsInWindow ||
+            entry.maxKitsFromItem === 0,
+        )
+        .sort((a, b) => a.maxKitsFromItem - b.maxKitsFromItem);
+    }
 
     return {
       id: row.bundle.id,
@@ -316,7 +373,13 @@ export async function listWarehouseBundles(query: {
       description: row.bundle.description,
       isActive: row.bundle.isActive,
       maxPhysicalKits,
-      ...(availableForEvent !== undefined ? { availableForEvent } : {}),
+      ...(availableKitsInWindow !== undefined
+        ? {
+            availableForEvent: availableKitsInWindow,
+            availableKitsInWindow,
+          }
+        : {}),
+      limitingItems,
       items,
       createdAt: row.bundle.createdAt.toISOString(),
       updatedAt: row.bundle.updatedAt.toISOString(),
@@ -359,6 +422,7 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
     description: row.bundle.description,
     isActive: row.bundle.isActive,
     maxPhysicalKits: computeMaxKits(items, (item) => item.operationalStock),
+    limitingItems: [],
     items,
     createdAt: row.bundle.createdAt.toISOString(),
     updatedAt: row.bundle.updatedAt.toISOString(),

@@ -132,7 +132,7 @@ async function assertAssetConflict(
 
   throwOverbookingError(
     'ASSET',
-    asset?.assetCode ?? 'Patrimônio',
+    asset?.assetCode ?? 'Equipamento',
     conflict.eventNumber,
   );
 }
@@ -233,7 +233,7 @@ export async function createLogisticsAllocationInTransaction(
       throw new HttpError(
         404,
         'WAREHOUSE_ASSET_NOT_FOUND',
-        'Patrimônio não encontrado.',
+        'Equipamento não encontrado.',
       );
     }
 
@@ -241,7 +241,7 @@ export async function createLogisticsAllocationInTransaction(
       throw new HttpError(
         409,
         'LOGISTICS_ASSET_MODEL_MISMATCH',
-        'O patrimônio não corresponde ao modelo da demanda.',
+        'O equipamento não corresponde ao modelo da demanda.',
       );
     }
 
@@ -249,7 +249,7 @@ export async function createLogisticsAllocationInTransaction(
       throw new HttpError(
         409,
         'LOGISTICS_ASSET_UNAVAILABLE',
-        'O patrimônio não está disponível no armazém.',
+        'O equipamento não está disponível no armazém.',
       );
     }
 
@@ -257,7 +257,7 @@ export async function createLogisticsAllocationInTransaction(
       throw new HttpError(
         409,
         'LOGISTICS_ASSET_INSIDE_CASE',
-        'Este patrimônio está dentro de um case. Aloque o case físico.',
+        'Este equipamento está dentro de um case. Aloque o case físico.',
       );
     }
 
@@ -296,7 +296,7 @@ export async function createLogisticsAllocationInTransaction(
       action: 'ALLOCATED',
       fromStatus: asset.status,
       toStatus: 'ALOCADO',
-      notes: 'Patrimônio reservado para o evento.',
+      notes: 'Equipamento reservado para o evento.',
       actorUserId: actor.userId,
     });
 
@@ -314,7 +314,7 @@ export async function createLogisticsAllocationInTransaction(
     throw new HttpError(
       409,
       'LOGISTICS_ENTITY_TYPE_MISMATCH',
-      'Esta demanda aceita apenas patrimônios avulsos.',
+      'Esta demanda aceita apenas equipamentos individuais.',
     );
   }
 
@@ -378,7 +378,7 @@ export async function createLogisticsAllocationInTransaction(
     throw new HttpError(
       409,
       'LOGISTICS_CASE_HAS_UNAVAILABLE_ASSETS',
-      `O case contém o patrimônio ${invalidChild.assetCode} indisponível. Regularize o armazém antes de alocar.`,
+      `O case contém o equipamento ${invalidChild.assetCode} indisponível. Regularize o armazém antes de alocar.`,
     );
   }
 
@@ -444,7 +444,7 @@ export async function createLogisticsAllocationInTransaction(
     action: 'ALLOCATED',
     fromStatus: caseRow.status,
     toStatus: 'ALOCADO',
-    notes: `Case reservado com ${childAssets.length} patrimônio(s) no snapshot.`,
+    notes: `Case reservado com ${childAssets.length} equipamento(s) no snapshot.`,
     actorUserId: actor.userId,
   });
 
@@ -457,7 +457,7 @@ export async function createLogisticsAllocationInTransaction(
       fromStatus: asset.status,
       toStatus: 'ALOCADO',
       relatedCaseId: caseRow.id,
-      notes: 'Patrimônio reservado como parte do snapshot do case.',
+      notes: 'Equipamento reservado como parte do snapshot do case.',
       actorUserId: actor.userId,
     });
   }
@@ -465,7 +465,7 @@ export async function createLogisticsAllocationInTransaction(
   await addLogisticsActivity(tx, {
     eventId: event.id,
     title: 'Case alocado',
-    body: `${caseRow.caseCode} reservado com ${childAssets.length} patrimônio(s) vinculados.`,
+    body: `${caseRow.caseCode} reservado com ${childAssets.length} equipamento(s) vinculados.`,
     actorUserId: actor.userId,
   });
 
@@ -562,7 +562,7 @@ export async function deleteLogisticsAllocation(
         action: 'DEALLOCATED',
         fromStatus: 'ALOCADO',
         toStatus: 'CANCELADO',
-        notes: 'Reserva do patrimônio desfeita.',
+        notes: 'Reserva do equipamento desfeita.',
         actorUserId: actor.userId,
       });
     }
@@ -576,7 +576,7 @@ export async function deleteLogisticsAllocation(
         fromStatus: 'ALOCADO',
         toStatus: 'CANCELADO',
         relatedCaseId: allocation.caseId,
-        notes: 'Reserva do patrimônio filho desfeita com o case.',
+        notes: 'Reserva do equipamento do case desfeita com o case.',
         actorUserId: actor.userId,
       });
     }
@@ -647,7 +647,7 @@ export async function checkoutAllocationInTransaction(
         fromStatus: 'ALOCADO',
         toStatus: 'RETIRADO',
         relatedCaseId: allocation.caseId,
-        notes: 'Patrimônio retirado junto com o case.',
+        notes: 'Equipamento retirado junto com o case.',
         actorUserId: actor.userId,
       });
     }
@@ -659,7 +659,7 @@ export async function checkoutAllocationInTransaction(
       action: 'CHECKED_OUT',
       fromStatus: 'ALOCADO',
       toStatus: 'RETIRADO',
-      notes: 'Patrimônio retirado do armazém.',
+      notes: 'Equipamento retirado do armazém.',
       actorUserId: actor.userId,
     });
   }
@@ -669,8 +669,8 @@ export async function checkoutAllocationInTransaction(
     title: 'Check-out realizado',
     body:
       allocation.entityType === 'CASE'
-        ? `Case e ${children.length} patrimônio(s) saíram do armazém.`
-        : 'Patrimônio saiu do armazém.',
+        ? `Case e ${children.length} equipamento(s) saíram do armazém.`
+        : 'Equipamento saiu do armazém.',
     actorUserId: actor.userId,
   });
 }
@@ -757,7 +757,7 @@ async function checkinCaseChildren(
       throw new HttpError(
         400,
         'LOGISTICS_DAMAGED_CHILD_INVALID',
-        'Um dos patrimônios avariados não pertence a este case.',
+        'Um dos equipamentos avariados não pertence a este case.',
       );
     }
     if (child.status === 'AVARIADO') continue;
@@ -765,7 +765,7 @@ async function checkinCaseChildren(
       throw new HttpError(
         409,
         'LOGISTICS_DAMAGED_CHILD_NOT_CHECKED_OUT',
-        'Somente patrimônios retirados podem ser marcados como avariados no check-in.',
+        'Somente equipamentos retirados podem ser marcados como avariados no check-in.',
       );
     }
   }
@@ -783,7 +783,7 @@ async function checkinCaseChildren(
       throw new HttpError(
         409,
         'LOGISTICS_CASE_CHILD_INVALID_STATUS',
-        'O case possui patrimônio filho em status incompatível com o check-in.',
+        'O case possui equipamento em status incompatível com o check-in.',
       );
     }
 
@@ -848,7 +848,7 @@ async function checkinCaseChildren(
       toStatus: 'DEVOLVIDO',
       relatedCaseId: parent.caseId,
       relatedEventId: eventId,
-      notes: 'Patrimônio devolvido junto com o case.',
+      notes: 'Equipamento devolvido junto com o case.',
       actorUserId: actor.userId,
     });
   }
@@ -973,7 +973,7 @@ export async function checkinAllocationInTransaction(
         checkedInBy: actor.userId,
         damageNotes:
           result === 'AVARIADO'
-            ? 'Case retornou com pendência de avaria em patrimônio.'
+            ? 'Case retornou com pendência de avaria em equipamento.'
             : allocation.damageNotes,
         updatedAt: now,
       })
@@ -999,7 +999,7 @@ export async function checkinAllocationInTransaction(
       body:
         result === 'AVARIADO'
           ? 'O case retornou com pendência de avaria.'
-          : 'Case e patrimônios retornaram ao armazém.',
+          : 'Case e equipamentos retornaram ao armazém.',
       actorUserId: actor.userId,
     });
     return;
@@ -1022,14 +1022,14 @@ export async function checkinAllocationInTransaction(
     action: 'CHECKED_IN',
     fromStatus: 'RETIRADO',
     toStatus: 'DEVOLVIDO',
-    notes: 'Patrimônio devolvido ao armazém.',
+    notes: 'Equipamento devolvido ao armazém.',
     actorUserId: actor.userId,
   });
 
   await addLogisticsActivity(tx, {
     eventId,
     title: 'Check-in realizado',
-    body: 'Patrimônio devolvido ao armazém.',
+    body: 'Equipamento devolvido ao armazém.',
     actorUserId: actor.userId,
   });
 }
@@ -1152,7 +1152,7 @@ export async function registerLogisticsDamage(
             fromStatus: 'RETIRADO',
             toStatus: 'DEVOLVIDO',
             relatedCaseId: allocation.caseId,
-            notes: 'Patrimônio devolvido junto com o case avariado.',
+            notes: 'Equipamento devolvido junto com o case avariado.',
             actorUserId: actor.userId,
           });
         }

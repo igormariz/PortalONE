@@ -125,7 +125,7 @@ export function WarehouseCategoryDialog({
               {category ? 'Editar categoria' : 'Nova categoria'}
             </DialogTitle>
             <DialogDescription>
-              Defina o nome, o prefixo patrimonial e a cor visual usada nas
+              Defina o nome, o prefixo de identificação e a cor visual usada nas
               etiquetas do Armazém e da Logística.
             </DialogDescription>
           </DialogHeader>
@@ -170,7 +170,7 @@ export function WarehouseCategoryDialog({
             </div>
             <p className="text-[11px] text-muted-foreground">
               Exemplos de código gerado: <strong>{prefix || 'LED'}-0001</strong>{' '}
-              (patrimônio) e <strong>{prefix || 'LED'}-C001</strong> (case). O
+              (equipamento) e <strong>{prefix || 'LED'}-C001</strong> (case). O
               prefixo é travado após o primeiro código gerado.
             </p>
 

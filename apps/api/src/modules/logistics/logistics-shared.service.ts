@@ -506,7 +506,7 @@ export async function validateLogisticsWindowForAllocations(
       .limit(1);
     throwOverbookingError(
       'ASSET',
-      asset?.assetCode ?? 'Patrimônio',
+      asset?.assetCode ?? 'Equipamento',
       conflict.eventNumber,
     );
   }

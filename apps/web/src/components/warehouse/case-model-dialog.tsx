@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -96,6 +97,7 @@ export function WarehouseCaseModelDialog({
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
+  const { showValidationAlert } = useValidationAlert();
   const [categoryId, setCategoryId] = useState('');
   const [name, setName] = useState('');
   const [caseType, setCaseType] = useState<WarehouseCaseType>('INDIVIDUAL');
@@ -266,7 +268,15 @@ export function WarehouseCaseModelDialog({
         form,
         title: 'Não foi possível salvar o modelo de case',
       });
-      if (!shown) setError(getErrorMessage(caught));
+      if (!shown) {
+        const message = getErrorMessage(caught);
+        setError(message);
+        showValidationAlert({
+          title: 'Não foi possível salvar o modelo de case',
+          messages: [message],
+          tone: 'error',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -285,7 +295,7 @@ export function WarehouseCaseModelDialog({
               {caseModel ? 'Editar modelo de case' : 'Novo modelo de case'}
             </DialogTitle>
             <DialogDescription>
-              Defina a receita do case combinando equipamentos patrimoniados e
+              Defina a receita do case combinando equipamentos do tipo Em Case e
               acessórios internos conferidos por quantidade.
             </DialogDescription>
           </DialogHeader>
@@ -408,7 +418,7 @@ export function WarehouseCaseModelDialog({
                     Receita esperada do case
                   </p>
                   <p className="text-[11px] text-zinc-500">
-                    Aceita <strong>Equipamentos patrimoniados</strong> e{' '}
+                    Aceita <strong>Equipamentos (Em Case)</strong> e{' '}
                     <strong>Acessórios por quantidade</strong>. A integridade do
                     Case físico reflete ambos.
                   </p>
@@ -456,6 +466,7 @@ export function WarehouseCaseModelDialog({
                           const models = await listWarehouseItemModels({
                             q: search || undefined,
                             isActive: 'true',
+                            equipmentMode: 'EM_CASE',
                             limit: 50,
                           });
                           const blocked = new Set(
@@ -466,6 +477,7 @@ export function WarehouseCaseModelDialog({
                           );
                           const eligible = models.filter(
                             (item) =>
+                              item.equipmentMode === 'EM_CASE' &&
                               (item.itemKind === 'ACESSORIO' ||
                                 item.trackByAsset) &&
                               (item.id === row.itemModelId ||
@@ -477,6 +489,7 @@ export function WarehouseCaseModelDialog({
                           };
                         }}
                         renderOption={renderItemModelOption}
+                        emptyMessage="Nenhum equipamento (Em Case) ou acessório ativo encontrado."
                         aria-label={`Item da receita ${index + 1}`}
                         invalid={attempted && !row.itemModelId}
                         required
@@ -498,7 +511,7 @@ export function WarehouseCaseModelDialog({
                           ) : (
                             <>
                               <Cpu className="mr-1 size-3" />
-                              Patrimônio
+                              Equipamento (Em Case)
                             </>
                           )}
                         </Badge>

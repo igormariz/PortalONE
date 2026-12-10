@@ -127,6 +127,13 @@
       "when": 1796763030582,
       "tag": "0017_warehouse_reference_parity",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796845542227,
+      "tag": "0018_equipment_modes_and_stock_guards",
+      "breakpoints": true
     }
   ]
 }

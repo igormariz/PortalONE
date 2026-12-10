@@ -158,7 +158,7 @@ export const logisticsAllocationCreateRequestSchema = z
       context.addIssue({
         code: 'custom',
         path: ['assetId'],
-        message: 'Selecione um patrimônio ou um case físico.',
+        message: 'Selecione um equipamento ou um case físico.',
       });
     }
   });
@@ -195,6 +195,7 @@ export const logisticsAvailabilityFieldsSchema = z.object({
   operationalStock: z.number().int().nonnegative(),
   reservedByOtherEvents: z.number().int().nonnegative(),
   availableForEvent: z.number().int(),
+  availableToAdd: z.number().int().nonnegative().optional(),
   shortage: z.number().int().nonnegative(),
 });
 
@@ -261,14 +262,14 @@ export const warehouseScanRequestSchema = z
       context.addIssue({
         code: 'custom',
         path: ['assetId'],
-        message: 'Informe apenas um patrimônio ou um case.',
+        message: 'Informe apenas um equipamento ou um case.',
       });
     }
     if (!value.code && !value.assetId && !value.caseId) {
       context.addIssue({
         code: 'custom',
         path: ['code'],
-        message: 'Informe o código, o patrimônio ou o case.',
+        message: 'Informe o código, o equipamento ou o case.',
       });
     }
   });

@@ -1801,6 +1801,7 @@ export async function listWarehouseItemModels(
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
   if (query.itemKind) params.set('itemKind', query.itemKind);
+  if (query.equipmentMode) params.set('equipmentMode', query.equipmentMode);
   if (query.trackByAsset !== undefined) {
     params.set('trackByAsset', String(query.trackByAsset));
   }
@@ -2037,6 +2038,7 @@ export async function listWarehouseAssets(
   const params = new URLSearchParams({
     status: query.status,
     inCase: query.inCase,
+    equipmentMode: query.equipmentMode ?? 'ALL',
     page: String(query.page),
     pageSize: String(query.pageSize),
   });

@@ -2,6 +2,7 @@ import type {
   LogisticsAvailabilityFields,
   LogisticsCatalogModel,
   LogisticsCatalogModelsQuery,
+  LogisticsStockShortage,
   LogisticsTargetType,
   WarehouseCaseType,
 } from '@portalone/shared';
@@ -13,6 +14,7 @@ import {
   ilike,
   inArray,
   isNotNull,
+  ne,
   or,
   sql,
 } from 'drizzle-orm';
@@ -28,6 +30,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import type { LogisticsDb } from './logistics-shared.service.js';
 
 type ModelRef = {
   targetType: LogisticsTargetType;
@@ -35,65 +38,98 @@ type ModelRef = {
   requestedQuantity: number;
 };
 
+export type WindowModelAvailability = LogisticsAvailabilityFields & {
+  modelName: string;
+  alreadyInEvent: number;
+  availableInWindow: number;
+  availableToAdd: number;
+};
+
 const modelKey = (targetType: LogisticsTargetType, modelId: string) =>
   `${targetType}:${modelId}`;
 
 const allocatedRootCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" <> 'CANCELADO' and "la"."parent_allocation_id" is null), 0)::int`;
 
-export async function loadModelAvailability(
-  eventId: string,
-  models: ModelRef[],
-): Promise<Map<string, LogisticsAvailabilityFields>> {
-  const result = new Map<string, LogisticsAvailabilityFields>();
-  if (models.length === 0) return result;
+function formatShortageList(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return `${parts[0]} e ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`;
+}
 
-  const [event] = await db
-    .select({
-      id: events.id,
-      departure: events.logisticsDepartureAt,
-      ret: events.logisticsReturnAt,
-    })
-    .from(events)
-    .where(eq(events.id, eventId))
-    .limit(1);
-
-  if (!event) {
-    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
-  }
+export async function loadModelAvailabilityForWindow(
+  executor: LogisticsDb,
+  params: {
+    eventId: string;
+    departure: Date | null;
+    ret: Date | null;
+    models: ModelRef[];
+    excludeDemandId?: string;
+    ignoreCurrentEventDemands?: boolean;
+  },
+): Promise<Map<string, WindowModelAvailability>> {
+  const result = new Map<string, WindowModelAvailability>();
+  if (params.models.length === 0) return result;
 
   const itemModelIds = [
     ...new Set(
-      models
+      params.models
         .filter((model) => model.targetType === 'ITEM_MODEL')
         .map((model) => model.modelId),
     ),
   ];
   const caseModelIds = [
     ...new Set(
-      models
+      params.models
         .filter((model) => model.targetType === 'CASE_MODEL')
         .map((model) => model.modelId),
     ),
   ];
 
-  const itemModelRows =
+  const [itemModelRows, caseModelRows] = await Promise.all([
     itemModelIds.length > 0
-      ? await db
+      ? executor
           .select({
             id: warehouseItemModels.id,
+            name: warehouseItemModels.name,
+            itemKind: warehouseItemModels.itemKind,
+            equipmentMode: warehouseItemModels.equipmentMode,
             trackByAsset: warehouseItemModels.trackByAsset,
             bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
           })
           .from(warehouseItemModels)
           .where(inArray(warehouseItemModels.id, itemModelIds))
-      : [];
-  const trackedItemModelIds = itemModelRows
-    .filter((model) => model.trackByAsset)
+      : Promise.resolve([]),
+    caseModelIds.length > 0
+      ? executor
+          .select({
+            id: warehouseCaseModels.id,
+            name: warehouseCaseModels.name,
+          })
+          .from(warehouseCaseModels)
+          .where(inArray(warehouseCaseModels.id, caseModelIds))
+      : Promise.resolve([]),
+  ]);
+
+  const modelNames = new Map<string, string>();
+  for (const row of itemModelRows) {
+    modelNames.set(modelKey('ITEM_MODEL', row.id), row.name);
+  }
+  for (const row of caseModelRows) {
+    modelNames.set(modelKey('CASE_MODEL', row.id), row.name);
+  }
+
+  const trackedIndividualItemModelIds = itemModelRows
+    .filter(
+      (model) =>
+        model.itemKind === 'EQUIPAMENTO' &&
+        model.equipmentMode === 'INDIVIDUAL' &&
+        model.trackByAsset,
+    )
     .map((model) => model.id);
 
   const [itemStockRows, caseStockRows] = await Promise.all([
-    trackedItemModelIds.length > 0
-      ? db
+    trackedIndividualItemModelIds.length > 0
+      ? executor
           .select({
             modelId: warehouseAssets.itemModelId,
             value: count(),
@@ -101,15 +137,15 @@ export async function loadModelAvailability(
           .from(warehouseAssets)
           .where(
             and(
-              inArray(warehouseAssets.itemModelId, trackedItemModelIds),
-              eq(warehouseAssets.status, 'DISPONIVEL'),
+              inArray(warehouseAssets.itemModelId, trackedIndividualItemModelIds),
+              sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
               sql`${warehouseAssets.caseId} is null`,
             ),
           )
           .groupBy(warehouseAssets.itemModelId)
       : Promise.resolve([]),
     caseModelIds.length > 0
-      ? db
+      ? executor
           .select({
             modelId: warehouseCases.caseModelId,
             value: count(),
@@ -118,8 +154,7 @@ export async function loadModelAvailability(
           .where(
             and(
               inArray(warehouseCases.caseModelId, caseModelIds),
-              eq(warehouseCases.status, 'DISPONIVEL'),
-              sql`${warehouseCases.integrityStatus} <> 'AVARIADO'`,
+              sql`${warehouseCases.status} not in ('MANUTENCAO', 'BAIXADO')`,
             ),
           )
           .groupBy(warehouseCases.caseModelId)
@@ -128,13 +163,17 @@ export async function loadModelAvailability(
 
   const operationalStock = new Map<string, number>();
   for (const model of itemModelRows) {
+    const isIndividual =
+      model.itemKind === 'EQUIPAMENTO' && model.equipmentMode === 'INDIVIDUAL';
     operationalStock.set(
       modelKey('ITEM_MODEL', model.id),
-      model.trackByAsset
-        ? Number(
-            itemStockRows.find((row) => row.modelId === model.id)?.value ?? 0,
-          )
-        : model.bulkStockQuantity,
+      !isIndividual
+        ? 0
+        : model.trackByAsset
+          ? Number(
+              itemStockRows.find((row) => row.modelId === model.id)?.value ?? 0,
+            )
+          : model.bulkStockQuantity,
     );
   }
   for (const row of caseStockRows) {
@@ -144,29 +183,28 @@ export async function loadModelAvailability(
     );
   }
 
+  const modelConditions = [
+    ...(itemModelIds.length > 0
+      ? [
+          and(
+            eq(logisticsDemands.targetType, 'ITEM_MODEL'),
+            inArray(logisticsDemands.itemModelId, itemModelIds),
+          ),
+        ]
+      : []),
+    ...(caseModelIds.length > 0
+      ? [
+          and(
+            eq(logisticsDemands.targetType, 'CASE_MODEL'),
+            inArray(logisticsDemands.caseModelId, caseModelIds),
+          ),
+        ]
+      : []),
+  ];
+
   const reservedByOtherEvents = new Map<string, number>();
-
-  if (event.departure && event.ret && (itemModelIds.length > 0 || caseModelIds.length > 0)) {
-    const modelConditions = [
-      ...(itemModelIds.length > 0
-        ? [
-            and(
-              eq(logisticsDemands.targetType, 'ITEM_MODEL'),
-              inArray(logisticsDemands.itemModelId, itemModelIds),
-            ),
-          ]
-        : []),
-      ...(caseModelIds.length > 0
-        ? [
-            and(
-              eq(logisticsDemands.targetType, 'CASE_MODEL'),
-              inArray(logisticsDemands.caseModelId, caseModelIds),
-            ),
-          ]
-        : []),
-    ];
-
-    const rows = await db
+  if (params.departure && params.ret && modelConditions.length > 0) {
+    const rows = await executor
       .select({
         targetType: logisticsDemands.targetType,
         itemModelId: logisticsDemands.itemModelId,
@@ -177,12 +215,11 @@ export async function loadModelAvailability(
       .innerJoin(events, eq(events.id, logisticsDemands.eventId))
       .where(
         and(
-          sql`${events.id} <> ${eventId}`,
+          sql`${events.id} <> ${params.eventId}`,
           sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`,
           isNotNull(events.logisticsDepartureAt),
           isNotNull(events.logisticsReturnAt),
-          sql`tstzrange(${events.logisticsDepartureAt}, ${events.logisticsReturnAt}, '[)') && tstzrange(${event.departure}::timestamptz, ${event.ret}::timestamptz, '[)')`,
-          sql`(${events.logisticsListStatus} = 'ENVIADA' or exists (select 1 from "logistics_allocations" "active_la" where "active_la"."event_id" = ${events.id} and "active_la"."status" in ('ALOCADO', 'RETIRADO')))`,
+          sql`tstzrange(${events.logisticsDepartureAt}, ${events.logisticsReturnAt}, '[)') && tstzrange(${params.departure}::timestamptz, ${params.ret}::timestamptz, '[)')`,
           or(...modelConditions)!,
         ),
       )
@@ -203,20 +240,225 @@ export async function loadModelAvailability(
     }
   }
 
-  for (const model of models) {
+  const alreadyInThisEvent = new Map<string, number>();
+  if (!params.ignoreCurrentEventDemands && modelConditions.length > 0) {
+    const ownRows = await executor
+      .select({
+        targetType: logisticsDemands.targetType,
+        itemModelId: logisticsDemands.itemModelId,
+        caseModelId: logisticsDemands.caseModelId,
+        quantity: sql<number>`sum(${logisticsDemands.quantity})::int`,
+      })
+      .from(logisticsDemands)
+      .where(
+        and(
+          eq(logisticsDemands.eventId, params.eventId),
+          params.excludeDemandId
+            ? ne(logisticsDemands.id, params.excludeDemandId)
+            : undefined,
+          or(...modelConditions)!,
+        ),
+      )
+      .groupBy(
+        logisticsDemands.targetType,
+        logisticsDemands.itemModelId,
+        logisticsDemands.caseModelId,
+      );
+
+    for (const row of ownRows) {
+      const targetType = row.targetType as LogisticsTargetType;
+      const modelId = row.itemModelId ?? row.caseModelId;
+      if (!modelId) continue;
+      alreadyInThisEvent.set(
+        modelKey(targetType, modelId),
+        Number(row.quantity),
+      );
+    }
+  }
+
+  for (const model of params.models) {
     const key = modelKey(model.targetType, model.modelId);
     const stock = operationalStock.get(key) ?? 0;
     const reserved = reservedByOtherEvents.get(key) ?? 0;
     const availableForEvent = stock - reserved;
+    const availableInWindow = Math.max(0, availableForEvent);
+    const alreadyInEvent = alreadyInThisEvent.get(key) ?? 0;
+    const availableToAdd = Math.max(0, stock - reserved - alreadyInEvent);
+    const totalRequested = params.ignoreCurrentEventDemands
+      ? model.requestedQuantity
+      : Math.max(model.requestedQuantity, alreadyInEvent);
+
     result.set(key, {
+      modelName: modelNames.get(key) ?? 'Equipamento',
       operationalStock: stock,
       reservedByOtherEvents: reserved,
       availableForEvent,
-      shortage: Math.max(0, model.requestedQuantity - availableForEvent),
+      availableInWindow,
+      alreadyInEvent,
+      availableToAdd,
+      shortage: Math.max(0, totalRequested - availableForEvent),
     });
   }
 
   return result;
+}
+
+export async function assertLogisticsWindowStock(
+  tx: LogisticsDb,
+  params: {
+    eventId: string;
+    departure: Date;
+    ret: Date;
+    deltas: Array<{
+      targetType: LogisticsTargetType;
+      modelId: string;
+      requestedQuantity: number;
+    }>;
+    excludeDemandId?: string;
+    ignoreCurrentEventDemands?: boolean;
+    kitName?: string;
+    actionContext?: 'demand' | 'kit' | 'window';
+  },
+): Promise<void> {
+  if (params.deltas.length === 0) return;
+
+  // Aggregate duplicate model deltas (e.g., when verifying multiple demands of the same model)
+  const aggregated = new Map<
+    string,
+    { targetType: LogisticsTargetType; modelId: string; requestedQuantity: number }
+  >();
+  for (const delta of params.deltas) {
+    if (delta.requestedQuantity <= 0) continue;
+    const key = modelKey(delta.targetType, delta.modelId);
+    const existing = aggregated.get(key);
+    if (existing) {
+      existing.requestedQuantity += delta.requestedQuantity;
+    } else {
+      aggregated.set(key, { ...delta });
+    }
+  }
+  const refs = [...aggregated.values()];
+  if (refs.length === 0) return;
+
+  // Lock involved item models and case models in deterministic order to prevent concurrent over-reservation races
+  const itemIds = [
+    ...new Set(
+      refs
+        .filter((ref) => ref.targetType === 'ITEM_MODEL')
+        .map((ref) => ref.modelId),
+    ),
+  ].sort();
+  const caseIds = [
+    ...new Set(
+      refs
+        .filter((ref) => ref.targetType === 'CASE_MODEL')
+        .map((ref) => ref.modelId),
+    ),
+  ].sort();
+
+  if (itemIds.length > 0) {
+    await tx
+      .select({ id: warehouseItemModels.id })
+      .from(warehouseItemModels)
+      .where(inArray(warehouseItemModels.id, itemIds))
+      .orderBy(asc(warehouseItemModels.id))
+      .for('update');
+  }
+  if (caseIds.length > 0) {
+    await tx
+      .select({ id: warehouseCaseModels.id })
+      .from(warehouseCaseModels)
+      .where(inArray(warehouseCaseModels.id, caseIds))
+      .orderBy(asc(warehouseCaseModels.id))
+      .for('update');
+  }
+
+  const availability = await loadModelAvailabilityForWindow(tx, {
+    eventId: params.eventId,
+    departure: params.departure,
+    ret: params.ret,
+    models: refs,
+    excludeDemandId: params.excludeDemandId,
+    ignoreCurrentEventDemands: params.ignoreCurrentEventDemands,
+  });
+
+  const shortages: LogisticsStockShortage[] = [];
+  for (const ref of refs) {
+    const key = modelKey(ref.targetType, ref.modelId);
+    const info = availability.get(key);
+    const availableInWindow = info?.availableInWindow ?? 0;
+    const availableToAdd = info?.availableToAdd ?? 0;
+    const alreadyInEventQuantity = info?.alreadyInEvent ?? 0;
+    const modelName = info?.modelName ?? 'Equipamento';
+
+    if (ref.requestedQuantity > availableToAdd) {
+      shortages.push({
+        targetType: ref.targetType,
+        modelId: ref.modelId,
+        modelName,
+        requestedQuantity: ref.requestedQuantity,
+        alreadyInEventQuantity,
+        availableInWindow,
+        availableToAdd,
+        missingQuantity: ref.requestedQuantity - availableToAdd,
+      });
+    }
+  }
+
+  if (shortages.length === 0) return;
+
+  let message: string;
+  if (params.kitName) {
+    const parts = shortages.map(
+      (s) =>
+        `${s.missingQuantity} un. de ${s.modelName} (disponível: ${s.availableToAdd}, necessário: ${s.requestedQuantity})`,
+    );
+    message = `Não foi possível adicionar o kit '${params.kitName}' nesta janela logística: faltam ${formatShortageList(parts)}.`;
+  } else if (params.actionContext === 'window') {
+    const parts = shortages.map(
+      (s) =>
+        `${s.missingQuantity} un. de ${s.modelName} (disponível na nova janela: ${s.availableToAdd}, reservado neste evento: ${s.requestedQuantity})`,
+    );
+    message = `Não é possível alterar a janela logística por falta de estoque no novo período: faltam ${formatShortageList(parts)}.`;
+  } else {
+    const parts = shortages.map(
+      (s) =>
+        `${s.missingQuantity} un. de ${s.modelName} (disponível para reservar: ${s.availableToAdd}, solicitado: ${s.requestedQuantity})`,
+    );
+    message = `Estoque insuficiente na janela logística: faltam ${formatShortageList(parts)}.`;
+  }
+
+  throw new HttpError(409, 'LOGISTICS_INSUFFICIENT_STOCK', message, {
+    shortages,
+  });
+}
+
+export async function loadModelAvailability(
+  eventId: string,
+  models: ModelRef[],
+): Promise<Map<string, WindowModelAvailability>> {
+  if (models.length === 0) return new Map();
+
+  const [event] = await db
+    .select({
+      id: events.id,
+      departure: events.logisticsDepartureAt,
+      ret: events.logisticsReturnAt,
+    })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  return loadModelAvailabilityForWindow(db, {
+    eventId,
+    departure: event.departure,
+    ret: event.ret,
+    models,
+  });
 }
 
 export async function listLogisticsCatalogModels(
@@ -279,6 +521,7 @@ export async function listLogisticsCatalogModels(
         and(
           eq(warehouseItemModels.isActive, true),
           eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
+          eq(warehouseItemModels.equipmentMode, 'INDIVIDUAL'),
           query.categoryId
             ? eq(warehouseItemModels.categoryId, query.categoryId)
             : undefined,
@@ -303,25 +546,27 @@ export async function listLogisticsCatalogModels(
     }));
     const availability = await loadModelAvailability(eventId, models);
 
-    return rows.map((row) => ({
-      targetType: 'ITEM_MODEL' as const,
-      id: row.id,
-      name: row.name,
-      caseType: null,
-      categoryId: row.categoryId,
-      categoryName: row.categoryName,
-      categoryColor: row.categoryColor,
-      thumbPath: row.thumbPath,
-      trackByAsset: row.trackByAsset,
-      requestedQuantity:
-        requested.get(modelKey('ITEM_MODEL', row.id)) ?? 0,
-      ...(availability.get(modelKey('ITEM_MODEL', row.id)) ?? {
-        operationalStock: 0,
-        reservedByOtherEvents: 0,
-        availableForEvent: 0,
-        shortage: 0,
-      }),
-    }));
+    return rows.map((row) => {
+      const avail = availability.get(modelKey('ITEM_MODEL', row.id));
+      return {
+        targetType: 'ITEM_MODEL' as const,
+        id: row.id,
+        name: row.name,
+        caseType: null,
+        categoryId: row.categoryId,
+        categoryName: row.categoryName,
+        categoryColor: row.categoryColor,
+        thumbPath: row.thumbPath,
+        trackByAsset: row.trackByAsset,
+        requestedQuantity:
+          requested.get(modelKey('ITEM_MODEL', row.id)) ?? 0,
+        operationalStock: avail?.operationalStock ?? 0,
+        reservedByOtherEvents: avail?.reservedByOtherEvents ?? 0,
+        availableForEvent: avail?.availableForEvent ?? 0,
+        availableToAdd: avail?.availableToAdd ?? 0,
+        shortage: avail?.shortage ?? 0,
+      };
+    });
   }
 
   const rows = await db
@@ -365,24 +610,26 @@ export async function listLogisticsCatalogModels(
   }));
   const availability = await loadModelAvailability(eventId, models);
 
-  return rows.map((row) => ({
-    targetType: 'CASE_MODEL' as const,
-    id: row.id,
-    name: row.name,
-    caseType: row.caseType as WarehouseCaseType,
-    categoryId: row.categoryId,
-    categoryName: row.categoryName,
-    categoryColor: row.categoryColor,
-    thumbPath: row.thumbPath,
-    trackByAsset: true,
-    requestedQuantity: requested.get(modelKey('CASE_MODEL', row.id)) ?? 0,
-    ...(availability.get(modelKey('CASE_MODEL', row.id)) ?? {
-      operationalStock: 0,
-      reservedByOtherEvents: 0,
-      availableForEvent: 0,
-      shortage: 0,
-    }),
-  }));
+  return rows.map((row) => {
+    const avail = availability.get(modelKey('CASE_MODEL', row.id));
+    return {
+      targetType: 'CASE_MODEL' as const,
+      id: row.id,
+      name: row.name,
+      caseType: row.caseType as WarehouseCaseType,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
+      thumbPath: row.thumbPath,
+      trackByAsset: true,
+      requestedQuantity: requested.get(modelKey('CASE_MODEL', row.id)) ?? 0,
+      operationalStock: avail?.operationalStock ?? 0,
+      reservedByOtherEvents: avail?.reservedByOtherEvents ?? 0,
+      availableForEvent: avail?.availableForEvent ?? 0,
+      availableToAdd: avail?.availableToAdd ?? 0,
+      shortage: avail?.shortage ?? 0,
+    };
+  });
 }
 
 export async function listEventModelAvailability(
@@ -467,6 +714,7 @@ export async function listEventModelAvailability(
       const modelId = row.itemModelId ?? row.caseModelId;
       if (!modelId) return null;
       const key = modelKey(targetType, modelId);
+      const avail = availability.get(key);
       return {
         targetType,
         id: modelId,
@@ -497,13 +745,12 @@ export async function listEventModelAvailability(
         trackByAsset:
           targetType === 'ITEM_MODEL' ? Boolean(row.itemModelTrackByAsset) : true,
         requestedQuantity: Number(row.quantity),
-        ...(availability.get(key) ?? {
-          operationalStock: 0,
-          reservedByOtherEvents: 0,
-          availableForEvent: 0,
-          shortage: 0,
-        }),
+        operationalStock: avail?.operationalStock ?? 0,
+        reservedByOtherEvents: avail?.reservedByOtherEvents ?? 0,
+        availableForEvent: avail?.availableForEvent ?? 0,
+        availableToAdd: avail?.availableToAdd ?? 0,
+        shortage: avail?.shortage ?? 0,
       };
     })
-    .filter((item): item is LogisticsCatalogModel => Boolean(item));
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 }

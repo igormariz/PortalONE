@@ -8,6 +8,7 @@ import type {
   WarehouseDispatchEventSummary,
   WarehouseDispatchKpi,
   WarehouseDispatchStatusFilter,
+  WarehouseEquipmentMode,
   WarehouseIntegrityStatus,
   WarehouseItemKind,
   WarehouseItemModel,
@@ -112,13 +113,13 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
-type TabKey = 'expedicao' | 'patrimonios' | 'cases' | 'modelos' | 'categorias';
+type TabKey = 'expedicao' | 'equipamentos' | 'cases' | 'modelos' | 'categorias';
 type ModelSection = 'cases' | 'itens';
 type ItemKindFilter = 'ALL' | WarehouseItemKind;
 
 const VALID_TABS: TabKey[] = [
   'expedicao',
-  'patrimonios',
+  'equipamentos',
   'cases',
   'modelos',
   'categorias',
@@ -182,6 +183,7 @@ const INTEGRITY_FILTERS: Array<{
 ];
 
 function resolveTab(raw: string | null): TabKey {
+  if (raw === 'patrimonios') return 'equipamentos';
   if (raw && VALID_TABS.includes(raw as TabKey)) return raw as TabKey;
   return 'expedicao';
 }
@@ -219,7 +221,7 @@ export function WarehousePage() {
   });
   const [dispatchLoading, setDispatchLoading] = useState(false);
 
-  // Patrimônios filters & data
+  // Equipamentos filters & data
   const [assetSearch, setAssetSearch] = useState('');
   const debouncedAssetSearch = useDebouncedValue(assetSearch, 300);
   const [assetCategoryId, setAssetCategoryId] = useState('');
@@ -233,6 +235,9 @@ export function WarehousePage() {
     useState<SearchableSelectOption | null>(null);
   const [assetWithoutWarehouse, setAssetWithoutWarehouse] = useState(false);
   const [assetStatus, setAssetStatus] = useState<'ALL' | WarehouseStatus>('ALL');
+  const [assetEquipmentMode, setAssetEquipmentMode] = useState<
+    'ALL' | WarehouseEquipmentMode
+  >('ALL');
   const [assetInCase, setAssetInCase] = useState<'ALL' | 'YES' | 'NO'>('ALL');
   const [assetPage, setAssetPage] = useState(1);
   const [assets, setAssets] = useState<WarehouseAsset[]>([]);
@@ -369,7 +374,7 @@ export function WarehousePage() {
   ]);
 
   useEffect(() => {
-    if (activeTab !== 'patrimonios') return;
+    if (activeTab !== 'equipamentos') return;
     let active = true;
     setAssetsLoading(true);
     listWarehouseAssets({
@@ -380,6 +385,7 @@ export function WarehousePage() {
         ? 'NONE'
         : assetWarehouseId || undefined,
       status: assetStatus,
+      equipmentMode: assetEquipmentMode,
       inCase: assetInCase,
       page: assetPage,
       pageSize: 24,
@@ -407,6 +413,7 @@ export function WarehousePage() {
     assetWarehouseId,
     assetWithoutWarehouse,
     assetStatus,
+    assetEquipmentMode,
     assetInCase,
     assetPage,
     refreshTick,
@@ -548,7 +555,7 @@ export function WarehousePage() {
       <StudioPageHeader
         eyebrow="CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO"
         title="Armazém & Expedição"
-        subtitle="Gerencie cases físicos, equipamentos patrimoniados, acessórios internos de cases, modelos e expedição de listas enviadas pela Logística."
+        subtitle="Gerencie cases físicos, equipamentos individuais e em case, acessórios internos de cases, modelos e expedição de listas enviadas pela Logística."
         actions={
           <>
             <Button
@@ -562,7 +569,7 @@ export function WarehousePage() {
               Atualizar
             </Button>
 
-            {canManage && activeTab === 'patrimonios' ? (
+            {canManage && activeTab === 'equipamentos' ? (
               <Button
                 type="button"
                 size="sm"
@@ -570,7 +577,7 @@ export function WarehousePage() {
                 onClick={() => setAssetCreateOpen(true)}
               >
                 <Plus className="size-4" />
-                Novo Patrimônio / Lote
+                Novo Equipamento / Lote
               </Button>
             ) : null}
 
@@ -712,9 +719,9 @@ export function WarehousePage() {
       ) : (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StudioKpiCard
-            label="Patrimônios Ativos"
+            label="Equipamentos Ativos"
             value={summary?.assets.available ?? 0}
-            caption={`de ${summary?.assets.total ?? 0} patrimônios cadastrados`}
+            caption={`de ${summary?.assets.total ?? 0} equipamentos cadastrados`}
             icon={<Box className="size-4" />}
             spotlight
           />
@@ -735,7 +742,7 @@ export function WarehousePage() {
           <StudioKpiCard
             label="Manutenção / Avaria"
             value={totalUnavailableUnits}
-            caption={`${summary?.assets.damaged ?? 0} patrimônios · ${summary?.cases.damaged ?? 0} cases avariados`}
+            caption={`${summary?.assets.damaged ?? 0} equipamentos · ${summary?.cases.damaged ?? 0} cases avariados`}
             icon={<AlertTriangle className="size-4" />}
             tone="rose"
           />
@@ -761,8 +768,8 @@ export function WarehousePage() {
             icon: <Boxes className="size-4" />,
           },
           {
-            id: 'patrimonios',
-            label: 'Patrimônios',
+            id: 'equipamentos',
+            label: 'Equipamentos',
             count: summary?.assets.total,
             icon: <Box className="size-4" />,
           },
@@ -1246,7 +1253,7 @@ export function WarehousePage() {
             <StudioEmptyState
               icon={<Boxes className="size-5" />}
               title="Nenhum case físico encontrado"
-              description="Cadastre cases físicos a partir de um Modelo de Case para agrupar equipamentos patrimoniados e acessórios internos."
+              description="Cadastre cases físicos a partir de um Modelo de Case para agrupar equipamentos Em Case e acessórios internos."
               action={
                 canManage ? (
                   <Button
@@ -1349,7 +1356,7 @@ export function WarehousePage() {
                             />
                           </div>
                           <p className="text-[11px] text-zinc-500">
-                            {caseItem.linkedAssetCount} patrimônio(s) ·{' '}
+                            {caseItem.linkedAssetCount} equipamento(s) ·{' '}
                             {caseItem.linkedAccessoryCount} acessório(s)
                             conferido(s)
                           </p>
@@ -1433,9 +1440,9 @@ export function WarehousePage() {
       ) : null}
 
       {/* =====================================================================
-       * TAB 3: PATRIMÔNIOS INDIVIDUAIS
+       * TAB 3: EQUIPAMENTOS INDIVIDUAIS E EM CASE
        * ===================================================================== */}
-      {activeTab === 'patrimonios' ? (
+      {activeTab === 'equipamentos' ? (
         <section className="space-y-4">
           <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1448,7 +1455,7 @@ export function WarehousePage() {
                     setAssetPage(1);
                   }}
                   placeholder="Código, serial, modelo, prateleira..."
-                  aria-label="Buscar patrimônios"
+                  aria-label="Buscar equipamentos"
                   className="pl-9"
                 />
               </div>
@@ -1476,7 +1483,7 @@ export function WarehousePage() {
                 placeholder="Todas as categorias"
                 searchPlaceholder="Filtrar categoria..."
                 allowClear
-                aria-label="Filtrar patrimônios por categoria"
+                aria-label="Filtrar equipamentos por categoria"
               />
 
               <SearchableSelect
@@ -1533,7 +1540,7 @@ export function WarehousePage() {
                 searchPlaceholder="Buscar armazém físico..."
                 allowClear
                 disabled={assetWithoutWarehouse}
-                aria-label="Filtrar patrimônios por armazém"
+                aria-label="Filtrar equipamentos por armazém"
               />
             </div>
 
@@ -1563,6 +1570,28 @@ export function WarehousePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { value: 'ALL' as const, label: 'Todos modos' },
+                  { value: 'INDIVIDUAL' as const, label: 'Individuais' },
+                  { value: 'EM_CASE' as const, label: 'Em Case' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setAssetEquipmentMode(opt.value);
+                      setAssetPage(1);
+                    }}
+                    className={cn(
+                      'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                      assetEquipmentMode === opt.value
+                        ? 'border-amber-400 bg-amber-50 text-amber-950'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
                 {[
                   { value: 'ALL' as const, label: 'Todos' },
                   { value: 'NO' as const, label: 'Avulsos' },
@@ -1609,13 +1638,13 @@ export function WarehousePage() {
           {assetsLoading ? (
             <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
               <Loader2 className="size-4 animate-spin text-amber-600" />
-              Carregando patrimônios...
+              Carregando equipamentos...
             </div>
           ) : assets.length === 0 ? (
             <StudioEmptyState
               icon={<Box className="size-5" />}
-              title="Nenhum patrimônio encontrado"
-              description="Cadastre lotes de equipamentos patrimoniados ou gere-os automaticamente ao criar Cases físicos."
+              title="Nenhum equipamento encontrado"
+              description="Cadastre lotes de equipamentos (Individuais ou Em Case) com código único e QR Code."
               action={
                 canManage ? (
                   <Button
@@ -1625,7 +1654,7 @@ export function WarehousePage() {
                     onClick={() => setAssetCreateOpen(true)}
                   >
                     <Plus className="size-4" />
-                    Criar patrimônio
+                    Criar equipamento
                   </Button>
                 ) : undefined
               }
@@ -1669,6 +1698,18 @@ export function WarehousePage() {
                         prefix={asset.categoryPrefix}
                         color={asset.categoryColor}
                       />
+                      <Badge
+                        variant={
+                          asset.itemModelEquipmentMode === 'EM_CASE'
+                            ? 'warning'
+                            : 'secondary'
+                        }
+                        className="text-[10px]"
+                      >
+                        {asset.itemModelEquipmentMode === 'EM_CASE'
+                          ? 'Em Case'
+                          : 'Individual'}
+                      </Badge>
                       {asset.caseId && asset.caseCode ? (
                         <button
                           type="button"
@@ -1708,7 +1749,7 @@ export function WarehousePage() {
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-zinc-200/80 bg-[#faf9f6] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
                     <tr>
-                      <th className="px-4 py-3">Patrimônio</th>
+                      <th className="px-4 py-3">Código</th>
                       <th className="px-4 py-3">Equipamento</th>
                       <th className="px-4 py-3">Categoria</th>
                       <th className="px-4 py-3">Vínculo / Case</th>
@@ -1741,9 +1782,23 @@ export function WarehousePage() {
                               className="size-10 rounded-xl"
                             />
                             <div className="min-w-0">
-                              <p className="truncate font-semibold text-zinc-900">
-                                {asset.itemModelName}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate font-semibold text-zinc-900">
+                                  {asset.itemModelName}
+                                </p>
+                                <Badge
+                                  variant={
+                                    asset.itemModelEquipmentMode === 'EM_CASE'
+                                      ? 'warning'
+                                      : 'secondary'
+                                  }
+                                  className="text-[10px]"
+                                >
+                                  {asset.itemModelEquipmentMode === 'EM_CASE'
+                                    ? 'Em Case'
+                                    : 'Individual'}
+                                </Badge>
+                              </div>
                               {asset.acquiredAt ? (
                                 <p className="text-[11px] text-zinc-400">
                                   Aquisição: {asset.acquiredAt}
@@ -1805,7 +1860,7 @@ export function WarehousePage() {
               {assetsTotal > 24 ? (
                 <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
                   <span>
-                    Mostrando {assets.length} de {assetsTotal} patrimônio(s)
+                    Mostrando {assets.length} de {assetsTotal} equipamento(s)
                   </span>
                   <div className="flex gap-2">
                     <Button
@@ -1948,7 +2003,7 @@ export function WarehousePage() {
               <StudioEmptyState
                 icon={<Boxes className="size-5" />}
                 title="Nenhum modelo de case cadastrado"
-                description="Defina modelos de case com sua receita de equipamentos patrimoniados e acessórios internos."
+                description="Defina modelos de case com sua receita de equipamentos (Em Case) e acessórios internos."
                 action={
                   canManage ? (
                     <Button
@@ -2024,12 +2079,26 @@ export function WarehousePage() {
                         ) : null}
 
                         <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
-                          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                             <span>Receita do Case</span>
-                            <span className="sv-stencil">
-                              {model.caseCounts.complete} completo(s) ·{' '}
-                              {model.caseCounts.incomplete} incompleto(s)
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {model.maxCreatableCases !== null ? (
+                                <span
+                                  className={cn(
+                                    'sv-stencil rounded-full border px-2 py-0.5 text-[10px] font-bold normal-case',
+                                    model.maxCreatableCases > 0
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : 'border-amber-200 bg-amber-50 text-amber-800',
+                                  )}
+                                >
+                                  Máx. novos: {model.maxCreatableCases} case(s)
+                                </span>
+                              ) : null}
+                              <span className="sv-stencil">
+                                {model.caseCounts.complete} completo(s) ·{' '}
+                                {model.caseCounts.incomplete} incompleto(s)
+                              </span>
+                            </div>
                           </div>
 
                           {model.items.length === 0 ? (
@@ -2123,7 +2192,7 @@ export function WarehousePage() {
             <StudioEmptyState
               icon={<Cpu className="size-5" />}
               title="Nenhum modelo encontrado"
-              description="Cadastre modelos de Equipamentos (com patrimônio ou por quantidade) ou Acessórios exclusivos para Cases."
+              description="Cadastre modelos de Equipamentos (Individuais ou Em Case) ou Acessórios exclusivos para Cases."
               action={
                 canManage ? (
                   <Button
@@ -2169,10 +2238,18 @@ export function WarehousePage() {
                               color={model.categoryColor}
                             />
                             <Badge
-                              variant={isAccessory ? 'warning' : 'secondary'}
+                              variant={
+                                isAccessory || model.equipmentMode === 'EM_CASE'
+                                  ? 'warning'
+                                  : 'secondary'
+                              }
                               className="text-[10px]"
                             >
-                              {isAccessory ? 'Acessório' : 'Equipamento'}
+                              {isAccessory
+                                ? 'Acessório'
+                                : model.equipmentMode === 'EM_CASE'
+                                  ? 'Em Case'
+                                  : 'Individual'}
                             </Badge>
                             {!model.isActive ? (
                               <Badge variant="muted">Arquivado</Badge>
@@ -2196,17 +2273,28 @@ export function WarehousePage() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
                               <Plug className="size-3.5 text-amber-600" />
-                              Só em Cases (sem patrimônio)
+                              Só em Cases (sem código individual)
                             </span>
                             <span className="sv-stencil font-bold text-amber-950">
                               {model.caseAccessoryQuantity} em cases
                             </span>
                           </div>
+                        ) : model.equipmentMode === 'EM_CASE' ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
+                              <Boxes className="size-3.5 text-amber-600" />
+                              Equipamento em Case (código/QR)
+                            </span>
+                            <AvailabilityBadge
+                              available={model.assetCounts.available}
+                              total={model.assetCounts.total}
+                            />
+                          </div>
                         ) : model.trackByAsset ? (
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
                               <QrCode className="size-3.5 text-amber-600" />
-                              Patrimônio individual
+                              Individual (código/QR)
                             </span>
                             <AvailabilityBadge
                               available={model.assetCounts.available}
@@ -2216,7 +2304,7 @@ export function WarehousePage() {
                         ) : (
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium text-zinc-700">
-                              Conferência por quantidade
+                              Individual (por quantidade)
                             </span>
                             <span className="sv-stencil font-bold text-zinc-900">
                               {model.bulkStockQuantity} un. estoque
@@ -2283,7 +2371,7 @@ export function WarehousePage() {
         <section className="space-y-4">
           <div className="sv-glass-bar flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
             <p className="text-xs text-zinc-600">
-              Cada categoria define o prefixo sequencial de patrimônios (
+              Cada categoria define o prefixo sequencial de equipamentos (
               <span className="sv-stencil font-semibold">PRE-0001</span>) e
               cases (<span className="sv-stencil font-semibold">PRE-C001</span>)
               e sua cor visual.

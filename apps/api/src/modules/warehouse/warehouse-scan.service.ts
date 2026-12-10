@@ -167,7 +167,7 @@ async function resolveScanEntity(
       asset,
       code: asset.assetCode,
       modelId: asset.itemModelId,
-      modelName: row?.model.name ?? 'Patrimônio',
+      modelName: row?.model.name ?? 'Equipamento',
       categoryName: row?.categoryName ?? null,
       thumbPath: row?.model.thumbPath ?? null,
       integrityStatus: null,
@@ -359,7 +359,7 @@ async function scanCheckout(
     throw new HttpError(
       409,
       'SCAN_ASSET_INSIDE_CASE',
-      `O patrimônio ${entity.code} pertence ao case ${parent?.caseCode ?? 'informado'}. Bipe o código do Case para dar saída no case completo.`,
+      `O equipamento ${entity.code} pertence ao case ${parent?.caseCode ?? 'informado'}. Bipe o código do Case para dar saída no case completo.`,
     );
   }
 
@@ -450,7 +450,7 @@ async function scanCheckin(
     throw new HttpError(
       409,
       'SCAN_CHILD_OF_CASE',
-      `O patrimônio ${entity.code} pertence ao case ${parent?.caseCode ?? 'informado'}. Bipe o código do Case para conferir o case completo.`,
+      `O equipamento ${entity.code} pertence ao case ${parent?.caseCode ?? 'informado'}. Bipe o código do Case para conferir o case completo.`,
     );
   }
 

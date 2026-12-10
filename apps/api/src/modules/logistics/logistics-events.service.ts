@@ -455,10 +455,13 @@ async function buildLogisticsEventDetail(
   for (const demand of demands) {
     const modelId = demand.itemModelId ?? demand.caseModelId;
     if (!modelId) continue;
-    Object.assign(
-      demand,
-      availability.get(`${demand.targetType}:${modelId}`) ?? {},
-    );
+    const avail = availability.get(`${demand.targetType}:${modelId}`);
+    if (!avail) continue;
+    demand.operationalStock = avail.operationalStock;
+    demand.reservedByOtherEvents = avail.reservedByOtherEvents;
+    demand.availableForEvent = avail.availableForEvent;
+    demand.availableToAdd = avail.availableToAdd;
+    demand.shortage = avail.shortage;
   }
 
   const allocationRows = await db

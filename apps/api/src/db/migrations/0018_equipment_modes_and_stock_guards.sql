@@ -1,0 +1,7 @@
+ALTER TABLE "warehouse_item_models" ADD COLUMN "equipment_mode" text DEFAULT 'INDIVIDUAL' NOT NULL;--> statement-breakpoint
+UPDATE "warehouse_item_models" SET "equipment_mode" = 'EM_CASE' WHERE "item_kind" = 'ACESSORIO';--> statement-breakpoint
+UPDATE "warehouse_item_models" SET "equipment_mode" = 'EM_CASE', "bulk_stock_quantity" = 0 WHERE "item_kind" = 'EQUIPAMENTO' AND "track_by_asset" = true AND EXISTS (SELECT 1 FROM "warehouse_case_model_items" "wcmi" WHERE "wcmi"."item_model_id" = "warehouse_item_models"."id");--> statement-breakpoint
+CREATE INDEX "warehouse_item_models_kind_mode_active_idx" ON "warehouse_item_models" USING btree ("item_kind","equipment_mode","is_active");--> statement-breakpoint
+ALTER TABLE "warehouse_item_models" ADD CONSTRAINT "warehouse_item_models_equipment_mode_check" CHECK ("warehouse_item_models"."equipment_mode" in ('INDIVIDUAL', 'EM_CASE'));--> statement-breakpoint
+ALTER TABLE "warehouse_item_models" ADD CONSTRAINT "warehouse_item_models_accessory_mode_check" CHECK ("warehouse_item_models"."item_kind" <> 'ACESSORIO' or "warehouse_item_models"."equipment_mode" = 'EM_CASE');--> statement-breakpoint
+ALTER TABLE "warehouse_item_models" ADD CONSTRAINT "warehouse_item_models_case_equipment_tracked_check" CHECK ("warehouse_item_models"."item_kind" <> 'EQUIPAMENTO' or "warehouse_item_models"."equipment_mode" <> 'EM_CASE' or "warehouse_item_models"."track_by_asset" = true);

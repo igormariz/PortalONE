@@ -3,6 +3,7 @@ import type {
   LogisticsDemandCreateRequest,
   LogisticsDemandUpdateRequest,
   LogisticsKitApplyRequest,
+  LogisticsTargetType,
 } from '@portalone/shared';
 import { and, count, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
@@ -19,11 +20,13 @@ import { HttpError } from '../../lib/http-error.js';
 import { getCaseModelOrThrow, getItemModelOrThrow } from '../warehouse/warehouse-shared.service.js';
 import {
   addLogisticsActivity,
+  assertLogisticsWindow,
   lockEventForLogistics,
   NON_CANCELLED_ALLOCATION_STATUSES,
   type LogisticsActor,
   type LogisticsDb,
 } from './logistics-shared.service.js';
+import { assertLogisticsWindowStock } from './logistics-model-availability.service.js';
 
 async function markListRevisedIfSent(
   executor: LogisticsDb,
@@ -93,6 +96,7 @@ export async function createLogisticsDemand(
 ): Promise<string> {
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
+    const window = assertLogisticsWindow(event);
 
     if (input.targetType === 'ITEM_MODEL') {
       const itemModel = await getItemModelOrThrow(tx, input.itemModelId!);
@@ -107,7 +111,14 @@ export async function createLogisticsDemand(
         throw new HttpError(
           409,
           'ACCESSORY_ONLY_ALLOWED_IN_CASES',
-          'Acessórios não possuem patrimônio e só podem ser vinculados a cases, não podendo ser solicitados avulsos na lista.',
+          'Acessórios não possuem código individual e só podem ser vinculados a cases, não podendo ser solicitados avulsos na lista.',
+        );
+      }
+      if (itemModel.equipmentMode === 'EM_CASE') {
+        throw new HttpError(
+          409,
+          'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
+          "Equipamentos do tipo 'Em Case' não podem ser reservados avulsos. Reserve o Case correspondente.",
         );
       }
     } else {
@@ -120,6 +131,23 @@ export async function createLogisticsDemand(
         );
       }
     }
+
+    await assertLogisticsWindowStock(tx, {
+      eventId,
+      departure: window.departure,
+      ret: window.ret,
+      actionContext: 'demand',
+      deltas: [
+        {
+          targetType: input.targetType,
+          modelId:
+            input.targetType === 'ITEM_MODEL'
+              ? input.itemModelId!
+              : input.caseModelId!,
+          requestedQuantity: input.quantity,
+        },
+      ],
+    });
 
     const [existing] = await tx
       .select()
@@ -223,6 +251,27 @@ export async function updateLogisticsDemand(
           { allocatedCount: allocated },
         );
       }
+
+      if (input.quantity > demand.quantity) {
+        const window = assertLogisticsWindow(event);
+        const modelId = demand.itemModelId ?? demand.caseModelId;
+        if (modelId) {
+          await assertLogisticsWindowStock(tx, {
+            eventId: demand.eventId,
+            departure: window.departure,
+            ret: window.ret,
+            excludeDemandId: demandId,
+            actionContext: 'demand',
+            deltas: [
+              {
+                targetType: demand.targetType as LogisticsTargetType,
+                modelId,
+                requestedQuantity: input.quantity,
+              },
+            ],
+          });
+        }
+      }
     }
 
     await tx
@@ -319,6 +368,7 @@ export async function applyLogisticsKit(
 ): Promise<{ kitGroupId: string; demandIds: string[] }> {
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
+    const window = assertLogisticsWindow(event);
 
     const [bundle] = await tx
       .select()
@@ -362,7 +412,9 @@ export async function applyLogisticsKit(
       const itemModels = await tx
         .select({
           id: warehouseItemModels.id,
+          name: warehouseItemModels.name,
           itemKind: warehouseItemModels.itemKind,
+          equipmentMode: warehouseItemModels.equipmentMode,
         })
         .from(warehouseItemModels)
         .where(inArray(warehouseItemModels.id, kitItemModelIds));
@@ -374,7 +426,31 @@ export async function applyLogisticsKit(
           'O kit contém acessório avulso inválido. Acessórios só podem ser vinculados a cases.',
         );
       }
+      const caseOnlyEquipment = itemModels.find(
+        (row) =>
+          row.itemKind === 'EQUIPAMENTO' && row.equipmentMode === 'EM_CASE',
+      );
+      if (caseOnlyEquipment) {
+        throw new HttpError(
+          409,
+          'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
+          `Equipamentos do tipo 'Em Case' não podem ser reservados avulsos (${caseOnlyEquipment.name}). Reserve o Case correspondente.`,
+        );
+      }
     }
+
+    await assertLogisticsWindowStock(tx, {
+      eventId,
+      departure: window.departure,
+      ret: window.ret,
+      kitName: bundle.name,
+      actionContext: 'kit',
+      deltas: items.map((item) => ({
+        targetType: item.itemModelId ? 'ITEM_MODEL' : 'CASE_MODEL',
+        modelId: (item.itemModelId ?? item.caseModelId)!,
+        requestedQuantity: item.quantity * input.multiplier,
+      })),
+    });
 
     const bundleGroupId = randomUUID();
     const inserted = await tx

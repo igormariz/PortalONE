@@ -15,6 +15,10 @@ import {
   addWarehouseHistory,
   type WarehouseDb,
 } from './warehouse-shared.service.js';
+import {
+  loadEquipmentCapacitySnapshots,
+  lockEquipmentModelsForCapacity,
+} from './warehouse-capacity.service.js';
 
 export const WAREHOUSE_STATUS_TRANSITIONS: Record<WarehouseStatus, WarehouseStatus[]> = {
   DISPONIVEL: ['MANUTENCAO', 'AVARIADO', 'BAIXADO'],
@@ -93,7 +97,7 @@ export async function assertNotAllocatedInField(
   throw new HttpError(
     409,
     'WAREHOUSE_ENTITY_ALLOCATED',
-    `Este ${entityType === 'ASSET' ? 'patrimônio' : 'case'} está alocado ou em campo no evento ${eventCode}. Conclua a logística antes de alterar o armazém.`,
+    `Este ${entityType === 'ASSET' ? 'equipamento' : 'case'} está alocado ou em campo no evento ${eventCode}. Conclua a logística antes de alterar o armazém.`,
     { entityType, entityId, eventCode },
   );
 }
@@ -213,7 +217,7 @@ export async function changeAssetStatus(
       .for('update');
 
     if (!asset) {
-      throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Patrimônio não encontrado.');
+      throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Equipamento não encontrado.');
     }
 
     const current = asset.status as WarehouseStatus;
@@ -226,8 +230,43 @@ export async function changeAssetStatus(
       throw new HttpError(
         409,
         'ASSET_LINKED_TO_CASE',
-        'Desvincule o patrimônio do case antes de dar baixa.',
+        'Desvincule o equipamento do case antes de dar baixa.',
       );
+    }
+
+    if (input.status === 'BAIXADO' && current !== 'BAIXADO') {
+      await lockEquipmentModelsForCapacity(tx, [asset.itemModelId]);
+      const [itemModel] = await tx
+        .select({
+          id: warehouseItemModels.id,
+          name: warehouseItemModels.name,
+          itemKind: warehouseItemModels.itemKind,
+          equipmentMode: warehouseItemModels.equipmentMode,
+        })
+        .from(warehouseItemModels)
+        .where(eq(warehouseItemModels.id, asset.itemModelId))
+        .limit(1);
+
+      if (
+        itemModel &&
+        itemModel.itemKind === 'EQUIPAMENTO' &&
+        itemModel.equipmentMode === 'EM_CASE'
+      ) {
+        const snapshots = await loadEquipmentCapacitySnapshots(tx, [
+          itemModel.id,
+        ]);
+        const cap = snapshots.get(itemModel.id);
+        if (
+          cap &&
+          cap.totalActiveEquipment - 1 < cap.allocatedSlotsAcrossActiveCases
+        ) {
+          throw new HttpError(
+            409,
+            'INSUFFICIENT_EQUIPMENT_FOR_CASES',
+            `Não é possível dar baixa neste equipamento: os cases ativos de ${itemModel.name} exigem ${cap.allocatedSlotsAcrossActiveCases} un. e restariam apenas ${cap.totalActiveEquipment - 1} un. ativas no armazém. Dê baixa ou ajuste um case primeiro.`,
+          );
+        }
+      }
     }
 
     if (current === input.status) return;
@@ -293,7 +332,7 @@ export async function changeCaseStatus(
         throw new HttpError(
           409,
           'CASE_HAS_LINKED_ASSETS',
-          'Desvincule todos os patrimônios antes de dar baixa no case.',
+          'Desvincule todos os equipamentos antes de dar baixa no case.',
         );
       }
     }
@@ -353,14 +392,14 @@ export async function assertAssetNotTerminal(executor: WarehouseDb, assetId: str
     .limit(1);
 
   if (!asset) {
-    throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Patrimônio não encontrado.');
+    throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Equipamento não encontrado.');
   }
 
   if (asset.status === 'BAIXADO') {
     throw new HttpError(
       409,
       'WAREHOUSE_TERMINAL_STATUS',
-      'Este patrimônio está baixado e não pode mais ser editado.',
+      'Este equipamento está baixado e não pode mais ser editado.',
     );
   }
 
