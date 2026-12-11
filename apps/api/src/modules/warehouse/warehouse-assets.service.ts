@@ -6,7 +6,19 @@ import type {
   WarehouseAssetUpdateRequest,
   WarehouseAssetsResponse,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   cities,
@@ -46,6 +58,8 @@ type AssetRow = WarehouseJoinRow & {
   categoryPrefix: string;
   categoryColor: string;
   caseCode: string | null;
+  caseNickname: string | null;
+  allocationStatus: 'ALOCADO' | 'RETIRADO' | null;
   imagePath: string | null;
   thumbPath: string | null;
 };
@@ -65,6 +79,8 @@ function toAsset(row: AssetRow): WarehouseAsset {
     categoryColor: row.categoryColor,
     caseId: row.asset.caseId,
     caseCode: row.caseCode,
+    caseNickname: row.caseNickname,
+    allocationStatus: row.allocationStatus,
     warehouseId: row.asset.warehouseId,
     warehouse: warehouseReferenceFromRow(row),
     status: row.asset.status as WarehouseAsset['status'],
@@ -93,6 +109,8 @@ function baseAssetQuery() {
       categoryPrefix: warehouseCategories.prefix,
       categoryColor: warehouseCategories.color,
       caseCode: warehouseCases.caseCode,
+      caseNickname: warehouseCases.nickname,
+      allocationStatus: sql<'ALOCADO' | 'RETIRADO' | null>`case when exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO') then 'RETIRADO' when exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'ALOCADO') then 'ALOCADO' else null end`,
       imagePath: warehouseItemModels.imagePath,
       thumbPath: warehouseItemModels.thumbPath,
       warehouse: warehouses,
@@ -127,9 +145,32 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
   if (query.equipmentMode !== 'ALL') {
     conditions.push(eq(warehouseItemModels.equipmentMode, query.equipmentMode));
   }
-  if (query.status !== 'ALL') conditions.push(eq(warehouseAssets.status, query.status));
-  if (query.inCase === 'YES') conditions.push(isNotNull(warehouseAssets.caseId));
-  if (query.inCase === 'NO') conditions.push(isNull(warehouseAssets.caseId));
+  if (query.status === 'ALOCADO') {
+    conditions.push(ne(warehouseAssets.status, 'BAIXADO'));
+    conditions.push(
+      sql`exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'ALOCADO')`,
+    );
+    conditions.push(
+      sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO')`,
+    );
+  } else if (query.status === 'RETIRADO' || query.status === 'EM_CAMPO') {
+    conditions.push(ne(warehouseAssets.status, 'BAIXADO'));
+    conditions.push(
+      sql`exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO')`,
+    );
+  } else if (query.status === 'DISPONIVEL') {
+    conditions.push(eq(warehouseAssets.status, 'DISPONIVEL'));
+    conditions.push(
+      sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO'))`,
+    );
+  } else if (query.status !== 'ALL') {
+    conditions.push(eq(warehouseAssets.status, query.status));
+  }
+  if (query.caseLink === 'LINKED' || query.inCase === 'YES') {
+    conditions.push(isNotNull(warehouseAssets.caseId));
+  } else if (query.caseLink === 'UNLINKED' || query.inCase === 'NO') {
+    conditions.push(isNull(warehouseAssets.caseId));
+  }
   if (query.q) {
     const pattern = `%${query.q}%`;
     conditions.push(
@@ -141,6 +182,8 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
         ilike(warehouseItemModels.brand, pattern),
         ilike(warehouseCategories.name, pattern),
         ilike(warehouseCategories.prefix, pattern),
+        ilike(warehouseCases.caseCode, pattern),
+        ilike(warehouseCases.nickname, pattern),
         ilike(warehouses.name, pattern),
         ilike(cities.name, pattern),
       )!,
@@ -173,6 +216,7 @@ export async function listWarehouseAssets(
         warehouseCategories,
         eq(warehouseCategories.id, warehouseItemModels.categoryId),
       )
+      .leftJoin(warehouseCases, eq(warehouseCases.id, warehouseAssets.caseId))
       .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
       .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
       .where(where),

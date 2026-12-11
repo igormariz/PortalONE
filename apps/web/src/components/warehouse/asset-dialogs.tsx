@@ -1,10 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   WarehouseAssetDetail,
+  WarehouseItemModel,
   WarehouseLocation,
   WarehouseStatus,
 } from '@portalone/shared';
-import { History, Loader2, Save, ShieldAlert } from 'lucide-react';
+import {
+  ExternalLink,
+  History,
+  Loader2,
+  Lock,
+  Save,
+  ShieldAlert,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -58,19 +67,34 @@ const STATUS_OPTIONS: WarehouseStatus[] = [
   'BAIXADO',
 ];
 
+export type LockedItemModelSummary = Pick<
+  WarehouseItemModel,
+  | 'id'
+  | 'name'
+  | 'brand'
+  | 'modelCode'
+  | 'categoryName'
+  | 'categoryPrefix'
+  | 'categoryColor'
+  | 'equipmentMode'
+  | 'thumbPath'
+>;
+
 export function WarehouseAssetCreateDialog({
   open,
   onOpenChange,
+  lockedItemModel = null,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   warehouses?: WarehouseLocation[];
+  lockedItemModel?: LockedItemModelSummary | null;
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
-  const [itemModelId, setItemModelId] = useState('');
+  const [itemModelId, setItemModelId] = useState(lockedItemModel?.id ?? '');
   const [warehouseId, setWarehouseId] = useState('');
   const [selectedWarehouseOption, setSelectedWarehouseOption] =
     useState<SearchableSelectOption | null>(null);
@@ -85,7 +109,7 @@ export function WarehouseAssetCreateDialog({
 
   useEffect(() => {
     if (!open) return;
-    setItemModelId('');
+    setItemModelId(lockedItemModel?.id ?? '');
     setWarehouseId('');
     setSelectedWarehouseOption(null);
     setQuantity('1');
@@ -95,7 +119,9 @@ export function WarehouseAssetCreateDialog({
     setNotes('');
     setAttempted(false);
     setError(null);
-  }, [open]);
+  }, [open, lockedItemModel?.id]);
+
+  const effectiveItemModelId = lockedItemModel?.id ?? itemModelId;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,7 +132,7 @@ export function WarehouseAssetCreateDialog({
         'warehouse-asset-quantity': 'Quantidade',
       },
     });
-    if (!itemModelId) {
+    if (!effectiveItemModelId) {
       issues.push({
         fieldId: 'warehouse-asset-model-select',
         message: 'Selecione o modelo de equipamento.',
@@ -137,7 +163,7 @@ export function WarehouseAssetCreateDialog({
     setError(null);
     try {
       const assets = await createWarehouseAssetsBatch({
-        itemModelId,
+        itemModelId: effectiveItemModelId,
         quantity: numericQuantity,
         warehouseId: warehouseId || null,
         acquiredAt: acquiredAt || null,
@@ -194,36 +220,81 @@ export function WarehouseAssetCreateDialog({
                 {error}
               </div>
             ) : null}
-            <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-model-select">
-                Modelo de equipamento *
-              </Label>
-              <SearchableSelect
-                id="warehouse-asset-model-select"
-                value={itemModelId || null}
-                onChange={(value) => setItemModelId(value ?? '')}
-                placeholder="Buscar equipamento por nome, marca ou código..."
-                searchPlaceholder="Digite nome, marca, código ou categoria..."
-                loadOptions={async (query) => {
-                  const models = await listWarehouseItemModels({
-                    q: query || undefined,
-                    isActive: 'true',
-                    itemKind: 'EQUIPAMENTO',
-                    trackByAsset: true,
-                    limit: 30,
-                  });
-                  return {
-                    options: models.map(itemModelOption),
-                    hasMore: models.length >= 30,
-                  };
-                }}
-                renderOption={renderItemModelOption}
-                emptyMessage="Nenhum equipamento com código individual encontrado."
-                aria-label="Modelo de equipamento"
-                invalid={attempted && !itemModelId}
-                required
-              />
-            </div>
+            {lockedItemModel ? (
+              <div
+                data-locked-item-model={lockedItemModel.id}
+                className="flex items-center gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3.5"
+              >
+                <WarehouseModelImage
+                  path={lockedItemModel.thumbPath}
+                  alt={lockedItemModel.name}
+                  className="size-12 rounded-xl"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      <Lock className="size-3" />
+                      Modelo selecionado
+                    </span>
+                    <CategoryPill
+                      name={lockedItemModel.categoryName}
+                      prefix={lockedItemModel.categoryPrefix}
+                      color={lockedItemModel.categoryColor}
+                    />
+                    <Badge
+                      variant={
+                        lockedItemModel.equipmentMode === 'EM_CASE'
+                          ? 'warning'
+                          : 'secondary'
+                      }
+                      className="text-[10px]"
+                    >
+                      {lockedItemModel.equipmentMode === 'EM_CASE'
+                        ? 'Em Case'
+                        : 'Individual'}
+                    </Badge>
+                  </div>
+                  <p className="truncate text-sm font-bold text-zinc-900">
+                    {lockedItemModel.name}
+                  </p>
+                  <p className="sv-stencil text-[11px] text-zinc-500">
+                    Numeração automática: {lockedItemModel.categoryPrefix}-0001+
+                    {lockedItemModel.brand ? ` · ${lockedItemModel.brand}` : ''}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-asset-model-select">
+                  Modelo de equipamento *
+                </Label>
+                <SearchableSelect
+                  id="warehouse-asset-model-select"
+                  value={itemModelId || null}
+                  onChange={(value) => setItemModelId(value ?? '')}
+                  placeholder="Buscar equipamento por nome, marca ou código..."
+                  searchPlaceholder="Digite nome, marca, código ou categoria..."
+                  loadOptions={async (query) => {
+                    const models = await listWarehouseItemModels({
+                      q: query || undefined,
+                      isActive: 'true',
+                      itemKind: 'EQUIPAMENTO',
+                      trackByAsset: true,
+                      limit: 30,
+                    });
+                    return {
+                      options: models.map(itemModelOption),
+                      hasMore: models.length >= 30,
+                    };
+                  }}
+                  renderOption={renderItemModelOption}
+                  emptyMessage="Nenhum equipamento com código individual encontrado."
+                  aria-label="Modelo de equipamento"
+                  invalid={attempted && !itemModelId}
+                  required
+                />
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-asset-warehouse-select">
@@ -355,6 +426,8 @@ export function WarehouseAssetDetailDialog({
   canManage,
   onSaved,
   onOpenCase,
+  initialFocusSection = null,
+  hideOpenModelLink = false,
 }: {
   assetId: string | null;
   open: boolean;
@@ -363,9 +436,12 @@ export function WarehouseAssetDetailDialog({
   canManage: boolean;
   onSaved: (message: string) => void;
   onOpenCase?: (caseId: string) => void;
+  initialFocusSection?: 'qr' | null;
+  hideOpenModelLink?: boolean;
 }) {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
+  const qrSectionRef = useRef<HTMLDivElement | null>(null);
   const [asset, setAsset] = useState<WarehouseAssetDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -418,6 +494,17 @@ export function WarehouseAssetDetailDialog({
     if (!open) setAsset(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, assetId]);
+
+  useEffect(() => {
+    if (!open || !asset || initialFocusSection !== 'qr') return;
+    const timer = window.setTimeout(() => {
+      qrSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [open, asset, initialFocusSection]);
 
   const terminal = asset?.status === 'BAIXADO';
 
@@ -589,9 +676,21 @@ export function WarehouseAssetDetailDialog({
                   className="size-16 rounded-xl"
                 />
                 <div className="min-w-0 flex-1 space-y-1.5 text-xs text-zinc-600">
-                  <p className="text-sm font-semibold text-zinc-900">
-                    {asset.itemModelName}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-zinc-900">
+                      {asset.itemModelName}
+                    </p>
+                    {!hideOpenModelLink ? (
+                      <Link
+                        to={`/armazem/modelos/${asset.itemModelId}`}
+                        onClick={() => onOpenChange(false)}
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-50"
+                      >
+                        <ExternalLink className="size-3" />
+                        Abrir modelo
+                      </Link>
+                    ) : null}
+                  </div>
                   <PhysicalWarehouseChip
                     warehouse={asset.warehouse}
                     locationLabel={asset.locationLabel}
@@ -628,10 +727,19 @@ export function WarehouseAssetDetailDialog({
                 </div>
               </div>
 
-              <WarehouseQrCode
-                code={asset.assetCode}
-                modelName={asset.itemModelName}
-              />
+              <div
+                ref={qrSectionRef}
+                id="warehouse-asset-qr-section"
+                className={cn(
+                  initialFocusSection === 'qr' &&
+                    'rounded-2xl ring-2 ring-amber-400/60 ring-offset-2',
+                )}
+              >
+                <WarehouseQrCode
+                  code={asset.assetCode}
+                  modelName={asset.itemModelName}
+                />
+              </div>
 
               <form
                 onSubmit={handleSave}

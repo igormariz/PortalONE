@@ -29,6 +29,7 @@ import {
   warehouseCategoryResponseSchema,
   warehouseCategoryUpdateRequestSchema,
   warehouseItemModelCreateRequestSchema,
+  warehouseItemModelDetailResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
   warehouseItemModelUpdateRequestSchema,
@@ -96,6 +97,7 @@ import {
   createWarehouseItemModel,
   getWarehouseCaseModel,
   getWarehouseItemModel,
+  getWarehouseItemModelDetail,
   listWarehouseCaseModels,
   listWarehouseItemModels,
   setWarehouseCaseModelActive,
@@ -286,8 +288,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/item-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
-    return warehouseItemModelResponseSchema.parse({
-      itemModel: await getWarehouseItemModel(id),
+    return warehouseItemModelDetailResponseSchema.parse({
+      itemModel: await getWarehouseItemModelDetail(id),
     });
   });
 

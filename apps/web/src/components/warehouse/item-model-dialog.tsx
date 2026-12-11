@@ -58,7 +58,11 @@ export function WarehouseItemModelDialog({
   categories: WarehouseCategory[];
   itemModel: WarehouseItemModel | null;
   defaultKind?: WarehouseItemKind;
-  onSaved: (message: string) => void;
+  onSaved: (
+    message: string,
+    savedModel: WarehouseItemModel,
+    isNew: boolean,
+  ) => void;
 }) {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
@@ -244,9 +248,10 @@ export function WarehouseItemModelDialog({
           : isAccessory
             ? 'Modelo de acessório criado (uso exclusivo em cases).'
             : 'Modelo de equipamento criado.',
+        saved,
+        !itemModel,
       );
       onOpenChange(false);
-      void saved;
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,

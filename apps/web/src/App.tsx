@@ -26,6 +26,7 @@ import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
 import { WarehouseCheckoutScannerPage } from '@/pages/warehouse-checkout-scanner-page';
 import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
+import { WarehouseItemModelDetailPage } from '@/pages/warehouse-item-model-detail-page';
 import { WarehousePage } from '@/pages/warehouse-page';
 
 function ContractsRedirect() {
@@ -94,6 +95,14 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
                     <WarehousePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="armazem/modelos/:modelId"
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehouseItemModelDetailPage />
                   </RequirePermission>
                 }
               />

@@ -9,12 +9,14 @@ import type {
   WarehouseItemKind,
   WarehouseItemModel,
   WarehouseItemModelCreateRequest,
+  WarehouseItemModelDetail,
   WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
 import {
   and,
   asc,
   count,
+  desc,
   eq,
   gt,
   ilike,
@@ -289,6 +291,80 @@ export async function getWarehouseItemModel(id: string): Promise<WarehouseItemMo
     },
     accessoryQuantities.get(id) ?? 0,
   );
+}
+
+export async function getWarehouseItemModelDetail(
+  id: string,
+): Promise<WarehouseItemModelDetail> {
+  const base = await getWarehouseItemModel(id);
+
+  const [summaryRows, linkedCaseRows] = await Promise.all([
+    db
+      .select({
+        totalAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO')::int`,
+        availableAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} = 'DISPONIVEL' and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO')))::int`,
+        allocatedAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO' and exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'ALOCADO') and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO'))::int`,
+        checkedOutAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO' and exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO'))::int`,
+        maintenanceAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} = 'MANUTENCAO')::int`,
+        damagedAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} = 'AVARIADO')::int`,
+        retiredAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} = 'BAIXADO')::int`,
+        linkedToCaseAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO' and ${warehouseAssets.caseId} is not null)::int`,
+        unlinkedActiveAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO' and ${warehouseAssets.caseId} is null)::int`,
+      })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.itemModelId, id)),
+    db
+      .select({
+        id: warehouseCaseModels.id,
+        name: warehouseCaseModels.name,
+        codePrefix: warehouseCategories.prefix,
+        categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
+        requiredQuantity: warehouseCaseModelItems.expectedQuantity,
+        isActive: warehouseCaseModels.isActive,
+        activeCaseCount: sql<number>`(select count(*)::int from "warehouse_cases" "wc" where "wc"."case_model_id" = "warehouse_case_models"."id" and "wc"."status" <> 'BAIXADO')`,
+      })
+      .from(warehouseCaseModelItems)
+      .innerJoin(
+        warehouseCaseModels,
+        eq(warehouseCaseModels.id, warehouseCaseModelItems.caseModelId),
+      )
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseCaseModels.categoryId),
+      )
+      .where(eq(warehouseCaseModelItems.itemModelId, id))
+      .orderBy(desc(warehouseCaseModels.isActive), asc(warehouseCaseModels.name)),
+  ]);
+
+  const rawSummary = summaryRows[0];
+
+  return {
+    ...base,
+    codePrefix: base.categoryPrefix,
+    notes: base.description,
+    summary: {
+      totalAssets: Number(rawSummary?.totalAssets ?? 0),
+      availableAssets: Number(rawSummary?.availableAssets ?? 0),
+      allocatedAssets: Number(rawSummary?.allocatedAssets ?? 0),
+      checkedOutAssets: Number(rawSummary?.checkedOutAssets ?? 0),
+      maintenanceAssets: Number(rawSummary?.maintenanceAssets ?? 0),
+      damagedAssets: Number(rawSummary?.damagedAssets ?? 0),
+      retiredAssets: Number(rawSummary?.retiredAssets ?? 0),
+      linkedToCaseAssets: Number(rawSummary?.linkedToCaseAssets ?? 0),
+      unlinkedActiveAssets: Number(rawSummary?.unlinkedActiveAssets ?? 0),
+    },
+    linkedCaseModels: linkedCaseRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      codePrefix: row.codePrefix,
+      categoryName: row.categoryName,
+      categoryColor: row.categoryColor,
+      requiredQuantity: row.requiredQuantity,
+      activeCaseCount: Number(row.activeCaseCount ?? 0),
+      isActive: row.isActive,
+    })),
+  };
 }
 
 export async function createWarehouseItemModel(

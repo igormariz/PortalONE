@@ -64,6 +64,7 @@ import {
   warehouseContactOptionsResponseSchema,
   warehouseResponseSchema,
   warehousesResponseSchema,
+  warehouseItemModelDetailResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
   warehouseBulkCheckoutResponseSchema,
@@ -200,6 +201,7 @@ import {
   type WarehouseDispatchEventListResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
+  type WarehouseItemModelDetail,
   type WarehouseItemModelUpdateRequest,
   type WarehouseModelsQuery,
   type WarehouseScanOptionsQuery,
@@ -1815,6 +1817,15 @@ export async function listWarehouseItemModels(
   return response.items;
 }
 
+export async function getWarehouseItemModel(
+  id: string,
+): Promise<WarehouseItemModelDetail> {
+  const response = await apiRequest(`/api/private/warehouse/item-models/${id}`, {
+    schema: warehouseItemModelDetailResponseSchema,
+  });
+  return response.itemModel;
+}
+
 export async function createWarehouseItemModel(
   input: WarehouseItemModelCreateRequest,
 ): Promise<WarehouseItemModel> {
@@ -2033,11 +2044,15 @@ export async function setWarehouseActive(
 }
 
 export async function listWarehouseAssets(
-  query: WarehouseAssetListQuery,
+  query: Partial<WarehouseAssetListQuery> & {
+    page: number;
+    pageSize: number;
+  },
 ): Promise<WarehouseAssetsResponse> {
   const params = new URLSearchParams({
-    status: query.status,
-    inCase: query.inCase,
+    status: query.status ?? 'ALL',
+    inCase: query.inCase ?? 'ALL',
+    caseLink: query.caseLink ?? 'ALL',
     equipmentMode: query.equipmentMode ?? 'ALL',
     page: String(query.page),
     pageSize: String(query.pageSize),

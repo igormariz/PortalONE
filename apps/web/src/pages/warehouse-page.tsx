@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Cpu,
+  ExternalLink,
   Layers,
   Loader2,
   MapPin,
@@ -40,7 +41,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import {
   LOGISTICS_EVENT_STATUS_LABELS,
@@ -190,6 +191,7 @@ function resolveTab(raw: string | null): TabKey {
 
 export function WarehousePage() {
   const canManage = usePermission('equipment:manage');
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = resolveTab(searchParams.get('tab'));
 
@@ -1730,16 +1732,29 @@ export function WarehousePage() {
                       locationLabel={asset.locationLabel}
                     />
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full rounded-full"
-                      onClick={() => setSelectedAssetId(asset.id)}
-                    >
-                      <QrCode className="size-4 text-amber-600" />
-                      Detalhes &amp; QR Code
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-full"
+                        onClick={() => setSelectedAssetId(asset.id)}
+                      >
+                        <QrCode className="size-3.5 text-amber-600" />
+                        Detalhes &amp; QR
+                      </Button>
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="sm"
+                        className="rounded-full"
+                      >
+                        <Link to={`/armazem/modelos/${asset.itemModelId}`}>
+                          <ExternalLink className="size-3.5" />
+                          Abrir modelo
+                        </Link>
+                      </Button>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -1840,16 +1855,29 @@ export function WarehousePage() {
                           <WarehouseStatusBadge status={asset.status} />
                         </td>
                         <td className="px-4 py-3 text-right align-middle">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-full"
-                            onClick={() => setSelectedAssetId(asset.id)}
-                          >
-                            <QrCode className="size-3.5 text-amber-600" />
-                            Detalhes / QR
-                          </Button>
+                          <div className="flex justify-end gap-1.5">
+                            <Button
+                              asChild
+                              variant="ghost"
+                              size="sm"
+                              className="rounded-full"
+                            >
+                              <Link to={`/armazem/modelos/${asset.itemModelId}`}>
+                                <ExternalLink className="size-3.5" />
+                                Abrir modelo
+                              </Link>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="rounded-full"
+                              onClick={() => setSelectedAssetId(asset.id)}
+                            >
+                              <QrCode className="size-3.5 text-amber-600" />
+                              Detalhes / QR
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2218,8 +2246,9 @@ export function WarehousePage() {
                 return (
                   <article
                     key={model.id}
+                    onClick={() => navigate(`/armazem/modelos/${model.id}`)}
                     className={cn(
-                      'sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5',
+                      'sv-surface-interactive flex min-w-0 cursor-pointer flex-col justify-between rounded-3xl p-4 sm:p-5',
                       !model.isActive && 'opacity-65',
                     )}
                   >
@@ -2320,42 +2349,65 @@ export function WarehousePage() {
                       ) : null}
                     </div>
 
-                    {canManage ? (
-                      <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="rounded-full"
-                          onClick={() => {
-                            setEditingItemModel(model);
-                            setItemModelDialogOpen(true);
-                          }}
-                        >
-                          <Pencil className="size-3.5" />
-                          Editar
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="rounded-full"
-                          onClick={() => void toggleItemModelArchive(model)}
-                        >
-                          {model.isActive ? (
-                            <>
-                              <Archive className="size-3.5" />
-                              Arquivar
-                            </>
-                          ) : (
-                            <>
-                              <RotateCcw className="size-3.5" />
-                              Reativar
-                            </>
-                          )}
-                        </Button>
-                      </div>
-                    ) : null}
+                    <div
+                      className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
+                      >
+                        <Link to={`/armazem/modelos/${model.id}`}>
+                          {!isAccessory && model.trackByAsset
+                            ? 'Gerenciar equipamentos'
+                            : 'Abrir modelo'}
+                          <ArrowRight className="size-3.5" />
+                        </Link>
+                      </Button>
+
+                      {canManage ? (
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setEditingItemModel(model);
+                              setItemModelDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void toggleItemModelArchive(model);
+                            }}
+                          >
+                            {model.isActive ? (
+                              <>
+                                <Archive className="size-3.5" />
+                                Arquivar
+                              </>
+                            ) : (
+                              <>
+                                <RotateCcw className="size-3.5" />
+                                Reativar
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
                   </article>
                 );
               })}
@@ -2512,7 +2564,15 @@ export function WarehousePage() {
         categories={categories}
         itemModel={editingItemModel}
         defaultKind={defaultNewItemKind}
-        onSaved={notifySaved}
+        onSaved={(message, savedModel, isNew) => {
+          if (isNew) {
+            navigate(`/armazem/modelos/${savedModel.id}`, {
+              state: { notice: message },
+            });
+            return;
+          }
+          notifySaved(message);
+        }}
       />
 
       <WarehouseCaseModelDialog

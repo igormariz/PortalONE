@@ -326,6 +326,40 @@ export const warehouseItemModelResponseSchema = z.object({
   itemModel: warehouseItemModelSchema,
 });
 
+export const warehouseItemModelLinkedCaseModelSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  codePrefix: z.string().min(1),
+  categoryName: z.string().min(1),
+  categoryColor: hexColorSchema,
+  requiredQuantity: z.number().int().positive(),
+  activeCaseCount: z.number().int().nonnegative(),
+  isActive: z.boolean(),
+});
+
+export const warehouseItemModelSummarySchema = z.object({
+  totalAssets: z.number().int().nonnegative(),
+  availableAssets: z.number().int().nonnegative(),
+  allocatedAssets: z.number().int().nonnegative(),
+  checkedOutAssets: z.number().int().nonnegative(),
+  maintenanceAssets: z.number().int().nonnegative(),
+  damagedAssets: z.number().int().nonnegative(),
+  retiredAssets: z.number().int().nonnegative(),
+  linkedToCaseAssets: z.number().int().nonnegative(),
+  unlinkedActiveAssets: z.number().int().nonnegative(),
+});
+
+export const warehouseItemModelDetailSchema = warehouseItemModelSchema.extend({
+  codePrefix: z.string().min(1),
+  notes: z.string().nullable(),
+  summary: warehouseItemModelSummarySchema,
+  linkedCaseModels: z.array(warehouseItemModelLinkedCaseModelSchema),
+});
+
+export const warehouseItemModelDetailResponseSchema = z.object({
+  itemModel: warehouseItemModelDetailSchema,
+});
+
 export const warehouseItemModelCreateRequestSchema = z
   .object({
     categoryId: z.uuid(),
@@ -495,6 +529,8 @@ export const warehouseAssetSchema = z.object({
   categoryColor: hexColorSchema,
   caseId: z.uuid().nullable(),
   caseCode: z.string().nullable(),
+  caseNickname: z.string().nullable().default(null),
+  allocationStatus: z.enum(['ALOCADO', 'RETIRADO']).nullable().default(null),
   warehouseId: z.uuid().nullable(),
   warehouse: warehouseReferenceSchema.nullable(),
   status: warehouseStatusSchema,
@@ -530,14 +566,32 @@ export const warehouseAssetHistorySchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const warehouseAssetStatusFilterSchema = z.enum([
+  'ALL',
+  'DISPONIVEL',
+  'ALOCADO',
+  'RETIRADO',
+  'EM_CAMPO',
+  'MANUTENCAO',
+  'AVARIADO',
+  'BAIXADO',
+]);
+
+export const warehouseAssetCaseLinkFilterSchema = z.enum([
+  'ALL',
+  'LINKED',
+  'UNLINKED',
+]);
+
 export const warehouseAssetListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   categoryId: z.uuid().optional(),
   itemModelId: z.uuid().optional(),
   warehouseId: z.union([z.uuid(), z.literal('NONE')]).optional(),
   equipmentMode: z.enum(['ALL', 'INDIVIDUAL', 'EM_CASE']).default('ALL'),
-  status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
+  status: warehouseAssetStatusFilterSchema.default('ALL'),
   inCase: z.enum(['ALL', 'YES', 'NO']).default('ALL'),
+  caseLink: warehouseAssetCaseLinkFilterSchema.default('ALL'),
   page: pageQuery,
   pageSize: pageSizeQuery,
 });
@@ -930,6 +984,24 @@ export type WarehouseCaseAccessoriesUpdateRequest = z.infer<
 >;
 export type WarehouseCategory = z.infer<typeof warehouseCategorySchema>;
 export type WarehouseItemModel = z.infer<typeof warehouseItemModelSchema>;
+export type WarehouseItemModelLinkedCaseModel = z.infer<
+  typeof warehouseItemModelLinkedCaseModelSchema
+>;
+export type WarehouseItemModelSummary = z.infer<
+  typeof warehouseItemModelSummarySchema
+>;
+export type WarehouseItemModelDetail = z.infer<
+  typeof warehouseItemModelDetailSchema
+>;
+export type WarehouseItemModelDetailResponse = z.infer<
+  typeof warehouseItemModelDetailResponseSchema
+>;
+export type WarehouseAssetStatusFilter = z.infer<
+  typeof warehouseAssetStatusFilterSchema
+>;
+export type WarehouseAssetCaseLinkFilter = z.infer<
+  typeof warehouseAssetCaseLinkFilterSchema
+>;
 export type WarehouseCaseModel = z.infer<typeof warehouseCaseModelSchema>;
 export type WarehouseCaseModelItem = z.infer<typeof warehouseCaseModelItemSchema>;
 export type WarehouseAsset = z.infer<typeof warehouseAssetSchema>;
