@@ -287,9 +287,9 @@ export function WarehouseItemModelDetailPage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm" className="rounded-full">
-          <Link to="/armazem?tab=modelos">
+          <Link to="/armazem?tab=equipamentos-acessorios">
             <ArrowLeft className="size-4" />
-            Voltar para Modelos
+            Voltar para Equipamentos &amp; Acessórios
           </Link>
         </Button>
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
@@ -311,9 +311,9 @@ export function WarehouseItemModelDetailPage() {
       <section className="sv-surface sv-spotlight-cone rounded-3xl p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/armazem?tab=modelos">
+            <Link to="/armazem?tab=equipamentos-acessorios">
               <ArrowLeft className="size-4" />
-              Voltar para Modelos
+              Voltar para Equipamentos &amp; Acessórios
             </Link>
           </Button>
 
@@ -1098,7 +1098,7 @@ export function WarehouseItemModelDetailPage() {
               size="sm"
               className="rounded-full"
             >
-              <Link to="/armazem?tab=modelos">Ver Modelos de Case</Link>
+              <Link to="/armazem?tab=cases">Ver Cases</Link>
             </Button>
           </div>
 
@@ -1110,10 +1110,11 @@ export function WarehouseItemModelDetailPage() {
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               {model.linkedCaseModels.map((caseModel) => (
-                <div
+                <Link
                   key={caseModel.id}
+                  to={`/armazem/cases/${caseModel.id}`}
                   className={cn(
-                    'flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5',
+                    'flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300/80 hover:bg-amber-50/40',
                     !caseModel.isActive && 'opacity-65',
                   )}
                 >
@@ -1149,7 +1150,7 @@ export function WarehouseItemModelDetailPage() {
                     {caseModel.requiredQuantity * caseModel.activeCaseCount}{' '}
                     vaga(s)
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           )}
@@ -1227,7 +1228,7 @@ export function WarehouseItemModelDetailPage() {
           if (deleteTarget.kind === 'model') {
             const name = deleteTarget.model.name;
             await deleteWarehouseItemModel(deleteTarget.model.id);
-            navigate('/armazem?tab=modelos', {
+            navigate('/armazem?tab=equipamentos-acessorios', {
               replace: true,
               state: {
                 notice: `Modelo "${name}" excluído permanentemente.`,

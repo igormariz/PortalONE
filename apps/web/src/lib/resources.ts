@@ -56,6 +56,7 @@ import {
   warehouseAvailableAssetsResponseSchema,
   warehouseCaseModelResponseSchema,
   warehouseCaseModelsResponseSchema,
+  warehouseCaseModelUpdateResponseSchema,
   warehouseCaseResponseSchema,
   warehouseCasesBatchResponseSchema,
   warehouseCasesResponseSchema,
@@ -182,6 +183,7 @@ import {
   type WarehouseCaseModel,
   type WarehouseCaseModelCreateRequest,
   type WarehouseCaseModelUpdateRequest,
+  type WarehouseCaseModelUpdateResponse,
   type WarehouseCaseUpdateRequest,
   type WarehouseCasesResponse,
   type WarehouseCategory,
@@ -1916,16 +1918,25 @@ export async function createWarehouseCaseModel(
   return response.caseModel;
 }
 
+export async function getWarehouseCaseModel(
+  id: string,
+): Promise<WarehouseCaseModel> {
+  const response = await apiRequest(
+    `/api/private/warehouse/case-models/${id}`,
+    { schema: warehouseCaseModelResponseSchema },
+  );
+  return response.caseModel;
+}
+
 export async function updateWarehouseCaseModel(
   id: string,
   input: WarehouseCaseModelUpdateRequest,
-): Promise<WarehouseCaseModel> {
-  const response = await apiRequest(`/api/private/warehouse/case-models/${id}`, {
+): Promise<WarehouseCaseModelUpdateResponse> {
+  return apiRequest(`/api/private/warehouse/case-models/${id}`, {
     method: 'PATCH',
     body: input,
-    schema: warehouseCaseModelResponseSchema,
+    schema: warehouseCaseModelUpdateResponseSchema,
   });
-  return response.caseModel;
 }
 
 export async function setWarehouseCaseModelActive(

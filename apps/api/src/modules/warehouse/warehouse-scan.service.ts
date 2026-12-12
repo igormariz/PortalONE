@@ -875,7 +875,7 @@ async function checkoutOptions(
       categoryColor: row.categoryColor,
       thumbPath: row.model.thumbPath,
       nickname: row.caseRow.nickname,
-      serialNumber: row.caseRow.serialNumber,
+      serialNumber: null,
       locationLabel: row.caseRow.locationLabel,
       integrityStatus:
         row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],
@@ -930,7 +930,7 @@ async function checkoutOptions(
         categoryColor: row.categoryColor,
         thumbPath: row.model.thumbPath,
         nickname: row.caseRow.nickname,
-        serialNumber: row.caseRow.serialNumber,
+        serialNumber: null,
         locationLabel: row.caseRow.locationLabel,
         integrityStatus:
           row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],
@@ -1083,7 +1083,7 @@ async function checkinOptions(
       categoryColor: row.categoryColor,
       thumbPath: row.model.thumbPath,
       nickname: row.caseRow.nickname,
-      serialNumber: row.caseRow.serialNumber,
+      serialNumber: null,
       locationLabel: row.caseRow.locationLabel,
       integrityStatus:
         row.caseRow.integrityStatus as WarehouseScanOption['integrityStatus'],

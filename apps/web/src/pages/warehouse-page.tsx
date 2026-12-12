@@ -1,18 +1,13 @@
 import { useEffect, useState } from 'react';
 import type {
   EventStatusFilter,
-  WarehouseAsset,
-  WarehouseCase,
   WarehouseCaseModel,
   WarehouseCategory,
   WarehouseDispatchEventSummary,
   WarehouseDispatchKpi,
   WarehouseDispatchStatusFilter,
-  WarehouseEquipmentMode,
-  WarehouseIntegrityStatus,
   WarehouseItemKind,
   WarehouseItemModel,
-  WarehouseStatus,
   WarehouseSummary,
 } from '@portalone/shared';
 import {
@@ -24,8 +19,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Cpu,
-  ExternalLink,
-  Layers,
   Loader2,
   MapPin,
   Pencil,
@@ -61,14 +54,8 @@ import {
   type SearchableSelectOption,
 } from '@/components/ui/searchable-select';
 import {
-  WarehouseAssetCreateDialog,
-  WarehouseAssetDetailDialog,
-} from '@/components/warehouse/asset-dialogs';
-import {
-  WarehouseCaseCreateDialog,
-  WarehouseCaseDetailDialog,
-} from '@/components/warehouse/case-dialogs';
-import { WarehouseCaseModelDialog } from '@/components/warehouse/case-model-dialog';
+  WarehouseCaseModelDialog,
+} from '@/components/warehouse/case-model-dialog';
 import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
 import {
@@ -76,68 +63,56 @@ import {
   CaseTypePill,
   CategoryPill,
   DateTicketStamp,
-  PhysicalWarehouseChip,
   StudioEmptyState,
   StudioKpiCard,
   StudioPageHeader,
   StudioSlidingTabs,
 } from '@/components/warehouse/studio-primitives';
+import { WarehouseModelImage } from '@/components/warehouse/warehouse-common';
 import {
-  INTEGRITY_LABELS,
-  STATUS_LABELS,
-  WarehouseIntegrityBadge,
-  WarehouseModelImage,
-  WarehouseStatusBadge,
-} from '@/components/warehouse/warehouse-common';
-import {
-  caseModelOption,
   categoryOption,
-  itemModelOption,
-  renderCaseModelOption,
   renderCategoryOption,
-  renderItemModelOption,
-  renderWarehouseLocationOption,
-  warehouseLocationOption,
 } from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
-  deleteWarehouseAsset,
-  deleteWarehouseCase,
   deleteWarehouseCaseModel,
   deleteWarehouseCategory,
   deleteWarehouseItemModel,
   getWarehouseSummary,
-  listWarehouseAssets,
   listWarehouseCaseModels,
-  listWarehouseCases,
   listWarehouseCategories,
   listWarehouseDispatchEvents,
   listWarehouseItemModels,
-  listWarehouses,
   setWarehouseCaseModelActive,
   setWarehouseCategoryActive,
   setWarehouseItemModelActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
-type TabKey = 'expedicao' | 'equipamentos' | 'cases' | 'modelos' | 'categorias';
-type ModelSection = 'cases' | 'itens';
+type TabKey =
+  | 'expedicao'
+  | 'cases'
+  | 'equipamentos-acessorios'
+  | 'categorias';
 type ItemKindFilter = 'ALL' | WarehouseItemKind;
 type WarehouseDeleteTarget =
   | { kind: 'category'; item: WarehouseCategory }
   | { kind: 'item-model'; item: WarehouseItemModel }
-  | { kind: 'case-model'; item: WarehouseCaseModel }
-  | { kind: 'asset'; item: WarehouseAsset }
-  | { kind: 'case'; item: WarehouseCase };
+  | { kind: 'case-model'; item: WarehouseCaseModel };
 
 const VALID_TABS: TabKey[] = [
   'expedicao',
-  'equipamentos',
   'cases',
-  'modelos',
+  'equipamentos-acessorios',
   'categorias',
 ];
+
+const LEGACY_TAB_MAP: Record<string, TabKey> = {
+  modelos: 'equipamentos-acessorios',
+  equipamentos: 'equipamentos-acessorios',
+  patrimonios: 'equipamentos-acessorios',
+};
 
 const DISPATCH_FILTERS: Array<{
   value: WarehouseDispatchStatusFilter;
@@ -175,30 +150,10 @@ const EVENT_STATUS_FILTERS: Array<{ value: EventStatusFilter; label: string }> =
     { value: 'FINALIZADO', label: LOGISTICS_EVENT_STATUS_LABELS.FINALIZADO },
   ];
 
-const WAREHOUSE_STATUS_FILTERS: Array<{
-  value: 'ALL' | WarehouseStatus;
-  label: string;
-}> = [
-  { value: 'ALL', label: 'Todos' },
-  { value: 'DISPONIVEL', label: STATUS_LABELS.DISPONIVEL },
-  { value: 'MANUTENCAO', label: STATUS_LABELS.MANUTENCAO },
-  { value: 'AVARIADO', label: STATUS_LABELS.AVARIADO },
-  { value: 'BAIXADO', label: STATUS_LABELS.BAIXADO },
-];
-
-const INTEGRITY_FILTERS: Array<{
-  value: 'ALL' | WarehouseIntegrityStatus;
-  label: string;
-}> = [
-  { value: 'ALL', label: 'Qualquer integridade' },
-  { value: 'COMPLETO', label: INTEGRITY_LABELS.COMPLETO },
-  { value: 'INCOMPLETO', label: INTEGRITY_LABELS.INCOMPLETO },
-  { value: 'AVARIADO', label: INTEGRITY_LABELS.AVARIADO },
-];
-
 function resolveTab(raw: string | null): TabKey {
-  if (raw === 'patrimonios') return 'equipamentos';
-  if (raw && VALID_TABS.includes(raw as TabKey)) return raw as TabKey;
+  if (!raw) return 'expedicao';
+  if (LEGACY_TAB_MAP[raw]) return LEGACY_TAB_MAP[raw];
+  if (VALID_TABS.includes(raw as TabKey)) return raw as TabKey;
   return 'expedicao';
 }
 
@@ -254,53 +209,7 @@ export function WarehousePage() {
   });
   const [dispatchLoading, setDispatchLoading] = useState(false);
 
-  // Equipamentos filters & data
-  const [assetSearch, setAssetSearch] = useState('');
-  const debouncedAssetSearch = useDebouncedValue(assetSearch, 300);
-  const [assetCategoryId, setAssetCategoryId] = useState('');
-  const [assetCategoryOption, setAssetCategoryOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [assetModelId, setAssetModelId] = useState('');
-  const [assetModelOption, setAssetModelOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [assetWarehouseId, setAssetWarehouseId] = useState('');
-  const [assetWarehouseOption, setAssetWarehouseOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [assetWithoutWarehouse, setAssetWithoutWarehouse] = useState(false);
-  const [assetStatus, setAssetStatus] = useState<'ALL' | WarehouseStatus>('ALL');
-  const [assetEquipmentMode, setAssetEquipmentMode] = useState<
-    'ALL' | WarehouseEquipmentMode
-  >('ALL');
-  const [assetInCase, setAssetInCase] = useState<'ALL' | 'YES' | 'NO'>('ALL');
-  const [assetPage, setAssetPage] = useState(1);
-  const [assets, setAssets] = useState<WarehouseAsset[]>([]);
-  const [assetsTotal, setAssetsTotal] = useState(0);
-  const [assetsLoading, setAssetsLoading] = useState(false);
-
-  // Cases filters & data
-  const [caseSearch, setCaseSearch] = useState('');
-  const debouncedCaseSearch = useDebouncedValue(caseSearch, 300);
-  const [caseCategoryId, setCaseCategoryId] = useState('');
-  const [caseCategoryOption, setCaseCategoryOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [caseModelId, setCaseModelId] = useState('');
-  const [caseModelOptionState, setCaseModelOptionState] =
-    useState<SearchableSelectOption | null>(null);
-  const [caseWarehouseId, setCaseWarehouseId] = useState('');
-  const [caseWarehouseOption, setCaseWarehouseOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [caseWithoutWarehouse, setCaseWithoutWarehouse] = useState(false);
-  const [caseStatus, setCaseStatus] = useState<'ALL' | WarehouseStatus>('ALL');
-  const [caseIntegrity, setCaseIntegrity] = useState<
-    'ALL' | WarehouseIntegrityStatus
-  >('ALL');
-  const [casePage, setCasePage] = useState(1);
-  const [cases, setCases] = useState<WarehouseCase[]>([]);
-  const [casesTotal, setCasesTotal] = useState(0);
-  const [casesLoading, setCasesLoading] = useState(false);
-
   // Modelos filters & data
-  const [modelSection, setModelSection] = useState<ModelSection>('cases');
   const [modelSearch, setModelSearch] = useState('');
   const debouncedModelSearch = useDebouncedValue(modelSearch, 300);
   const [modelCategoryId, setModelCategoryId] = useState('');
@@ -330,12 +239,6 @@ export function WarehousePage() {
   const [caseModelDialogOpen, setCaseModelDialogOpen] = useState(false);
   const [editingCaseModel, setEditingCaseModel] =
     useState<WarehouseCaseModel | null>(null);
-
-  const [assetCreateOpen, setAssetCreateOpen] = useState(false);
-  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-
-  const [caseCreateOpen, setCaseCreateOpen] = useState(false);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
 
   function setTab(next: TabKey) {
     const params = new URLSearchParams(searchParams);
@@ -407,113 +310,34 @@ export function WarehousePage() {
   ]);
 
   useEffect(() => {
-    if (activeTab !== 'equipamentos') return;
-    let active = true;
-    setAssetsLoading(true);
-    listWarehouseAssets({
-      q: debouncedAssetSearch || undefined,
-      categoryId: assetCategoryId || undefined,
-      itemModelId: assetModelId || undefined,
-      warehouseId: assetWithoutWarehouse
-        ? 'NONE'
-        : assetWarehouseId || undefined,
-      status: assetStatus,
-      equipmentMode: assetEquipmentMode,
-      inCase: assetInCase,
-      page: assetPage,
-      pageSize: 24,
-    })
-      .then((res) => {
-        if (!active) return;
-        setAssets(res.items);
-        setAssetsTotal(res.total);
-      })
-      .catch((caught) => {
-        if (!active) return;
-        setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setAssetsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    activeTab,
-    debouncedAssetSearch,
-    assetCategoryId,
-    assetModelId,
-    assetWarehouseId,
-    assetWithoutWarehouse,
-    assetStatus,
-    assetEquipmentMode,
-    assetInCase,
-    assetPage,
-    refreshTick,
-  ]);
-
-  useEffect(() => {
-    if (activeTab !== 'cases') return;
-    let active = true;
-    setCasesLoading(true);
-    listWarehouseCases({
-      q: debouncedCaseSearch || undefined,
-      categoryId: caseCategoryId || undefined,
-      caseModelId: caseModelId || undefined,
-      warehouseId: caseWithoutWarehouse
-        ? 'NONE'
-        : caseWarehouseId || undefined,
-      status: caseStatus,
-      integrityStatus: caseIntegrity,
-      page: casePage,
-      pageSize: 24,
-    })
-      .then((res) => {
-        if (!active) return;
-        setCases(res.items);
-        setCasesTotal(res.total);
-      })
-      .catch((caught) => {
-        if (!active) return;
-        setError(getErrorMessage(caught));
-      })
-      .finally(() => {
-        if (active) setCasesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    activeTab,
-    debouncedCaseSearch,
-    caseCategoryId,
-    caseModelId,
-    caseWarehouseId,
-    caseWithoutWarehouse,
-    caseStatus,
-    caseIntegrity,
-    casePage,
-    refreshTick,
-  ]);
-
-  useEffect(() => {
-    if (activeTab !== 'modelos') return;
+    if (
+      activeTab !== 'cases' &&
+      activeTab !== 'equipamentos-acessorios'
+    ) {
+      return;
+    }
     let active = true;
     setModelsLoading(true);
     const isActiveParam = includeArchivedModels ? 'all' : 'true';
-    Promise.all([
-      listWarehouseCaseModels({
-        categoryId: modelCategoryId || undefined,
-        q: debouncedModelSearch || undefined,
-        isActive: isActiveParam,
-      }),
-      listWarehouseItemModels({
-        categoryId: modelCategoryId || undefined,
-        q: debouncedModelSearch || undefined,
-        isActive: isActiveParam,
-        itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
-      }),
-    ])
+    const caseModelsPromise =
+      activeTab === 'cases'
+        ? listWarehouseCaseModels({
+            categoryId: modelCategoryId || undefined,
+            q: debouncedModelSearch || undefined,
+            isActive: isActiveParam,
+          })
+        : Promise.resolve([] as WarehouseCaseModel[]);
+    const itemModelsPromise =
+      activeTab === 'equipamentos-acessorios'
+        ? listWarehouseItemModels({
+            categoryId: modelCategoryId || undefined,
+            q: debouncedModelSearch || undefined,
+            isActive: isActiveParam,
+            itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
+          })
+        : Promise.resolve([] as WarehouseItemModel[]);
+
+    Promise.all([caseModelsPromise, itemModelsPromise])
       .then(([caseModelRows, itemModelRows]) => {
         if (!active) return;
         setCaseModels(caseModelRows);
@@ -588,7 +412,7 @@ export function WarehousePage() {
       <StudioPageHeader
         eyebrow="CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO"
         title="Armazém & Expedição"
-        subtitle="Gerencie cases físicos, equipamentos individuais e em case, acessórios internos de cases, modelos e expedição de listas enviadas pela Logística."
+        subtitle="Gerencie modelos de cases e de equipamentos & acessórios, a conferência física dos cases e a expedição de listas enviadas pela Logística."
         actions={
           <>
             <Button
@@ -602,31 +426,22 @@ export function WarehousePage() {
               Atualizar
             </Button>
 
-            {canManage && activeTab === 'equipamentos' ? (
-              <Button
-                type="button"
-                size="sm"
-                className="rounded-full"
-                onClick={() => setAssetCreateOpen(true)}
-              >
-                <Plus className="size-4" />
-                Novo Equipamento / Lote
-              </Button>
-            ) : null}
-
             {canManage && activeTab === 'cases' ? (
               <Button
                 type="button"
                 size="sm"
                 className="rounded-full"
-                onClick={() => setCaseCreateOpen(true)}
+                onClick={() => {
+                  setEditingCaseModel(null);
+                  setCaseModelDialogOpen(true);
+                }}
               >
                 <Plus className="size-4" />
-                Novo Case / Lote
+                Novo Case
               </Button>
             ) : null}
 
-            {canManage && activeTab === 'modelos' ? (
+            {canManage && activeTab === 'equipamentos-acessorios' ? (
               <>
                 <Button
                   type="button"
@@ -655,18 +470,6 @@ export function WarehousePage() {
                 >
                   <Cpu className="size-4 text-amber-600" />
                   Novo Equipamento
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => {
-                    setEditingCaseModel(null);
-                    setCaseModelDialogOpen(true);
-                  }}
-                >
-                  <Plus className="size-4" />
-                  Novo Modelo de Case
                 </Button>
               </>
             ) : null}
@@ -782,7 +585,7 @@ export function WarehousePage() {
         </section>
       )}
 
-      {/* Main 5-Tab Studio Bar */}
+      {/* Main 4-Tab Studio Bar */}
       <StudioSlidingTabs<TabKey>
         ariaLabel="Seções do Armazém"
         activeTab={activeTab}
@@ -797,23 +600,14 @@ export function WarehousePage() {
           {
             id: 'cases',
             label: 'Cases',
-            count: summary?.cases.total,
+            count: summary?.caseModels.active,
             icon: <Boxes className="size-4" />,
           },
           {
-            id: 'equipamentos',
-            label: 'Equipamentos',
-            count: summary?.assets.total,
-            icon: <Box className="size-4" />,
-          },
-          {
-            id: 'modelos',
-            label: 'Modelos',
-            count:
-              summary !== null
-                ? summary.caseModels.active + summary.itemModels.active
-                : undefined,
-            icon: <Layers className="size-4" />,
+            id: 'equipamentos-acessorios',
+            label: 'Equipamentos & Acessórios',
+            count: summary?.itemModels.active,
+            icon: <Cpu className="size-4" />,
           },
           {
             id: 'categorias',
@@ -1107,924 +901,12 @@ export function WarehousePage() {
       ) : null}
 
       {/* =====================================================================
-       * TAB 2: CASES FÍSICOS (3-Column Visual Studio Cards)
+       * TAB 2/3: CASES (modelos) E EQUIPAMENTOS & ACESSÓRIOS (modelos)
        * ===================================================================== */}
-      {activeTab === 'cases' ? (
-        <section className="space-y-4">
-          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="relative min-w-0">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-                <Input
-                  value={caseSearch}
-                  onChange={(event) => {
-                    setCaseSearch(event.target.value);
-                    setCasePage(1);
-                  }}
-                  placeholder="Código, apelido, modelo, serial..."
-                  aria-label="Buscar cases físicos"
-                  className="pl-9"
-                />
-              </div>
-
-              <SearchableSelect
-                value={caseCategoryId || null}
-                selectedOption={caseCategoryOption}
-                onChange={(val, opt) => {
-                  setCaseCategoryId(val ?? '');
-                  setCaseCategoryOption(opt);
-                  setCasePage(1);
-                }}
-                loadOptions={async (query) => {
-                  const all = await listWarehouseCategories();
-                  const q = query.trim().toLowerCase();
-                  const filtered = all.filter(
-                    (cat) =>
-                      !q ||
-                      cat.name.toLowerCase().includes(q) ||
-                      cat.prefix.toLowerCase().includes(q),
-                  );
-                  return { options: filtered.map(categoryOption) };
-                }}
-                renderOption={renderCategoryOption}
-                placeholder="Todas as categorias"
-                searchPlaceholder="Filtrar categoria..."
-                allowClear
-                aria-label="Filtrar cases por categoria"
-              />
-
-              <SearchableSelect
-                value={caseModelId || null}
-                selectedOption={caseModelOptionState}
-                onChange={(val, opt) => {
-                  setCaseModelId(val ?? '');
-                  setCaseModelOptionState(opt);
-                  setCasePage(1);
-                }}
-                loadOptions={async (query) => {
-                  const models = await listWarehouseCaseModels({
-                    q: query || undefined,
-                    categoryId: caseCategoryId || undefined,
-                    isActive: 'all',
-                    limit: 30,
-                  });
-                  return {
-                    options: models.map(caseModelOption),
-                    hasMore: models.length >= 30,
-                  };
-                }}
-                renderOption={renderCaseModelOption}
-                placeholder="Todos os modelos de case"
-                searchPlaceholder="Buscar modelo de case..."
-                allowClear
-                aria-label="Filtrar por modelo de case"
-              />
-
-              <SearchableSelect
-                value={caseWarehouseId || null}
-                selectedOption={caseWarehouseOption}
-                onChange={(val, opt) => {
-                  setCaseWarehouseId(val ?? '');
-                  setCaseWarehouseOption(opt);
-                  setCaseWithoutWarehouse(false);
-                  setCasePage(1);
-                }}
-                loadOptions={async (query) => {
-                  const items = await listWarehouses({
-                    q: query || undefined,
-                    isActive: 'all',
-                    limit: 30,
-                  });
-                  return {
-                    options: items.map(warehouseLocationOption),
-                    hasMore: items.length >= 30,
-                  };
-                }}
-                renderOption={renderWarehouseLocationOption}
-                placeholder="Todos os armazéns"
-                searchPlaceholder="Buscar armazém físico..."
-                allowClear
-                disabled={caseWithoutWarehouse}
-                aria-label="Filtrar cases por armazém"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {INTEGRITY_FILTERS.map((filter) => {
-                  const active = caseIntegrity === filter.value;
-                  return (
-                    <button
-                      key={filter.value}
-                      type="button"
-                      onClick={() => {
-                        setCaseIntegrity(filter.value);
-                        setCasePage(1);
-                      }}
-                      className={cn(
-                        'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                        active
-                          ? 'border-amber-400 bg-amber-50 text-amber-950'
-                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      {filter.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {WAREHOUSE_STATUS_FILTERS.map((filter) => {
-                  const active = caseStatus === filter.value;
-                  return (
-                    <button
-                      key={filter.value}
-                      type="button"
-                      onClick={() => {
-                        setCaseStatus(filter.value);
-                        setCasePage(1);
-                      }}
-                      className={cn(
-                        'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                        active
-                          ? 'border-zinc-900 bg-zinc-900 text-white'
-                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      {filter.label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCaseWithoutWarehouse((v) => !v);
-                    setCaseWarehouseId('');
-                    setCaseWarehouseOption(null);
-                    setCasePage(1);
-                  }}
-                  className={cn(
-                    'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    caseWithoutWarehouse
-                      ? 'border-amber-400 bg-amber-50 text-amber-950'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                  )}
-                >
-                  Sem armazém
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {casesLoading ? (
-            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
-              <Loader2 className="size-4 animate-spin text-amber-600" />
-              Carregando cases físicos...
-            </div>
-          ) : cases.length === 0 ? (
-            <StudioEmptyState
-              icon={<Boxes className="size-5" />}
-              title="Nenhum case físico encontrado"
-              description="Cadastre cases físicos a partir de um Modelo de Case para agrupar equipamentos Em Case e acessórios internos."
-              action={
-                canManage ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => setCaseCreateOpen(true)}
-                  >
-                    <Plus className="size-4" />
-                    Criar primeiro case
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {cases.map((caseItem) => {
-                  const pct =
-                    caseItem.expectedItemCount > 0
-                      ? Math.min(
-                          100,
-                          Math.round(
-                            (caseItem.activeItemCount /
-                              caseItem.expectedItemCount) *
-                              100,
-                          ),
-                        )
-                      : 0;
-
-                  return (
-                    <article
-                      key={caseItem.id}
-                      className="sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <WarehouseModelImage
-                              path={caseItem.thumbPath}
-                              alt={caseItem.caseModelName}
-                              className="size-13 rounded-2xl"
-                              icon="case"
-                            />
-                            <div className="min-w-0">
-                              <span className="sv-stencil inline-block rounded-lg border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-950">
-                                {caseItem.caseCode}
-                              </span>
-                              <p className="mt-1 truncate text-sm font-bold text-zinc-900">
-                                {caseItem.caseModelName}
-                              </p>
-                              {caseItem.nickname ? (
-                                <p className="truncate text-xs font-medium text-amber-800">
-                                  “{caseItem.nickname}”
-                                </p>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <WarehouseStatusBadge status={caseItem.status} />
-                          <WarehouseIntegrityBadge
-                            status={caseItem.integrityStatus}
-                          />
-                          <CaseTypePill caseType={caseItem.caseType} />
-                          <CategoryPill
-                            name={caseItem.categoryName}
-                            prefix={caseItem.categoryPrefix}
-                            color={caseItem.categoryColor}
-                          />
-                        </div>
-
-                        <PhysicalWarehouseChip
-                          warehouse={caseItem.warehouse}
-                          locationLabel={caseItem.locationLabel}
-                        />
-
-                        <div className="space-y-1.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-600">
-                              Integridade da receita
-                            </span>
-                            <span className="sv-stencil font-bold text-zinc-900">
-                              {caseItem.activeItemCount}/
-                              {caseItem.expectedItemCount} ({pct}%)
-                            </span>
-                          </div>
-                          <div className="h-2 overflow-hidden rounded-full bg-zinc-200/70">
-                            <div
-                              className={cn(
-                                'h-full rounded-full transition-all',
-                                caseItem.integrityStatus === 'AVARIADO'
-                                  ? 'bg-rose-500'
-                                  : caseItem.integrityStatus === 'COMPLETO'
-                                    ? 'bg-emerald-500'
-                                    : 'bg-amber-500',
-                              )}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <p className="text-[11px] text-zinc-500">
-                            {caseItem.linkedAssetCount} equipamento(s) ·{' '}
-                            {caseItem.linkedAccessoryCount} acessório(s)
-                            conferido(s)
-                          </p>
-                        </div>
-
-                        {caseItem.missingItems.length > 0 ? (
-                          <div className="space-y-1 rounded-xl border-l-2 border-amber-500 bg-amber-50/80 px-3 py-2 text-xs text-amber-950">
-                            {caseItem.missingItems.slice(0, 3).map((missing) => (
-                              <p
-                                key={missing.itemModelId}
-                                className="truncate font-medium"
-                              >
-                                • Falta {missing.missingQuantity}x{' '}
-                                {missing.itemModelName}{' '}
-                                <span className="text-[10px] opacity-75">
-                                  (
-                                  {missing.itemModelKind === 'ACESSORIO'
-                                    ? 'Acessório'
-                                    : 'Equip.'}
-                                  )
-                                </span>
-                              </p>
-                            ))}
-                            {caseItem.missingItems.length > 3 ? (
-                              <p className="text-[11px] text-amber-800">
-                                +{caseItem.missingItems.length - 3} item(ns)
-                                faltante(s)
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="flex-1 rounded-full"
-                          onClick={() => setSelectedCaseId(caseItem.id)}
-                        >
-                          <QrCode className="size-4 text-amber-600" />
-                          Gerenciar Conteúdo &amp; QR
-                        </Button>
-                        {canDeleteRecords ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            className="shrink-0 rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
-                            data-delete-record-button="true"
-                            aria-label={`Excluir case ${caseItem.caseCode}`}
-                            title={`Excluir ${caseItem.caseCode}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setDeleteTarget({ kind: 'case', item: caseItem });
-                            }}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              {casesTotal > 24 ? (
-                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
-                  <span>
-                    Mostrando {cases.length} de {casesTotal} case(s)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={casePage <= 1}
-                      onClick={() => setCasePage((p) => Math.max(1, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={casePage * 24 >= casesTotal}
-                      onClick={() => setCasePage((p) => p + 1)}
-                    >
-                      Próxima
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </>
-          )}
-        </section>
-      ) : null}
-
-      {/* =====================================================================
-       * TAB 3: EQUIPAMENTOS INDIVIDUAIS E EM CASE
-       * ===================================================================== */}
-      {activeTab === 'equipamentos' ? (
-        <section className="space-y-4">
-          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="relative min-w-0">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-                <Input
-                  value={assetSearch}
-                  onChange={(event) => {
-                    setAssetSearch(event.target.value);
-                    setAssetPage(1);
-                  }}
-                  placeholder="Código, serial, modelo, prateleira..."
-                  aria-label="Buscar equipamentos"
-                  className="pl-9"
-                />
-              </div>
-
-              <SearchableSelect
-                value={assetCategoryId || null}
-                selectedOption={assetCategoryOption}
-                onChange={(val, opt) => {
-                  setAssetCategoryId(val ?? '');
-                  setAssetCategoryOption(opt);
-                  setAssetPage(1);
-                }}
-                loadOptions={async (query) => {
-                  const all = await listWarehouseCategories();
-                  const q = query.trim().toLowerCase();
-                  const filtered = all.filter(
-                    (cat) =>
-                      !q ||
-                      cat.name.toLowerCase().includes(q) ||
-                      cat.prefix.toLowerCase().includes(q),
-                  );
-                  return { options: filtered.map(categoryOption) };
-                }}
-                renderOption={renderCategoryOption}
-                placeholder="Todas as categorias"
-                searchPlaceholder="Filtrar categoria..."
-                allowClear
-                aria-label="Filtrar equipamentos por categoria"
-              />
-
-              <SearchableSelect
-                value={assetModelId || null}
-                selectedOption={assetModelOption}
-                onChange={(val, opt) => {
-                  setAssetModelId(val ?? '');
-                  setAssetModelOption(opt);
-                  setAssetPage(1);
-                }}
-                loadOptions={async (query) => {
-                  const models = await listWarehouseItemModels({
-                    q: query || undefined,
-                    categoryId: assetCategoryId || undefined,
-                    itemKind: 'EQUIPAMENTO',
-                    trackByAsset: true,
-                    isActive: 'all',
-                    limit: 30,
-                  });
-                  return {
-                    options: models.map(itemModelOption),
-                    hasMore: models.length >= 30,
-                  };
-                }}
-                renderOption={renderItemModelOption}
-                placeholder="Todos os modelos"
-                searchPlaceholder="Buscar modelo de equipamento..."
-                allowClear
-                aria-label="Filtrar por modelo de equipamento"
-              />
-
-              <SearchableSelect
-                value={assetWarehouseId || null}
-                selectedOption={assetWarehouseOption}
-                onChange={(val, opt) => {
-                  setAssetWarehouseId(val ?? '');
-                  setAssetWarehouseOption(opt);
-                  setAssetWithoutWarehouse(false);
-                  setAssetPage(1);
-                }}
-                loadOptions={async (query) => {
-                  const items = await listWarehouses({
-                    q: query || undefined,
-                    isActive: 'all',
-                    limit: 30,
-                  });
-                  return {
-                    options: items.map(warehouseLocationOption),
-                    hasMore: items.length >= 30,
-                  };
-                }}
-                renderOption={renderWarehouseLocationOption}
-                placeholder="Todos os armazéns"
-                searchPlaceholder="Buscar armazém físico..."
-                allowClear
-                disabled={assetWithoutWarehouse}
-                aria-label="Filtrar equipamentos por armazém"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {WAREHOUSE_STATUS_FILTERS.map((filter) => {
-                  const active = assetStatus === filter.value;
-                  return (
-                    <button
-                      key={filter.value}
-                      type="button"
-                      onClick={() => {
-                        setAssetStatus(filter.value);
-                        setAssetPage(1);
-                      }}
-                      className={cn(
-                        'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                        active
-                          ? 'border-amber-400 bg-amber-50 text-amber-950'
-                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      {filter.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { value: 'ALL' as const, label: 'Todos modos' },
-                  { value: 'INDIVIDUAL' as const, label: 'Individuais' },
-                  { value: 'EM_CASE' as const, label: 'Em Case' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setAssetEquipmentMode(opt.value);
-                      setAssetPage(1);
-                    }}
-                    className={cn(
-                      'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                      assetEquipmentMode === opt.value
-                        ? 'border-amber-400 bg-amber-50 text-amber-950'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-                {[
-                  { value: 'ALL' as const, label: 'Todos' },
-                  { value: 'NO' as const, label: 'Avulsos' },
-                  { value: 'YES' as const, label: 'Dentro de Case' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setAssetInCase(opt.value);
-                      setAssetPage(1);
-                    }}
-                    className={cn(
-                      'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                      assetInCase === opt.value
-                        ? 'border-zinc-900 bg-zinc-900 text-white'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAssetWithoutWarehouse((v) => !v);
-                    setAssetWarehouseId('');
-                    setAssetWarehouseOption(null);
-                    setAssetPage(1);
-                  }}
-                  className={cn(
-                    'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                    assetWithoutWarehouse
-                      ? 'border-amber-400 bg-amber-50 text-amber-950'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                  )}
-                >
-                  Sem armazém
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {assetsLoading ? (
-            <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
-              <Loader2 className="size-4 animate-spin text-amber-600" />
-              Carregando equipamentos...
-            </div>
-          ) : assets.length === 0 ? (
-            <StudioEmptyState
-              icon={<Box className="size-5" />}
-              title="Nenhum equipamento encontrado"
-              description="Cadastre lotes de equipamentos (Individuais ou Em Case) com código único e QR Code."
-              action={
-                canManage ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => setAssetCreateOpen(true)}
-                  >
-                    <Plus className="size-4" />
-                    Criar equipamento
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <>
-              {/* Mobile & Tablet Cards (< lg) */}
-              <div className="grid gap-3 md:grid-cols-2 lg:hidden">
-                {assets.map((asset) => (
-                  <article
-                    key={asset.id}
-                    className="sv-surface space-y-3 rounded-2xl p-4"
-                  >
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <WarehouseModelImage
-                          path={asset.thumbPath}
-                          alt={asset.itemModelName}
-                          className="size-12 rounded-xl"
-                        />
-                        <div className="min-w-0">
-                          <span className="sv-stencil rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs font-bold text-zinc-900">
-                            {asset.assetCode}
-                          </span>
-                          <p className="mt-1 truncate text-sm font-semibold text-zinc-900">
-                            {asset.itemModelName}
-                          </p>
-                          {asset.serialNumber ? (
-                            <p className="sv-stencil truncate text-[11px] text-zinc-500">
-                              S/N {asset.serialNumber}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <WarehouseStatusBadge status={asset.status} />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <CategoryPill
-                        name={asset.categoryName}
-                        prefix={asset.categoryPrefix}
-                        color={asset.categoryColor}
-                      />
-                      <Badge
-                        variant={
-                          asset.itemModelEquipmentMode === 'EM_CASE'
-                            ? 'warning'
-                            : 'secondary'
-                        }
-                        className="text-[10px]"
-                      >
-                        {asset.itemModelEquipmentMode === 'EM_CASE'
-                          ? 'Em Case'
-                          : 'Individual'}
-                      </Badge>
-                      {asset.caseId && asset.caseCode ? (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCaseId(asset.caseId!)}
-                          className="sv-stencil rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
-                        >
-                          Case {asset.caseCode}
-                        </button>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px]">
-                          Avulso
-                        </Badge>
-                      )}
-                    </div>
-
-                    <PhysicalWarehouseChip
-                      warehouse={asset.warehouse}
-                      locationLabel={asset.locationLabel}
-                    />
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => setSelectedAssetId(asset.id)}
-                      >
-                        <QrCode className="size-3.5 text-amber-600" />
-                        Detalhes &amp; QR
-                      </Button>
-                      <Button
-                        asChild
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full"
-                      >
-                        <Link to={`/armazem/modelos/${asset.itemModelId}`}>
-                          <ExternalLink className="size-3.5" />
-                          Abrir modelo
-                        </Link>
-                      </Button>
-                      {canDeleteRecords ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="col-span-2 rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
-                          data-delete-record-button="true"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setDeleteTarget({ kind: 'asset', item: asset });
-                          }}
-                        >
-                          <Trash2 className="size-3.5" />
-                          Excluir equipamento
-                        </Button>
-                      ) : null}
-                    </div>
-                  </article>
-                ))}
-              </div>
-
-              {/* Desktop Crisp Studio Table (>= lg) */}
-              <div className="sv-surface hidden overflow-hidden rounded-3xl lg:block">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-zinc-200/80 bg-[#faf9f6] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
-                    <tr>
-                      <th className="px-4 py-3">Código</th>
-                      <th className="px-4 py-3">Equipamento</th>
-                      <th className="px-4 py-3">Categoria</th>
-                      <th className="px-4 py-3">Vínculo / Case</th>
-                      <th className="px-4 py-3">Armazém &amp; Local</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100">
-                    {assets.map((asset) => (
-                      <tr
-                        key={asset.id}
-                        className="transition-colors hover:bg-[#faf9f6]/80"
-                      >
-                        <td className="px-4 py-3 align-middle">
-                          <span className="sv-stencil rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold text-zinc-900">
-                            {asset.assetCode}
-                          </span>
-                          {asset.serialNumber ? (
-                            <p className="sv-stencil mt-1 text-[11px] text-zinc-500">
-                              S/N {asset.serialNumber}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <div className="flex items-center gap-3">
-                            <WarehouseModelImage
-                              path={asset.thumbPath}
-                              alt={asset.itemModelName}
-                              className="size-10 rounded-xl"
-                            />
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="truncate font-semibold text-zinc-900">
-                                  {asset.itemModelName}
-                                </p>
-                                <Badge
-                                  variant={
-                                    asset.itemModelEquipmentMode === 'EM_CASE'
-                                      ? 'warning'
-                                      : 'secondary'
-                                  }
-                                  className="text-[10px]"
-                                >
-                                  {asset.itemModelEquipmentMode === 'EM_CASE'
-                                    ? 'Em Case'
-                                    : 'Individual'}
-                                </Badge>
-                              </div>
-                              {asset.acquiredAt ? (
-                                <p className="text-[11px] text-zinc-400">
-                                  Aquisição: {asset.acquiredAt}
-                                </p>
-                              ) : null}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <CategoryPill
-                            name={asset.categoryName}
-                            prefix={asset.categoryPrefix}
-                            color={asset.categoryColor}
-                          />
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          {asset.caseId && asset.caseCode ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCaseId(asset.caseId!)}
-                              className="sv-stencil inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                            >
-                              <Boxes className="size-3" />
-                              {asset.caseCode}
-                            </button>
-                          ) : (
-                            <span className="text-xs text-zinc-500">
-                              Avulso
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <PhysicalWarehouseChip
-                            warehouse={asset.warehouse}
-                            locationLabel={asset.locationLabel}
-                          />
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <WarehouseStatusBadge status={asset.status} />
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle">
-                          <div className="flex justify-end gap-1.5">
-                            <Button
-                              asChild
-                              variant="ghost"
-                              size="sm"
-                              className="rounded-full"
-                            >
-                              <Link to={`/armazem/modelos/${asset.itemModelId}`}>
-                                <ExternalLink className="size-3.5" />
-                                Abrir modelo
-                              </Link>
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="rounded-full"
-                              onClick={() => setSelectedAssetId(asset.id)}
-                            >
-                              <QrCode className="size-3.5 text-amber-600" />
-                              Detalhes / QR
-                            </Button>
-                            {canDeleteRecords ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
-                                data-delete-record-button="true"
-                                aria-label={`Excluir equipamento ${asset.assetCode}`}
-                                title={`Excluir ${asset.assetCode}`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setDeleteTarget({ kind: 'asset', item: asset });
-                                }}
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {assetsTotal > 24 ? (
-                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
-                  <span>
-                    Mostrando {assets.length} de {assetsTotal} equipamento(s)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={assetPage <= 1}
-                      onClick={() => setAssetPage((p) => Math.max(1, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={assetPage * 24 >= assetsTotal}
-                      onClick={() => setAssetPage((p) => p + 1)}
-                    >
-                      Próxima
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </>
-          )}
-        </section>
-      ) : null}
-
-      {/* =====================================================================
-       * TAB 4: MODELOS (Modelos de Case & Equipamentos / Acessórios)
-       * ===================================================================== */}
-      {activeTab === 'modelos' ? (
+      {activeTab === 'cases' || activeTab === 'equipamentos-acessorios' ? (
         <section className="space-y-4">
           <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <StudioSlidingTabs<ModelSection>
-                ariaLabel="Subseções de Modelos"
-                activeTab={modelSection}
-                onChange={setModelSection}
-                tabs={[
-                  {
-                    id: 'cases',
-                    label: 'Modelos de Cases',
-                    count: caseModels.length,
-                    icon: <Boxes className="size-4" />,
-                  },
-                  {
-                    id: 'itens',
-                    label: 'Equipamentos & Acessórios',
-                    count: itemModels.length,
-                    icon: <Cpu className="size-4" />,
-                  },
-                ]}
-              />
-
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
                 <Checkbox
                   checked={includeArchivedModels}
@@ -2074,7 +956,7 @@ export function WarehousePage() {
               />
             </div>
 
-            {modelSection === 'itens' ? (
+            {activeTab === 'equipamentos-acessorios' ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { value: 'ALL' as const, label: 'Todos' },
@@ -2107,7 +989,7 @@ export function WarehousePage() {
               <Loader2 className="size-4 animate-spin text-amber-600" />
               Carregando catálogo técnico...
             </div>
-          ) : modelSection === 'cases' ? (
+          ) : activeTab === 'cases' ? (
             caseModels.length === 0 ? (
               <StudioEmptyState
                 icon={<Boxes className="size-5" />}
@@ -2125,7 +1007,7 @@ export function WarehousePage() {
                       }}
                     >
                       <Plus className="size-4" />
-                      Novo Modelo de Case
+                      Novo Case
                     </Button>
                   ) : undefined
                 }
@@ -2142,8 +1024,11 @@ export function WarehousePage() {
                   return (
                     <article
                       key={model.id}
+                      onClick={() =>
+                        navigate(`/armazem/cases/${model.id}`)
+                      }
                       className={cn(
-                        'sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-5',
+                        'sv-surface-interactive flex min-w-0 cursor-pointer flex-col justify-between rounded-3xl p-5',
                         !model.isActive && 'opacity-65',
                       )}
                     >
@@ -2256,65 +1141,87 @@ export function WarehousePage() {
                         </div>
                       </div>
 
-                      {canManage || canDeleteRecords ? (
-                        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-3">
-                          {canManage ? (
-                            <>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="rounded-full"
-                                onClick={() => {
-                                  setEditingCaseModel(model);
-                                  setCaseModelDialogOpen(true);
-                                }}
-                              >
-                                <Pencil className="size-3.5" />
-                                Editar receita
-                              </Button>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
+                        >
+                          <Link
+                            to={`/armazem/cases/${model.id}`}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <Boxes className="size-3.5" />
+                            Gerenciar cases
+                            <ArrowRight className="size-3.5" />
+                          </Link>
+                        </Button>
+
+                        {canManage || canDeleteRecords ? (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {canManage ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="rounded-full"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setEditingCaseModel(model);
+                                    setCaseModelDialogOpen(true);
+                                  }}
+                                >
+                                  <Pencil className="size-3.5" />
+                                  Editar
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="rounded-full"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void toggleCaseModelArchive(model);
+                                  }}
+                                >
+                                  {model.isActive ? (
+                                    <>
+                                      <Archive className="size-3.5" />
+                                      Arquivar
+                                    </>
+                                  ) : (
+                                    <>
+                                      <RotateCcw className="size-3.5" />
+                                      Reativar
+                                    </>
+                                  )}
+                                </Button>
+                              </>
+                            ) : null}
+                            {canDeleteRecords ? (
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                className="rounded-full"
-                                onClick={() => void toggleCaseModelArchive(model)}
+                                className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                                data-delete-record-button="true"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setDeleteTarget({
+                                    kind: 'case-model',
+                                    item: model,
+                                  });
+                                }}
                               >
-                                {model.isActive ? (
-                                  <>
-                                    <Archive className="size-3.5" />
-                                    Arquivar
-                                  </>
-                                ) : (
-                                  <>
-                                    <RotateCcw className="size-3.5" />
-                                    Reativar
-                                  </>
-                                )}
+                                <Trash2 className="size-3.5" />
+                                Excluir
                               </Button>
-                            </>
-                          ) : null}
-                          {canDeleteRecords ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
-                              data-delete-record-button="true"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setDeleteTarget({
-                                  kind: 'case-model',
-                                  item: model,
-                                });
-                              }}
-                            >
-                              <Trash2 className="size-3.5" />
-                              Excluir
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     </article>
                   );
                 })}
@@ -2730,42 +1637,15 @@ export function WarehousePage() {
         onOpenChange={setCaseModelDialogOpen}
         categories={categories}
         caseModel={editingCaseModel}
-        onSaved={notifySaved}
-      />
-
-      <WarehouseAssetCreateDialog
-        open={assetCreateOpen}
-        onOpenChange={setAssetCreateOpen}
-        onSaved={notifySaved}
-      />
-
-      <WarehouseAssetDetailDialog
-        assetId={selectedAssetId}
-        open={Boolean(selectedAssetId)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedAssetId(null);
+        onSaved={(message, savedModel, options) => {
+          if (options.isNew) {
+            navigate(`/armazem/cases/${savedModel.id}`, {
+              state: { notice: message },
+            });
+            return;
+          }
+          notifySaved(message);
         }}
-        canManage={canManage}
-        onSaved={notifySaved}
-        onDeleted={notifySaved}
-        onOpenCase={(caseId) => setSelectedCaseId(caseId)}
-      />
-
-      <WarehouseCaseCreateDialog
-        open={caseCreateOpen}
-        onOpenChange={setCaseCreateOpen}
-        onSaved={notifySaved}
-      />
-
-      <WarehouseCaseDetailDialog
-        caseId={selectedCaseId}
-        open={Boolean(selectedCaseId)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedCaseId(null);
-        }}
-        canManage={canManage}
-        onSaved={notifySaved}
-        onDeleted={notifySaved}
       />
 
       <ConfirmDeleteDialog
@@ -2778,40 +1658,21 @@ export function WarehousePage() {
             ? 'categoria'
             : deleteTarget?.kind === 'item-model'
               ? 'modelo de equipamento'
-              : deleteTarget?.kind === 'case-model'
-                ? 'modelo de case'
-                : deleteTarget?.kind === 'asset'
-                  ? 'equipamento'
-                  : 'case físico'
+              : 'modelo de case'
         }
         itemName={
           deleteTarget?.kind === 'category'
             ? deleteTarget.item.name
             : deleteTarget?.kind === 'item-model'
               ? deleteTarget.item.name
-              : deleteTarget?.kind === 'case-model'
-                ? deleteTarget.item.name
-                : deleteTarget?.kind === 'asset'
-                  ? deleteTarget.item.itemModelName
-                  : (deleteTarget?.item.caseModelName ?? '')
+              : (deleteTarget?.item.name ?? '')
         }
         itemCode={
           deleteTarget?.kind === 'category'
             ? deleteTarget.item.prefix
             : deleteTarget?.kind === 'item-model'
               ? deleteTarget.item.categoryPrefix
-              : deleteTarget?.kind === 'case-model'
-                ? deleteTarget.item.categoryPrefix
-                : deleteTarget?.kind === 'asset'
-                  ? deleteTarget.item.assetCode
-                  : (deleteTarget?.item.caseCode ?? null)
-        }
-        itemDetails={
-          deleteTarget?.kind === 'case' && deleteTarget.item.nickname
-            ? `Apelido: ${deleteTarget.item.nickname}`
-            : deleteTarget?.kind === 'asset' && deleteTarget.item.serialNumber
-              ? `S/N ${deleteTarget.item.serialNumber}`
-              : undefined
+              : (deleteTarget?.item.categoryPrefix ?? null)
         }
         onConfirm={async () => {
           if (!deleteTarget) return;
@@ -2829,23 +1690,9 @@ export function WarehousePage() {
             );
             return;
           }
-          if (deleteTarget.kind === 'case-model') {
-            await deleteWarehouseCaseModel(deleteTarget.item.id);
-            notifySaved(
-              `Modelo de case "${deleteTarget.item.name}" excluído permanentemente.`,
-            );
-            return;
-          }
-          if (deleteTarget.kind === 'asset') {
-            await deleteWarehouseAsset(deleteTarget.item.id);
-            notifySaved(
-              `Equipamento ${deleteTarget.item.assetCode} excluído permanentemente.`,
-            );
-            return;
-          }
-          await deleteWarehouseCase(deleteTarget.item.id);
+          await deleteWarehouseCaseModel(deleteTarget.item.id);
           notifySaved(
-            `Case ${deleteTarget.item.caseCode} excluído permanentemente.`,
+            `Modelo de case "${deleteTarget.item.name}" excluído permanentemente.`,
           );
         }}
       />

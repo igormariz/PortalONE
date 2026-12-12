@@ -459,21 +459,35 @@ export const warehouseCaseCountsSchema = z.object({
   integrityDamaged: z.number().int().nonnegative(),
 });
 
+export const warehouseCaseModelSummarySchema = z.object({
+  totalCases: z.number().int().nonnegative(),
+  availableCases: z.number().int().nonnegative(),
+  allocatedCases: z.number().int().nonnegative(),
+  checkedOutCases: z.number().int().nonnegative(),
+  maintenanceCases: z.number().int().nonnegative(),
+  retiredCases: z.number().int().nonnegative(),
+  incompleteCases: z.number().int().nonnegative(),
+  damagedCases: z.number().int().nonnegative(),
+});
+
 export const warehouseCaseModelSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid(),
   categoryName: z.string().min(1),
   categoryPrefix: z.string().min(1),
   categoryColor: hexColorSchema,
+  codePrefix: z.string().min(1),
   name: z.string().min(1),
   caseType: warehouseCaseTypeSchema,
   description: z.string().nullable(),
+  notes: z.string().nullable(),
   tareWeightKg: z.number().nullable(),
   imagePath: z.string().nullable(),
   thumbPath: z.string().nullable(),
   isActive: z.boolean(),
   items: z.array(warehouseCaseModelItemSchema),
   caseCounts: warehouseCaseCountsSchema,
+  summary: warehouseCaseModelSummarySchema,
   maxCreatableCases: z.number().int().nonnegative().nullable().default(null),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -662,6 +676,42 @@ export const warehouseCaseMissingItemSchema = z.object({
   missingQuantity: z.number().int().positive(),
 });
 
+export const warehouseCaseExtraItemSchema = z.object({
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  itemModelKind: warehouseItemKindSchema,
+  currentQuantity: z.number().int().positive(),
+  expectedQuantity: z.number().int().nonnegative().default(0),
+  reason: z
+    .enum(['REMOVED_FROM_RECIPE', 'ABOVE_RECIPE'])
+    .default('REMOVED_FROM_RECIPE'),
+});
+
+export const warehouseCaseRemovedRecipeItemSchema = z.object({
+  itemModelId: z.uuid(),
+  itemModelName: z.string().min(1),
+  itemModelKind: warehouseItemKindSchema,
+  previousExpectedQuantity: z.number().int().positive(),
+});
+
+export const warehouseCaseIntegrityNotificationSchema = z.object({
+  caseId: z.uuid(),
+  caseCode: z.string().min(1),
+  nickname: z.string().nullable(),
+  integrityStatus: warehouseIntegrityStatusSchema,
+  missingItems: z.array(warehouseCaseMissingItemSchema).default([]),
+  extraItems: z.array(warehouseCaseExtraItemSchema).default([]),
+});
+
+export const warehouseCaseModelUpdateResponseSchema = z.object({
+  caseModel: warehouseCaseModelSchema,
+  affectedCasesCount: z.number().int().nonnegative().default(0),
+  removedItems: z.array(warehouseCaseRemovedRecipeItemSchema).default([]),
+  integrityNotifications: z
+    .array(warehouseCaseIntegrityNotificationSchema)
+    .default([]),
+});
+
 export const warehouseCaseSchema = z.object({
   id: z.uuid(),
   caseCode: z.string().min(1),
@@ -688,7 +738,10 @@ export const warehouseCaseSchema = z.object({
   linkedAccessoryCount: z.number().int().nonnegative().default(0),
   activeItemCount: z.number().int().nonnegative().default(0),
   expectedItemCount: z.number().int().nonnegative(),
+  expectedEquipmentCount: z.number().int().nonnegative().default(0),
+  expectedAccessoryCount: z.number().int().nonnegative().default(0),
   missingItems: z.array(warehouseCaseMissingItemSchema).default([]),
+  extraItems: z.array(warehouseCaseExtraItemSchema).default([]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -745,27 +798,16 @@ export const warehouseCaseResponseSchema = z.object({
   case: warehouseCaseDetailSchema,
 });
 
-export const warehouseCaseBatchCreateRequestSchema = z
-  .object({
-    caseModelId: z.uuid(),
-    quantity: z.number().int().min(1).max(50).default(1),
-    warehouseId: z.uuid().nullable().optional(),
-    nickname: optionalText(160),
-    locationLabel: optionalText(200),
-    notes: optionalText(3_000),
-    serialNumbers: z.array(z.string().trim().min(1).max(200)).max(1).optional(),
-    assetIds: z.array(z.uuid()).max(200).optional(),
-    autoCreateAssets: z.boolean().optional(),
-  })
-  .superRefine((value, context) => {
-    if (value.serialNumbers && value.quantity !== 1) {
-      context.addIssue({
-        code: 'custom',
-        path: ['serialNumbers'],
-        message: 'Número de série só pode ser informado na criação de 1 case.',
-      });
-    }
-  });
+export const warehouseCaseBatchCreateRequestSchema = z.object({
+  caseModelId: z.uuid(),
+  quantity: z.number().int().min(1).max(50).default(1),
+  warehouseId: z.uuid().nullable().optional(),
+  nickname: optionalText(160),
+  locationLabel: optionalText(200),
+  notes: optionalText(3_000),
+  assetIds: z.array(z.uuid()).max(200).optional(),
+  autoCreateAssets: z.boolean().optional(),
+});
 
 export const warehouseCasesBatchResponseSchema = z.object({
   cases: z.array(warehouseCaseSchema),
@@ -776,7 +818,6 @@ export const warehouseCaseUpdateRequestSchema = z
     warehouseId: z.uuid().nullable().optional(),
     syncLinkedAssetsWarehouse: z.boolean().optional(),
     nickname: optionalText(160),
-    serialNumber: optionalText(200),
     locationLabel: optionalText(200),
     notes: optionalText(3_000),
   })
@@ -978,6 +1019,21 @@ export type WarehouseBundleLimitingItem = z.infer<
 >;
 export type WarehouseCaseMissingItem = z.infer<
   typeof warehouseCaseMissingItemSchema
+>;
+export type WarehouseCaseExtraItem = z.infer<
+  typeof warehouseCaseExtraItemSchema
+>;
+export type WarehouseCaseRemovedRecipeItem = z.infer<
+  typeof warehouseCaseRemovedRecipeItemSchema
+>;
+export type WarehouseCaseIntegrityNotification = z.infer<
+  typeof warehouseCaseIntegrityNotificationSchema
+>;
+export type WarehouseCaseModelUpdateResponse = z.infer<
+  typeof warehouseCaseModelUpdateResponseSchema
+>;
+export type WarehouseCaseModelSummary = z.infer<
+  typeof warehouseCaseModelSummarySchema
 >;
 export type WarehouseCaseAccessoriesUpdateRequest = z.infer<
   typeof warehouseCaseAccessoriesUpdateRequestSchema

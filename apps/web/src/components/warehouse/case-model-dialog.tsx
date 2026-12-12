@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseModel,
+  WarehouseCaseModelUpdateResponse,
   WarehouseCaseType,
   WarehouseCategory,
   WarehouseItemKind,
@@ -83,6 +84,30 @@ const CASE_TYPES: Array<{
   },
 ];
 
+export type CaseModelSavedOptions = {
+  isNew: boolean;
+  updateResult?: WarehouseCaseModelUpdateResponse;
+};
+
+function describeIntegrityNotification(
+  notification: WarehouseCaseModelUpdateResponse['integrityNotifications'][number],
+): string {
+  const parts: string[] = [];
+  for (const missing of notification.missingItems) {
+    parts.push(
+      `faltam ${missing.missingQuantity} un. de ${missing.itemModelName} (${missing.currentQuantity}/${missing.expectedQuantity})`,
+    );
+  }
+  for (const extra of notification.extraItems) {
+    parts.push(
+      extra.expectedQuantity > 0
+        ? `${extra.currentQuantity} un. de ${extra.itemModelName} acima da receita`
+        : `fora da receita: ${extra.currentQuantity} un. de ${extra.itemModelName} (removido da receita do case)`,
+    );
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'pendência de conferência';
+}
+
 export function WarehouseCaseModelDialog({
   open,
   onOpenChange,
@@ -94,7 +119,11 @@ export function WarehouseCaseModelDialog({
   onOpenChange: (open: boolean) => void;
   categories: WarehouseCategory[];
   caseModel: WarehouseCaseModel | null;
-  onSaved: (message: string) => void;
+  onSaved: (
+    message: string,
+    savedModel: WarehouseCaseModel,
+    options: CaseModelSavedOptions,
+  ) => void;
 }) {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
@@ -248,9 +277,15 @@ export function WarehouseCaseModelDialog({
         })),
       };
 
-      let saved = caseModel
-        ? await updateWarehouseCaseModel(caseModel.id, payload)
-        : await createWarehouseCaseModel(payload);
+      let saved: WarehouseCaseModel;
+      let updateResult: WarehouseCaseModelUpdateResponse | undefined;
+
+      if (caseModel) {
+        updateResult = await updateWarehouseCaseModel(caseModel.id, payload);
+        saved = updateResult.caseModel;
+      } else {
+        saved = await createWarehouseCaseModel(payload);
+      }
 
       if (imageFile) {
         saved = await uploadWarehouseCaseModelImage(saved.id, imageFile);
@@ -258,11 +293,41 @@ export function WarehouseCaseModelDialog({
         saved = await deleteWarehouseCaseModelImage(saved.id);
       }
 
+      if (updateResult && updateResult.affectedCasesCount > 0) {
+        const messages: string[] = [];
+        if (updateResult.removedItems.length > 0) {
+          messages.push(
+            `Removidos da receita: ${updateResult.removedItems
+              .map(
+                (item) =>
+                  `${item.previousExpectedQuantity}x ${item.itemModelName}`,
+              )
+              .join(', ')}.`,
+          );
+        }
+        messages.push(
+          `${updateResult.affectedCasesCount} case(s) físico(s) ficaram com pendência de conferência: ${updateResult.integrityNotifications
+            .map((item) => item.caseCode)
+            .join(', ')}.`,
+        );
+        for (const notification of updateResult.integrityNotifications) {
+          messages.push(
+            `${notification.caseCode}: ${describeIntegrityNotification(notification)}.`,
+          );
+        }
+        showValidationAlert({
+          title: 'Receita do case alterada — confira os cases físicos',
+          messages,
+          tone: 'warning',
+        });
+      }
+
       onSaved(
         caseModel ? 'Modelo de case atualizado.' : 'Modelo de case criado.',
+        saved,
+        { isNew: !caseModel, updateResult },
       );
       onOpenChange(false);
-      void saved;
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,

@@ -6,6 +6,7 @@ import type {
   WarehouseCaseAccessoriesUpdateRequest,
   WarehouseCaseBatchCreateRequest,
   WarehouseCaseDetail,
+  WarehouseCaseExtraItem,
   WarehouseCaseLinkAssetsRequest,
   WarehouseCaseListQuery,
   WarehouseCaseMissingItem,
@@ -78,7 +79,10 @@ type CaseAggregate = {
   linkedAccessoryCount: number;
   activeItemCount: number;
   expectedItemCount: number;
+  expectedEquipmentCount: number;
+  expectedAccessoryCount: number;
   missingItems: WarehouseCaseMissingItem[];
+  extraItems: WarehouseCaseExtraItem[];
 };
 
 function toCase(row: CaseRow, agg: CaseAggregate): WarehouseCase {
@@ -98,7 +102,7 @@ function toCase(row: CaseRow, agg: CaseAggregate): WarehouseCase {
     integrityStatus:
       row.case.integrityStatus as WarehouseCase['integrityStatus'],
     nickname: row.case.nickname,
-    serialNumber: row.case.serialNumber,
+    serialNumber: null,
     locationLabel: row.case.locationLabel,
     notes: row.case.notes,
     retiredAt: row.case.retiredAt?.toISOString() ?? null,
@@ -109,7 +113,10 @@ function toCase(row: CaseRow, agg: CaseAggregate): WarehouseCase {
     linkedAccessoryCount: agg.linkedAccessoryCount,
     activeItemCount: agg.activeItemCount,
     expectedItemCount: agg.expectedItemCount,
+    expectedEquipmentCount: agg.expectedEquipmentCount,
+    expectedAccessoryCount: agg.expectedAccessoryCount,
     missingItems: agg.missingItems,
+    extraItems: agg.extraItems,
     createdAt: row.case.createdAt.toISOString(),
     updatedAt: row.case.updatedAt.toISOString(),
   };
@@ -160,17 +167,28 @@ async function loadCaseAggregates(
       .select({
         caseId: warehouseAssets.caseId,
         itemModelId: warehouseAssets.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        itemModelKind: warehouseItemModels.itemKind,
         status: warehouseAssets.status,
       })
       .from(warehouseAssets)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+      )
       .where(inArray(warehouseAssets.caseId, caseIds)),
     db
       .select({
         caseId: warehouseCaseAccessories.caseId,
         itemModelId: warehouseCaseAccessories.itemModelId,
+        itemModelName: warehouseItemModels.name,
         currentQuantity: warehouseCaseAccessories.currentQuantity,
       })
       .from(warehouseCaseAccessories)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseAccessories.itemModelId),
+      )
       .where(inArray(warehouseCaseAccessories.caseId, caseIds)),
     db
       .select({
@@ -191,6 +209,10 @@ async function loadCaseAggregates(
 
   const totalAssetsByCase = new Map<string, number>();
   const availableAssetsByCaseModel = new Map<string, number>();
+  const linkedAssetsByCase = new Map<
+    string,
+    Map<string, { name: string; kind: 'EQUIPAMENTO' | 'ACESSORIO'; count: number }>
+  >();
   for (const row of assetRows) {
     if (!row.caseId) continue;
     totalAssetsByCase.set(
@@ -204,14 +226,32 @@ async function loadCaseAggregates(
         (availableAssetsByCaseModel.get(key) ?? 0) + 1,
       );
     }
+    const byModel = linkedAssetsByCase.get(row.caseId) ?? new Map();
+    const current = byModel.get(row.itemModelId);
+    byModel.set(row.itemModelId, {
+      name: row.itemModelName,
+      kind: row.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO',
+      count: (current?.count ?? 0) + 1,
+    });
+    linkedAssetsByCase.set(row.caseId, byModel);
   }
 
   const accessoryByCaseModel = new Map<string, number>();
+  const linkedAccessoriesByCase = new Map<
+    string,
+    Map<string, { name: string; quantity: number }>
+  >();
   for (const row of accessoryRows) {
     accessoryByCaseModel.set(
       `${row.caseId}:${row.itemModelId}`,
       row.currentQuantity,
     );
+    const byModel = linkedAccessoriesByCase.get(row.caseId) ?? new Map();
+    byModel.set(row.itemModelId, {
+      name: row.itemModelName,
+      quantity: row.currentQuantity,
+    });
+    linkedAccessoriesByCase.set(row.caseId, byModel);
   }
 
   const compositionByModel = new Map<
@@ -236,22 +276,29 @@ async function loadCaseAggregates(
 
   for (const caseItem of cases) {
     const composition = compositionByModel.get(caseItem.caseModelId) ?? [];
+    const compositionIds = new Set(
+      composition.map((line) => line.itemModelId),
+    );
     let expectedItemCount = 0;
+    let expectedEquipmentCount = 0;
+    let expectedAccessoryCount = 0;
     let activeItemCount = 0;
-    let linkedAccessoryCount = 0;
     const missingItems: WarehouseCaseMissingItem[] = [];
+    const extraItems: WarehouseCaseExtraItem[] = [];
 
     for (const line of composition) {
       expectedItemCount += line.expectedQuantity;
+      if (line.itemModelKind === 'ACESSORIO') {
+        expectedAccessoryCount += line.expectedQuantity;
+      } else {
+        expectedEquipmentCount += line.expectedQuantity;
+      }
+
       const key = `${caseItem.id}:${line.itemModelId}`;
       const current =
         line.itemModelKind === 'ACESSORIO'
           ? (accessoryByCaseModel.get(key) ?? 0)
           : (availableAssetsByCaseModel.get(key) ?? 0);
-
-      if (line.itemModelKind === 'ACESSORIO') {
-        linkedAccessoryCount += current;
-      }
 
       activeItemCount += Math.min(current, line.expectedQuantity);
 
@@ -264,15 +311,66 @@ async function loadCaseAggregates(
           currentQuantity: current,
           missingQuantity: line.expectedQuantity - current,
         });
+      } else if (
+        line.itemModelKind === 'ACESSORIO' &&
+        current > line.expectedQuantity
+      ) {
+        extraItems.push({
+          itemModelId: line.itemModelId,
+          itemModelName: line.itemModelName,
+          itemModelKind: line.itemModelKind,
+          currentQuantity: current - line.expectedQuantity,
+          expectedQuantity: line.expectedQuantity,
+          reason: 'ABOVE_RECIPE',
+        });
       }
     }
+
+    const linkedAssets = linkedAssetsByCase.get(caseItem.id);
+    if (linkedAssets) {
+      for (const [itemModelId, asset] of linkedAssets) {
+        if (compositionIds.has(itemModelId)) continue;
+        extraItems.push({
+          itemModelId,
+          itemModelName: asset.name,
+          itemModelKind: asset.kind,
+          currentQuantity: asset.count,
+          expectedQuantity: 0,
+          reason: 'REMOVED_FROM_RECIPE',
+        });
+      }
+    }
+
+    const linkedAccessories = linkedAccessoriesByCase.get(caseItem.id);
+    let linkedAccessoryCount = 0;
+    if (linkedAccessories) {
+      for (const [itemModelId, accessory] of linkedAccessories) {
+        linkedAccessoryCount += accessory.quantity;
+        if (compositionIds.has(itemModelId) || accessory.quantity <= 0) {
+          continue;
+        }
+        extraItems.push({
+          itemModelId,
+          itemModelName: accessory.name,
+          itemModelKind: 'ACESSORIO',
+          currentQuantity: accessory.quantity,
+          expectedQuantity: 0,
+          reason: 'REMOVED_FROM_RECIPE',
+        });
+      }
+    }
+
+    extraItems.sort((a, b) => a.itemModelName.localeCompare(b.itemModelName));
 
     result.set(caseItem.id, {
       linkedAssetCount: totalAssetsByCase.get(caseItem.id) ?? 0,
       linkedAccessoryCount,
       activeItemCount,
       expectedItemCount,
+      expectedEquipmentCount,
+      expectedAccessoryCount,
       missingItems,
+      extraItems,
     });
   }
 
@@ -285,7 +383,10 @@ function emptyCaseAggregate(): CaseAggregate {
     linkedAccessoryCount: 0,
     activeItemCount: 0,
     expectedItemCount: 0,
+    expectedEquipmentCount: 0,
+    expectedAccessoryCount: 0,
     missingItems: [],
+    extraItems: [],
   };
 }
 
@@ -312,7 +413,6 @@ export async function listWarehouseCases(
       or(
         ilike(warehouseCases.caseCode, pattern),
         ilike(warehouseCases.nickname, pattern),
-        ilike(warehouseCases.serialNumber, pattern),
         ilike(warehouseCases.locationLabel, pattern),
         ilike(warehouseCaseModels.name, pattern),
         ilike(warehouseCategories.name, pattern),
@@ -813,8 +913,6 @@ export async function createWarehouseCasesBatch(
       'CASE',
       input.quantity,
     );
-    const serialNumber =
-      input.quantity === 1 ? (input.serialNumbers?.[0] ?? null) : null;
 
     const insertedCases = await tx
       .insert(warehouseCases)
@@ -829,7 +927,7 @@ export async function createWarehouseCasesBatch(
                 ? `${input.nickname} #${index + 1}`
                 : input.nickname
               : null,
-          serialNumber,
+          serialNumber: null,
           locationLabel: input.locationLabel ?? null,
           notes: input.notes ?? null,
           updatedAt: new Date(),
@@ -936,9 +1034,7 @@ export async function updateWarehouseCase(
       .set({
         ...(warehouseChanged ? { warehouseId: nextWarehouseId } : {}),
         ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
-        ...(input.serialNumber !== undefined
-          ? { serialNumber: input.serialNumber }
-          : {}),
+        serialNumber: null,
         ...(input.locationLabel !== undefined
           ? { locationLabel: input.locationLabel }
           : {}),
@@ -1251,6 +1347,21 @@ export async function updateWarehouseCaseAccessories(
     const allowedMap = new Map(
       compositionAccessories.map((line) => [line.itemModelId, line]),
     );
+    const existingAccessories = await tx
+      .select({
+        itemModelId: warehouseCaseAccessories.itemModelId,
+        itemModelName: warehouseItemModels.name,
+        currentQuantity: warehouseCaseAccessories.currentQuantity,
+      })
+      .from(warehouseCaseAccessories)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseAccessories.itemModelId),
+      )
+      .where(eq(warehouseCaseAccessories.caseId, caseId));
+    const existingMap = new Map(
+      existingAccessories.map((line) => [line.itemModelId, line]),
+    );
 
     const seen = new Set<string>();
     const summaryParts: string[] = [];
@@ -1260,7 +1371,8 @@ export async function updateWarehouseCaseAccessories(
       seen.add(item.itemModelId);
 
       const allowed = allowedMap.get(item.itemModelId);
-      if (!allowed) {
+      const existing = existingMap.get(item.itemModelId);
+      if (!allowed && !existing) {
         throw new HttpError(
           409,
           'CASE_ACCESSORY_NOT_IN_COMPOSITION',
@@ -1290,7 +1402,9 @@ export async function updateWarehouseCaseAccessories(
         });
 
       summaryParts.push(
-        `${allowed.itemModelName}: ${item.currentQuantity}/${allowed.expectedQuantity}`,
+        allowed
+          ? `${allowed.itemModelName}: ${item.currentQuantity}/${allowed.expectedQuantity}`
+          : `${existing?.itemModelName ?? 'Acessório removido da receita'}: ${item.currentQuantity} (fora da receita)`,
       );
     }
 

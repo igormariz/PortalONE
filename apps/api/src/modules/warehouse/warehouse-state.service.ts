@@ -169,12 +169,32 @@ export async function recalculateCaseIntegrity(
       accessoryCounts.set(acc.itemModelId, acc.currentQuantity);
     }
 
+    const compositionIds = new Set(
+      composition.map((line) => line.itemModelId),
+    );
+    const hasExtraEquipment = linkedAssets.some(
+      (asset) => !compositionIds.has(asset.itemModelId),
+    );
+    const hasExtraAccessory = caseAccessories.some(
+      (acc) => !compositionIds.has(acc.itemModelId) && acc.currentQuantity > 0,
+    );
+    const hasAccessoryAboveRecipe = composition.some(
+      (line) =>
+        line.itemModelKind === 'ACESSORIO' &&
+        (accessoryCounts.get(line.itemModelId) ?? 0) > line.expectedQuantity,
+    );
+
     integrityStatus =
       composition.length > 0 &&
+      !hasExtraEquipment &&
+      !hasExtraAccessory &&
+      !hasAccessoryAboveRecipe &&
       composition.every((line) =>
         line.itemModelKind === 'ACESSORIO'
-          ? (accessoryCounts.get(line.itemModelId) ?? 0) >= line.expectedQuantity
-          : (availableCounts.get(line.itemModelId) ?? 0) === line.expectedQuantity,
+          ? (accessoryCounts.get(line.itemModelId) ?? 0) ===
+            line.expectedQuantity
+          : (availableCounts.get(line.itemModelId) ?? 0) ===
+            line.expectedQuantity,
       )
         ? 'COMPLETO'
         : 'INCOMPLETO';

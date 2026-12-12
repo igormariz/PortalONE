@@ -1,9 +1,12 @@
 import type {
   CaseCapacityShortage,
+  WarehouseCaseIntegrityNotification,
   WarehouseCaseModel,
   WarehouseCaseModelCreateRequest,
   WarehouseCaseModelItem,
   WarehouseCaseModelUpdateRequest,
+  WarehouseCaseModelUpdateResponse,
+  WarehouseCaseRemovedRecipeItem,
   WarehouseCaseType,
   WarehouseEquipmentMode,
   WarehouseItemKind,
@@ -23,7 +26,6 @@ import {
   inArray,
   isNotNull,
   ne,
-  notInArray,
   or,
   sql,
 } from 'drizzle-orm';
@@ -60,6 +62,7 @@ import {
   type WarehouseDb,
 } from './warehouse-shared.service.js';
 import { recalculateCaseIntegrity } from './warehouse-state.service.js';
+import { loadWarehouseCasesByIds } from './warehouse-cases.service.js';
 
 type ItemModelRow = {
   itemModel: typeof warehouseItemModels.$inferSelect;
@@ -876,6 +879,8 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
     {
       total: number;
       available: number;
+      allocated: number;
+      checkedOut: number;
       maintenance: number;
       damaged: number;
       retired: number;
@@ -887,19 +892,48 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
 
   if (uniqueIds.length === 0) return map;
 
-  const rows = await db
-    .select({
-      caseModelId: warehouseCases.caseModelId,
-      status: warehouseCases.status,
-      integrityStatus: warehouseCases.integrityStatus,
-    })
-    .from(warehouseCases)
-    .where(inArray(warehouseCases.caseModelId, uniqueIds));
+  const [rows, allocationRows] = await Promise.all([
+    db
+      .select({
+        id: warehouseCases.id,
+        caseModelId: warehouseCases.caseModelId,
+        status: warehouseCases.status,
+        integrityStatus: warehouseCases.integrityStatus,
+      })
+      .from(warehouseCases)
+      .where(inArray(warehouseCases.caseModelId, uniqueIds)),
+    db
+      .select({
+        caseId: logisticsAllocations.caseId,
+        status: logisticsAllocations.status,
+      })
+      .from(logisticsAllocations)
+      .innerJoin(
+        warehouseCases,
+        eq(warehouseCases.id, logisticsAllocations.caseId),
+      )
+      .where(
+        and(
+          inArray(warehouseCases.caseModelId, uniqueIds),
+          inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+        ),
+      ),
+  ]);
+
+  const allocatedCaseIds = new Set<string>();
+  const checkedOutCaseIds = new Set<string>();
+  for (const allocation of allocationRows) {
+    if (!allocation.caseId) continue;
+    if (allocation.status === 'ALOCADO') allocatedCaseIds.add(allocation.caseId);
+    if (allocation.status === 'RETIRADO') checkedOutCaseIds.add(allocation.caseId);
+  }
 
   for (const id of uniqueIds) {
     map.set(id, {
       total: 0,
       available: 0,
+      allocated: 0,
+      checkedOut: 0,
       maintenance: 0,
       damaged: 0,
       retired: 0,
@@ -913,7 +947,16 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
     const counts = map.get(row.caseModelId);
     if (!counts) continue;
     counts.total += 1;
-    if (row.status === 'DISPONIVEL') counts.available += 1;
+    if (row.status === 'DISPONIVEL') {
+      if (
+        !allocatedCaseIds.has(row.id) &&
+        !checkedOutCaseIds.has(row.id)
+      ) {
+        counts.available += 1;
+      }
+    }
+    if (allocatedCaseIds.has(row.id)) counts.allocated += 1;
+    if (checkedOutCaseIds.has(row.id)) counts.checkedOut += 1;
     if (row.status === 'MANUTENCAO') counts.maintenance += 1;
     if (row.status === 'AVARIADO') counts.damaged += 1;
     if (row.status === 'BAIXADO') counts.retired += 1;
@@ -929,6 +972,8 @@ function emptyCaseCounts() {
   return {
     total: 0,
     available: 0,
+    allocated: 0,
+    checkedOut: 0,
     maintenance: 0,
     damaged: 0,
     retired: 0,
@@ -961,15 +1006,36 @@ function toCaseModel(
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
     categoryColor: row.categoryColor,
+    codePrefix: row.categoryPrefix,
     name: row.caseModel.name,
     caseType: row.caseModel.caseType as WarehouseCaseType,
     description: row.caseModel.description,
+    notes: row.caseModel.description,
     tareWeightKg: toNullableNumber(row.caseModel.tareWeightKg),
     imagePath: row.caseModel.imagePath,
     thumbPath: row.caseModel.thumbPath,
     isActive: row.caseModel.isActive,
     items,
-    caseCounts: counts,
+    caseCounts: {
+      total: counts.total,
+      available: counts.available,
+      maintenance: counts.maintenance,
+      damaged: counts.damaged,
+      retired: counts.retired,
+      complete: counts.complete,
+      incomplete: counts.incomplete,
+      integrityDamaged: counts.integrityDamaged,
+    },
+    summary: {
+      totalCases: Math.max(0, counts.total - counts.retired),
+      availableCases: counts.available,
+      allocatedCases: counts.allocated,
+      checkedOutCases: counts.checkedOut,
+      maintenanceCases: counts.maintenance,
+      retiredCases: counts.retired,
+      incompleteCases: counts.incomplete,
+      damagedCases: counts.damaged,
+    },
     maxCreatableCases: computeMaxCreatableCases(items, snapshotMap),
     createdAt: row.caseModel.createdAt.toISOString(),
     updatedAt: row.caseModel.updatedAt.toISOString(),
@@ -1155,13 +1221,32 @@ export async function createWarehouseCaseModel(
 export async function updateWarehouseCaseModel(
   id: string,
   input: WarehouseCaseModelUpdateRequest,
-): Promise<WarehouseCaseModel> {
+): Promise<WarehouseCaseModelUpdateResponse> {
   const existing = await getCaseModelOrThrow(db, id);
   if (input.categoryId && input.categoryId !== existing.categoryId) {
     await getCategoryOrThrow(db, input.categoryId);
   }
   const composition =
     input.items !== undefined ? await validateComposition(db, input.items) : null;
+  const previousComposition =
+    composition !== null
+      ? await db
+          .select({
+            itemModelId: warehouseCaseModelItems.itemModelId,
+            itemModelName: warehouseItemModels.name,
+            itemModelKind: warehouseItemModels.itemKind,
+            expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+          })
+          .from(warehouseCaseModelItems)
+          .innerJoin(
+            warehouseItemModels,
+            eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+          )
+          .where(eq(warehouseCaseModelItems.caseModelId, id))
+      : [];
+
+  let affectedCaseIds: string[] = [];
+  let removedItems: WarehouseCaseRemovedRecipeItem[] = [];
 
   await db.transaction(async (tx) => {
     await tx
@@ -1276,34 +1361,63 @@ export async function updateWarehouseCaseModel(
       const affectedCases = await tx
         .select({ id: warehouseCases.id })
         .from(warehouseCases)
-        .where(eq(warehouseCases.caseModelId, id));
+        .where(
+          and(
+            eq(warehouseCases.caseModelId, id),
+            ne(warehouseCases.status, 'BAIXADO'),
+          ),
+        );
 
-      if (affectedCases.length > 0) {
-        const affectedCaseIds = affectedCases.map((c) => c.id);
-        const keptIds = composition.map((item) => item.itemModelId);
-        if (keptIds.length === 0) {
-          await tx
-            .delete(warehouseCaseAccessories)
-            .where(inArray(warehouseCaseAccessories.caseId, affectedCaseIds));
-        } else {
-          await tx
-            .delete(warehouseCaseAccessories)
-            .where(
-              and(
-                inArray(warehouseCaseAccessories.caseId, affectedCaseIds),
-                notInArray(warehouseCaseAccessories.itemModelId, keptIds),
-              ),
-            );
-        }
-      }
-
+      affectedCaseIds = affectedCases.map((caseRow) => caseRow.id);
       for (const caseRow of affectedCases) {
         await recalculateCaseIntegrity(tx, caseRow.id);
       }
+
+      const keptIds = new Set(composition.map((item) => item.itemModelId));
+      removedItems = previousComposition
+        .filter((item) => !keptIds.has(item.itemModelId))
+        .map((item) => ({
+          itemModelId: item.itemModelId,
+          itemModelName: item.itemModelName,
+          itemModelKind: item.itemModelKind as 'EQUIPAMENTO' | 'ACESSORIO',
+          previousExpectedQuantity: item.expectedQuantity,
+        }));
     }
   });
 
-  return getWarehouseCaseModel(id);
+  const caseModel = await getWarehouseCaseModel(id);
+
+  if (affectedCaseIds.length === 0) {
+    return {
+      caseModel,
+      affectedCasesCount: 0,
+      removedItems,
+      integrityNotifications: [],
+    };
+  }
+
+  const affectedCases = await loadWarehouseCasesByIds(affectedCaseIds);
+  const integrityNotifications: WarehouseCaseIntegrityNotification[] =
+    affectedCases
+      .filter(
+        (caseItem) =>
+          caseItem.missingItems.length > 0 || caseItem.extraItems.length > 0,
+      )
+      .map((caseItem) => ({
+        caseId: caseItem.id,
+        caseCode: caseItem.caseCode,
+        nickname: caseItem.nickname,
+        integrityStatus: caseItem.integrityStatus,
+        missingItems: caseItem.missingItems,
+        extraItems: caseItem.extraItems,
+      }));
+
+  return {
+    caseModel,
+    affectedCasesCount: integrityNotifications.length,
+    removedItems,
+    integrityNotifications,
+  };
 }
 
 export async function setWarehouseCaseModelActive(

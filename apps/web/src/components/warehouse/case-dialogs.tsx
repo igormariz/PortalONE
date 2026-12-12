@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseDetail,
   WarehouseCaseModel,
@@ -91,11 +91,13 @@ export function WarehouseCaseCreateDialog({
   open,
   onOpenChange,
   onSaved,
+  lockedCaseModel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   warehouses?: WarehouseLocation[];
   onSaved: (message: string) => void;
+  lockedCaseModel?: WarehouseCaseModel | null;
 }) {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
@@ -107,7 +109,6 @@ export function WarehouseCaseCreateDialog({
     useState<SearchableSelectOption | null>(null);
   const [nickname, setNickname] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -116,18 +117,17 @@ export function WarehouseCaseCreateDialog({
 
   useEffect(() => {
     if (!open) return;
-    setCaseModelId('');
-    setSelectedCaseModel(null);
+    setCaseModelId(lockedCaseModel?.id ?? '');
+    setSelectedCaseModel(lockedCaseModel ?? null);
     setWarehouseId('');
     setSelectedWarehouseOption(null);
     setNickname('');
     setQuantity('1');
-    setSerialNumber('');
     setLocationLabel('');
     setNotes('');
     setAttempted(false);
     setError(null);
-  }, [open]);
+  }, [open, lockedCaseModel]);
 
   const equipmentLines =
     selectedCaseModel?.items.filter(
@@ -188,10 +188,6 @@ export function WarehouseCaseCreateDialog({
         quantity: numericQuantity,
         warehouseId: warehouseId || null,
         nickname: nickname.trim() || null,
-        serialNumbers:
-          numericQuantity === 1 && serialNumber.trim()
-            ? [serialNumber.trim()]
-            : undefined,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
       });
@@ -243,41 +239,68 @@ export function WarehouseCaseCreateDialog({
               </div>
             ) : null}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="warehouse-case-model-select">
-                Modelo de case *
-              </Label>
-              <SearchableSelect
-                id="warehouse-case-model-select"
-                value={caseModelId || null}
-                onChange={(value, option) => {
-                  setCaseModelId(value ?? '');
-                  setSelectedCaseModel(
-                    option
-                      ? ((option.meta as WarehouseCaseModel | undefined) ??
-                          null)
-                      : null,
-                  );
-                }}
-                placeholder="Buscar modelo de case por nome ou categoria..."
-                searchPlaceholder="Digite nome ou categoria do case..."
-                loadOptions={async (query) => {
-                  const models = await listWarehouseCaseModels({
-                    q: query || undefined,
-                    isActive: 'true',
-                    limit: 30,
-                  });
-                  return {
-                    options: models.map(caseModelOption),
-                    hasMore: models.length >= 30,
-                  };
-                }}
-                renderOption={renderCaseModelOption}
-                aria-label="Modelo de case"
-                invalid={attempted && !caseModelId}
-                required
-              />
-            </div>
+            {lockedCaseModel ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3">
+                <WarehouseModelImage
+                  path={lockedCaseModel.thumbPath}
+                  alt={lockedCaseModel.name}
+                  className="size-12 rounded-xl"
+                  icon="case"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+                    Modelo de case
+                  </p>
+                  <p className="truncate text-sm font-bold text-zinc-900">
+                    {lockedCaseModel.name}
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <CategoryPill
+                      name={lockedCaseModel.categoryName}
+                      prefix={lockedCaseModel.categoryPrefix}
+                      color={lockedCaseModel.categoryColor}
+                    />
+                    <CaseTypePill caseType={lockedCaseModel.caseType} />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-case-model-select">
+                  Modelo de case *
+                </Label>
+                <SearchableSelect
+                  id="warehouse-case-model-select"
+                  value={caseModelId || null}
+                  onChange={(value, option) => {
+                    setCaseModelId(value ?? '');
+                    setSelectedCaseModel(
+                      option
+                        ? ((option.meta as WarehouseCaseModel | undefined) ??
+                            null)
+                        : null,
+                    );
+                  }}
+                  placeholder="Buscar modelo de case por nome ou categoria..."
+                  searchPlaceholder="Digite nome ou categoria do case..."
+                  loadOptions={async (query) => {
+                    const models = await listWarehouseCaseModels({
+                      q: query || undefined,
+                      isActive: 'true',
+                      limit: 30,
+                    });
+                    return {
+                      options: models.map(caseModelOption),
+                      hasMore: models.length >= 30,
+                    };
+                  }}
+                  renderOption={renderCaseModelOption}
+                  aria-label="Modelo de case"
+                  invalid={attempted && !caseModelId}
+                  required
+                />
+              </div>
+            )}
 
             {selectedCaseModel ? (
               <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 text-xs">
@@ -426,18 +449,6 @@ export function WarehouseCaseCreateDialog({
               </div>
             </div>
 
-            {Number(quantity) === 1 ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="warehouse-case-serial">Número de série</Label>
-                <Input
-                  id="warehouse-case-serial"
-                  value={serialNumber}
-                  onChange={(event) => setSerialNumber(event.target.value)}
-                  maxLength={200}
-                />
-              </div>
-            ) : null}
-
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-case-location">
                 Localização interna
@@ -502,6 +513,7 @@ export function WarehouseCaseDetailDialog({
   canManage,
   onSaved,
   onDeleted,
+  initialFocusSection = null,
 }: {
   caseId: string | null;
   open: boolean;
@@ -510,10 +522,12 @@ export function WarehouseCaseDetailDialog({
   canManage: boolean;
   onSaved: (message: string) => void;
   onDeleted?: (message: string) => void;
+  initialFocusSection?: 'qr' | null;
 }) {
   const canDeleteRecords = useCanDeleteRecords();
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
+  const qrSectionRef = useRef<HTMLDivElement | null>(null);
   const [caseItem, setCaseItem] = useState<WarehouseCaseDetail | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -524,7 +538,6 @@ export function WarehouseCaseDetailDialog({
   const [syncLinkedAssetsWarehouse, setSyncLinkedAssetsWarehouse] =
     useState(false);
   const [nickname, setNickname] = useState('');
-  const [serialNumber, setSerialNumber] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -534,6 +547,9 @@ export function WarehouseCaseDetailDialog({
   const [assetToLink, setAssetToLink] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
+  const [extraAccessoryBusyId, setExtraAccessoryBusyId] = useState<
+    string | null
+  >(null);
   const [accessoryDrafts, setAccessoryDrafts] = useState<
     Record<string, { quantity: string; notes: string }>
   >({});
@@ -555,12 +571,12 @@ export function WarehouseCaseDetailDialog({
     );
     setSyncLinkedAssetsWarehouse(false);
     setNickname(detail.nickname ?? '');
-    setSerialNumber(detail.serialNumber ?? '');
     setLocationLabel(detail.locationLabel ?? '');
     setNotes(detail.notes ?? '');
     setNextStatus(detail.status);
     setReason('');
     setAssetToLink('');
+    setExtraAccessoryBusyId(null);
     const drafts: Record<string, { quantity: string; notes: string }> = {};
     for (const line of detail.expectedComposition) {
       if (line.itemModelKind === 'ACESSORIO') {
@@ -571,6 +587,28 @@ export function WarehouseCaseDetailDialog({
       }
     }
     setAccessoryDrafts(drafts);
+  }
+
+  function notifyIntegrityIfNeeded(
+    detail: WarehouseCaseDetail,
+    title = 'Integridade do case atualizada',
+  ) {
+    const messages: string[] = [];
+    for (const missing of detail.missingItems) {
+      messages.push(
+        `Case ${detail.caseCode} ficou incompleto: faltam ${missing.missingQuantity} un. de ${missing.itemModelName} (${missing.currentQuantity}/${missing.expectedQuantity}).`,
+      );
+    }
+    for (const extra of detail.extraItems) {
+      messages.push(
+        extra.expectedQuantity > 0
+          ? `Case ${detail.caseCode}: ${extra.currentQuantity} un. de ${extra.itemModelName} acima da receita.`
+          : `Case ${detail.caseCode}: ${extra.currentQuantity} un. de ${extra.itemModelName} fora da receita (removido da receita do case).`,
+      );
+    }
+    if (messages.length > 0) {
+      showValidationAlert({ title, messages, tone: 'warning' });
+    }
   }
 
   async function load() {
@@ -596,6 +634,17 @@ export function WarehouseCaseDetailDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, caseId]);
 
+  useEffect(() => {
+    if (!open || !caseItem || initialFocusSection !== 'qr') return;
+    const timer = window.setTimeout(() => {
+      qrSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [open, caseItem, initialFocusSection]);
+
   const terminal = caseItem?.status === 'BAIXADO';
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -619,7 +668,6 @@ export function WarehouseCaseDetailDialog({
         warehouseId: warehouseId || null,
         syncLinkedAssetsWarehouse,
         nickname: nickname.trim() || null,
-        serialNumber: serialNumber.trim() || null,
         locationLabel: locationLabel.trim() || null,
         notes: notes.trim() || null,
       });
@@ -752,6 +800,10 @@ export function WarehouseCaseDetailDialog({
     try {
       const updated = await unlinkWarehouseCaseAsset(caseItem.id, assetId);
       syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Equipamento removido do case — confira a receita',
+      );
       onSaved('Equipamento desvinculado do case.');
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
@@ -811,6 +863,10 @@ export function WarehouseCaseDetailDialog({
         })),
       });
       syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Conferência de acessórios — integridade do case',
+      );
       onSaved(
         `Conferência de acessórios salva (integridade: ${updated.integrityStatus}).`,
       );
@@ -833,6 +889,36 @@ export function WarehouseCaseDetailDialog({
     }
   }
 
+  async function handleClearExtraAccessory(
+    itemModelId: string,
+    itemModelName: string,
+  ) {
+    if (!caseItem || !canManage || terminal) return;
+    setExtraAccessoryBusyId(itemModelId);
+    setError(null);
+    try {
+      const updated = await updateWarehouseCaseAccessories(caseItem.id, {
+        items: [{ itemModelId, currentQuantity: 0, notes: null }],
+      });
+      syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Item removido do case — confira a receita',
+      );
+      onSaved(`${itemModelName} zerado no case ${caseItem.caseCode}.`);
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível zerar o acessório fora da receita',
+        messages: [message],
+        tone: 'error',
+      });
+    } finally {
+      setExtraAccessoryBusyId(null);
+    }
+  }
+
   const equipmentLines =
     caseItem?.expectedComposition.filter(
       (line) => line.itemModelKind === 'EQUIPAMENTO',
@@ -840,6 +926,11 @@ export function WarehouseCaseDetailDialog({
   const accessoryLines =
     caseItem?.expectedComposition.filter(
       (line) => line.itemModelKind === 'ACESSORIO',
+    ) ?? [];
+  const removedAccessoryItems =
+    caseItem?.extraItems.filter(
+      (item) =>
+        item.itemModelKind === 'ACESSORIO' && item.expectedQuantity === 0,
     ) ?? [];
 
   return (
@@ -908,24 +999,43 @@ export function WarehouseCaseDetailDialog({
                     warehouse={caseItem.warehouse}
                     locationLabel={caseItem.locationLabel}
                   />
-                  {caseItem.missingItems.length > 0 ? (
-                    <div className="mt-1 rounded-xl border-l-2 border-amber-500 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900">
-                      <strong>Pendências na receita:</strong>{' '}
-                      {caseItem.missingItems
-                        .map(
-                          (item) =>
-                            `Falta ${item.missingQuantity}x ${item.itemModelName}`,
-                        )
-                        .join(' · ')}
+                  {caseItem.missingItems.length > 0 ||
+                  caseItem.extraItems.length > 0 ? (
+                    <div className="mt-1 space-y-1 rounded-xl border-l-2 border-amber-500 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900">
+                      <p className="font-semibold">
+                        Pendências na receita (
+                        {caseItem.integrityStatus === 'AVARIADO'
+                          ? 'avariado'
+                          : 'incompleto'}
+                        ):
+                      </p>
+                      {caseItem.missingItems.map((item) => (
+                        <p key={`missing-${item.itemModelId}`}>
+                          Faltam {item.missingQuantity}x {item.itemModelName} (
+                          {item.currentQuantity}/{item.expectedQuantity})
+                        </p>
+                      ))}
+                      {caseItem.extraItems.map((item) => (
+                        <p
+                          key={`extra-${item.itemModelId}`}
+                          className="text-rose-800"
+                        >
+                          {item.expectedQuantity > 0
+                            ? `${item.currentQuantity} un. de ${item.itemModelName} acima da receita`
+                            : `Fora da receita: ${item.currentQuantity} un. de ${item.itemModelName} (removido da receita do case)`}
+                        </p>
+                      ))}
                     </div>
                   ) : null}
                 </div>
               </div>
 
-              <WarehouseQrCode
-                code={caseItem.caseCode}
-                modelName={caseItem.caseModelName}
-              />
+              <div ref={qrSectionRef} className="scroll-mt-24">
+                <WarehouseQrCode
+                  code={caseItem.caseCode}
+                  modelName={caseItem.caseModelName}
+                />
+              </div>
 
               {/* 1. Equipamentos com código individual no Case */}
               <section className="space-y-3 rounded-2xl border border-border/70 p-3.5">
@@ -988,6 +1098,15 @@ export function WarehouseCaseDetailDialog({
                         <span className="min-w-0 flex-1 truncate font-medium">
                           {asset.itemModelName}
                         </span>
+                        {caseItem.extraItems.some(
+                          (extra) =>
+                            extra.itemModelId === asset.itemModelId &&
+                            extra.itemModelKind === 'EQUIPAMENTO',
+                        ) ? (
+                          <Badge variant="warning" className="text-[9px]">
+                            Fora da receita
+                          </Badge>
+                        ) : null}
                         {asset.serialNumber ? (
                           <span className="sv-stencil text-[11px] text-zinc-400">
                             S/N {asset.serialNumber}
@@ -1029,8 +1148,8 @@ export function WarehouseCaseDetailDialog({
                         id="warehouse-case-available-asset"
                         value={assetToLink || null}
                         onChange={(value) => setAssetToLink(value ?? '')}
-                        placeholder="Buscar equipamento por código ou nº de série..."
-                        searchPlaceholder="Digite código, serial, modelo ou local..."
+                        placeholder="Buscar equipamento por código, modelo ou local..."
+                        searchPlaceholder="Digite código, modelo ou local..."
                         loadOptions={async (query) => {
                           const result = await listWarehouseCaseAvailableAssets(
                             caseItem.id,
@@ -1197,6 +1316,53 @@ export function WarehouseCaseDetailDialog({
                       );
                     })}
 
+                    {removedAccessoryItems.length > 0 ? (
+                      <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-800">
+                          Itens fora da receita (removidos do modelo)
+                        </p>
+                        {removedAccessoryItems.map((item) => (
+                          <div
+                            key={`removed-${item.itemModelId}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200/80 bg-white px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-zinc-900">
+                                {item.itemModelName}
+                              </p>
+                              <p className="text-[11px] text-rose-700">
+                                {item.currentQuantity} un. ainda dentro do case
+                              </p>
+                            </div>
+                            {canManage && !terminal ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full border-rose-200 text-rose-700 hover:bg-rose-50"
+                                disabled={
+                                  extraAccessoryBusyId === item.itemModelId
+                                }
+                                onClick={() =>
+                                  void handleClearExtraAccessory(
+                                    item.itemModelId,
+                                    item.itemModelName,
+                                  )
+                                }
+                              >
+                                {extraAccessoryBusyId === item.itemModelId ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="size-3.5" />
+                                )}
+                                Zerar do case
+                              </Button>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
                     {canManage && !terminal ? (
                       <div className="flex flex-wrap justify-end gap-2 pt-1">
                         <Button
@@ -1323,18 +1489,6 @@ export function WarehouseCaseDetailDialog({
                       disabled={!canManage || terminal}
                       placeholder="Ex.: PA Principal Lado A"
                       maxLength={160}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="warehouse-case-serial-edit">
-                      Número de série
-                    </Label>
-                    <Input
-                      id="warehouse-case-serial-edit"
-                      value={serialNumber}
-                      onChange={(event) => setSerialNumber(event.target.value)}
-                      disabled={!canManage || terminal}
-                      maxLength={200}
                     />
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">

@@ -25,6 +25,7 @@ import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
 import { WarehouseCheckoutScannerPage } from '@/pages/warehouse-checkout-scanner-page';
+import { WarehouseCaseModelDetailPage } from '@/pages/warehouse-case-model-detail-page';
 import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
 import { WarehouseItemModelDetailPage } from '@/pages/warehouse-item-model-detail-page';
 import { WarehousePage } from '@/pages/warehouse-page';
@@ -103,6 +104,14 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
                     <WarehouseItemModelDetailPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="armazem/cases/:caseModelId"
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehouseCaseModelDetailPage />
                   </RequirePermission>
                 }
               />

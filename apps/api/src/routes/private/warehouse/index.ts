@@ -21,6 +21,7 @@ import {
   warehouseCaseModelResponseSchema,
   warehouseCaseModelsResponseSchema,
   warehouseCaseModelUpdateRequestSchema,
+  warehouseCaseModelUpdateResponseSchema,
   warehouseCaseResponseSchema,
   warehouseCasesBatchResponseSchema,
   warehouseCasesResponseSchema,
@@ -460,11 +461,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/case-models/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const input = parseInput(warehouseCaseModelUpdateRequestSchema, request.body);
-    const caseModel = await updateWarehouseCaseModel(id, input);
+    const result = await updateWarehouseCaseModel(id, input);
     await audit(request, 'warehouse.case_model.update', 'warehouse_case_models', id, {
       fields: Object.keys(input),
+      affectedCasesCount: result.affectedCasesCount,
     });
-    return warehouseCaseModelResponseSchema.parse({ caseModel });
+    return warehouseCaseModelUpdateResponseSchema.parse(result);
   });
 
   app.patch(
