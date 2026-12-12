@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { passwordSchema, successResponseSchema } from './common.js';
 
+export const RECORDS_DELETE_PERMISSION = 'records:delete' as const;
+
+export const RECORDS_DELETE_PERMISSION_META = {
+  code: RECORDS_DELETE_PERMISSION,
+  module: 'security',
+  name: 'Excluir registros do sistema',
+  description:
+    'Exibe o botão de exclusão e permite apagar permanentemente registros criados por usuários em todos os módulos. Pode ser desabilitada a qualquer momento para evitar exclusões acidentais.',
+} as const;
+
 export const roleSummarySchema = z.object({
   id: z.uuid(),
   slug: z.string().min(1),

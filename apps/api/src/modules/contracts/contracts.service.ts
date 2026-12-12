@@ -34,6 +34,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   contractAssets,
@@ -63,6 +64,7 @@ import {
   renderContractTemplateHtml,
 } from './contract-context.service.js';
 import { renderContractVersionPdf } from './contract-pdf.service.js';
+import { removeUnreferencedContractAsset } from './contract-assets.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
@@ -1996,5 +1998,82 @@ export async function getContractVersionPdfFilename(
     2,
     '0',
   )}.pdf`;
+}
+
+export async function deleteContract(
+  contractId: string,
+  actor: ContractServiceActor,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  await assertCanAccessContract(contractId, actor);
+  const contract = await loadContractRow(contractId);
+
+  const versions = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(eq(contractVersions.contractId, contractId));
+
+  const versionIds = versions.map((v) => v.id);
+  const photos =
+    versionIds.length > 0
+      ? await db
+          .select({ assetId: contractVersionPhotos.assetId })
+          .from(contractVersionPhotos)
+          .where(inArray(contractVersionPhotos.versionId, versionIds))
+      : [];
+
+  const photoAssetIds = [...new Set(photos.map((p) => p.assetId))];
+  const signedPdfPath = contract.signedPdfStoragePath;
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(contracts)
+        .set({ currentVersionId: null, signedVersionId: null })
+        .where(eq(contracts.id, contractId));
+      await tx
+        .delete(contractVersions)
+        .where(eq(contractVersions.contractId, contractId));
+      await tx.delete(contracts).where(eq(contracts.id, contractId));
+
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'contracts',
+        entityType: 'contract',
+        entityId: contract.id,
+        snapshot: {
+          id: contract.id,
+          contractNumber: contract.contractNumber,
+          title: contract.title,
+          leadId: contract.leadId,
+          partyType: contract.partyType,
+          status: contract.status,
+          versionsCount: versions.length,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o contrato '${contract.contractNumber}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
+  }
+
+  if (signedPdfPath) {
+    const uploadRoot = resolve(env.UPLOAD_DIR);
+    const abs = resolve(uploadRoot, signedPdfPath);
+    if (abs.startsWith(`${uploadRoot}${sep}`)) {
+      await unlink(abs).catch(() => undefined);
+    }
+  }
+
+  for (const assetId of photoAssetIds) {
+    await removeUnreferencedContractAsset(assetId).catch(() => undefined);
+  }
 }
 

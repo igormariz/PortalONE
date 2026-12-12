@@ -2285,3 +2285,98 @@ export async function fetchWarehouseMediaBlob(filename: string): Promise<Blob> {
     `/api/private/warehouse/media/${encodeURIComponent(filename)}`,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Permanent record deletions (governed by `records:delete`)
+// ---------------------------------------------------------------------------
+
+export async function deleteUser(id: string): Promise<void> {
+  await apiRequest(`/api/private/users/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deletePerson(id: string): Promise<void> {
+  await apiRequest(`/api/private/people/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteVenue(id: string): Promise<void> {
+  await apiRequest(`/api/private/venues/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseLocation(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/warehouses/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteCrmLead(id: string): Promise<void> {
+  await apiRequest(`/api/private/crm/leads/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteEvent(id: string): Promise<void> {
+  await apiRequest(`/api/private/events/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteContract(id: string): Promise<void> {
+  await apiRequest(`/api/private/contracts/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseCategory(id: string): Promise<void> {
+  await apiRequest(`/api/private/warehouse/categories/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseItemModel(id: string): Promise<void> {
+  await apiRequest(`/api/private/warehouse/item-models/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseCaseModel(id: string): Promise<void> {
+  await apiRequest(`/api/private/warehouse/case-models/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseAsset(id: string): Promise<void> {
+  await apiRequest(`/api/private/warehouse/assets/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteWarehouseCase(id: string): Promise<void> {
+  await apiRequest(`/api/private/warehouse/cases/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function deleteLogisticsKit(id: string): Promise<void> {
+  await apiRequest(`/api/private/logistics/kits/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}

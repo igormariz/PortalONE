@@ -9,13 +9,15 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { VenueFormModal } from '@/components/venues/venue-form-modal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -30,7 +32,13 @@ import {
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useStates } from '@/hooks/use-locations';
 import { getErrorMessage } from '@/lib/format';
-import { getVenue, listVenues, listVenueTypes, updateVenue } from '@/lib/resources';
+import {
+  deleteVenue,
+  getVenue,
+  listVenues,
+  listVenueTypes,
+  updateVenue,
+} from '@/lib/resources';
 
 const PAGE_SIZE = 20;
 type StatusFilter = 'all' | 'active' | 'inactive';
@@ -41,6 +49,8 @@ function isHttpUrl(value: string | null): value is string {
 
 export function VenuesPage() {
   const canManage = usePermission('venues:manage');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [venueToDelete, setVenueToDelete] = useState<Venue | null>(null);
   const { states } = useStates();
   const [venues, setVenues] = useState<Venue[]>([]);
   const [venueTypes, setVenueTypes] = useState<VenueType[]>([]);
@@ -326,6 +336,19 @@ export function VenuesPage() {
                           )}
                         </Button>
                       ) : null}
+                      {canDeleteRecords ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          data-delete-record-button="true"
+                          onClick={() => setVenueToDelete(venue)}
+                          aria-label={`Excluir ${venue.name}`}
+                          title="Excluir local"
+                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : null}
                     </div>
                   </div>
                 </article>
@@ -409,6 +432,19 @@ export function VenuesPage() {
                               )}
                             </Button>
                           ) : null}
+                          {canDeleteRecords ? (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              data-delete-record-button="true"
+                              onClick={() => setVenueToDelete(venue)}
+                              aria-label={`Excluir ${venue.name}`}
+                              title="Excluir local"
+                              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          ) : null}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -450,6 +486,26 @@ export function VenuesPage() {
         venue={editingVenue}
         venueTypes={venueTypes}
         onSaved={handleSaved}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(venueToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setVenueToDelete(null);
+        }}
+        entityLabel="local"
+        itemName={venueToDelete?.name ?? ''}
+        itemDetails={
+          venueToDelete
+            ? `${venueToDelete.addressCityName} / ${venueToDelete.addressStateUf}`
+            : null
+        }
+        onConfirm={async () => {
+          if (!venueToDelete) return;
+          await deleteVenue(venueToDelete.id);
+          setNotice(`Local ${venueToDelete.name} excluído.`);
+          await load();
+        }}
       />
     </div>
   );

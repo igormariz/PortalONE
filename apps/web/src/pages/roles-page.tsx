@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { PermissionGroupsResponse, Role } from '@portalone/shared';
+import {
+  RECORDS_DELETE_PERMISSION,
+  type PermissionGroupsResponse,
+  type Role,
+} from '@portalone/shared';
 import {
   Loader2,
   LockKeyhole,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { usePermission } from '@/auth/use-permission';
+import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { RoleFormDialog } from '@/components/roles/role-form-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import {
   Table,
   TableBody,
@@ -23,21 +30,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { getErrorMessage, moduleLabel } from '@/lib/format';
 import { deleteRole, listPermissionGroups, listRoles } from '@/lib/resources';
-import { ApiError } from '@/lib/api';
 
 export function RolesPage({ embedded = false }: { embedded?: boolean }) {
+  const { refreshProfile } = useAuth();
   const canManage = usePermission('roles:manage');
+  const canDeleteRecords = useCanDeleteRecords();
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissionGroups, setPermissionGroups] = useState<
     PermissionGroupsResponse['groups']
@@ -48,8 +47,6 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,6 +82,7 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
     setNotice(message);
     setError(null);
     void load();
+    void refreshProfile();
   }
 
   async function handleDelete() {
@@ -92,23 +90,11 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
       return;
     }
 
-    setDeleting(true);
-    setDeleteError(null);
-
-    try {
-      await deleteRole(roleToDelete.id);
-      setNotice(`Perfil ${roleToDelete.name} excluído.`);
-      setRoleToDelete(null);
-      await load();
-    } catch (caughtError) {
-      setDeleteError(
-        caughtError instanceof ApiError
-          ? caughtError.message
-          : getErrorMessage(caughtError),
-      );
-    } finally {
-      setDeleting(false);
-    }
+    await deleteRole(roleToDelete.id);
+    setNotice(`Perfil ${roleToDelete.name} excluído.`);
+    setRoleToDelete(null);
+    await load();
+    await refreshProfile();
   }
 
   return (
@@ -196,6 +182,16 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
                       <Badge variant={role.isSystem ? 'outline' : 'secondary'}>
                         {role.isSystem ? 'Padrão' : 'Customizado'}
                       </Badge>
+                      {role.permissions.some(
+                        (p) => p.code === RECORDS_DELETE_PERMISSION,
+                      ) ? (
+                        <Badge variant="destructive" className="gap-1">
+                          <ShieldAlert className="size-3" />
+                          Exclusão ativa
+                        </Badge>
+                      ) : (
+                        <Badge variant="muted">Exclusão bloqueada</Badge>
+                      )}
                     </div>
                     <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                       {role.slug}
@@ -206,30 +202,30 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
                   </div>
                 </div>
 
-                {canManage ? (
+                {canManage || (canDeleteRecords && !role.isSystem) ? (
                   <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => openEditDialog(role)}
-                      aria-label={`Editar ${role.name}`}
-                      title="Editar perfil"
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                    {!role.isSystem ? (
+                    {canManage ? (
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        onClick={() => {
-                          setDeleteError(null);
-                          setRoleToDelete(role);
-                        }}
+                        onClick={() => openEditDialog(role)}
+                        aria-label={`Editar ${role.name}`}
+                        title="Editar perfil"
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    ) : null}
+                    {canDeleteRecords && !role.isSystem ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        data-delete-record-button="true"
+                        onClick={() => setRoleToDelete(role)}
                         aria-label={`Excluir ${role.name}`}
                         title="Excluir perfil"
-                        className="text-muted-foreground hover:text-red-600"
+                        className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
                       >
                         <Trash2 className="size-4" />
                       </Button>
@@ -315,35 +311,47 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
                       </div>
                     </TableCell>
                     <TableCell className="align-top">
-                      <Badge variant={role.isSystem ? 'outline' : 'secondary'}>
-                        {role.isSystem ? 'Padrão' : 'Customizado'}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={role.isSystem ? 'outline' : 'secondary'}>
+                          {role.isSystem ? 'Padrão' : 'Customizado'}
+                        </Badge>
+                        {role.permissions.some(
+                          (p) => p.code === RECORDS_DELETE_PERMISSION,
+                        ) ? (
+                          <Badge variant="destructive" className="gap-1">
+                            <ShieldAlert className="size-3" />
+                            Exclusão ativa
+                          </Badge>
+                        ) : (
+                          <Badge variant="muted">Exclusão bloqueada</Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="pr-4 text-right align-top">
-                      {canManage ? (
+                      {canManage || (canDeleteRecords && !role.isSystem) ? (
                         <div className="flex justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => openEditDialog(role)}
-                            aria-label={`Editar ${role.name}`}
-                            title="Editar perfil"
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                          {!role.isSystem ? (
+                          {canManage ? (
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              onClick={() => {
-                                setDeleteError(null);
-                                setRoleToDelete(role);
-                              }}
+                              onClick={() => openEditDialog(role)}
+                              aria-label={`Editar ${role.name}`}
+                              title="Editar perfil"
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                          ) : null}
+                          {canDeleteRecords && !role.isSystem ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              data-delete-record-button="true"
+                              onClick={() => setRoleToDelete(role)}
                               aria-label={`Excluir ${role.name}`}
                               title="Excluir perfil"
-                              className="text-muted-foreground hover:text-red-600"
+                              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 className="size-4" />
                             </Button>
@@ -410,54 +418,17 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
         onSaved={handleSaved}
       />
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={Boolean(roleToDelete)}
         onOpenChange={(open) => {
-          if (!open) {
-            setRoleToDelete(null);
-            setDeleteError(null);
-          }
+          if (!open) setRoleToDelete(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Excluir perfil</DialogTitle>
-            <DialogDescription>
-              Tem certeza que deseja excluir o perfil{' '}
-              <strong className="text-foreground">{roleToDelete?.name}</strong>? Esta ação
-              não pode ser desfeita.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogBody>
-            {deleteError ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {deleteError}
-              </div>
-            ) : null}
-          </DialogBody>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setRoleToDelete(null)}
-              disabled={deleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
-            >
-              {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-              {deleting ? 'Excluindo...' : 'Excluir perfil'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        entityLabel="perfil"
+        itemName={roleToDelete?.name ?? ''}
+        itemCode={roleToDelete?.slug}
+        itemDetails={roleToDelete?.description}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

@@ -7,8 +7,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AuthSession, AuthUser, LoginRequest, RoleSummary } from '@portalone/shared';
 import {
+  authProfileSchema,
+  type AuthSession,
+  type AuthUser,
+  type LoginRequest,
+  type RoleSummary,
+} from '@portalone/shared';
+import {
+  apiRequest,
   loginRequest,
   logoutRequest,
   refreshSession,
@@ -100,7 +107,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    await refreshSession();
+    try {
+      const profile = await apiRequest('/api/private/auth/me', {
+        schema: authProfileSchema,
+      });
+      setState({
+        status: 'authenticated',
+        user: profile.user,
+        roles: profile.roles,
+        permissions: profile.permissions,
+      });
+    } catch {
+      await refreshSession();
+    }
   }, []);
 
   const hasPermission = useCallback(

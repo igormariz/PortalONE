@@ -9,12 +9,14 @@ import {
   eventStatusChangeRequestSchema,
   eventUpdateRequestSchema,
   idParamSchema,
+  successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
 } from '../../../auth/rbac.js';
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
@@ -27,6 +29,7 @@ import {
 import {
   addEventActivity,
   changeEventStatus,
+  deleteEvent,
   getEventDetail,
   listEvents,
   updateEvent,
@@ -211,6 +214,21 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         .header('X-Content-Type-Options', 'nosniff');
 
       return reply.send(createReadStream(absolutePath));
+    },
+  );
+
+  app.delete(
+    '/:id',
+    { preHandler: requireDeletePermission(['events:read', 'events:manage']) },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteEvent(id, actorFrom(request), {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+      return successResponseSchema.parse({ success: true });
     },
   );
 };

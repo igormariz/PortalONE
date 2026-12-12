@@ -12,10 +12,13 @@ import {
   Lock,
   Save,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
@@ -40,6 +43,7 @@ import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
   changeWarehouseAssetStatus,
   createWarehouseAssetsBatch,
+  deleteWarehouseAsset,
   getWarehouseAsset,
   listWarehouseItemModels,
   listWarehouses,
@@ -425,6 +429,7 @@ export function WarehouseAssetDetailDialog({
   onOpenChange,
   canManage,
   onSaved,
+  onDeleted,
   onOpenCase,
   initialFocusSection = null,
   hideOpenModelLink = false,
@@ -435,14 +440,17 @@ export function WarehouseAssetDetailDialog({
   warehouses?: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
+  onDeleted?: (message: string) => void;
   onOpenCase?: (caseId: string) => void;
   initialFocusSection?: 'qr' | null;
   hideOpenModelLink?: boolean;
 }) {
+  const canDeleteRecords = useCanDeleteRecords();
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const qrSectionRef = useRef<HTMLDivElement | null>(null);
   const [asset, setAsset] = useState<WarehouseAssetDetail | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
@@ -491,7 +499,10 @@ export function WarehouseAssetDetailDialog({
 
   useEffect(() => {
     if (open && assetId) void load();
-    if (!open) setAsset(null);
+    if (!open) {
+      setAsset(null);
+      setDeleteOpen(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, assetId]);
 
@@ -613,7 +624,8 @@ export function WarehouseAssetDetailDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -975,6 +987,18 @@ export function WarehouseAssetDetailDialog({
           ) : null}
         </DialogBody>
         <DialogFooter>
+          {canDeleteRecords && asset ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:mr-auto"
+              data-delete-record-button="true"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              Excluir equipamento
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -985,5 +1009,24 @@ export function WarehouseAssetDetailDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ConfirmDeleteDialog
+      open={deleteOpen && Boolean(asset)}
+      onOpenChange={setDeleteOpen}
+      entityLabel="equipamento"
+      itemName={asset?.itemModelName ?? 'Equipamento'}
+      itemCode={asset?.assetCode ?? null}
+      itemDetails={
+        asset?.serialNumber ? `S/N ${asset.serialNumber}` : undefined
+      }
+      onConfirm={async () => {
+        if (!asset) return;
+        const code = asset.assetCode;
+        await deleteWarehouseAsset(asset.id);
+        onOpenChange(false);
+        (onDeleted ?? onSaved)(`Equipamento ${code} excluído permanentemente.`);
+      }}
+    />
+    </>
   );
 }

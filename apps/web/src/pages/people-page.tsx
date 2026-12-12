@@ -18,16 +18,18 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Trash2,
   UserRound,
   UsersRound,
 } from 'lucide-react';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { ProfileBadges } from '@/components/people/profile-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -48,6 +50,7 @@ import {
 } from '@/lib/masks';
 import { getErrorMessage } from '@/lib/format';
 import {
+  deletePerson,
   getPerson,
   listPeople,
   listPersonCategories,
@@ -80,6 +83,8 @@ function PersonIcon({ isPf, isPj }: { isPf: boolean; isPj: boolean }) {
 
 export function PeoplePage() {
   const canManage = usePermission('people:manage');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [personToDelete, setPersonToDelete] = useState<PersonListItem | null>(null);
   const [people, setPeople] = useState<PersonListItem[]>([]);
   const [categories, setCategories] = useState<PersonCategory[]>([]);
   const [page, setPage] = useState(1);
@@ -408,6 +413,19 @@ export function PeoplePage() {
                             )}
                           </Button>
                         ) : null}
+                        {canDeleteRecords ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() => setPersonToDelete(person)}
+                            aria-label={`Excluir ${person.displayName}`}
+                            title="Excluir pessoa"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                   </article>
@@ -521,6 +539,19 @@ export function PeoplePage() {
                                 )}
                               </Button>
                             ) : null}
+                            {canDeleteRecords ? (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                data-delete-record-button="true"
+                                onClick={() => setPersonToDelete(person)}
+                                aria-label={`Excluir ${person.displayName}`}
+                                title="Excluir pessoa"
+                                className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            ) : null}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -570,6 +601,22 @@ export function PeoplePage() {
               setDialogOpen(true);
             })
             .catch((caughtError) => setError(getErrorMessage(caughtError)));
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(personToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setPersonToDelete(null);
+        }}
+        entityLabel="pessoa"
+        itemName={personToDelete?.displayName ?? ''}
+        itemDetails={personToDelete ? documentLabel(personToDelete) : null}
+        onConfirm={async () => {
+          if (!personToDelete) return;
+          await deletePerson(personToDelete.id);
+          setNotice(`Pessoa ${personToDelete.displayName} excluída.`);
+          await load();
         }}
       />
     </div>

@@ -32,6 +32,9 @@ export const MODULE_LABELS: Record<string, string> = {
   logistics: 'Logística',
   events: 'Eventos',
   reservations: 'Reservas',
+  security: 'Segurança e exclusão',
+  warehouses: 'Armazéns físicos',
+  crm_settings: 'Configurações do CRM',
 };
 
 export function formatDateTime(value: string | Date | null): string {

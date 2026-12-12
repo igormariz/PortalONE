@@ -24,14 +24,16 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  Trash2,
   Truck,
   Wrench,
   X,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import {
@@ -61,6 +63,8 @@ import {
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getErrorMessage } from '@/lib/format';
 import {
+  deleteWarehouseAsset,
+  deleteWarehouseItemModel,
   getWarehouseItemModel,
   listWarehouseAssets,
   listWarehouseCategories,
@@ -119,6 +123,7 @@ export function WarehouseItemModelDetailPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const canManage = usePermission('equipment:manage');
+  const canDeleteRecords = useCanDeleteRecords();
   const { showValidationAlert } = useValidationAlert();
 
   const [model, setModel] = useState<WarehouseItemModelDetail | null>(null);
@@ -157,6 +162,11 @@ export function WarehouseItemModelDetailPage() {
     focus: 'qr' | null;
   } | null>(null);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'model'; model: WarehouseItemModelDetail }
+    | { kind: 'asset'; asset: WarehouseAsset }
+    | null
+  >(null);
 
   useEffect(() => {
     const state = location.state as { notice?: string } | null;
@@ -351,6 +361,20 @@ export function WarehouseItemModelDetailPage() {
                   {model.isActive ? 'Arquivar' : 'Reativar'}
                 </Button>
               </>
+            ) : null}
+
+            {canDeleteRecords ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                data-delete-record-button="true"
+                onClick={() => setDeleteTarget({ kind: 'model', model })}
+              >
+                <Trash2 className="size-4" />
+                Excluir modelo
+              </Button>
             ) : null}
 
             {canManage && isTrackedEquipment && model.isActive ? (
@@ -875,6 +899,22 @@ export function WarehouseItemModelDetailPage() {
                         <QrCode className="size-3.5 text-amber-600" />
                         QR Code
                       </Button>
+                      {canDeleteRecords ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="col-span-2 rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          data-delete-record-button="true"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setDeleteTarget({ kind: 'asset', asset });
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                          Excluir equipamento
+                        </Button>
+                      ) : null}
                     </div>
                   </article>
                 ))}
@@ -982,6 +1022,23 @@ export function WarehouseItemModelDetailPage() {
                               <QrCode className="size-4 text-amber-600" />
                               QR Code
                             </Button>
+                            {canDeleteRecords ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                                data-delete-record-button="true"
+                                aria-label={`Excluir equipamento ${asset.assetCode}`}
+                                title={`Excluir ${asset.assetCode}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setDeleteTarget({ kind: 'asset', asset });
+                                }}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -1123,6 +1180,7 @@ export function WarehouseItemModelDetailPage() {
         }}
         canManage={canManage}
         onSaved={handleSaved}
+        onDeleted={handleSaved}
         onOpenCase={(caseId) => setSelectedCaseId(caseId)}
         initialFocusSection={selectedAsset?.focus ?? null}
         hideOpenModelLink
@@ -1136,6 +1194,51 @@ export function WarehouseItemModelDetailPage() {
         }}
         canManage={canManage}
         onSaved={handleSaved}
+        onDeleted={handleSaved}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        entityLabel={
+          deleteTarget?.kind === 'model'
+            ? 'modelo de equipamento'
+            : 'equipamento'
+        }
+        itemName={
+          deleteTarget?.kind === 'model'
+            ? deleteTarget.model.name
+            : (deleteTarget?.asset.itemModelName ?? '')
+        }
+        itemCode={
+          deleteTarget?.kind === 'model'
+            ? deleteTarget.model.codePrefix
+            : (deleteTarget?.asset.assetCode ?? null)
+        }
+        itemDetails={
+          deleteTarget?.kind === 'asset' && deleteTarget.asset.serialNumber
+            ? `S/N ${deleteTarget.asset.serialNumber}`
+            : undefined
+        }
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          if (deleteTarget.kind === 'model') {
+            const name = deleteTarget.model.name;
+            await deleteWarehouseItemModel(deleteTarget.model.id);
+            navigate('/armazem?tab=modelos', {
+              replace: true,
+              state: {
+                notice: `Modelo "${name}" excluído permanentemente.`,
+              },
+            });
+            return;
+          }
+          const code = deleteTarget.asset.assetCode;
+          await deleteWarehouseAsset(deleteTarget.asset.id);
+          handleSaved(`Equipamento ${code} excluído permanentemente.`);
+        }}
       />
     </div>
   );

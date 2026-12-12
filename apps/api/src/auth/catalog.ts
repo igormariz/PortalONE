@@ -1,3 +1,5 @@
+import { RECORDS_DELETE_PERMISSION_META } from '@portalone/shared';
+
 export const PERMISSION_CATALOG = [
   {
     code: 'dashboard:view',
@@ -126,14 +128,14 @@ export const PERMISSION_CATALOG = [
     module: 'equipment',
     name: 'Armazém (Equipamentos)',
     description:
-      'Permite consultar categorias, modelos, patrimônios, cases físicos e as listas de reserva recebidas da Logística.',
+      'Permite consultar categorias, modelos, equipamentos, cases físicos e as listas de reserva recebidas da Logística.',
   },
   {
     code: 'equipment:manage',
     module: 'equipment',
     name: 'Armazém (Equipamentos)',
     description:
-      'Permite gerenciar categorias, modelos, patrimônios e cases físicos, receber as listas da Logística, separar/alocar patrimônios e cases, dar saída (check-out), retorno (check-in) e registrar avarias.',
+      'Permite gerenciar categorias, modelos, equipamentos e cases físicos, receber as listas da Logística, separar/alocar equipamentos e cases, dar saída (check-out), retorno (check-in) e registrar avarias.',
   },
   {
     code: 'events:read',
@@ -175,6 +177,7 @@ export const PERMISSION_CATALOG = [
     name: 'Gerenciar reservas',
     description: 'Cria, edita e cancela reservas.',
   },
+  RECORDS_DELETE_PERMISSION_META,
 ] as const;
 
 export type PermissionCode = (typeof PERMISSION_CATALOG)[number]['code'];

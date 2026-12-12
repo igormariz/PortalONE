@@ -2,6 +2,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import { db } from '../db/client.js';
 import { auditLogs } from '../db/schema/index.js';
 
+export type AuditTx = Pick<typeof db, 'insert'>;
+
 export type AuditInput = {
   actorUserId: string | null;
   action: string;
@@ -9,6 +11,11 @@ export type AuditInput = {
   resourceId?: string | null;
   metadata?: Record<string, unknown> | null;
   ipAddress?: string | null;
+};
+
+export type DeleteAuditContext = {
+  actorUserId: string;
+  ipAddress: string | null;
 };
 
 /**
@@ -32,4 +39,33 @@ export async function recordAudit(
   } catch (error) {
     logger?.error({ err: error, auditAction: input.action }, 'Failed to write audit log');
   }
+}
+
+/**
+ * Mandatory transactional audit record for permanent record deletions.
+ * Executes inside the caller's database transaction so the delete and its
+ * audit snapshot commit or roll back atomically.
+ */
+export async function recordDeleteAuditTx(
+  tx: AuditTx,
+  input: {
+    actorUserId: string;
+    ipAddress: string | null;
+    module: string;
+    entityType: string;
+    entityId: string;
+    snapshot: Record<string, unknown>;
+  },
+): Promise<void> {
+  await tx.insert(auditLogs).values({
+    actorUserId: input.actorUserId,
+    action: 'DELETE',
+    resource: input.module,
+    resourceId: input.entityId,
+    metadata: {
+      entityType: input.entityType,
+      snapshot: input.snapshot,
+    },
+    ipAddress: input.ipAddress,
+  });
 }

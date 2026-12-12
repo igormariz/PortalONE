@@ -25,6 +25,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   contractTemplateEventLines,
@@ -38,6 +39,7 @@ import {
   type ContractPageSettingsJson,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { sanitizeContractHtml } from './contract-sanitizer.js';
 import { renderContractTemplatePreviewPdf } from './contract-pdf.service.js';
 import { CONTRACT_TEMPLATE_VARIABLES } from './template-variables.js';
@@ -633,6 +635,7 @@ export async function duplicateContractTemplate(
 export async function deleteContractTemplate(
   templateId: string,
   actor: ContractActor,
+  auditContext: DeleteAuditContext,
 ): Promise<void> {
   const row = await loadTemplateRow(templateId);
   assertReadable(row, actor);
@@ -653,12 +656,39 @@ export async function deleteContractTemplate(
   if (Number(usage?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'CONTRACT_TEMPLATE_IN_USE',
-      'Este modelo já foi usado por versões de contrato e não pode ser excluído para preservar o histórico.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir o modelo '${row.name}' porque ele já foi usado em ${Number(usage?.value ?? 0)} versão(ões) de contrato.`,
     );
   }
 
-  await db.delete(contractTemplates).where(eq(contractTemplates.id, templateId));
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(contractTemplates).where(eq(contractTemplates.id, templateId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'contract_templates',
+        entityType: 'contract_template',
+        entityId: row.id,
+        snapshot: {
+          id: row.id,
+          name: row.name,
+          slug: row.slug,
+          visibility: row.visibility,
+          partyType: row.partyType,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o modelo '${row.name}' porque existem contratos vinculados.`,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function renderContractTemplatePreview(

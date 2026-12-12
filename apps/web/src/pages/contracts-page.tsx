@@ -13,10 +13,12 @@ import {
   Filter,
   Loader2,
   RefreshCw,
+  Trash2,
   UserRound,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import {
   ContractStatusBadge,
@@ -25,6 +27,7 @@ import {
 import { PendingContractLeads } from '@/components/contracts/pending-contract-leads';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
@@ -39,6 +42,7 @@ import {
 } from '@/components/ui/table';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import {
+  deleteContract,
   fetchContractVersionPdfBlob,
   getCrmOptions,
   listContracts,
@@ -74,6 +78,10 @@ function downloadBlob(blob: Blob, filename: string) {
 export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
   const { hasPermission } = useAuth();
   const canViewAll = hasPermission('contracts:view_all');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [contractToDelete, setContractToDelete] =
+    useState<ContractListItem | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [contracts, setContracts] = useState<ContractListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -179,6 +187,12 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
       ) : null}
 
       <PendingContractLeads />
+
+      {notice ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {notice}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
@@ -392,6 +406,20 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                     )}
                     Baixar PDF
                   </Button>
+                  {canDeleteRecords ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-delete-record-button="true"
+                      className="ml-auto text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                      aria-label={`Excluir contrato ${contract.contractNumber}`}
+                      title="Excluir contrato"
+                      onClick={() => setContractToDelete(contract)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  ) : null}
                 </div>
               </article>
             ))}
@@ -491,6 +519,20 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                             <Download className="size-4" />
                           )}
                         </Button>
+                        {canDeleteRecords ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            aria-label={`Excluir contrato ${contract.contractNumber}`}
+                            title="Excluir contrato"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                            onClick={() => setContractToDelete(contract)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -530,6 +572,22 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
           </div>
         </div>
       ) : null}
+      <ConfirmDeleteDialog
+        open={Boolean(contractToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setContractToDelete(null);
+        }}
+        entityLabel="contrato"
+        itemName={contractToDelete?.title ?? ''}
+        itemCode={contractToDelete?.contractNumber}
+        itemDetails={contractToDelete?.eventName}
+        onConfirm={async () => {
+          if (!contractToDelete) return;
+          await deleteContract(contractToDelete.id);
+          setNotice(`Contrato ${contractToDelete.contractNumber} excluído.`);
+          await load();
+        }}
+      />
     </div>
   );
 }

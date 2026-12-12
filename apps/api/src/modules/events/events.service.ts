@@ -31,6 +31,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   cities,
@@ -43,13 +44,17 @@ import {
   eventCollaborators,
   eventEventLines,
   events,
+  logisticsAllocations,
+  logisticsBulkCheckouts,
   logisticsDemands,
   people,
   states,
   users,
   venues,
+  warehouseAssetHistory,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
@@ -1180,4 +1185,97 @@ export async function addEventActivity(
   );
 
   return getEventDetail(eventId, actor);
+}
+
+export async function deleteEvent(
+  eventId: string,
+  actor: EventActor,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const access = await assertCanViewEvent(eventId, actor);
+  const target = access.event;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [[checkedOutAlloc], [checkedOutBulk]] = await Promise.all([
+        tx
+          .select({ value: count() })
+          .from(logisticsAllocations)
+          .where(
+            and(
+              eq(logisticsAllocations.eventId, eventId),
+              eq(logisticsAllocations.status, 'RETIRADO'),
+            ),
+          ),
+        tx
+          .select({
+            value: sql<number>`coalesce(sum(greatest(0, ${logisticsBulkCheckouts.checkedOutQuantity} - ${logisticsBulkCheckouts.checkedInQuantity} - ${logisticsBulkCheckouts.damagedOrMissingQuantity})), 0)::int`,
+          })
+          .from(logisticsBulkCheckouts)
+          .where(eq(logisticsBulkCheckouts.eventId, eventId)),
+      ]);
+
+      const allocOut = Number(checkedOutAlloc?.value ?? 0);
+      const bulkOut = Number(checkedOutBulk?.value ?? 0);
+
+      if (allocOut > 0 || bulkOut > 0) {
+        const parts: string[] = [];
+        if (allocOut > 0) parts.push(`${allocOut} equipamento(s)/case(s) em campo`);
+        if (bulkOut > 0) parts.push(`${bulkOut} unidade(s) por quantidade em campo`);
+        throw new HttpError(
+          409,
+          'DELETE_CONFLICT',
+          `Não é possível excluir o evento '${target.name}' (${formatEventCode(target.eventNumber)}) porque existem ${parts.join(' e ')}. Registre o retorno (check-in) antes de excluir.`,
+        );
+      }
+
+      // Remove child allocations before parent allocations to satisfy self-FK
+      await tx
+        .update(logisticsAllocations)
+        .set({ parentAllocationId: null })
+        .where(eq(logisticsAllocations.eventId, eventId));
+      await tx
+        .delete(logisticsAllocations)
+        .where(eq(logisticsAllocations.eventId, eventId));
+      await tx
+        .delete(logisticsBulkCheckouts)
+        .where(eq(logisticsBulkCheckouts.eventId, eventId));
+      await tx
+        .delete(logisticsDemands)
+        .where(eq(logisticsDemands.eventId, eventId));
+      await tx
+        .update(warehouseAssetHistory)
+        .set({ relatedEventId: null })
+        .where(eq(warehouseAssetHistory.relatedEventId, eventId));
+
+      await tx.delete(events).where(eq(events.id, eventId));
+
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'events',
+        entityType: 'event',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          eventCode: formatEventCode(target.eventNumber),
+          name: target.name,
+          status: target.status,
+          leadId: target.leadId,
+          eventStartAt: target.eventStartAt.toISOString(),
+          eventEndAt: target.eventEndAt.toISOString(),
+        },
+      });
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o evento '${target.name}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
 }

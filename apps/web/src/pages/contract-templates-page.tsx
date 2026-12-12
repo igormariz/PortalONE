@@ -20,18 +20,11 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { StudioEmptyState } from '@/components/ui/studio-primitives';
@@ -58,6 +51,7 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
   const { hasPermission } = useAuth();
   const canManage =
     hasPermission('contracts:manage') || hasPermission('settings:manage');
+  const canDeleteRecords = useCanDeleteRecords();
 
   const [meta, setMeta] = useState<ContractTemplateMetaResponse | null>(null);
   const [templates, setTemplates] = useState<ContractTemplateListItem[]>([]);
@@ -77,8 +71,6 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
   const [deleteTarget, setDeleteTarget] = useState<ContractTemplateListItem | null>(
     null,
   );
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -158,19 +150,10 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
   async function handleDelete() {
     if (!deleteTarget) return;
 
-    setDeleting(true);
-    setDeleteError(null);
-
-    try {
-      await deleteContractTemplate(deleteTarget.id);
-      setDeleteTarget(null);
-      setNotice('Modelo de contrato excluído.');
-      await load();
-    } catch (caughtError) {
-      setDeleteError(getErrorMessage(caughtError));
-    } finally {
-      setDeleting(false);
-    }
+    await deleteContractTemplate(deleteTarget.id);
+    setDeleteTarget(null);
+    setNotice('Modelo de contrato excluído.');
+    await load();
   }
 
   const ownerPrefix = (template: ContractTemplateListItem) =>
@@ -433,17 +416,15 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
                   )}
                   Testar PDF
                 </Button>
-                {template.canDelete ? (
+                {canDeleteRecords && template.canDelete ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    className="ml-auto text-muted-foreground hover:text-red-600"
+                    data-delete-record-button="true"
+                    className="ml-auto text-muted-foreground hover:bg-red-50 hover:text-red-600"
                     aria-label={`Excluir modelo ${template.name}`}
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleteTarget(template);
-                    }}
+                    onClick={() => setDeleteTarget(template)}
                   >
                     <Trash2 className="size-4" />
                   </Button>
@@ -577,17 +558,15 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
                             <Eye className="size-4" />
                           )}
                         </Button>
-                        {template.canDelete ? (
+                        {canDeleteRecords && template.canDelete ? (
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            className="text-muted-foreground hover:text-red-600"
+                            data-delete-record-button="true"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
                             aria-label={`Excluir modelo ${template.name}`}
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget(template);
-                            }}
+                            onClick={() => setDeleteTarget(template)}
                           >
                             <Trash2 className="size-4" />
                           </Button>
@@ -602,56 +581,16 @@ export function ContractTemplatesPage({ embedded = false }: { embedded?: boolean
         </>
       )}
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Excluir modelo de contrato</DialogTitle>
-            <DialogDescription>
-              Tem certeza que deseja excluir{' '}
-              <strong className="text-foreground">{deleteTarget?.name}</strong>? Esta
-              ação não pode ser desfeita.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            {deleteError ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {deleteError}
-              </div>
-            ) : null}
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
-            >
-              {deleting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Trash2 className="size-4" />
-              )}
-              Excluir
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        entityLabel="modelo de contrato"
+        itemName={deleteTarget?.name ?? ''}
+        itemDetails={deleteTarget?.description}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

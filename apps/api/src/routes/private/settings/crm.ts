@@ -22,6 +22,7 @@ import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import {
@@ -74,6 +75,7 @@ async function audit(
 
 const readPermission = requireAnyPermission(['settings:read', 'settings:manage']);
 const managePermission = requirePermission('settings:manage');
+const deletePermission = requireDeletePermission(['settings:read', 'settings:manage']);
 
 export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
   // Stages -----------------------------------------------------------------
@@ -120,10 +122,14 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
     return crmStageResponseSchema.parse({ stage });
   });
 
-  app.delete('/stages/:id', { preHandler: managePermission }, async (request) => {
+  app.delete('/stages/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
-    await deleteCrmStage(id);
-    await audit(request, 'crm_stage.delete', id, null);
+    const metadata = getRequestMetadata(request);
+    await deleteCrmStage(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
     return successResponseSchema.parse({ success: true });
   });
 
@@ -162,11 +168,15 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/lead-sources/:id',
-    { preHandler: managePermission },
+    { preHandler: deletePermission },
     async (request) => {
+      const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
-      await deleteCrmLeadSource(id);
-      await audit(request, 'crm_lead_source.delete', id, null);
+      const metadata = getRequestMetadata(request);
+      await deleteCrmLeadSource(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
       return successResponseSchema.parse({ success: true });
     },
   );
@@ -204,11 +214,15 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/event-lines/:id',
-    { preHandler: managePermission },
+    { preHandler: deletePermission },
     async (request) => {
+      const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
-      await deleteCrmEventLine(id);
-      await audit(request, 'crm_event_line.delete', id, null);
+      const metadata = getRequestMetadata(request);
+      await deleteCrmEventLine(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
       return successResponseSchema.parse({ success: true });
     },
   );
@@ -246,11 +260,15 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/event-types/:id',
-    { preHandler: managePermission },
+    { preHandler: deletePermission },
     async (request) => {
+      const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
-      await deleteCrmEventType(id);
-      await audit(request, 'crm_event_type.delete', id, null);
+      const metadata = getRequestMetadata(request);
+      await deleteCrmEventType(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
       return successResponseSchema.parse({ success: true });
     },
   );
@@ -290,11 +308,15 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/loss-reasons/:id',
-    { preHandler: managePermission },
+    { preHandler: deletePermission },
     async (request) => {
+      const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
-      await deleteCrmLossReason(id);
-      await audit(request, 'crm_loss_reason.delete', id, null);
+      const metadata = getRequestMetadata(request);
+      await deleteCrmLossReason(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
       return successResponseSchema.parse({ success: true });
     },
   );

@@ -14,10 +14,13 @@ import type {
   WarehouseCasesResponse,
 } from '@portalone/shared';
 import { and, asc, count, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   cities,
+  logisticsAllocations,
   states,
+  warehouseAssetHistory,
   warehouseAssets,
   warehouseCaseAccessories,
   warehouseCaseModelItems,
@@ -28,6 +31,7 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
 import {
   addWarehouseHistory,
   allocateWarehouseNumbers,
@@ -1304,4 +1308,133 @@ export async function updateWarehouseCaseAccessories(
   });
 
   return getWarehouseCaseDetail(caseId);
+}
+
+export async function deleteWarehouseCase(
+  caseId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [existing] = await db
+    .select({
+      item: warehouseCases,
+      caseModelName: warehouseCaseModels.name,
+    })
+    .from(warehouseCases)
+    .innerJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+    )
+    .where(eq(warehouseCases.id, caseId))
+    .limit(1);
+
+  if (!existing) {
+    throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+  }
+
+  const { item: caseRow, caseModelName } = existing;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [activeAlloc] = await tx
+        .select({ value: count() })
+        .from(logisticsAllocations)
+        .where(
+          and(
+            eq(logisticsAllocations.caseId, caseId),
+            inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+          ),
+        );
+
+      if (Number(activeAlloc?.value ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          'DELETE_CONFLICT',
+          `Não é possível excluir o case '${caseRow.caseCode}' porque ele está alocado ou em campo em um evento ativo.`,
+        );
+      }
+
+      const [anyAlloc] = await tx
+        .select({ value: count() })
+        .from(logisticsAllocations)
+        .where(eq(logisticsAllocations.caseId, caseId));
+
+      if (Number(anyAlloc?.value ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          'DELETE_CONFLICT',
+          `Não é possível excluir o case '${caseRow.caseCode}' porque ele possui ${Number(anyAlloc?.value ?? 0)} registro(s) de alocação em eventos. Exclua os eventos vinculados ou dê baixa no case.`,
+        );
+      }
+
+      const linkedAssets = await tx
+        .select({ id: warehouseAssets.id, assetCode: warehouseAssets.assetCode })
+        .from(warehouseAssets)
+        .where(eq(warehouseAssets.caseId, caseId));
+
+      if (linkedAssets.length > 0) {
+        const linkedAssetIds = linkedAssets.map((a) => a.id);
+        const [activeChildAlloc] = await tx
+          .select({ value: count() })
+          .from(logisticsAllocations)
+          .where(
+            and(
+              inArray(logisticsAllocations.assetId, linkedAssetIds),
+              inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+            ),
+          );
+
+        if (Number(activeChildAlloc?.value ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            'DELETE_CONFLICT',
+            `Não é possível excluir o case '${caseRow.caseCode}' porque um ou mais equipamentos internos estão alocados ou em campo.`,
+          );
+        }
+
+        await tx
+          .update(warehouseAssets)
+          .set({ caseId: null, updatedAt: new Date() })
+          .where(eq(warehouseAssets.caseId, caseId));
+      }
+
+      await tx
+        .delete(warehouseCaseAccessories)
+        .where(eq(warehouseCaseAccessories.caseId, caseId));
+      await tx
+        .update(warehouseAssetHistory)
+        .set({ relatedCaseId: null })
+        .where(eq(warehouseAssetHistory.relatedCaseId, caseId));
+      await tx
+        .delete(warehouseAssetHistory)
+        .where(eq(warehouseAssetHistory.caseId, caseId));
+      await tx.delete(warehouseCases).where(eq(warehouseCases.id, caseId));
+
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'equipment',
+        entityType: 'warehouse_case',
+        entityId: caseRow.id,
+        snapshot: {
+          id: caseRow.id,
+          caseCode: caseRow.caseCode,
+          nickname: caseRow.nickname,
+          caseModelId: caseRow.caseModelId,
+          caseModelName,
+          status: caseRow.status,
+          unlinkedAssetCodes: linkedAssets.map((a) => a.assetCode),
+        },
+      });
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o case '${caseRow.caseCode}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
 }

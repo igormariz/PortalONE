@@ -1,10 +1,12 @@
-import type {
-  PermissionGroupsResponse,
-  Role,
-  RoleCreateRequest,
-  RoleUpdateRequest,
+import {
+  RECORDS_DELETE_PERMISSION,
+  type PermissionGroupsResponse,
+  type Role,
+  type RoleCreateRequest,
+  type RoleUpdateRequest,
 } from '@portalone/shared';
-import { asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { ROLE_ADMIN_SLUG } from '../../auth/catalog.js';
 import { db } from '../../db/client.js';
 import {
@@ -200,17 +202,19 @@ async function assertPermissionsExist(permissionIds: string[]): Promise<void> {
   }
 }
 
-async function assertAdminKeepsAllPermissions(permissionIds: string[]): Promise<void> {
-  const allPermissions = await db.select({ id: permissions.id }).from(permissions);
+async function assertAdminKeepsMandatoryPermissions(
+  permissionIds: string[],
+): Promise<void> {
+  const mandatoryPermissions = await db
+    .select({ id: permissions.id })
+    .from(permissions)
+    .where(ne(permissions.code, RECORDS_DELETE_PERMISSION));
 
-  if (
-    allPermissions.length !== permissionIds.length ||
-    !allPermissions.every((permission) => permissionIds.includes(permission.id))
-  ) {
+  if (!mandatoryPermissions.every((permission) => permissionIds.includes(permission.id))) {
     throw new HttpError(
       400,
       'ADMIN_ROLE_PERMISSIONS',
-      'O perfil Administrador deve manter todas as permissões do sistema.',
+      'O perfil Administrador deve manter todas as permissões do sistema (exceto a permissão opcional de exclusão de registros).',
     );
   }
 }
@@ -296,7 +300,7 @@ export async function updateRole(
     await assertPermissionsExist(input.permissionIds);
 
     if (target.slug === ROLE_ADMIN_SLUG) {
-      await assertAdminKeepsAllPermissions(input.permissionIds);
+      await assertAdminKeepsMandatoryPermissions(input.permissionIds);
     }
   }
 
@@ -340,7 +344,10 @@ export async function updateRole(
   return updated;
 }
 
-export async function deleteRole(roleId: string): Promise<void> {
+export async function deleteRole(
+  roleId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
   const target = await getRoleById(roleId);
 
   if (!target) {
@@ -363,10 +370,37 @@ export async function deleteRole(roleId: string): Promise<void> {
   if ((usage?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'ROLE_IN_USE',
-      'Este perfil está vinculado a usuários e não pode ser excluído.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir o perfil '${target.name}' porque há ${usage?.value ?? 0} usuário(s) vinculado(s). Desvincule o perfil desses usuários antes de excluir.`,
     );
   }
 
-  await db.delete(roles).where(eq(roles.id, roleId));
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(roles).where(eq(roles.id, roleId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'roles',
+        entityType: 'role',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          slug: target.slug,
+          name: target.name,
+          description: target.description,
+          permissionCodes: target.permissions.map((p) => p.code),
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o perfil '${target.name}' porque existem vínculos ativos.`,
+      );
+    }
+    throw error;
+  }
 }

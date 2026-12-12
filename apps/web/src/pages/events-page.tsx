@@ -13,14 +13,17 @@ import {
   MapPin,
   RefreshCw,
   Search,
+  Trash2,
   UserRound,
   UsersRound,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -38,7 +41,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
-import { listEvents } from '@/lib/resources';
+import { deleteEvent, listEvents } from '@/lib/resources';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 
 const PAGE_SIZE = 20;
@@ -123,6 +126,9 @@ export function EventsPage() {
   const [page, setPage] = useState(1);
 
   const canViewAll = result?.canViewAll ?? hasPermission('crm:view_all');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [eventToDelete, setEventToDelete] = useState<EventListItem | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -368,6 +374,12 @@ export function EventsPage() {
         {loading ? <Loader2 className="size-4 animate-spin text-amber-600" /> : null}
       </div>
 
+      {notice ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {notice}
+        </div>
+      ) : null}
+
       {loading && events.length === 0 ? (
         <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
           <Loader2 className="size-4 animate-spin text-amber-600" />
@@ -440,8 +452,26 @@ export function EventsPage() {
                   </Badge>
                   <ContractBadge contract={event.contractSummary} />
                 </div>
-                <div className="mt-2">
+                <div className="mt-2 flex items-center justify-between gap-2">
                   <CollaboratorBadges event={event} />
+                  {canDeleteRecords ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-delete-record-button="true"
+                      onClick={(ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        setEventToDelete(event);
+                      }}
+                      aria-label={`Excluir evento ${event.name}`}
+                      title="Excluir evento"
+                      className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  ) : null}
                 </div>
               </Link>
             ))}
@@ -527,9 +557,25 @@ export function EventsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="pr-4 text-right align-top">
-                      <Button asChild variant="outline" size="sm">
-                        <Link to={`/eventos/${event.id}`}>Abrir</Link>
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        <Button asChild variant="outline" size="sm">
+                          <Link to={`/eventos/${event.id}`}>Abrir</Link>
+                        </Button>
+                        {canDeleteRecords ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() => setEventToDelete(event)}
+                            aria-label={`Excluir evento ${event.name}`}
+                            title="Excluir evento"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -566,6 +612,23 @@ export function EventsPage() {
           </div>
         </div>
       ) : null}
+      <ConfirmDeleteDialog
+        open={Boolean(eventToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setEventToDelete(null);
+        }}
+        entityLabel="evento"
+        itemName={eventToDelete?.name ?? ''}
+        itemCode={eventToDelete?.eventCode}
+        itemDetails={eventToDelete?.clientDisplayName}
+        warningText="Esta ação é permanente. Demandas e alocações não retiradas serão removidas com segurança (eventos com equipamentos em campo são bloqueados) e a exclusão ficará registrada na Auditoria."
+        onConfirm={async () => {
+          if (!eventToDelete) return;
+          await deleteEvent(eventToDelete.id);
+          setNotice(`Evento ${eventToDelete.name} excluído.`);
+          await load();
+        }}
+      />
     </div>
   );
 }

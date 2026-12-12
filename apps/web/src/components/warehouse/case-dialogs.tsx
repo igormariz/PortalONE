@@ -19,9 +19,11 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
@@ -45,6 +47,7 @@ import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
   changeWarehouseCaseStatus,
   createWarehouseCasesBatch,
+  deleteWarehouseCase,
   getWarehouseCase,
   linkWarehouseCaseAssets,
   listWarehouseCaseAvailableAssets,
@@ -498,6 +501,7 @@ export function WarehouseCaseDetailDialog({
   onOpenChange,
   canManage,
   onSaved,
+  onDeleted,
 }: {
   caseId: string | null;
   open: boolean;
@@ -505,10 +509,13 @@ export function WarehouseCaseDetailDialog({
   warehouses?: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
+  onDeleted?: (message: string) => void;
 }) {
+  const canDeleteRecords = useCanDeleteRecords();
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const [caseItem, setCaseItem] = useState<WarehouseCaseDetail | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
@@ -582,7 +589,10 @@ export function WarehouseCaseDetailDialog({
 
   useEffect(() => {
     if (open && caseId) void load();
-    if (!open) setCaseItem(null);
+    if (!open) {
+      setCaseItem(null);
+      setDeleteOpen(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, caseId]);
 
@@ -833,8 +843,9 @@ export function WarehouseCaseDetailDialog({
     ) ?? [];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <span className="sv-stencil">{caseItem?.caseCode ?? 'Case'}</span>
@@ -1485,6 +1496,18 @@ export function WarehouseCaseDetailDialog({
           ) : null}
         </DialogBody>
         <DialogFooter>
+          {canDeleteRecords && caseItem ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:mr-auto"
+              data-delete-record-button="true"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="size-4" />
+              Excluir case
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -1495,5 +1518,24 @@ export function WarehouseCaseDetailDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ConfirmDeleteDialog
+      open={deleteOpen && Boolean(caseItem)}
+      onOpenChange={setDeleteOpen}
+      entityLabel="case físico"
+      itemName={caseItem?.caseModelName ?? 'Case'}
+      itemCode={caseItem?.caseCode ?? null}
+      itemDetails={
+        caseItem?.nickname ? `Apelido: ${caseItem.nickname}` : undefined
+      }
+      onConfirm={async () => {
+        if (!caseItem) return;
+        const code = caseItem.caseCode;
+        await deleteWarehouseCase(caseItem.id);
+        onOpenChange(false);
+        (onDeleted ?? onSaved)(`Case ${code} excluído permanentemente.`);
+      }}
+    />
+    </>
   );
 }

@@ -27,6 +27,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   events,
@@ -43,6 +44,8 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
+import { removeWarehouseImage } from './warehouse-media.service.js';
 import {
   computeMaxCreatableCases,
   emptyEquipmentCapacitySnapshot,
@@ -1326,4 +1329,179 @@ export async function setWarehouseCaseModelImage(
     .set({ imagePath, thumbPath, updatedAt: new Date() })
     .where(eq(warehouseCaseModels.id, id));
   return getWarehouseCaseModel(id);
+}
+
+export async function deleteWarehouseItemModel(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const model = await getItemModelOrThrow(db, id);
+
+  const [
+    [assetsCount],
+    [caseModelsCount],
+    [caseAccCount],
+    [bundleItemsCount],
+    [demandsCount],
+    [bulkCount],
+  ] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.itemModelId, id)),
+    db
+      .select({ value: count() })
+      .from(warehouseCaseModelItems)
+      .where(eq(warehouseCaseModelItems.itemModelId, id)),
+    db
+      .select({ value: count() })
+      .from(warehouseCaseAccessories)
+      .where(eq(warehouseCaseAccessories.itemModelId, id)),
+    db
+      .select({ value: count() })
+      .from(warehouseBundleItems)
+      .where(eq(warehouseBundleItems.itemModelId, id)),
+    db
+      .select({ value: count() })
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.itemModelId, id)),
+    db
+      .select({ value: count() })
+      .from(logisticsBulkCheckouts)
+      .where(eq(logisticsBulkCheckouts.itemModelId, id)),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(assetsCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(assetsCount?.value ?? 0)} equipamento(s) cadastrado(s)`);
+  }
+  if (Number(caseModelsCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(caseModelsCount?.value ?? 0)} modelo(s) de case`);
+  }
+  if (Number(caseAccCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(caseAccCount?.value ?? 0)} conferência(s) de acessórios em cases`);
+  }
+  if (Number(bundleItemsCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(bundleItemsCount?.value ?? 0)} kit(s)`);
+  }
+  if (Number(demandsCount?.value ?? 0) > 0 || Number(bulkCount?.value ?? 0) > 0) {
+    reasons.push(
+      `${Math.max(Number(demandsCount?.value ?? 0), Number(bulkCount?.value ?? 0))} reserva(s) logística(s)`,
+    );
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o modelo '${model.name}' porque possui ${reasons.join(', ')} vinculado(s). Remova esses vínculos antes de excluir.`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(warehouseItemModels).where(eq(warehouseItemModels.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'equipment',
+        entityType: 'warehouse_item_model',
+        entityId: model.id,
+        snapshot: {
+          id: model.id,
+          name: model.name,
+          itemKind: model.itemKind,
+          equipmentMode: model.equipmentMode,
+          categoryId: model.categoryId,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o modelo '${model.name}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
+
+  await removeWarehouseImage(model.imagePath);
+  await removeWarehouseImage(model.thumbPath);
+}
+
+export async function deleteWarehouseCaseModel(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const caseModel = await getCaseModelOrThrow(db, id);
+
+  const [[casesCount], [bundleItemsCount], [demandsCount]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(warehouseCases)
+      .where(eq(warehouseCases.caseModelId, id)),
+    db
+      .select({ value: count() })
+      .from(warehouseBundleItems)
+      .where(eq(warehouseBundleItems.caseModelId, id)),
+    db
+      .select({ value: count() })
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.caseModelId, id)),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(casesCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(casesCount?.value ?? 0)} case(s) físico(s)`);
+  }
+  if (Number(bundleItemsCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(bundleItemsCount?.value ?? 0)} kit(s)`);
+  }
+  if (Number(demandsCount?.value ?? 0) > 0) {
+    reasons.push(`${Number(demandsCount?.value ?? 0)} reserva(s) logística(s)`);
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o modelo de case '${caseModel.name}' porque existem ${reasons.join(', ')} vinculado(s).`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(warehouseCaseModelItems)
+        .where(eq(warehouseCaseModelItems.caseModelId, id));
+      await tx.delete(warehouseCaseModels).where(eq(warehouseCaseModels.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'equipment',
+        entityType: 'warehouse_case_model',
+        entityId: caseModel.id,
+        snapshot: {
+          id: caseModel.id,
+          name: caseModel.name,
+          caseType: caseModel.caseType,
+          categoryId: caseModel.categoryId,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o modelo de case '${caseModel.name}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
+  }
+
+  await removeWarehouseImage(caseModel.imagePath);
+  await removeWarehouseImage(caseModel.thumbPath);
 }

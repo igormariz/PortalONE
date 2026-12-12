@@ -8,7 +8,11 @@ import {
 } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
-import { getAuthContext, requirePermission } from '../../../auth/rbac.js';
+import {
+  getAuthContext,
+  requireDeletePermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
 import {
   createRole,
   deleteRole,
@@ -85,25 +89,16 @@ export const roleRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/:id',
-    { preHandler: requirePermission('roles:manage') },
+    { preHandler: requireDeletePermission(['roles:read', 'roles:manage']) },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const metadata = getRequestMetadata(request);
 
-      await deleteRole(id);
-
-      await recordAudit(
-        {
-          actorUserId: auth.user.id,
-          action: 'role.delete',
-          resource: 'roles',
-          resourceId: id,
-          metadata: null,
-          ipAddress: metadata.ipAddress,
-        },
-        request.log,
-      );
+      await deleteRole(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
 
       return successResponseSchema.parse({ success: true });
     },

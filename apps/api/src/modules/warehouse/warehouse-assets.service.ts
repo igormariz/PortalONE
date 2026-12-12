@@ -19,10 +19,13 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   cities,
+  logisticsAllocations,
   states,
+  warehouseAssetHistory,
   warehouseAssets,
   warehouseCases,
   warehouseCategories,
@@ -30,6 +33,11 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
+import {
+  loadEquipmentCapacitySnapshots,
+  lockEquipmentModelsForCapacity,
+} from './warehouse-capacity.service.js';
 import {
   addWarehouseHistory,
   allocateWarehouseNumbers,
@@ -423,4 +431,118 @@ export async function getWarehouseAssetByCode(
     .where(eq(warehouseAssets.assetCode, assetCode))
     .limit(1);
   return asset ?? null;
+}
+
+export async function deleteWarehouseAsset(
+  assetId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [existing] = await db
+    .select({
+      asset: warehouseAssets,
+      modelName: warehouseItemModels.name,
+      equipmentMode: warehouseItemModels.equipmentMode,
+    })
+    .from(warehouseAssets)
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+    )
+    .where(eq(warehouseAssets.id, assetId))
+    .limit(1);
+
+  if (!existing) {
+    throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Equipamento não encontrado.');
+  }
+
+  const { asset, modelName, equipmentMode } = existing;
+
+  if (asset.caseId) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o equipamento '${asset.assetCode}' porque ele está vinculado a um case. Desvincule-o do case antes de excluir.`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await lockEquipmentModelsForCapacity(tx, [asset.itemModelId]);
+
+      const [activeAlloc] = await tx
+        .select({ value: count() })
+        .from(logisticsAllocations)
+        .where(
+          and(
+            eq(logisticsAllocations.assetId, assetId),
+            inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+          ),
+        );
+
+      if (Number(activeAlloc?.value ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          'DELETE_CONFLICT',
+          `Não é possível excluir o equipamento '${asset.assetCode}' porque ele está alocado ou em campo em um evento ativo.`,
+        );
+      }
+
+      const [anyAlloc] = await tx
+        .select({ value: count() })
+        .from(logisticsAllocations)
+        .where(eq(logisticsAllocations.assetId, assetId));
+
+      if (Number(anyAlloc?.value ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          'DELETE_CONFLICT',
+          `Não é possível excluir o equipamento '${asset.assetCode}' porque ele possui ${Number(anyAlloc?.value ?? 0)} registro(s) de alocação em eventos. Exclua os eventos vinculados ou dê baixa no equipamento.`,
+        );
+      }
+
+      if (equipmentMode === 'EM_CASE' && asset.status !== 'BAIXADO') {
+        const snapshots = await loadEquipmentCapacitySnapshots(tx, [asset.itemModelId]);
+        const cap = snapshots.get(asset.itemModelId);
+        if (cap && cap.totalActiveEquipment - 1 < cap.allocatedSlotsAcrossActiveCases) {
+          throw new HttpError(
+            409,
+            'DELETE_CONFLICT',
+            `Não é possível excluir '${asset.assetCode}' (${modelName}): existem ${cap.allocatedSlotsAcrossActiveCases} vaga(s) exigida(s) por cases ativos e restariam apenas ${Math.max(0, cap.totalActiveEquipment - 1)} unidade(s). Exclua ou dê baixa no case correspondente primeiro.`,
+          );
+        }
+      }
+
+      await tx
+        .delete(warehouseAssetHistory)
+        .where(eq(warehouseAssetHistory.assetId, assetId));
+      await tx.delete(warehouseAssets).where(eq(warehouseAssets.id, assetId));
+
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'equipment',
+        entityType: 'warehouse_asset',
+        entityId: asset.id,
+        snapshot: {
+          id: asset.id,
+          assetCode: asset.assetCode,
+          itemModelId: asset.itemModelId,
+          modelName,
+          status: asset.status,
+          serialNumber: asset.serialNumber,
+          warehouseId: asset.warehouseId,
+        },
+      });
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o equipamento '${asset.assetCode}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
 }

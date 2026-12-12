@@ -19,11 +19,12 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Trash2,
   UserRound,
 } from 'lucide-react';
 import { Navigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import {
   CONTRACT_STATUS_LABELS,
   contractStatusVariant,
@@ -33,6 +34,7 @@ import { NewLeadDialog } from '@/components/crm/new-lead-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
@@ -46,6 +48,7 @@ import {
   initials,
 } from '@/lib/format';
 import {
+  deleteCrmLead,
   getCrmOptions,
   listCrmBoard,
   listPersonCategories,
@@ -114,9 +117,13 @@ function WonContractBadge({ card }: { card: CrmBoardCard }) {
 function LeadCard({
   card,
   onOpen,
+  onDelete,
+  canDelete,
 }: {
   card: CrmBoardCard;
   onOpen: () => void;
+  onDelete: () => void;
+  canDelete: boolean;
 }) {
   const canOpenEvents =
     usePermission('events:read') || usePermission('events:manage');
@@ -243,16 +250,35 @@ function LeadCard({
         <span className="truncate text-[11px] text-muted-foreground">
           {card.owner?.name ?? 'Sem produtor'}
         </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onOpen}
-          aria-label={`Abrir lead ${card.eventName}`}
-        >
-          Abrir
-          <ArrowRight className="size-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {canDelete ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-delete-record-button="true"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete();
+              }}
+              aria-label={`Excluir lead ${card.eventName}`}
+              title="Excluir lead"
+              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onOpen}
+            aria-label={`Abrir lead ${card.eventName}`}
+          >
+            Abrir
+            <ArrowRight className="size-4" />
+          </Button>
+        </div>
       </div>
     </article>
   );
@@ -334,7 +360,9 @@ function CrmWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const canManage = usePermission('crm:manage');
   const canViewAll = usePermission('crm:view_all');
+  const canDeleteRecords = useCanDeleteRecords();
   const leadIdParam = searchParams.get('leadId');
+  const [leadToDelete, setLeadToDelete] = useState<CrmBoardCard | null>(null);
 
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [categories, setCategories] = useState<PersonCategory[]>([]);
@@ -641,7 +669,9 @@ function CrmWorkspacePage() {
                     <LeadCard
                       key={card.id}
                       card={card}
+                      canDelete={canDeleteRecords}
                       onOpen={() => openLead(card.id)}
+                      onDelete={() => setLeadToDelete(card)}
                     />
                   ))
                 )}
@@ -670,7 +700,9 @@ function CrmWorkspacePage() {
                         <LeadCard
                           key={card.id}
                           card={card}
+                          canDelete={canDeleteRecords}
                           onOpen={() => openLead(card.id)}
+                          onDelete={() => setLeadToDelete(card)}
                         />
                       ))
                     )}
@@ -701,9 +733,34 @@ function CrmWorkspacePage() {
             categories={categories}
             venueTypes={venueTypes}
             onChanged={handleChanged}
+            onDeleted={() => {
+              setNotice('Lead excluído com sucesso.');
+              handleDetailOpenChange(false);
+              void loadBoard();
+            }}
           />
         </>
       ) : null}
+
+      <ConfirmDeleteDialog
+        open={Boolean(leadToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setLeadToDelete(null);
+        }}
+        entityLabel="lead"
+        itemName={leadToDelete?.eventName ?? ''}
+        itemCode={leadToDelete?.leadCode}
+        itemDetails={leadToDelete?.client?.displayName ?? leadToDelete?.tempClientName}
+        onConfirm={async () => {
+          if (!leadToDelete) return;
+          await deleteCrmLead(leadToDelete.id);
+          setNotice(`Lead ${leadToDelete.eventName} excluído.`);
+          if (detailLeadId === leadToDelete.id) {
+            handleDetailOpenChange(false);
+          }
+          await loadBoard();
+        }}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
   UserRound,
   UsersRound,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { ProfileBadges } from '@/components/people/profile-badge';
@@ -21,6 +22,7 @@ import { RolesPage } from '@/pages/roles-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { Input } from '@/components/ui/input';
 import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
 import { Switch } from '@/components/ui/switch';
@@ -35,6 +37,7 @@ import {
 import { UserFormDialog } from '@/components/users/user-form-dialog';
 import { getErrorMessage, formatDateTime, initials } from '@/lib/format';
 import {
+  deleteUser,
   getPerson,
   listPersonCategories,
   listRoles,
@@ -50,6 +53,7 @@ export function UsersPage() {
   const canUpdate = usePermission('users:update');
   const canReadRoles = usePermission('roles:read');
   const canManagePeople = usePermission('people:manage');
+  const canDeleteRecords = useCanDeleteRecords();
 
   const tabs = [
     ...(canReadUsers
@@ -81,6 +85,7 @@ export function UsersPage() {
   const [quickPerson, setQuickPerson] = useState<Person | null>(null);
   const [quickPersonOpen, setQuickPersonOpen] = useState(false);
   const [loadingPersonId, setLoadingPersonId] = useState<string | null>(null);
+  const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -375,25 +380,25 @@ export function UsersPage() {
                         <span />
                       )}
 
-                      {canUpdate ? (
-                        <div className="flex items-center gap-1">
-                          {canManagePeople ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => void openPersonQuick(user)}
-                              disabled={loadingPersonId === user.id}
-                              aria-label={`Editar dados pessoais de ${user.name}`}
-                              title="Editar dados pessoais"
-                            >
-                              {loadingPersonId === user.id ? (
-                                <Loader2 className="size-4 animate-spin" />
-                              ) : (
-                                <UserRound className="size-4" />
-                              )}
-                            </Button>
-                          ) : null}
+                      <div className="flex items-center gap-1">
+                        {canManagePeople ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => void openPersonQuick(user)}
+                            disabled={loadingPersonId === user.id}
+                            aria-label={`Editar dados pessoais de ${user.name}`}
+                            title="Editar dados pessoais"
+                          >
+                            {loadingPersonId === user.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <UserRound className="size-4" />
+                            )}
+                          </Button>
+                        ) : null}
+                        {canUpdate ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -403,19 +408,22 @@ export function UsersPage() {
                           >
                             <Pencil className="size-4" />
                           </Button>
-                        </div>
-                      ) : canManagePeople ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void openPersonQuick(user)}
-                          disabled={loadingPersonId === user.id}
-                          aria-label={`Editar dados pessoais de ${user.name}`}
-                        >
-                          <UserRound className="size-4" />
-                        </Button>
-                      ) : null}
+                        ) : null}
+                        {canDeleteRecords && !self ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() => setUserToDelete(user)}
+                            aria-label={`Excluir ${user.name}`}
+                            title="Excluir usuário"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </article>
                 );
@@ -534,9 +542,24 @@ export function UsersPage() {
                           >
                             <Pencil className="size-4" />
                           </Button>
-                        ) : (
+                        ) : null}
+                        {canDeleteRecords && !self ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() => setUserToDelete(user)}
+                            aria-label={`Excluir ${user.name}`}
+                            title="Excluir usuário"
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
+                        {!canManagePeople && !canUpdate && !(canDeleteRecords && !self) ? (
                           <span className="text-xs text-muted-foreground">—</span>
-                        )}
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -571,6 +594,22 @@ export function UsersPage() {
           setQuickPerson(savedPerson);
           setQuickPersonOpen(false);
           handlePersonUpdated();
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(userToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setUserToDelete(null);
+        }}
+        entityLabel="usuário"
+        itemName={userToDelete?.name ?? ''}
+        itemDetails={userToDelete?.email}
+        onConfirm={async () => {
+          if (!userToDelete) return;
+          await deleteUser(userToDelete.id);
+          setNotice(`Usuário ${userToDelete.name} excluído.`);
+          await load();
         }}
       />
         </>

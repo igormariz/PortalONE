@@ -19,6 +19,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   cities,
@@ -677,4 +678,70 @@ export async function getWarehouseName(
     .where(eq(warehouses.id, warehouseId))
     .limit(1);
   return warehouse?.name ?? null;
+}
+
+export async function deleteWarehouseLocation(
+  warehouseId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const target = await getWarehouseLocation(warehouseId);
+
+  const [[assetUsage], [caseUsage]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(warehouseAssets)
+      .where(eq(warehouseAssets.warehouseId, warehouseId)),
+    db
+      .select({ value: count() })
+      .from(warehouseCases)
+      .where(eq(warehouseCases.warehouseId, warehouseId)),
+  ]);
+
+  const parts: string[] = [];
+  if (Number(assetUsage?.value ?? 0) > 0) {
+    parts.push(`${Number(assetUsage?.value ?? 0)} equipamento(s)`);
+  }
+  if (Number(caseUsage?.value ?? 0) > 0) {
+    parts.push(`${Number(caseUsage?.value ?? 0)} case(s)`);
+  }
+
+  if (parts.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o armazém '${target.name}' porque existem ${parts.join(' e ')} vinculado(s). Transfira ou desvincule esses itens antes de excluir.`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(warehouseContacts)
+        .where(eq(warehouseContacts.warehouseId, warehouseId));
+      await tx.delete(warehouses).where(eq(warehouses.id, warehouseId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'warehouses',
+        entityType: 'warehouse',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          name: target.name,
+          cityName: target.cityName,
+          stateUf: target.stateUf,
+          contacts: target.contacts.map((c) => c.name),
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o armazém '${target.name}' porque existem itens vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
 }

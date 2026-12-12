@@ -1,5 +1,6 @@
 import {
   idParamSchema,
+  successResponseSchema,
   venueCreateRequestSchema,
   venueResponseSchema,
   venuesQuerySchema,
@@ -8,9 +9,14 @@ import {
 } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
-import { getAuthContext, requirePermission } from '../../../auth/rbac.js';
+import {
+  getAuthContext,
+  requireDeletePermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
 import {
   createVenue,
+  deleteVenue,
   getVenueById,
   listVenues,
   updateVenue,
@@ -100,6 +106,23 @@ export const venueRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return venueResponseSchema.parse({ venue });
+    },
+  );
+
+  app.delete(
+    '/:id',
+    { preHandler: requireDeletePermission(['venues:read', 'venues:manage']) },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+
+      await deleteVenue(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+
+      return successResponseSchema.parse({ success: true });
     },
   );
 };

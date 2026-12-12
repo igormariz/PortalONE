@@ -26,11 +26,12 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   Truck,
   UserRound,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
 import {
   LogisticsEventStatusBadge,
@@ -39,6 +40,7 @@ import {
 } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import {
@@ -62,6 +64,7 @@ import {
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
+  deleteLogisticsKit,
   getLogisticsKpiSummary,
   listLogisticsEvents,
   listLogisticsKits,
@@ -994,7 +997,11 @@ function LogisticsKitsTab({
   onNotice: (message: string) => void;
   newKitTrigger: number;
 }) {
+  const canDeleteRecords = useCanDeleteRecords();
   const [kits, setKits] = useState<LogisticsKit[]>([]);
+  const [deleteKitTarget, setDeleteKitTarget] = useState<LogisticsKit | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -1339,31 +1346,48 @@ function LogisticsKitsTab({
                   </div>
                 </div>
 
-                {canManage ? (
+                {canManage || canDeleteRecords ? (
                   <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200/80 pt-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="rounded-xl"
-                      onClick={() => setDialog({ open: true, kit })}
-                    >
-                      <Edit3 className="size-3.5" />
-                      Editar Kit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className={cn(
-                        'rounded-xl',
-                        kit.isActive ? 'text-zinc-600' : 'text-emerald-700',
-                      )}
-                      onClick={() => void toggleKit(kit)}
-                    >
-                      <Archive className="size-3.5" />
-                      {kit.isActive ? 'Arquivar' : 'Reativar'}
-                    </Button>
+                    {canManage ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-xl"
+                          onClick={() => setDialog({ open: true, kit })}
+                        >
+                          <Edit3 className="size-3.5" />
+                          Editar Kit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className={cn(
+                            'rounded-xl',
+                            kit.isActive ? 'text-zinc-600' : 'text-emerald-700',
+                          )}
+                          onClick={() => void toggleKit(kit)}
+                        >
+                          <Archive className="size-3.5" />
+                          {kit.isActive ? 'Arquivar' : 'Reativar'}
+                        </Button>
+                      </>
+                    ) : null}
+                    {canDeleteRecords ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="rounded-xl text-red-600 hover:bg-red-50 hover:text-red-700"
+                        data-delete-record-button="true"
+                        onClick={() => setDeleteKitTarget(kit)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        Excluir
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
               </article>
@@ -1381,6 +1405,27 @@ function LogisticsKitsTab({
         onSaved={(message) => {
           onNotice(message);
           void load();
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteKitTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteKitTarget(null);
+        }}
+        entityLabel="kit"
+        itemName={deleteKitTarget?.name ?? ''}
+        itemDetails={
+          deleteKitTarget
+            ? `${deleteKitTarget.items.length} componente(s)`
+            : undefined
+        }
+        onConfirm={async () => {
+          if (!deleteKitTarget) return;
+          const name = deleteKitTarget.name;
+          await deleteLogisticsKit(deleteKitTarget.id);
+          onNotice(`Kit "${name}" excluído permanentemente.`);
+          await load();
         }}
       />
     </div>

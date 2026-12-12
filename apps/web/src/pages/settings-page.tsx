@@ -13,7 +13,7 @@ import {
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
 import { SettingFormModal } from '@/components/settings/setting-form-modal';
@@ -21,16 +21,8 @@ import { WarehousesSettingsPanel } from '@/components/settings/warehouses-settin
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { getErrorMessage } from '@/lib/format';
 import {
   deletePersonCategory,
@@ -59,6 +51,7 @@ function resolveSettingsTab(value: string | null): TabId {
 
 export function SettingsPage() {
   const canManage = usePermission('settings:manage');
+  const canDeleteRecords = useCanDeleteRecords();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const tab = resolveSettingsTab(requestedTab);
@@ -70,8 +63,6 @@ export function SettingsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<PersonCategory | VenueType | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (requestedTab && requestedTab !== tab) {
@@ -127,25 +118,16 @@ export function SettingsPage() {
       return;
     }
 
-    setDeleting(true);
-    setDeleteError(null);
-
-    try {
-      if (deleteTarget.kind === 'person-category') {
-        await deletePersonCategory(deleteTarget.item.id);
-        setNotice(`Classificação ${deleteTarget.item.name} excluída.`);
-      } else {
-        await deleteVenueType(deleteTarget.item.id);
-        setNotice(`Tipo de local ${deleteTarget.item.name} excluído.`);
-      }
-
-      setDeleteTarget(null);
-      await load();
-    } catch (caughtError) {
-      setDeleteError(getErrorMessage(caughtError));
-    } finally {
-      setDeleting(false);
+    if (deleteTarget.kind === 'person-category') {
+      await deletePersonCategory(deleteTarget.item.id);
+      setNotice(`Classificação ${deleteTarget.item.name} excluída.`);
+    } else {
+      await deleteVenueType(deleteTarget.item.id);
+      setNotice(`Tipo de local ${deleteTarget.item.name} excluído.`);
     }
+
+    setDeleteTarget(null);
+    await load();
   }
 
   const items = tab === 'person-categories' ? categories : venueTypes;
@@ -267,22 +249,24 @@ export function SettingsPage() {
                   <span className="text-xs text-muted-foreground">
                     Ordem: {item.sortOrder}
                   </span>
-                  {canManage ? (
+                  {canManage || (canDeleteRecords && !isSystem) ? (
                     <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(item)}
-                        aria-label={`Editar ${item.name}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      {!isSystem ? (
+                      {canManage ? (
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          onClick={() => {
-                            setDeleteError(null);
+                          onClick={() => openEdit(item)}
+                          aria-label={`Editar ${item.name}`}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      ) : null}
+                      {canDeleteRecords && !isSystem ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          data-delete-record-button="true"
+                          onClick={() =>
                             setDeleteTarget(
                               isCategory
                                 ? {
@@ -290,9 +274,9 @@ export function SettingsPage() {
                                     item: item as PersonCategory,
                                   }
                                 : { kind: 'venue-type', item: item as VenueType },
-                            );
-                          }}
-                          className="text-muted-foreground hover:text-red-600"
+                            )
+                          }
+                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
                           aria-label={`Excluir ${item.name}`}
                         >
                           <Trash2 className="size-4" />
@@ -315,52 +299,20 @@ export function SettingsPage() {
         onSaved={handleSaved}
       />
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Excluir configuração</DialogTitle>
-            <DialogDescription>
-              Tem certeza que deseja excluir{' '}
-              <strong className="text-foreground">{deleteTarget?.item.name}</strong>? Esta
-              ação não pode ser desfeita.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogBody>
-            {deleteError ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {deleteError}
-              </div>
-            ) : null}
-          </DialogBody>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
-            >
-              {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-              {deleting ? 'Excluindo...' : 'Excluir'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        entityLabel={
+          deleteTarget?.kind === 'person-category'
+            ? 'classificação'
+            : 'tipo de local'
+        }
+        itemName={deleteTarget?.item.name ?? ''}
+        itemCode={deleteTarget?.item.slug}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

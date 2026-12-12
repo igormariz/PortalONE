@@ -1,9 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { PermissionGroupsResponse, Role } from '@portalone/shared';
-import { Loader2, LockKeyhole } from 'lucide-react';
+import {
+  RECORDS_DELETE_PERMISSION,
+  type PermissionGroupsResponse,
+  type Role,
+} from '@portalone/shared';
+import { Loader2, LockKeyhole, ShieldAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
   DialogBody,
@@ -66,8 +71,33 @@ export function RoleFormDialog({
   }, [open, role]);
 
   const allPermissions = permissionGroups.flatMap((group) => group.permissions);
+  const recordsDeletePermission =
+    allPermissions.find(
+      (permission) => permission.code === RECORDS_DELETE_PERMISSION,
+    ) ?? null;
+  const mandatoryAdminPermissionIds = allPermissions
+    .filter((permission) => permission.code !== RECORDS_DELETE_PERMISSION)
+    .map((permission) => permission.id);
+  const regularPermissionGroups = permissionGroups
+    .map((group) => ({
+      ...group,
+      permissions: group.permissions.filter(
+        (permission) => permission.code !== RECORDS_DELETE_PERMISSION,
+      ),
+    }))
+    .filter((group) => group.permissions.length > 0);
+
+  const recordsDeleteEnabled = recordsDeletePermission
+    ? selectedPermissionIds.has(recordsDeletePermission.id)
+    : false;
+
   const effectiveSelectedIds = isAdminRole
-    ? new Set(allPermissions.map((permission) => permission.id))
+    ? new Set([
+        ...mandatoryAdminPermissionIds,
+        ...(recordsDeletePermission && recordsDeleteEnabled
+          ? [recordsDeletePermission.id]
+          : []),
+      ])
     : selectedPermissionIds;
 
   function handleNameChange(value: string) {
@@ -122,10 +152,18 @@ export function RoleFormDialog({
 
     try {
       if (role) {
+        const finalPermissionIds = isAdminRole
+          ? [
+              ...mandatoryAdminPermissionIds,
+              ...(recordsDeletePermission && recordsDeleteEnabled
+                ? [recordsDeletePermission.id]
+                : []),
+            ]
+          : [...selectedPermissionIds];
         await updateRole(role.id, {
           name,
           description,
-          ...(isAdminRole ? {} : { permissionIds: [...selectedPermissionIds] }),
+          permissionIds: finalPermissionIds,
         });
         onSaved('Perfil atualizado com sucesso.');
       } else {
@@ -229,14 +267,67 @@ export function RoleFormDialog({
               </div>
             </div>
 
+            {recordsDeletePermission ? (
+              <div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 via-white to-red-50/40 p-4 shadow-xs">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100/80 text-amber-800">
+                      <ShieldAlert className="size-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold text-zinc-950">
+                          {recordsDeletePermission.name}
+                        </p>
+                        <Badge
+                          variant={recordsDeleteEnabled ? 'destructive' : 'muted'}
+                        >
+                          {recordsDeleteEnabled ? 'Habilitada' : 'Desabilitada'}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-zinc-600">
+                        {recordsDeletePermission.description}
+                      </p>
+                      {isAdminRole ? (
+                        <p className="mt-1.5 text-[11px] font-medium text-amber-800">
+                          Esta chave de segurança é editável inclusive no perfil
+                          Administrador e vale imediatamente sem precisar sair da
+                          sessão.
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5 self-end sm:self-center">
+                    <Label
+                      htmlFor="role-records-delete-toggle"
+                      className="cursor-pointer text-xs font-semibold text-zinc-700"
+                    >
+                      {recordsDeleteEnabled ? 'Ativo' : 'Bloqueado'}
+                    </Label>
+                    <Switch
+                      id="role-records-delete-toggle"
+                      checked={recordsDeleteEnabled}
+                      onCheckedChange={(checked) =>
+                        togglePermission(
+                          recordsDeletePermission.id,
+                          checked === true,
+                        )
+                      }
+                      aria-label={recordsDeletePermission.name}
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <Label>Permissões</Label>
+                  <Label>Permissões por módulo</Label>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {isAdminRole
-                      ? 'O perfil Administrador mantém todas as permissões do sistema.'
-                      : `${selectedPermissionIds.size} de ${allPermissions.length} selecionadas`}
+                      ? 'As demais permissões do perfil Administrador permanecem protegidas; apenas a exclusão de registros acima pode ser ligada ou desligada.'
+                      : `${effectiveSelectedIds.size} de ${allPermissions.length} selecionadas`}
                   </p>
                 </div>
 
@@ -249,7 +340,7 @@ export function RoleFormDialog({
               </div>
 
               <div className="max-h-80 space-y-4 overflow-y-auto rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4">
-                {permissionGroups.map((group) => {
+                {regularPermissionGroups.map((group) => {
                   const groupIds = group.permissions.map((permission) => permission.id);
                   const allSelected = groupIds.every((id) => effectiveSelectedIds.has(id));
 

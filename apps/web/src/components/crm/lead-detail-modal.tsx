@@ -45,7 +45,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
@@ -88,6 +89,7 @@ import {
   approveCrmLeadDocument,
   completeCrmLeadActivity,
   createCrmLeadActivity,
+  deleteCrmLead,
   deleteCrmLeadDocument,
   fetchCrmLeadDocumentBlob,
   fetchSignedContractPdfBlob,
@@ -110,6 +112,7 @@ type LeadDetailModalProps = {
   categories: PersonCategory[];
   venueTypes: VenueType[];
   onChanged: (lead: CrmLead) => void;
+  onDeleted?: () => void;
 };
 
 type LeadFormState = {
@@ -727,8 +730,11 @@ export function LeadDetailModal({
   categories,
   venueTypes,
   onChanged,
+  onDeleted,
 }: LeadDetailModalProps) {
   const canManage = usePermission('crm:manage');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [confirmDeleteLeadOpen, setConfirmDeleteLeadOpen] = useState(false);
   const hasContractsRead = usePermission('contracts:read');
   const hasContractsManage = usePermission('contracts:manage');
   const hasContractsViewAll = usePermission('contracts:view_all');
@@ -1544,6 +1550,20 @@ export function LeadDetailModal({
                   </span>
                   {lead.lostAt ? (
                     <Badge variant="destructive">Perdido</Badge>
+                  ) : null}
+                  {canDeleteRecords ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-delete-record-button="true"
+                      onClick={() => setConfirmDeleteLeadOpen(true)}
+                      className="ml-auto h-8 gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
+                      aria-label={`Excluir lead ${lead.eventName}`}
+                    >
+                      <Trash2 className="size-3.5" />
+                      Excluir lead
+                    </Button>
                   ) : null}
                 </>
               ) : null}
@@ -2856,6 +2876,21 @@ export function LeadDetailModal({
         venue={null}
         venueTypes={venueTypes}
         onSaved={(message, venue) => void handleVenueSaved(message, venue)}
+      />
+
+      <ConfirmDeleteDialog
+        open={confirmDeleteLeadOpen}
+        onOpenChange={setConfirmDeleteLeadOpen}
+        entityLabel="lead"
+        itemName={lead?.eventName ?? ''}
+        itemCode={lead?.leadCode}
+        itemDetails={lead?.client?.displayName ?? lead?.tempClientName}
+        onConfirm={async () => {
+          if (!lead) return;
+          await deleteCrmLead(lead.id);
+          onDeleted?.();
+          onOpenChange(false);
+        }}
       />
     </>
   );

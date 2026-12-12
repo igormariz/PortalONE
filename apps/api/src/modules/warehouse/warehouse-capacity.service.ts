@@ -60,7 +60,7 @@ export async function loadEquipmentCapacitySnapshots(
       .select({
         itemModelId: warehouseAssets.itemModelId,
         totalActive: sql<number>`count(*)::int`,
-        unlinkedAvailable: sql<number>`count(*) filter (where ${warehouseAssets.caseId} is null and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = ${warehouseAssets.id} and "la"."status" in ('ALOCADO', 'RETIRADO')))::int`,
+        unlinkedAvailable: sql<number>`count(*) filter (where ${warehouseAssets.caseId} is null and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO')))::int`,
       })
       .from(warehouseAssets)
       .where(

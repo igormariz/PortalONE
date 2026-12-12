@@ -13,11 +13,14 @@ import {
   LockKeyhole,
   Save,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { PageHeader } from '@/components/page-header';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import {
   ContractDocumentEditor,
   type ContractDocumentValue,
@@ -34,6 +37,7 @@ import { getErrorMessage, formatDateTime } from '@/lib/format';
 import { htmlHasContent } from '@/lib/form-validation';
 import {
   createContractTemplate,
+  deleteContractTemplate,
   fetchContractTemplatePreviewBlob,
   getContractTemplate,
   getContractTemplateMeta,
@@ -68,6 +72,8 @@ export function ContractTemplateEditorPage() {
   const { hasPermission } = useAuth();
   const canManage =
     hasPermission('contracts:manage') || hasPermission('settings:manage');
+  const canDeleteRecords = useCanDeleteRecords();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const validation = useFormValidation();
 
   const [meta, setMeta] = useState<ContractTemplateMetaResponse | null>(null);
@@ -299,6 +305,18 @@ export function ContractTemplateEditorPage() {
               )}
               Testar PDF A4
             </Button>
+            {canDeleteRecords && template?.canDelete ? (
+              <Button
+                type="button"
+                variant="outline"
+                data-delete-record-button="true"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+              >
+                <Trash2 className="size-4" />
+                Excluir modelo
+              </Button>
+            ) : null}
             {canManage && !readOnly ? (
               <Button type="button" onClick={() => void handleSave()} disabled={saving}>
                 {saving ? (
@@ -481,6 +499,19 @@ export function ContractTemplateEditorPage() {
         variables={meta.variables}
         onPreview={() => void handlePreview()}
         readOnly={readOnly}
+      />
+
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        entityLabel="modelo de contrato"
+        itemName={template?.name ?? ''}
+        itemDetails={template?.description}
+        onConfirm={async () => {
+          if (!template) return;
+          await deleteContractTemplate(template.id);
+          navigate('/adm-financeiro?tab=modelos', { replace: true });
+        }}
       />
     </div>
   );

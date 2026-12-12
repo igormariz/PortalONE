@@ -13,12 +13,14 @@ import {
   contractVersionQuerySchema,
   contractVersionUpdateRequestSchema,
   idParamSchema,
+  successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
 } from '../../../auth/rbac.js';
 import {
   approveContractForSignature,
@@ -26,6 +28,7 @@ import {
   cancelContract,
   createContract,
   createContractVersion,
+  deleteContract,
   deleteContractPhoto,
   finalizeContractVersion,
   getContractDetail,
@@ -632,6 +635,29 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         .header('X-Content-Type-Options', 'nosniff');
 
       return reply.send(pdf);
+    },
+  );
+
+  app.delete(
+    '/:id',
+    {
+      preHandler: requireDeletePermission([
+        'contracts:read',
+        'contracts:manage',
+        'contracts:view_all',
+        'settings:read',
+        'settings:manage',
+      ]),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteContract(id, actorFrom(request), {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+      return successResponseSchema.parse({ success: true });
     },
   );
 };

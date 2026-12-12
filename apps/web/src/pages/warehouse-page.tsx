@@ -37,12 +37,13 @@ import {
   Search,
   Sparkles,
   Tag,
+  Trash2,
   Truck,
   UserRound,
   X,
 } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { usePermission } from '@/auth/use-permission';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import {
   LOGISTICS_EVENT_STATUS_LABELS,
   LogisticsEventStatusBadge,
@@ -52,6 +53,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import {
@@ -100,6 +102,11 @@ import {
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import {
+  deleteWarehouseAsset,
+  deleteWarehouseCase,
+  deleteWarehouseCaseModel,
+  deleteWarehouseCategory,
+  deleteWarehouseItemModel,
   getWarehouseSummary,
   listWarehouseAssets,
   listWarehouseCaseModels,
@@ -117,6 +124,12 @@ import { cn } from '@/lib/utils';
 type TabKey = 'expedicao' | 'equipamentos' | 'cases' | 'modelos' | 'categorias';
 type ModelSection = 'cases' | 'itens';
 type ItemKindFilter = 'ALL' | WarehouseItemKind;
+type WarehouseDeleteTarget =
+  | { kind: 'category'; item: WarehouseCategory }
+  | { kind: 'item-model'; item: WarehouseItemModel }
+  | { kind: 'case-model'; item: WarehouseCaseModel }
+  | { kind: 'asset'; item: WarehouseAsset }
+  | { kind: 'case'; item: WarehouseCase };
 
 const VALID_TABS: TabKey[] = [
   'expedicao',
@@ -191,15 +204,33 @@ function resolveTab(raw: string | null): TabKey {
 
 export function WarehousePage() {
   const canManage = usePermission('equipment:manage');
+  const canDeleteRecords = useCanDeleteRecords();
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = resolveTab(searchParams.get('tab'));
 
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => {
+    const state = location.state as { notice?: string } | null;
+    return state?.notice ?? null;
+  });
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [deleteTarget, setDeleteTarget] =
+    useState<WarehouseDeleteTarget | null>(null);
+
+  useEffect(() => {
+    const state = location.state as { notice?: string } | null;
+    if (state?.notice) {
+      setNotice(state.notice);
+      navigate(`${location.pathname}${location.search}`, {
+        replace: true,
+        state: null,
+      });
+    }
+  }, [location.pathname, location.search, location.state, navigate]);
 
   // Expedição filters & data
   const [dispatchSearch, setDispatchSearch] = useState('');
@@ -1397,12 +1428,29 @@ export function WarehousePage() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="w-full rounded-full"
+                          className="flex-1 rounded-full"
                           onClick={() => setSelectedCaseId(caseItem.id)}
                         >
                           <QrCode className="size-4 text-amber-600" />
                           Gerenciar Conteúdo &amp; QR
                         </Button>
+                        {canDeleteRecords ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon-sm"
+                            className="shrink-0 rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                            data-delete-record-button="true"
+                            aria-label={`Excluir case ${caseItem.caseCode}`}
+                            title={`Excluir ${caseItem.caseCode}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setDeleteTarget({ kind: 'case', item: caseItem });
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
                       </div>
                     </article>
                   );
@@ -1754,6 +1802,22 @@ export function WarehousePage() {
                           Abrir modelo
                         </Link>
                       </Button>
+                      {canDeleteRecords ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="col-span-2 rounded-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          data-delete-record-button="true"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setDeleteTarget({ kind: 'asset', item: asset });
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                          Excluir equipamento
+                        </Button>
+                      ) : null}
                     </div>
                   </article>
                 ))}
@@ -1877,6 +1941,23 @@ export function WarehousePage() {
                               <QrCode className="size-3.5 text-amber-600" />
                               Detalhes / QR
                             </Button>
+                            {canDeleteRecords ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                                data-delete-record-button="true"
+                                aria-label={`Excluir equipamento ${asset.assetCode}`}
+                                title={`Excluir ${asset.assetCode}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setDeleteTarget({ kind: 'asset', item: asset });
+                                }}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -2175,40 +2256,63 @@ export function WarehousePage() {
                         </div>
                       </div>
 
-                      {canManage ? (
+                      {canManage || canDeleteRecords ? (
                         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-3">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-full"
-                            onClick={() => {
-                              setEditingCaseModel(model);
-                              setCaseModelDialogOpen(true);
-                            }}
-                          >
-                            <Pencil className="size-3.5" />
-                            Editar receita
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="rounded-full"
-                            onClick={() => void toggleCaseModelArchive(model)}
-                          >
-                            {model.isActive ? (
-                              <>
-                                <Archive className="size-3.5" />
-                                Arquivar
-                              </>
-                            ) : (
-                              <>
-                                <RotateCcw className="size-3.5" />
-                                Reativar
-                              </>
-                            )}
-                          </Button>
+                          {canManage ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                onClick={() => {
+                                  setEditingCaseModel(model);
+                                  setCaseModelDialogOpen(true);
+                                }}
+                              >
+                                <Pencil className="size-3.5" />
+                                Editar receita
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="rounded-full"
+                                onClick={() => void toggleCaseModelArchive(model)}
+                              >
+                                {model.isActive ? (
+                                  <>
+                                    <Archive className="size-3.5" />
+                                    Arquivar
+                                  </>
+                                ) : (
+                                  <>
+                                    <RotateCcw className="size-3.5" />
+                                    Reativar
+                                  </>
+                                )}
+                              </Button>
+                            </>
+                          ) : null}
+                          {canDeleteRecords ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                              data-delete-record-button="true"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setDeleteTarget({
+                                  kind: 'case-model',
+                                  item: model,
+                                });
+                              }}
+                            >
+                              <Trash2 className="size-3.5" />
+                              Excluir
+                            </Button>
+                          ) : null}
                         </div>
                       ) : null}
                     </article>
@@ -2367,44 +2471,68 @@ export function WarehousePage() {
                         </Link>
                       </Button>
 
-                      {canManage ? (
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-full"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setEditingItemModel(model);
-                              setItemModelDialogOpen(true);
-                            }}
-                          >
-                            <Pencil className="size-3.5" />
-                            Editar
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="rounded-full"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void toggleItemModelArchive(model);
-                            }}
-                          >
-                            {model.isActive ? (
-                              <>
-                                <Archive className="size-3.5" />
-                                Arquivar
-                              </>
-                            ) : (
-                              <>
-                                <RotateCcw className="size-3.5" />
-                                Reativar
-                              </>
-                            )}
-                          </Button>
+                      {canManage || canDeleteRecords ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManage ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setEditingItemModel(model);
+                                  setItemModelDialogOpen(true);
+                                }}
+                              >
+                                <Pencil className="size-3.5" />
+                                Editar
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="rounded-full"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void toggleItemModelArchive(model);
+                                }}
+                              >
+                                {model.isActive ? (
+                                  <>
+                                    <Archive className="size-3.5" />
+                                    Arquivar
+                                  </>
+                                ) : (
+                                  <>
+                                    <RotateCcw className="size-3.5" />
+                                    Reativar
+                                  </>
+                                )}
+                              </Button>
+                            </>
+                          ) : null}
+                          {canDeleteRecords ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                              data-delete-record-button="true"
+                              aria-label={`Excluir modelo ${model.name}`}
+                              title={`Excluir ${model.name}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setDeleteTarget({
+                                  kind: 'item-model',
+                                  item: model,
+                                });
+                              }}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -2507,40 +2635,62 @@ export function WarehousePage() {
                     )}
                   </div>
 
-                  {canManage ? (
-                    <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-100 pt-3">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => {
-                          setEditingCategory(category);
-                          setCategoryDialogOpen(true);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                        Editar
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => void toggleCategoryArchive(category)}
-                      >
-                        {category.isActive ? (
-                          <>
-                            <Archive className="size-3.5" />
-                            Arquivar
-                          </>
-                        ) : (
-                          <>
-                            <RotateCcw className="size-3.5" />
-                            Reativar
-                          </>
-                        )}
-                      </Button>
+                  {canManage || canDeleteRecords ? (
+                    <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-3">
+                      {canManage ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => {
+                              setEditingCategory(category);
+                              setCategoryDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => void toggleCategoryArchive(category)}
+                          >
+                            {category.isActive ? (
+                              <>
+                                <Archive className="size-3.5" />
+                                Arquivar
+                              </>
+                            ) : (
+                              <>
+                                <RotateCcw className="size-3.5" />
+                                Reativar
+                              </>
+                            )}
+                          </Button>
+                        </>
+                      ) : null}
+                      {canDeleteRecords ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                          data-delete-record-button="true"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: 'category',
+                              item: category,
+                            })
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                          Excluir
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </article>
@@ -2597,6 +2747,7 @@ export function WarehousePage() {
         }}
         canManage={canManage}
         onSaved={notifySaved}
+        onDeleted={notifySaved}
         onOpenCase={(caseId) => setSelectedCaseId(caseId)}
       />
 
@@ -2614,6 +2765,89 @@ export function WarehousePage() {
         }}
         canManage={canManage}
         onSaved={notifySaved}
+        onDeleted={notifySaved}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        entityLabel={
+          deleteTarget?.kind === 'category'
+            ? 'categoria'
+            : deleteTarget?.kind === 'item-model'
+              ? 'modelo de equipamento'
+              : deleteTarget?.kind === 'case-model'
+                ? 'modelo de case'
+                : deleteTarget?.kind === 'asset'
+                  ? 'equipamento'
+                  : 'case físico'
+        }
+        itemName={
+          deleteTarget?.kind === 'category'
+            ? deleteTarget.item.name
+            : deleteTarget?.kind === 'item-model'
+              ? deleteTarget.item.name
+              : deleteTarget?.kind === 'case-model'
+                ? deleteTarget.item.name
+                : deleteTarget?.kind === 'asset'
+                  ? deleteTarget.item.itemModelName
+                  : (deleteTarget?.item.caseModelName ?? '')
+        }
+        itemCode={
+          deleteTarget?.kind === 'category'
+            ? deleteTarget.item.prefix
+            : deleteTarget?.kind === 'item-model'
+              ? deleteTarget.item.categoryPrefix
+              : deleteTarget?.kind === 'case-model'
+                ? deleteTarget.item.categoryPrefix
+                : deleteTarget?.kind === 'asset'
+                  ? deleteTarget.item.assetCode
+                  : (deleteTarget?.item.caseCode ?? null)
+        }
+        itemDetails={
+          deleteTarget?.kind === 'case' && deleteTarget.item.nickname
+            ? `Apelido: ${deleteTarget.item.nickname}`
+            : deleteTarget?.kind === 'asset' && deleteTarget.item.serialNumber
+              ? `S/N ${deleteTarget.item.serialNumber}`
+              : undefined
+        }
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          if (deleteTarget.kind === 'category') {
+            await deleteWarehouseCategory(deleteTarget.item.id);
+            notifySaved(
+              `Categoria "${deleteTarget.item.name}" excluída permanentemente.`,
+            );
+            return;
+          }
+          if (deleteTarget.kind === 'item-model') {
+            await deleteWarehouseItemModel(deleteTarget.item.id);
+            notifySaved(
+              `Modelo "${deleteTarget.item.name}" excluído permanentemente.`,
+            );
+            return;
+          }
+          if (deleteTarget.kind === 'case-model') {
+            await deleteWarehouseCaseModel(deleteTarget.item.id);
+            notifySaved(
+              `Modelo de case "${deleteTarget.item.name}" excluído permanentemente.`,
+            );
+            return;
+          }
+          if (deleteTarget.kind === 'asset') {
+            await deleteWarehouseAsset(deleteTarget.item.id);
+            notifySaved(
+              `Equipamento ${deleteTarget.item.assetCode} excluído permanentemente.`,
+            );
+            return;
+          }
+          await deleteWarehouseCase(deleteTarget.item.id);
+          notifySaved(
+            `Case ${deleteTarget.item.caseCode} excluído permanentemente.`,
+          );
+        }}
       />
     </div>
   );

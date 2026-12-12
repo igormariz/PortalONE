@@ -28,8 +28,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { PageHeader } from '@/components/page-header';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import {
   ContractStatusBadge,
   VersionStatusBadge,
@@ -72,6 +74,7 @@ import {
   approveContractForSignature,
   cancelContract,
   createContractVersion,
+  deleteContract,
   deleteContractPhoto,
   fetchContractVersionPdfBlob,
   fetchSignedContractPdfBlob,
@@ -125,6 +128,8 @@ export function ContractDetailPage() {
   const params = useParams<{ id: string }>();
   const contractId = params.id;
   const navigate = useNavigate();
+  const canDeleteRecords = useCanDeleteRecords();
+  const [confirmDeleteContractOpen, setConfirmDeleteContractOpen] = useState(false);
   const validation = useFormValidation();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -677,6 +682,18 @@ export function ContractDetailPage() {
             <Button asChild type="button" variant="outline">
               <Link to="/crm">Voltar ao CRM</Link>
             </Button>
+            {canDeleteRecords ? (
+              <Button
+                type="button"
+                variant="outline"
+                data-delete-record-button="true"
+                onClick={() => setConfirmDeleteContractOpen(true)}
+                className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+              >
+                <Trash2 className="size-4" />
+                Excluir contrato
+              </Button>
+            ) : null}
           </div>
         }
       />
@@ -1564,6 +1581,19 @@ export function ContractDetailPage() {
         busy={versionBusy}
         externalError={newVersionError}
         onConfirm={handleCreateFromTemplate}
+      />
+
+      <ConfirmDeleteDialog
+        open={confirmDeleteContractOpen}
+        onOpenChange={setConfirmDeleteContractOpen}
+        entityLabel="contrato"
+        itemName={contract.title}
+        itemCode={contract.contractNumber}
+        itemDetails={contract.lead.eventName}
+        onConfirm={async () => {
+          await deleteContract(contract.id);
+          navigate('/adm-financeiro?tab=contratos', { replace: true });
+        }}
       />
     </div>
   );

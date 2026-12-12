@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { access } from 'node:fs/promises';
 import {
   idParamSchema,
+  successResponseSchema,
   warehouseArchiveRequestSchema,
   warehouseAssetBatchCreateRequestSchema,
   warehouseAssetListQuerySchema,
@@ -59,6 +60,7 @@ import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import { HttpError } from '../../../lib/http-error.js';
@@ -66,12 +68,14 @@ import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import {
   createWarehouseAssetsBatch,
+  deleteWarehouseAsset,
   getWarehouseAssetDetail,
   listWarehouseAssets,
   updateWarehouseAsset,
 } from '../../../modules/warehouse/warehouse-assets.service.js';
 import {
   createWarehouseCasesBatch,
+  deleteWarehouseCase,
   getWarehouseCaseDetail,
   linkWarehouseAssetsToCase,
   listWarehouseCaseAvailableAssets,
@@ -82,6 +86,7 @@ import {
 } from '../../../modules/warehouse/warehouse-cases.service.js';
 import {
   createWarehouseCategory,
+  deleteWarehouseCategory,
   getWarehouseCategory,
   listWarehouseCategories,
   setWarehouseCategoryActive,
@@ -95,6 +100,8 @@ import {
 import {
   createWarehouseCaseModel,
   createWarehouseItemModel,
+  deleteWarehouseCaseModel,
+  deleteWarehouseItemModel,
   getWarehouseCaseModel,
   getWarehouseItemModel,
   getWarehouseItemModelDetail,
@@ -138,6 +145,7 @@ import {
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
+const deletePermission = requireDeletePermission(['equipment:read', 'equipment:manage']);
 const catalogReadPermission = requireAnyPermission([
   'equipment:read',
   'equipment:manage',
@@ -264,6 +272,61 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     return warehouseCategoryResponseSchema.parse({
       category: await getWarehouseCategory(id),
     });
+  });
+
+  app.delete('/categories/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    await deleteWarehouseCategory(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
+    return successResponseSchema.parse({ success: true });
+  });
+
+  app.delete('/item-models/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    await deleteWarehouseItemModel(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
+    return successResponseSchema.parse({ success: true });
+  });
+
+  app.delete('/case-models/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    await deleteWarehouseCaseModel(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
+    return successResponseSchema.parse({ success: true });
+  });
+
+  app.delete('/assets/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    await deleteWarehouseAsset(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
+    return successResponseSchema.parse({ success: true });
+  });
+
+  app.delete('/cases/:id', { preHandler: deletePermission }, async (request) => {
+    const auth = getAuthContext(request);
+    const { id } = parseInput(idParamSchema, request.params);
+    const metadata = getRequestMetadata(request);
+    await deleteWarehouseCase(id, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
+    return successResponseSchema.parse({ success: true });
   });
 
   // Modelos de item

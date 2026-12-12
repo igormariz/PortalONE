@@ -1,3 +1,4 @@
+import { RECORDS_DELETE_PERMISSION } from '@portalone/shared';
 import { readFileSync } from 'node:fs';
 import { count, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -301,9 +302,12 @@ export async function seedDatabase(): Promise<SeedResult> {
       permissionRows.map((permission) => [permission.code, permission.id]),
     );
 
+    const existingRoles = await tx.select({ slug: roles.slug }).from(roles);
+    const existingRoleSlugs = new Set(existingRoles.map((role) => role.slug));
     const roleIdBySlug = new Map<string, string>();
 
     for (const roleDefinition of SYSTEM_ROLE_CATALOG) {
+      const existedBeforeSeed = existingRoleSlugs.has(roleDefinition.slug);
       const [role] = await tx
         .insert(roles)
         .values({
@@ -326,7 +330,10 @@ export async function seedDatabase(): Promise<SeedResult> {
 
       const permissionCodes =
         roleDefinition.permissionCodes === 'all'
-          ? PERMISSION_CATALOG.map((permission) => permission.code)
+          ? PERMISSION_CATALOG.map((permission) => permission.code).filter(
+              (code) =>
+                !existedBeforeSeed || code !== RECORDS_DELETE_PERMISSION,
+            )
           : roleDefinition.permissionCodes;
 
       const permissionIds = permissionCodes

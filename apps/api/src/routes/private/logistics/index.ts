@@ -17,6 +17,7 @@ import {
   logisticsKitsResponseSchema,
   logisticsKpiSummaryResponseSchema,
   logisticsModelAvailabilityResponseSchema,
+  successResponseSchema,
   warehouseArchiveRequestSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -25,6 +26,7 @@ import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
@@ -47,6 +49,7 @@ import {
 } from '../../../modules/logistics/logistics-handoff.service.js';
 import {
   createLogisticsKit,
+  deleteLogisticsKit,
   getLogisticsKit,
   listLogisticsKits,
   setLogisticsKitActive,
@@ -250,6 +253,21 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         { isActive: input.isActive },
       );
       return logisticsKitResponseSchema.parse({ kit });
+    },
+  );
+
+  app.delete(
+    '/kits/:id',
+    { preHandler: requireDeletePermission(['logistics:read', 'logistics:manage']) },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteLogisticsKit(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+      return successResponseSchema.parse({ success: true });
     },
   );
 

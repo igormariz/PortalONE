@@ -15,15 +15,18 @@ import {
   Loader2,
   RefreshCw,
   Save,
+  Trash2,
   Truck,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { LogisticsListStatusBadge } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
@@ -45,6 +48,7 @@ import { collectFormIssues } from '@/lib/form-validation';
 import {
   changeEventStatus,
   createEventActivity,
+  deleteEvent,
   fetchEventProjectDocumentBlob,
   getCrmOptions,
   getEvent,
@@ -107,6 +111,8 @@ export function EventDetailPage() {
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const { hasPermission } = useAuth();
+  const canDeleteRecords = useCanDeleteRecords();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const canViewAll =
     hasPermission('crm:view_all') || hasPermission('settings:manage');
   const canReadCrm = ['crm:read', 'crm:manage', 'crm:view_all'].some(
@@ -488,6 +494,18 @@ export function EventDetailPage() {
                   <ExternalLink className="size-4" />
                   Abrir lead
                 </Link>
+              </Button>
+            ) : null}
+            {canDeleteRecords ? (
+              <Button
+                type="button"
+                variant="outline"
+                data-delete-record-button="true"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+              >
+                <Trash2 className="size-4" />
+                Excluir evento
               </Button>
             ) : null}
           </div>
@@ -1207,6 +1225,19 @@ export function EventDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        entityLabel="evento"
+        itemName={event.name}
+        itemCode={event.eventCode}
+        itemDetails={event.client.displayName}
+        warningText="Esta ação é permanente. Demandas e alocações não retiradas serão removidas com segurança (eventos com equipamentos em campo são bloqueados) e a exclusão ficará registrada na Auditoria."
+        onConfirm={async () => {
+          await deleteEvent(event.id);
+          navigate('/eventos', { replace: true });
+        }}
+      />
     </div>
   );
 }

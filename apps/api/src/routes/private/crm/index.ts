@@ -15,18 +15,21 @@ import {
   crmMoveStageRequestSchema,
   crmOptionsResponseSchema,
   idParamSchema,
+  successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import {
   completeLeadActivity,
   createLead,
   createLeadActivity,
+  deleteLead,
   getCrmBoard,
   getCrmOptions,
   getLeadDetail,
@@ -239,6 +242,27 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return crmLeadResponseSchema.parse({ lead });
+    },
+  );
+
+  app.delete(
+    '/leads/:id',
+    {
+      preHandler: requireDeletePermission([
+        'crm:read',
+        'crm:manage',
+        'crm:view_all',
+      ]),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteLead(id, actorFrom(request), {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+      return successResponseSchema.parse({ success: true });
     },
   );
 

@@ -12,7 +12,12 @@ import {
 } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
-import { getAuthContext, requireAnyPermission, requirePermission } from '../../../auth/rbac.js';
+import {
+  getAuthContext,
+  requireAnyPermission,
+  requireDeletePermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
 import {
   createPersonCategory,
   createVenueType,
@@ -98,25 +103,16 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/person-categories/:id',
-    { preHandler: requirePermission('settings:manage') },
+    { preHandler: requireDeletePermission(['settings:read', 'settings:manage']) },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const metadata = getRequestMetadata(request);
 
-      await deletePersonCategory(id);
-
-      await recordAudit(
-        {
-          actorUserId: auth.user.id,
-          action: 'person_category.delete',
-          resource: 'settings',
-          resourceId: id,
-          metadata: null,
-          ipAddress: metadata.ipAddress,
-        },
-        request.log,
-      );
+      await deletePersonCategory(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
 
       return successResponseSchema.parse({ success: true });
     },
@@ -188,25 +184,16 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete(
     '/venue-types/:id',
-    { preHandler: requirePermission('settings:manage') },
+    { preHandler: requireDeletePermission(['settings:read', 'settings:manage']) },
     async (request) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const metadata = getRequestMetadata(request);
 
-      await deleteVenueType(id);
-
-      await recordAudit(
-        {
-          actorUserId: auth.user.id,
-          action: 'venue_type.delete',
-          resource: 'settings',
-          resourceId: id,
-          metadata: null,
-          ipAddress: metadata.ipAddress,
-        },
-        request.log,
-      );
+      await deleteVenueType(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
 
       return successResponseSchema.parse({ success: true });
     },

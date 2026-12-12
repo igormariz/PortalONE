@@ -18,8 +18,10 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import {
   Dialog,
   DialogBody,
@@ -826,6 +828,7 @@ async function deleteReference(kind: RefKind, id: string): Promise<void> {
 }
 
 export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
+  const canDeleteRecords = useCanDeleteRecords();
   const [section, setSection] = useState<SectionId>('stages');
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [leadSources, setLeadSources] = useState<CrmReferenceItem[]>([]);
@@ -845,8 +848,6 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     | { type: 'reference'; kind: RefKind; item: CrmReferenceItem }
     | null
   >(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -959,25 +960,16 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       return;
     }
 
-    setDeleting(true);
-    setDeleteError(null);
-
-    try {
-      if (deleteTarget.type === 'stage') {
-        await deleteCrmStage(deleteTarget.stage.id);
-        setNotice('Etapa excluída.');
-      } else {
-        await deleteReference(deleteTarget.kind, deleteTarget.item.id);
-        setNotice('Item excluído.');
-      }
-
-      setDeleteTarget(null);
-      await load();
-    } catch (caughtError) {
-      setDeleteError(getErrorMessage(caughtError));
-    } finally {
-      setDeleting(false);
+    if (deleteTarget.type === 'stage') {
+      await deleteCrmStage(deleteTarget.stage.id);
+      setNotice('Etapa excluída.');
+    } else {
+      await deleteReference(deleteTarget.kind, deleteTarget.item.id);
+      setNotice('Item excluído.');
     }
+
+    setDeleteTarget(null);
+    await load();
   }
 
   const refs = currentRefs();
@@ -1097,50 +1089,54 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
                       </p>
                     </div>
 
-                    {canManage ? (
+                    {canManage || canDeleteRecords ? (
                       <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void moveStage(stage, -1)}
-                          disabled={index === 0}
-                          aria-label={`Mover ${stage.name} para cima`}
-                        >
-                          <ArrowUp className="size-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void moveStage(stage, 1)}
-                          disabled={index === sorted.length - 1}
-                          aria-label={`Mover ${stage.name} para baixo`}
-                        >
-                          <ArrowDown className="size-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => openEditStage(stage)}
-                          aria-label={`Editar ${stage.name}`}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => {
-                            setDeleteError(null);
-                            setDeleteTarget({ type: 'stage', stage });
-                          }}
-                          className="text-muted-foreground hover:text-red-600"
-                          aria-label={`Excluir ${stage.name}`}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
+                        {canManage ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => void moveStage(stage, -1)}
+                              disabled={index === 0}
+                              aria-label={`Mover ${stage.name} para cima`}
+                            >
+                              <ArrowUp className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => void moveStage(stage, 1)}
+                              disabled={index === sorted.length - 1}
+                              aria-label={`Mover ${stage.name} para baixo`}
+                            >
+                              <ArrowDown className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => openEditStage(stage)}
+                              aria-label={`Editar ${stage.name}`}
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                          </>
+                        ) : null}
+                        {canDeleteRecords ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() => setDeleteTarget({ type: 'stage', stage })}
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                            aria-label={`Excluir ${stage.name}`}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -1203,34 +1199,38 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
                     </Badge>
                   </div>
 
-                  {canManage ? (
+                  {canManage || canDeleteRecords ? (
                     <div className="mt-3 flex justify-end gap-1 border-t border-border/60 pt-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEditRef(item)}
-                        aria-label={`Editar ${item.name}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => {
-                          setDeleteError(null);
-                          setDeleteTarget({
-                            type: 'reference',
-                            kind: section as RefKind,
-                            item,
-                          });
-                        }}
-                        className="text-muted-foreground hover:text-red-600"
-                        aria-label={`Excluir ${item.name}`}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                      {canManage ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => openEditRef(item)}
+                          aria-label={`Editar ${item.name}`}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      ) : null}
+                      {canDeleteRecords ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          data-delete-record-button="true"
+                          onClick={() =>
+                            setDeleteTarget({
+                              type: 'reference',
+                              kind: section as RefKind,
+                              item,
+                            })
+                          }
+                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          aria-label={`Excluir ${item.name}`}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </article>
@@ -1257,62 +1257,30 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
         />
       ) : null}
 
-      <Dialog
+      <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setDeleteError(null);
-          }
+          if (!open) setDeleteTarget(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Excluir configuração</DialogTitle>
-            <DialogDescription>
-              Tem certeza que deseja excluir{' '}
-              <strong className="text-foreground">
-                {deleteTarget?.type === 'stage'
-                  ? deleteTarget.stage.name
-                  : deleteTarget?.item.name}
-              </strong>
-              ? Esta ação não pode ser desfeita.
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogBody>
-            {deleteError ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {deleteError}
-              </div>
-            ) : null}
-          </DialogBody>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
-            >
-              {deleting ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Trash2 className="size-4" />
-              )}
-              Excluir
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        entityLabel={
+          deleteTarget?.type === 'stage'
+            ? 'etapa do Kanban'
+            : (deleteTarget
+                ? SECTION_CONFIG[deleteTarget.kind].singular
+                : 'configuração')
+        }
+        itemName={
+          deleteTarget?.type === 'stage'
+            ? deleteTarget.stage.name
+            : (deleteTarget?.item.name ?? '')
+        }
+        itemCode={
+          deleteTarget?.type === 'stage'
+            ? deleteTarget.stage.slug
+            : deleteTarget?.item.slug
+        }
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

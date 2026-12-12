@@ -1,3 +1,5 @@
+import { unlink } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import {
   formatLeadCode,
   getCrmAutoAdvanceHint,
@@ -40,8 +42,10 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
+  contracts,
   crmEventLines,
   crmEventTypes,
   crmLeadActivities,
@@ -53,13 +57,17 @@ import {
   crmLossReasons,
   crmStages,
   cities,
+  events,
   people,
   states,
   users,
   venues,
 } from '../../db/schema/index.js';
+import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
+import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { toCrmStage } from './crm-settings.service.js';
+import { getLeadAccess } from './crm-access.service.js';
 import { listLeadDocuments } from './crm-documents.service.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
 import { createEventFromWonLead } from '../events/event-create.service.js';
@@ -2319,4 +2327,93 @@ export async function completeLeadActivity(
   });
 
   return getLeadDetail(leadId, actor);
+}
+
+export async function deleteLead(
+  leadId: string,
+  actor: CrmActor,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  await getLeadAccess(leadId, actor);
+
+  const [lead] = await db
+    .select()
+    .from(crmLeads)
+    .where(eq(crmLeads.id, leadId))
+    .limit(1);
+
+  if (!lead) {
+    throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+  }
+
+  const [[eventLink], [contractLink]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(eq(events.leadId, leadId)),
+    db
+      .select({ value: count() })
+      .from(contracts)
+      .where(eq(contracts.leadId, leadId)),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(eventLink?.value ?? 0) > 0) {
+    reasons.push(`${Number(eventLink?.value ?? 0)} evento(s)`);
+  }
+  if (Number(contractLink?.value ?? 0) > 0) {
+    reasons.push(`${Number(contractLink?.value ?? 0)} contrato(s)`);
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o lead '${lead.eventName}' (${formatLeadCode(lead.leadNumber)}) porque possui ${reasons.join(' e ')} vinculado(s). Exclua esses registros primeiro.`,
+    );
+  }
+
+  const docs = await db
+    .select({ storagePath: crmLeadDocuments.storagePath })
+    .from(crmLeadDocuments)
+    .where(eq(crmLeadDocuments.leadId, leadId));
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(crmLeads).where(eq(crmLeads.id, leadId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm',
+        entityType: 'crm_lead',
+        entityId: lead.id,
+        snapshot: {
+          id: lead.id,
+          leadCode: formatLeadCode(lead.leadNumber),
+          eventName: lead.eventName,
+          stageId: lead.stageId,
+          estimatedValueCents: lead.estimatedValueCents,
+          documentsCount: docs.length,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o lead '${lead.eventName}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
+
+  const uploadRoot = resolve(env.UPLOAD_DIR);
+  for (const doc of docs) {
+    if (!doc.storagePath) continue;
+    const abs = resolve(uploadRoot, doc.storagePath);
+    if (abs.startsWith(`${uploadRoot}${sep}`)) {
+      await unlink(abs).catch(() => undefined);
+    }
+  }
 }

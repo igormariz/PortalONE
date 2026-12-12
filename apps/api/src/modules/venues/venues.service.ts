@@ -14,8 +14,9 @@ import {
   ilike,
   or,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
-import { cities, states, venueTypes, venues } from '../../db/schema/index.js';
+import { cities, events, states, venueTypes, venues } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { validateCityStatePair } from '../locations/locations.service.js';
@@ -249,4 +250,57 @@ export async function updateVenue(
   }
 
   return updated;
+}
+
+export async function deleteVenue(
+  venueId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const target = await getVenueById(venueId);
+
+  if (!target) {
+    throw new HttpError(404, 'VENUE_NOT_FOUND', 'Local não encontrado.');
+  }
+
+  const [eventLink] = await db
+    .select({ value: count() })
+    .from(events)
+    .where(eq(events.venueId, venueId));
+
+  if (Number(eventLink?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o local '${target.name}' porque existem ${Number(eventLink?.value ?? 0)} evento(s) vinculado(s).`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(venues).where(eq(venues.id, venueId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'venues',
+        entityType: 'venue',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          name: target.name,
+          venueTypeName: target.venueTypeName,
+          cityName: target.addressCityName,
+          stateUf: target.addressStateUf,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o local '${target.name}' porque existem registros vinculados a ele.`,
+      );
+    }
+    throw error;
+  }
 }

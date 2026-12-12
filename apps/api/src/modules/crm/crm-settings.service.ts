@@ -8,8 +8,11 @@ import type {
   CrmStageUpdateRequest,
 } from '@portalone/shared';
 import { asc, count, eq, inArray } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
+  contractTemplateEventLines,
+  contractTemplateEventTypes,
   crmEventLines,
   crmLeadEventLines,
   crmLeadSources,
@@ -17,6 +20,8 @@ import {
   crmLossReasons,
   crmStages,
   crmEventTypes,
+  eventEventLines,
+  events,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
@@ -181,9 +186,12 @@ export async function updateCrmStage(
   return toCrmStage(updated);
 }
 
-export async function deleteCrmStage(stageId: string): Promise<void> {
+export async function deleteCrmStage(
+  stageId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
   const [stage] = await db
-    .select({ id: crmStages.id, stageKind: crmStages.stageKind })
+    .select()
     .from(crmStages)
     .where(eq(crmStages.id, stageId))
     .limit(1);
@@ -200,12 +208,17 @@ export async function deleteCrmStage(stageId: string): Promise<void> {
   if ((leadUsage?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'CRM_STAGE_IN_USE',
-      'Esta etapa possui leads vinculados e não pode ser excluída.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir a etapa '${stage.name}' porque existem ${Number(leadUsage?.value ?? 0)} lead(s) vinculado(s).`,
     );
   }
 
-  if (stage.stageKind === 'LOST' || stage.stageKind === 'CLOSING') {
+  if (
+    stage.stageKind === 'TRIAGE' ||
+    stage.stageKind === 'WON' ||
+    stage.stageKind === 'LOST' ||
+    stage.stageKind === 'CLOSING'
+  ) {
     const [sameKindUsage] = await db
       .select({ value: count() })
       .from(crmStages)
@@ -215,21 +228,34 @@ export async function deleteCrmStage(stageId: string): Promise<void> {
       throw new HttpError(
         409,
         'CRM_STAGE_REQUIRED',
-        stage.stageKind === 'LOST'
-          ? 'O funil precisa de pelo menos uma etapa de perda.'
-          : 'O funil precisa de pelo menos uma etapa de fechamento.',
+        `Não é possível excluir a única etapa obrigatória '${stage.name}' do funil.`,
       );
     }
   }
 
   try {
-    await db.delete(crmStages).where(eq(crmStages.id, stageId));
+    await db.transaction(async (tx) => {
+      await tx.delete(crmStages).where(eq(crmStages.id, stageId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm_settings',
+        entityType: 'crm_stage',
+        entityId: stage.id,
+        snapshot: {
+          id: stage.id,
+          slug: stage.slug,
+          name: stage.name,
+          stageKind: stage.stageKind,
+        },
+      });
+    });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23503') {
       throw new HttpError(
         409,
-        'CRM_STAGE_IN_USE',
-        'Esta etapa está vinculada a leads ou tarefas e não pode ser excluída.',
+        'DELETE_CONFLICT',
+        `Não é possível excluir a etapa '${stage.name}' porque existem leads ou tarefas vinculados.`,
       );
     }
 
@@ -315,7 +341,20 @@ export async function updateCrmLeadSource(
   return toReference(updated);
 }
 
-export async function deleteCrmLeadSource(id: string): Promise<void> {
+export async function deleteCrmLeadSource(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(crmLeadSources)
+    .where(eq(crmLeadSources.id, id))
+    .limit(1);
+
+  if (!target) {
+    throw new HttpError(404, 'CRM_LEAD_SOURCE_NOT_FOUND', 'Origem de lead não encontrada.');
+  }
+
   const [linked] = await db
     .select({ value: count() })
     .from(crmLeads)
@@ -324,18 +363,32 @@ export async function deleteCrmLeadSource(id: string): Promise<void> {
   if ((linked?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'CRM_LEAD_SOURCE_IN_USE',
-      'Esta origem está vinculada a leads e não pode ser excluída.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir a origem '${target.name}' porque está vinculada a ${Number(linked?.value ?? 0)} lead(s).`,
     );
   }
 
-  const [deleted] = await db
-    .delete(crmLeadSources)
-    .where(eq(crmLeadSources.id, id))
-    .returning({ id: crmLeadSources.id });
-
-  if (!deleted) {
-    throw new HttpError(404, 'CRM_LEAD_SOURCE_NOT_FOUND', 'Origem de lead não encontrada.');
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(crmLeadSources).where(eq(crmLeadSources.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm_settings',
+        entityType: 'crm_lead_source',
+        entityId: target.id,
+        snapshot: { id: target.id, slug: target.slug, name: target.name },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir a origem '${target.name}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
   }
 }
 
@@ -386,27 +439,71 @@ export async function updateCrmEventLine(
   return toReference(updated);
 }
 
-export async function deleteCrmEventLine(id: string): Promise<void> {
-  const [linked] = await db
-    .select({ value: count() })
-    .from(crmLeadEventLines)
-    .where(eq(crmLeadEventLines.eventLineId, id));
+export async function deleteCrmEventLine(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(crmEventLines)
+    .where(eq(crmEventLines.id, id))
+    .limit(1);
 
-  if ((linked?.value ?? 0) > 0) {
+  if (!target) {
+    throw new HttpError(404, 'CRM_EVENT_LINE_NOT_FOUND', 'Linha de evento não encontrada.');
+  }
+
+  const [[leadLinks], [eventLinks], [templateLinks]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(crmLeadEventLines)
+      .where(eq(crmLeadEventLines.eventLineId, id)),
+    db
+      .select({ value: count() })
+      .from(eventEventLines)
+      .where(eq(eventEventLines.eventLineId, id)),
+    db
+      .select({ value: count() })
+      .from(contractTemplateEventLines)
+      .where(eq(contractTemplateEventLines.eventLineId, id)),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(leadLinks?.value ?? 0) > 0) reasons.push(`${Number(leadLinks?.value ?? 0)} lead(s)`);
+  if (Number(eventLinks?.value ?? 0) > 0) reasons.push(`${Number(eventLinks?.value ?? 0)} evento(s)`);
+  if (Number(templateLinks?.value ?? 0) > 0) {
+    reasons.push(`${Number(templateLinks?.value ?? 0)} modelo(s) de contrato`);
+  }
+
+  if (reasons.length > 0) {
     throw new HttpError(
       409,
-      'CRM_EVENT_LINE_IN_USE',
-      'Esta linha está vinculada a leads e não pode ser excluída.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir a linha '${target.name}' porque está vinculada a ${reasons.join(', ')}.`,
     );
   }
 
-  const [deleted] = await db
-    .delete(crmEventLines)
-    .where(eq(crmEventLines.id, id))
-    .returning({ id: crmEventLines.id });
-
-  if (!deleted) {
-    throw new HttpError(404, 'CRM_EVENT_LINE_NOT_FOUND', 'Linha de evento não encontrada.');
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(crmEventLines).where(eq(crmEventLines.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm_settings',
+        entityType: 'crm_event_line',
+        entityId: target.id,
+        snapshot: { id: target.id, slug: target.slug, name: target.name },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir a linha '${target.name}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
   }
 }
 
@@ -457,27 +554,71 @@ export async function updateCrmEventType(
   return toReference(updated);
 }
 
-export async function deleteCrmEventType(id: string): Promise<void> {
-  const [linked] = await db
-    .select({ value: count() })
-    .from(crmLeads)
-    .where(eq(crmLeads.eventTypeId, id));
+export async function deleteCrmEventType(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(crmEventTypes)
+    .where(eq(crmEventTypes.id, id))
+    .limit(1);
 
-  if ((linked?.value ?? 0) > 0) {
+  if (!target) {
+    throw new HttpError(404, 'CRM_EVENT_TYPE_NOT_FOUND', 'Tipo de evento não encontrado.');
+  }
+
+  const [[leadLinks], [eventLinks], [templateLinks]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(crmLeads)
+      .where(eq(crmLeads.eventTypeId, id)),
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(eq(events.eventTypeId, id)),
+    db
+      .select({ value: count() })
+      .from(contractTemplateEventTypes)
+      .where(eq(contractTemplateEventTypes.eventTypeId, id)),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(leadLinks?.value ?? 0) > 0) reasons.push(`${Number(leadLinks?.value ?? 0)} lead(s)`);
+  if (Number(eventLinks?.value ?? 0) > 0) reasons.push(`${Number(eventLinks?.value ?? 0)} evento(s)`);
+  if (Number(templateLinks?.value ?? 0) > 0) {
+    reasons.push(`${Number(templateLinks?.value ?? 0)} modelo(s) de contrato`);
+  }
+
+  if (reasons.length > 0) {
     throw new HttpError(
       409,
-      'CRM_EVENT_TYPE_IN_USE',
-      'Este tipo está vinculado a leads e não pode ser excluído.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir o tipo de evento '${target.name}' porque está vinculado a ${reasons.join(', ')}.`,
     );
   }
 
-  const [deleted] = await db
-    .delete(crmEventTypes)
-    .where(eq(crmEventTypes.id, id))
-    .returning({ id: crmEventTypes.id });
-
-  if (!deleted) {
-    throw new HttpError(404, 'CRM_EVENT_TYPE_NOT_FOUND', 'Tipo de evento não encontrado.');
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(crmEventTypes).where(eq(crmEventTypes.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm_settings',
+        entityType: 'crm_event_type',
+        entityId: target.id,
+        snapshot: { id: target.id, slug: target.slug, name: target.name },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o tipo de evento '${target.name}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
   }
 }
 
@@ -528,7 +669,20 @@ export async function updateCrmLossReason(
   return toReference(updated);
 }
 
-export async function deleteCrmLossReason(id: string): Promise<void> {
+export async function deleteCrmLossReason(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(crmLossReasons)
+    .where(eq(crmLossReasons.id, id))
+    .limit(1);
+
+  if (!target) {
+    throw new HttpError(404, 'CRM_LOSS_REASON_NOT_FOUND', 'Motivo de perda não encontrado.');
+  }
+
   const [linked] = await db
     .select({ value: count() })
     .from(crmLeads)
@@ -537,17 +691,31 @@ export async function deleteCrmLossReason(id: string): Promise<void> {
   if ((linked?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'CRM_LOSS_REASON_IN_USE',
-      'Este motivo está vinculado a leads e não pode ser excluído.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir o motivo '${target.name}' porque está vinculado a ${Number(linked?.value ?? 0)} lead(s).`,
     );
   }
 
-  const [deleted] = await db
-    .delete(crmLossReasons)
-    .where(eq(crmLossReasons.id, id))
-    .returning({ id: crmLossReasons.id });
-
-  if (!deleted) {
-    throw new HttpError(404, 'CRM_LOSS_REASON_NOT_FOUND', 'Motivo de perda não encontrado.');
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(crmLossReasons).where(eq(crmLossReasons.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'crm_settings',
+        entityType: 'crm_loss_reason',
+        entityId: target.id,
+        snapshot: { id: target.id, slug: target.slug, name: target.name },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o motivo '${target.name}' porque existem registros vinculados.`,
+      );
+    }
+    throw error;
   }
 }

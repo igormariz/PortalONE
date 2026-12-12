@@ -7,15 +7,19 @@ import {
   type UserUpdateRequest,
 } from '@portalone/shared';
 import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { ROLE_ADMIN_SLUG } from '../../auth/catalog.js';
 import { hashPassword } from '../../auth/password.js';
 import { db } from '../../db/client.js';
 import {
+  crmLeads,
+  events,
   people,
   roles,
   userRoles,
   users,
   userSessions,
+  warehouseContacts,
   type NewUser,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -386,4 +390,95 @@ export async function updateUser(
   }
 
   return updated;
+}
+
+export async function deleteUser(
+  userId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  if (userId === auditContext.actorUserId) {
+    throw new HttpError(
+      409,
+      'CANNOT_DELETE_SELF',
+      'Você não pode excluir o próprio usuário conectado.',
+    );
+  }
+
+  const target = await getUserById(userId);
+
+  if (!target) {
+    throw new HttpError(404, 'USER_NOT_FOUND', 'Usuário não encontrado.');
+  }
+
+  const isTargetActiveAdmin =
+    target.isActive && target.roles.some((role) => role.slug === ROLE_ADMIN_SLUG);
+
+  if (isTargetActiveAdmin) {
+    const otherAdmins = await countOtherActiveAdmins(userId);
+    if (otherAdmins === 0) {
+      throw new HttpError(
+        409,
+        'CANNOT_DELETE_LAST_ADMIN',
+        'Não é possível excluir o último administrador ativo do sistema.',
+      );
+    }
+  }
+
+  const [[leadCount], [eventCount]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(crmLeads)
+      .where(eq(crmLeads.ownerUserId, userId)),
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(eq(events.ownerUserId, userId)),
+  ]);
+
+  const blockingReasons: string[] = [];
+  if (Number(leadCount?.value ?? 0) > 0) {
+    blockingReasons.push(`${Number(leadCount?.value ?? 0)} lead(s) como responsável no CRM`);
+  }
+  if (Number(eventCount?.value ?? 0) > 0) {
+    blockingReasons.push(`${Number(eventCount?.value ?? 0)} evento(s) como responsável`);
+  }
+
+  if (blockingReasons.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o usuário '${target.name}' porque está vinculado a ${blockingReasons.join(' e ')}. Transfira a responsabilidade antes de excluir.`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(warehouseContacts).where(eq(warehouseContacts.userId, userId));
+      await tx.delete(users).where(eq(users.id, userId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'users',
+        entityType: 'user',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          personId: target.personId,
+          name: target.name,
+          email: target.email,
+          isActive: target.isActive,
+          roles: target.roles.map((r) => r.slug),
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o usuário '${target.name}' porque existem registros vinculados a ele no sistema.`,
+      );
+    }
+    throw error;
+  }
 }

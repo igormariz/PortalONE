@@ -1,5 +1,6 @@
 import {
   idParamSchema,
+  successResponseSchema,
   warehouseContactOptionsQuerySchema,
   warehouseContactOptionsResponseSchema,
   warehouseLocationCreateRequestSchema,
@@ -14,12 +15,14 @@ import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import {
   createWarehouseLocation,
+  deleteWarehouseLocation,
   getWarehouseLocation,
   listWarehouseContactOptions,
   listWarehouseLocations,
@@ -130,6 +133,23 @@ export const warehouseSettingsRoutes: FastifyPluginAsync = async (app) => {
         { isActive: input.isActive },
       );
       return warehouseResponseSchema.parse({ warehouse });
+    },
+  );
+
+  app.delete(
+    '/:id',
+    { preHandler: requireDeletePermission(['settings:read', 'settings:manage']) },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+
+      await deleteWarehouseLocation(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+
+      return successResponseSchema.parse({ success: true });
     },
   );
 };

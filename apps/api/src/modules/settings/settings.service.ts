@@ -7,6 +7,7 @@ import type {
   VenueTypeUpdateRequest,
 } from '@portalone/shared';
 import { asc, count, eq } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   personCategories,
@@ -119,9 +120,12 @@ export async function updatePersonCategory(
   return toCategory(updated);
 }
 
-export async function deletePersonCategory(categoryId: string): Promise<void> {
+export async function deletePersonCategory(
+  categoryId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
   const [category] = await db
-    .select({ id: personCategories.id, isSystem: personCategories.isSystem })
+    .select()
     .from(personCategories)
     .where(eq(personCategories.id, categoryId))
     .limit(1);
@@ -146,19 +150,29 @@ export async function deletePersonCategory(categoryId: string): Promise<void> {
   if ((usage?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'CATEGORY_IN_USE',
-      'Esta classificação está vinculada a pessoas e não pode ser excluída.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir a classificação '${category.name}' porque está vinculada a ${Number(usage?.value ?? 0)} pessoa(s).`,
     );
   }
 
   try {
-    await db.delete(personCategories).where(eq(personCategories.id, categoryId));
+    await db.transaction(async (tx) => {
+      await tx.delete(personCategories).where(eq(personCategories.id, categoryId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'settings',
+        entityType: 'person_category',
+        entityId: category.id,
+        snapshot: { id: category.id, slug: category.slug, name: category.name },
+      });
+    });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23503') {
       throw new HttpError(
         409,
-        'CATEGORY_IN_USE',
-        'Esta classificação está vinculada a pessoas e não pode ser excluída.',
+        'DELETE_CONFLICT',
+        `Não é possível excluir a classificação '${category.name}' porque está vinculada a pessoas.`,
       );
     }
 
@@ -243,9 +257,12 @@ export async function updateVenueType(
   return toVenueType(updated);
 }
 
-export async function deleteVenueType(venueTypeId: string): Promise<void> {
+export async function deleteVenueType(
+  venueTypeId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
   const [venueType] = await db
-    .select({ id: venueTypes.id })
+    .select()
     .from(venueTypes)
     .where(eq(venueTypes.id, venueTypeId))
     .limit(1);
@@ -262,19 +279,29 @@ export async function deleteVenueType(venueTypeId: string): Promise<void> {
   if ((usage?.value ?? 0) > 0) {
     throw new HttpError(
       409,
-      'VENUE_TYPE_IN_USE',
-      'Este tipo está vinculado a locais e não pode ser excluído.',
+      'DELETE_CONFLICT',
+      `Não é possível excluir o tipo de local '${venueType.name}' porque existem ${Number(usage?.value ?? 0)} local(is) vinculado(s).`,
     );
   }
 
   try {
-    await db.delete(venueTypes).where(eq(venueTypes.id, venueTypeId));
+    await db.transaction(async (tx) => {
+      await tx.delete(venueTypes).where(eq(venueTypes.id, venueTypeId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'settings',
+        entityType: 'venue_type',
+        entityId: venueType.id,
+        snapshot: { id: venueType.id, slug: venueType.slug, name: venueType.name },
+      });
+    });
   } catch (error) {
     if (getPostgresErrorCode(error) === '23503') {
       throw new HttpError(
         409,
-        'VENUE_TYPE_IN_USE',
-        'Este tipo está vinculado a locais e não pode ser excluído.',
+        'DELETE_CONFLICT',
+        `Não é possível excluir o tipo de local '${venueType.name}' porque existem locais vinculados.`,
       );
     }
 

@@ -7,8 +7,10 @@ import type {
 } from '@portalone/shared';
 import { and, asc, count, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
+  logisticsDemands,
   warehouseAssets,
   warehouseBundleItems,
   warehouseBundles,
@@ -533,4 +535,46 @@ export async function setWarehouseBundleActive(
     .set({ isActive, updatedAt: new Date() })
     .where(eq(warehouseBundles.id, id));
   return getWarehouseBundle(id);
+}
+
+export async function deleteWarehouseBundle(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const bundle = await getWarehouseBundle(id);
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(logisticsDemands)
+        .set({ sourceBundleId: null })
+        .where(eq(logisticsDemands.sourceBundleId, id));
+      await tx
+        .delete(warehouseBundleItems)
+        .where(eq(warehouseBundleItems.bundleId, id));
+      await tx.delete(warehouseBundles).where(eq(warehouseBundles.id, id));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'logistics',
+        entityType: 'logistics_kit',
+        entityId: bundle.id,
+        snapshot: {
+          id: bundle.id,
+          name: bundle.name,
+          categoryId: bundle.categoryId,
+          itemsCount: bundle.items.length,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o kit '${bundle.name}' porque existem vínculos ativos.`,
+      );
+    }
+    throw error;
+  }
 }

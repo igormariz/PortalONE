@@ -7,16 +7,19 @@ import {
   personDocumentLookupResponseSchema,
   personResponseSchema,
   personUpdateRequestSchema,
+  successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
 import {
   createPerson,
+  deletePerson,
   getPersonById,
   listPeople,
   lookupPersonByDocument,
@@ -141,6 +144,23 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return personResponseSchema.parse({ person });
+    },
+  );
+
+  app.delete(
+    '/:id',
+    { preHandler: requireDeletePermission(['people:read', 'people:manage']) },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+
+      await deletePerson(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+
+      return successResponseSchema.parse({ success: true });
     },
   );
 };

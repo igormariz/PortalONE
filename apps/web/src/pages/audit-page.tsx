@@ -27,7 +27,9 @@ const PAGE_SIZE = 25;
 
 function actionVariant(action: string): 'success' | 'warning' | 'destructive' | 'muted' {
   if (action === 'auth.login') return 'success';
-  if (action === 'auth.login_failed') return 'destructive';
+  if (action === 'auth.login_failed' || action === 'DELETE' || action.endsWith('.delete')) {
+    return 'destructive';
+  }
   if (action.startsWith('role.') || action.startsWith('user.')) return 'warning';
   return 'muted';
 }

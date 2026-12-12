@@ -14,6 +14,7 @@ import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
+  requireDeletePermission,
 } from '../../../auth/rbac.js';
 import {
   createContractTemplate,
@@ -140,26 +141,28 @@ export const contractTemplateRoutes: FastifyPluginAsync = async (app) => {
       .send(contractTemplateResponseSchema.parse({ template }));
   });
 
-  app.delete('/:id', { preHandler: managePermission }, async (request) => {
-    const auth = getAuthContext(request);
-    const { id } = parseInput(idParamSchema, request.params);
-    const metadata = getRequestMetadata(request);
-    await deleteContractTemplate(id, actorFrom(request));
-
-    await recordAudit(
-      {
+  app.delete(
+    '/:id',
+    {
+      preHandler: requireDeletePermission([
+        'contracts:read',
+        'contracts:manage',
+        'settings:read',
+        'settings:manage',
+      ]),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteContractTemplate(id, actorFrom(request), {
         actorUserId: auth.user.id,
-        action: 'contract_template.delete',
-        resource: 'contracts',
-        resourceId: id,
-        metadata: null,
         ipAddress: metadata.ipAddress,
-      },
-      request.log,
-    );
+      });
 
-    return successResponseSchema.parse({ success: true });
-  });
+      return successResponseSchema.parse({ success: true });
+    },
+  );
 
   app.post('/:id/preview-pdf', { preHandler: readPermission }, async (request, reply) => {
     const { id } = parseInput(idParamSchema, request.params);

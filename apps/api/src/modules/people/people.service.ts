@@ -25,9 +25,11 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   cities,
+  events,
   people,
   personCategories,
   personCategoryLinks,
@@ -706,4 +708,75 @@ export async function updatePerson(
   }
 
   return updated;
+}
+
+export async function deletePerson(
+  personId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const target = await getPersonById(personId, { includeLinkedUser: true });
+
+  if (!target) {
+    throw new HttpError(404, 'PERSON_NOT_FOUND', 'Pessoa não encontrada.');
+  }
+
+  const [[userLink], [eventLink]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(users)
+      .where(eq(users.personId, personId)),
+    db
+      .select({ value: count() })
+      .from(events)
+      .where(
+        or(eq(events.clientPersonId, personId), eq(events.agencyPersonId, personId)),
+      ),
+  ]);
+
+  const reasons: string[] = [];
+  if (Number(userLink?.value ?? 0) > 0) {
+    reasons.push('uma conta de usuário vinculada');
+  }
+  if (Number(eventLink?.value ?? 0) > 0) {
+    reasons.push(`${Number(eventLink?.value ?? 0)} evento(s) vinculado(s)`);
+  }
+
+  if (reasons.length > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir '${target.displayName}' porque possui ${reasons.join(' e ')}. Remova ou transfira esses vínculos antes de excluir.`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(people).where(eq(people.id, personId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'people',
+        entityType: 'person',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          displayName: target.displayName,
+          isPf: target.isPf,
+          isPj: target.isPj,
+          cpf: target.cpf,
+          cnpj: target.cnpj,
+          email: target.email,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir '${target.displayName}' porque existem registros vinculados a esta pessoa.`,
+      );
+    }
+    throw error;
+  }
 }
