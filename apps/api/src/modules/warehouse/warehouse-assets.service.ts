@@ -173,6 +173,8 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
     );
   } else if (query.status !== 'ALL') {
     conditions.push(eq(warehouseAssets.status, query.status));
+  } else {
+    conditions.push(ne(warehouseAssets.status, 'BAIXADO'));
   }
   if (query.caseLink === 'LINKED' || query.inCase === 'YES') {
     conditions.push(isNotNull(warehouseAssets.caseId));

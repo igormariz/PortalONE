@@ -40,7 +40,6 @@ import {
 } from '@/components/ui/searchable-select';
 import {
   CategoryPill,
-  CaseTypePill,
   PhysicalWarehouseChip,
   StudioEmptyState,
   StudioKpiCard,
@@ -54,6 +53,7 @@ import {
   WarehouseIntegrityBadge,
   WarehouseModelImage,
   WarehouseStatusBadge,
+  formatModelDimensions,
 } from '@/components/warehouse/warehouse-common';
 import {
   renderWarehouseLocationOption,
@@ -76,11 +76,10 @@ const STATUS_FILTERS: Array<{
   value: 'ALL' | WarehouseStatus;
   label: string;
 }> = [
-  { value: 'ALL', label: 'Todos os status' },
+  { value: 'ALL', label: 'Todos' },
   { value: 'DISPONIVEL', label: 'Disponível' },
   { value: 'MANUTENCAO', label: 'Manutenção' },
   { value: 'AVARIADO', label: 'Avariado' },
-  { value: 'BAIXADO', label: 'Baixado' },
 ];
 
 const INTEGRITY_FILTERS: Array<{
@@ -317,6 +316,7 @@ export function WarehouseCaseModelDetailPage() {
     model.summary.allocatedCases + model.summary.checkedOutCases;
   const integrityIssues =
     model.summary.incompleteCases + model.summary.damagedCases;
+  const dimensions = formatModelDimensions(model);
 
   return (
     <div className="min-w-0 space-y-6 pb-8">
@@ -415,7 +415,6 @@ export function WarehouseCaseModelDetailPage() {
                 prefix={model.categoryPrefix}
                 color={model.categoryColor}
               />
-              <CaseTypePill caseType={model.caseType} />
               <Badge variant={model.isActive ? 'success' : 'muted'}>
                 {model.isActive ? 'Ativo' : 'Arquivado'}
               </Badge>
@@ -432,6 +431,12 @@ export function WarehouseCaseModelDetailPage() {
               <p className="max-w-3xl text-sm leading-6 text-zinc-600">
                 {model.notes}
               </p>
+            ) : null}
+
+            {dimensions ? (
+              <span className="sv-stencil inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
+                {dimensions}
+              </span>
             ) : null}
           </div>
         </div>
@@ -697,6 +702,26 @@ export function WarehouseCaseModelDetailPage() {
                   </button>
                 );
               })}
+              <span className="mx-1 hidden h-6 w-px bg-zinc-200 sm:block" />
+              <button
+                type="button"
+                aria-pressed={statusFilter === 'BAIXADO'}
+                onClick={() => {
+                  setStatusFilter('BAIXADO');
+                  setPage(1);
+                }}
+                className={cn(
+                  'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  statusFilter === 'BAIXADO'
+                    ? 'border-rose-300 bg-rose-50 text-rose-800'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                )}
+              >
+                Baixados
+                <span className="sv-stencil rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600">
+                  {model.summary.retiredCases}
+                </span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -741,6 +766,13 @@ export function WarehouseCaseModelDetailPage() {
             </div>
           </div>
         </div>
+
+        {statusFilter === 'BAIXADO' ? (
+          <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-2.5 text-xs text-rose-800">
+            <AlertTriangle className="size-4 shrink-0" />
+            Exibindo somente cases baixados deste modelo.
+          </div>
+        ) : null}
 
         {casesLoading ? (
           <div className="sv-surface flex min-h-44 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">

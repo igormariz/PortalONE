@@ -92,6 +92,9 @@ export const warehouseItemModels = pgTable(
     bulkStockQuantity: integer('bulk_stock_quantity').notNull().default(0),
     description: text('description'),
     weightKg: numeric('weight_kg', { precision: 10, scale: 3 }),
+    heightCm: numeric('height_cm', { precision: 8, scale: 2 }),
+    lengthCm: numeric('length_cm', { precision: 8, scale: 2 }),
+    widthCm: numeric('width_cm', { precision: 8, scale: 2 }),
     powerWatts: integer('power_watts'),
     imagePath: text('image_path'),
     thumbPath: text('thumb_path'),
@@ -125,6 +128,18 @@ export const warehouseItemModels = pgTable(
       sql`${table.bulkStockQuantity} >= 0`,
     ),
     check(
+      'warehouse_item_models_height_cm_check',
+      sql`${table.heightCm} is null or ${table.heightCm} > 0`,
+    ),
+    check(
+      'warehouse_item_models_length_cm_check',
+      sql`${table.lengthCm} is null or ${table.lengthCm} > 0`,
+    ),
+    check(
+      'warehouse_item_models_width_cm_check',
+      sql`${table.widthCm} is null or ${table.widthCm} > 0`,
+    ),
+    check(
       'warehouse_item_models_accessory_untracked_check',
       sql`${table.itemKind} <> 'ACESSORIO' or (${table.trackByAsset} = false and ${table.bulkStockQuantity} = 0)`,
     ),
@@ -152,6 +167,9 @@ export const warehouseCaseModels = pgTable(
     caseType: text('case_type').notNull().default('INDIVIDUAL'),
     description: text('description'),
     tareWeightKg: numeric('tare_weight_kg', { precision: 10, scale: 3 }),
+    heightCm: numeric('height_cm', { precision: 8, scale: 2 }),
+    lengthCm: numeric('length_cm', { precision: 8, scale: 2 }),
+    widthCm: numeric('width_cm', { precision: 8, scale: 2 }),
     imagePath: text('image_path'),
     thumbPath: text('thumb_path'),
     isActive: boolean('is_active').notNull().default(true),
@@ -166,6 +184,18 @@ export const warehouseCaseModels = pgTable(
     check(
       'warehouse_case_models_case_type_check',
       sql`${table.caseType} in ('INDIVIDUAL', 'MULTIPLO_IGUAL', 'MULTIPLO_MISTO')`,
+    ),
+    check(
+      'warehouse_case_models_height_cm_check',
+      sql`${table.heightCm} is null or ${table.heightCm} > 0`,
+    ),
+    check(
+      'warehouse_case_models_length_cm_check',
+      sql`${table.lengthCm} is null or ${table.lengthCm} > 0`,
+    ),
+    check(
+      'warehouse_case_models_width_cm_check',
+      sql`${table.widthCm} is null or ${table.widthCm} > 0`,
     ),
     index('warehouse_case_models_category_active_idx').on(
       table.categoryId,

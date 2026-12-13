@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCaseModel,
   WarehouseCaseModelUpdateResponse,
-  WarehouseCaseType,
   WarehouseCategory,
   WarehouseItemKind,
 } from '@portalone/shared';
@@ -45,8 +44,6 @@ import {
   updateWarehouseCaseModel,
   uploadWarehouseCaseModelImage,
 } from '@/lib/resources';
-import { cn } from '@/lib/utils';
-import { CASE_TYPE_LABELS } from './studio-primitives';
 import { WarehouseModelImage } from './warehouse-common';
 import {
   categoryOption,
@@ -62,27 +59,18 @@ type CompositionRow = {
   selectedOption?: SearchableSelectOption;
 };
 
-const CASE_TYPES: Array<{
-  id: WarehouseCaseType;
-  title: string;
-  description: string;
-}> = [
-  {
-    id: 'INDIVIDUAL',
-    title: CASE_TYPE_LABELS.INDIVIDUAL,
-    description: '1 equipamento principal + seus acessórios internos.',
-  },
-  {
-    id: 'MULTIPLO_IGUAL',
-    title: CASE_TYPE_LABELS.MULTIPLO_IGUAL,
-    description: 'Várias unidades iguais do mesmo equipamento + acessórios.',
-  },
-  {
-    id: 'MULTIPLO_MISTO',
-    title: CASE_TYPE_LABELS.MULTIPLO_MISTO,
-    description: 'Combinação mista de equipamentos e acessórios.',
-  },
-];
+function parseDimensionInput(value: string): {
+  value: number | null;
+  invalid: boolean;
+} {
+  const normalized = value.trim().replace(',', '.');
+  if (!normalized) return { value: null, invalid: false };
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 999_999.99) {
+    return { value: null, invalid: true };
+  }
+  return { value: Math.round(parsed * 100) / 100, invalid: false };
+}
 
 export type CaseModelSavedOptions = {
   isNew: boolean;
@@ -129,9 +117,11 @@ export function WarehouseCaseModelDialog({
   const { showValidationAlert } = useValidationAlert();
   const [categoryId, setCategoryId] = useState('');
   const [name, setName] = useState('');
-  const [caseType, setCaseType] = useState<WarehouseCaseType>('INDIVIDUAL');
   const [description, setDescription] = useState('');
   const [tareWeightKg, setTareWeightKg] = useState('');
+  const [heightCm, setHeightCm] = useState('');
+  const [lengthCm, setLengthCm] = useState('');
+  const [widthCm, setWidthCm] = useState('');
   const [items, setItems] = useState<CompositionRow[]>([]);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -149,11 +139,25 @@ export function WarehouseCaseModelDialog({
         '',
     );
     setName(caseModel?.name ?? '');
-    setCaseType(caseModel?.caseType ?? 'INDIVIDUAL');
     setDescription(caseModel?.description ?? '');
     setTareWeightKg(
       caseModel?.tareWeightKg !== null && caseModel?.tareWeightKg !== undefined
         ? String(caseModel.tareWeightKg)
+        : '',
+    );
+    setHeightCm(
+      caseModel?.heightCm !== null && caseModel?.heightCm !== undefined
+        ? String(caseModel.heightCm)
+        : '',
+    );
+    setLengthCm(
+      caseModel?.lengthCm !== null && caseModel?.lengthCm !== undefined
+        ? String(caseModel.lengthCm)
+        : '',
+    );
+    setWidthCm(
+      caseModel?.widthCm !== null && caseModel?.widthCm !== undefined
+        ? String(caseModel.widthCm)
         : '',
     );
     setItems(
@@ -251,6 +255,35 @@ export function WarehouseCaseModelDialog({
         message: 'Informe um peso de tara válido.',
       });
     }
+    const dimensionInputs = [
+      {
+        fieldId: 'warehouse-case-model-height',
+        label: 'Altura',
+        raw: heightCm,
+      },
+      {
+        fieldId: 'warehouse-case-model-length',
+        label: 'Comprimento',
+        raw: lengthCm,
+      },
+      {
+        fieldId: 'warehouse-case-model-width',
+        label: 'Largura',
+        raw: widthCm,
+      },
+    ];
+    const parsedDimensions = dimensionInputs.map((input) => ({
+      ...input,
+      parsed: parseDimensionInput(input.raw),
+    }));
+    for (const input of parsedDimensions) {
+      if (input.parsed.invalid) {
+        issues.push({
+          fieldId: input.fieldId,
+          message: `${input.label} deve ser um valor positivo em centímetros.`,
+        });
+      }
+    }
 
     setAttempted(true);
     if (
@@ -268,9 +301,11 @@ export function WarehouseCaseModelDialog({
       const payload = {
         categoryId,
         name: name.trim(),
-        caseType,
         description: description.trim() || null,
         tareWeightKg: tareWeightKg ? Number(tareWeightKg) : null,
+        heightCm: parsedDimensions[0]?.parsed.value ?? null,
+        lengthCm: parsedDimensions[1]?.parsed.value ?? null,
+        widthCm: parsedDimensions[2]?.parsed.value ?? null,
         items: items.map((row) => ({
           itemModelId: row.itemModelId,
           expectedQuantity: Number(row.expectedQuantity),
@@ -371,34 +406,6 @@ export function WarehouseCaseModelDialog({
               </div>
             ) : null}
 
-            <div className="space-y-1.5">
-              <Label>Tipologia do case *</Label>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {CASE_TYPES.map((option) => {
-                  const active = caseType === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setCaseType(option.id)}
-                      className={cn(
-                        'flex min-h-12 flex-col items-start rounded-2xl border p-3 text-left transition-all',
-                        active
-                          ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      <span className="text-xs font-bold">{option.title}</span>
-                      <span className="mt-0.5 text-[11px] leading-4 text-zinc-500">
-                        {option.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-case-model-name">
@@ -461,6 +468,52 @@ export function WarehouseCaseModelDialog({
                   value={tareWeightKg}
                   onChange={(event) => setTareWeightKg(event.target.value)}
                 />
+              </div>
+              <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5 sm:col-span-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+                  Dimensões (cm)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-case-model-height">
+                      Altura (cm)
+                    </Label>
+                    <Input
+                      id="warehouse-case-model-height"
+                      type="text"
+                      inputMode="decimal"
+                      value={heightCm}
+                      onChange={(event) => setHeightCm(event.target.value)}
+                      placeholder="Ex.: 45,5"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-case-model-length">
+                      Comprimento (cm)
+                    </Label>
+                    <Input
+                      id="warehouse-case-model-length"
+                      type="text"
+                      inputMode="decimal"
+                      value={lengthCm}
+                      onChange={(event) => setLengthCm(event.target.value)}
+                      placeholder="Ex.: 60"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-case-model-width">
+                      Largura (cm)
+                    </Label>
+                    <Input
+                      id="warehouse-case-model-width"
+                      type="text"
+                      inputMode="decimal"
+                      value={widthCm}
+                      onChange={(event) => setWidthCm(event.target.value)}
+                      placeholder="Ex.: 40,25"
+                    />
+                  </div>
+                </div>
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-case-model-description">

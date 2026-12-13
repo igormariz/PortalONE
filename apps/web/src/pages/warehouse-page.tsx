@@ -60,7 +60,6 @@ import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog'
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
 import {
   AvailabilityBadge,
-  CaseTypePill,
   CategoryPill,
   DateTicketStamp,
   StudioEmptyState,
@@ -69,6 +68,7 @@ import {
   StudioSlidingTabs,
 } from '@/components/warehouse/studio-primitives';
 import { WarehouseModelImage } from '@/components/warehouse/warehouse-common';
+import { formatModelDimensions } from '@/components/warehouse/warehouse-common';
 import {
   categoryOption,
   renderCategoryOption,
@@ -191,7 +191,7 @@ export function WarehousePage() {
   const [dispatchSearch, setDispatchSearch] = useState('');
   const debouncedDispatchSearch = useDebouncedValue(dispatchSearch, 300);
   const [dispatchStatus, setDispatchStatus] =
-    useState<WarehouseDispatchStatusFilter>('ALL');
+    useState<WarehouseDispatchStatusFilter>('AGUARDANDO_SEPARACAO');
   const [dispatchEventStatus, setDispatchEventStatus] =
     useState<EventStatusFilter>('ALL');
   const [dispatchDateFrom, setDispatchDateFrom] = useState('');
@@ -666,6 +666,7 @@ export function WarehousePage() {
                     <button
                       key={filter.value}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         setDispatchStatus(filter.value);
                         setDispatchPage(1);
@@ -1021,6 +1022,7 @@ export function WarehousePage() {
                   const accItems = model.items.filter(
                     (i) => i.itemModelKind === 'ACESSORIO',
                   );
+                  const dimensions = formatModelDimensions(model);
                   return (
                     <article
                       key={model.id}
@@ -1043,7 +1045,6 @@ export function WarehousePage() {
                             />
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <CaseTypePill caseType={model.caseType} />
                                 <CategoryPill
                                   name={model.categoryName}
                                   prefix={model.categoryPrefix}
@@ -1070,6 +1071,12 @@ export function WarehousePage() {
                           <p className="line-clamp-2 text-xs leading-5 text-zinc-600">
                             {model.description}
                           </p>
+                        ) : null}
+
+                        {dimensions ? (
+                          <span className="sv-stencil inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                            {dimensions}
+                          </span>
                         ) : null}
 
                         <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
@@ -1254,6 +1261,7 @@ export function WarehousePage() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {itemModels.map((model) => {
                 const isAccessory = model.itemKind === 'ACESSORIO';
+                const dimensions = formatModelDimensions(model);
                 return (
                   <article
                     key={model.id}
@@ -1357,6 +1365,11 @@ export function WarehousePage() {
                         <p className="line-clamp-2 text-xs text-zinc-500">
                           {model.description}
                         </p>
+                      ) : null}
+                      {dimensions ? (
+                        <span className="sv-stencil inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                          {dimensions}
+                        </span>
                       ) : null}
                     </div>
 

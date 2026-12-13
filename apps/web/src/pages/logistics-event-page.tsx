@@ -57,7 +57,6 @@ import {
 } from '@/components/ui/searchable-select';
 import {
   AvailabilityBadge,
-  CaseTypePill,
   CategoryPill,
   EventCallSheetHeader,
   PhysicalWarehouseChip,
@@ -631,8 +630,10 @@ function LogisticsCatalogBuilder({
                       <p className="truncate text-sm font-semibold text-zinc-900">
                         {model.name}
                       </p>
-                      {model.targetType === 'CASE_MODEL' && model.caseType ? (
-                        <CaseTypePill caseType={model.caseType} />
+                      {model.targetType === 'CASE_MODEL' ? (
+                        <Badge variant="outline" className="text-[9px]">
+                          Case
+                        </Badge>
                       ) : null}
                       {!model.trackByAsset ? (
                         <Badge variant="warning" className="text-[10px]">
@@ -983,9 +984,6 @@ export function LogisticsEventPage() {
               <Badge variant="outline" className="text-[10px]">
                 {demand.targetType === 'CASE_MODEL' ? 'Case' : 'Equipamento'}
               </Badge>
-              {demand.caseType ? (
-                <CaseTypePill caseType={demand.caseType} />
-              ) : null}
               {!demand.trackByAsset ? (
                 <Badge variant="warning" className="text-[10px]">
                   Por quantidade

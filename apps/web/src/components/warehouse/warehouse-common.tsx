@@ -113,3 +113,25 @@ export function WarehouseKpi({
 export function caseItemSummary(item: WarehouseCase): string {
   return `${item.activeItemCount}/${item.expectedItemCount} itens`;
 }
+
+type DimensionSource = {
+  heightCm?: number | null;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+};
+
+export function formatModelDimensions(item: DimensionSource): string | null {
+  const values = [item.heightCm, item.lengthCm, item.widthCm];
+  if (values.every((value) => value === null || value === undefined)) {
+    return null;
+  }
+  const format = (value: number | null | undefined) =>
+    value === null || value === undefined
+      ? '—'
+      : new Intl.NumberFormat('pt-BR', {
+          maximumFractionDigits: 2,
+        }).format(value);
+  return `${format(item.heightCm)} × ${format(item.lengthCm)} × ${format(
+    item.widthCm,
+  )} cm`;
+}

@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import type {
   LogisticsAllocation,
   LogisticsDemand,
-  WarehouseCaseType,
 } from '@portalone/shared';
 import {
   ArrowLeft,
@@ -29,12 +28,6 @@ export const STUDIO_CATEGORY_COLORS = [
   '#EC4899',
   '#64748B',
 ] as const;
-
-export const CASE_TYPE_LABELS: Record<WarehouseCaseType, string> = {
-  INDIVIDUAL: 'Individual',
-  MULTIPLO_IGUAL: 'Múltiplo Igual',
-  MULTIPLO_MISTO: 'Múltiplo Misto',
-};
 
 export function CategoryPill({
   name,
@@ -72,26 +65,6 @@ export function CategoryPill({
           {prefix}
         </span>
       ) : null}
-    </span>
-  );
-}
-
-export function CaseTypePill({
-  caseType,
-  className,
-}: {
-  caseType: WarehouseCaseType | null | undefined;
-  className?: string;
-}) {
-  if (!caseType) return null;
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full border border-zinc-300/80 bg-zinc-100/90 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-700',
-        className,
-      )}
-    >
-      {CASE_TYPE_LABELS[caseType]}
     </span>
   );
 }

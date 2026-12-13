@@ -45,6 +45,19 @@ import { cn } from '@/lib/utils';
 import { WarehouseModelImage } from './warehouse-common';
 import { categoryOption, renderCategoryOption } from './warehouse-search-options';
 
+function parseDimensionInput(value: string): {
+  value: number | null;
+  invalid: boolean;
+} {
+  const normalized = value.trim().replace(',', '.');
+  if (!normalized) return { value: null, invalid: false };
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 999_999.99) {
+    return { value: null, invalid: true };
+  }
+  return { value: Math.round(parsed * 100) / 100, invalid: false };
+}
+
 export function WarehouseItemModelDialog({
   open,
   onOpenChange,
@@ -77,6 +90,9 @@ export function WarehouseItemModelDialog({
   const [bulkStockQuantity, setBulkStockQuantity] = useState('0');
   const [description, setDescription] = useState('');
   const [weightKg, setWeightKg] = useState('');
+  const [heightCm, setHeightCm] = useState('');
+  const [lengthCm, setLengthCm] = useState('');
+  const [widthCm, setWidthCm] = useState('');
   const [powerWatts, setPowerWatts] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -119,6 +135,21 @@ export function WarehouseItemModelDialog({
     setWeightKg(
       itemModel?.weightKg !== null && itemModel?.weightKg !== undefined
         ? String(itemModel.weightKg)
+        : '',
+    );
+    setHeightCm(
+      itemModel?.heightCm !== null && itemModel?.heightCm !== undefined
+        ? String(itemModel.heightCm)
+        : '',
+    );
+    setLengthCm(
+      itemModel?.lengthCm !== null && itemModel?.lengthCm !== undefined
+        ? String(itemModel.lengthCm)
+        : '',
+    );
+    setWidthCm(
+      itemModel?.widthCm !== null && itemModel?.widthCm !== undefined
+        ? String(itemModel.widthCm)
         : '',
     );
     setPowerWatts(
@@ -170,6 +201,35 @@ export function WarehouseItemModelDialog({
         fieldId: 'warehouse-item-weight',
         message: 'Informe um peso válido.',
       });
+    }
+    const dimensionInputs = [
+      {
+        fieldId: 'warehouse-item-height',
+        label: 'Altura',
+        raw: heightCm,
+      },
+      {
+        fieldId: 'warehouse-item-length',
+        label: 'Comprimento',
+        raw: lengthCm,
+      },
+      {
+        fieldId: 'warehouse-item-width',
+        label: 'Largura',
+        raw: widthCm,
+      },
+    ];
+    const parsedDimensions = dimensionInputs.map((input) => ({
+      ...input,
+      parsed: parseDimensionInput(input.raw),
+    }));
+    for (const input of parsedDimensions) {
+      if (input.parsed.invalid) {
+        issues.push({
+          fieldId: input.fieldId,
+          message: `${input.label} deve ser um valor positivo em centímetros.`,
+        });
+      }
     }
     if (
       powerWatts &&
@@ -229,6 +289,9 @@ export function WarehouseItemModelDialog({
             : Number(bulkStockQuantity),
         description: description.trim() || null,
         weightKg: weightKg ? Number(weightKg) : null,
+        heightCm: parsedDimensions[0]?.parsed.value ?? null,
+        lengthCm: parsedDimensions[1]?.parsed.value ?? null,
+        widthCm: parsedDimensions[2]?.parsed.value ?? null,
         powerWatts: powerWatts ? Number(powerWatts) : null,
       };
 
@@ -478,6 +541,49 @@ export function WarehouseItemModelDialog({
                   value={powerWatts}
                   onChange={(event) => setPowerWatts(event.target.value)}
                 />
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5 sm:col-span-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">
+                  Dimensões (cm)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-item-height">Altura (cm)</Label>
+                    <Input
+                      id="warehouse-item-height"
+                      type="text"
+                      inputMode="decimal"
+                      value={heightCm}
+                      onChange={(event) => setHeightCm(event.target.value)}
+                      placeholder="Ex.: 45,5"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-item-length">
+                      Comprimento (cm)
+                    </Label>
+                    <Input
+                      id="warehouse-item-length"
+                      type="text"
+                      inputMode="decimal"
+                      value={lengthCm}
+                      onChange={(event) => setLengthCm(event.target.value)}
+                      placeholder="Ex.: 60"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="warehouse-item-width">Largura (cm)</Label>
+                    <Input
+                      id="warehouse-item-width"
+                      type="text"
+                      inputMode="decimal"
+                      value={widthCm}
+                      onChange={(event) => setWidthCm(event.target.value)}
+                      placeholder="Ex.: 40,25"
+                    />
+                  </div>
+                </div>
               </div>
 
               {isAccessory ? (

@@ -61,6 +61,27 @@ const nullableWeight = z
   })
   .optional();
 
+const nullableDimension = z
+  .union([z.number(), z.string(), z.null()])
+  .transform((value) => {
+    if (value === null) return null;
+    if (typeof value === 'string' && value.trim() === '') return null;
+    const parsed =
+      typeof value === 'number'
+        ? value
+        : Number(value.trim().replace(',', '.'));
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+  })
+  .refine(
+    (value) =>
+      value === null ||
+      (Number.isFinite(value) && value > 0 && value <= 999_999.99),
+    {
+      message: 'Informe uma dimensão positiva em centímetros (até 999999.99).',
+    },
+  )
+  .optional();
+
 const booleanQuery = z
   .enum(['true', 'false'])
   .transform((value) => value === 'true')
@@ -309,6 +330,9 @@ export const warehouseItemModelSchema = z.object({
   caseAccessoryQuantity: z.number().int().nonnegative().default(0),
   description: z.string().nullable(),
   weightKg: z.number().nullable(),
+  heightCm: z.number().nullable(),
+  lengthCm: z.number().nullable(),
+  widthCm: z.number().nullable(),
   powerWatts: z.number().int().nullable(),
   imagePath: z.string().nullable(),
   thumbPath: z.string().nullable(),
@@ -372,6 +396,9 @@ export const warehouseItemModelCreateRequestSchema = z
     bulkStockQuantity: z.coerce.number().int().min(0).max(1_000_000).default(0),
     description: optionalText(3_000),
     weightKg: nullableWeight,
+    heightCm: nullableDimension,
+    lengthCm: nullableDimension,
+    widthCm: nullableDimension,
     powerWatts: z
       .union([z.number().int().min(0).max(10_000_000), z.string(), z.null()])
       .transform((value) => {
@@ -422,6 +449,9 @@ export const warehouseItemModelUpdateRequestSchema = z
       .optional(),
     description: optionalText(3_000),
     weightKg: nullableWeight,
+    heightCm: nullableDimension,
+    lengthCm: nullableDimension,
+    widthCm: nullableDimension,
     powerWatts: z
       .union([z.number().int().min(0).max(10_000_000), z.string(), z.null()])
       .transform((value) => {
@@ -482,6 +512,9 @@ export const warehouseCaseModelSchema = z.object({
   description: z.string().nullable(),
   notes: z.string().nullable(),
   tareWeightKg: z.number().nullable(),
+  heightCm: z.number().nullable(),
+  lengthCm: z.number().nullable(),
+  widthCm: z.number().nullable(),
   imagePath: z.string().nullable(),
   thumbPath: z.string().nullable(),
   isActive: z.boolean(),
@@ -511,9 +544,12 @@ const compositionInputSchema = z.array(
 export const warehouseCaseModelCreateRequestSchema = z.object({
   categoryId: z.uuid(),
   name: z.string().trim().min(2, 'Informe o nome do modelo de case.').max(160),
-  caseType: warehouseCaseTypeSchema.default('INDIVIDUAL'),
+  caseType: warehouseCaseTypeSchema.optional(),
   description: optionalText(3_000),
   tareWeightKg: nullableWeight,
+  heightCm: nullableDimension,
+  lengthCm: nullableDimension,
+  widthCm: nullableDimension,
   items: compositionInputSchema.default([]),
 });
 
@@ -524,6 +560,9 @@ export const warehouseCaseModelUpdateRequestSchema = z
     caseType: warehouseCaseTypeSchema.optional(),
     description: optionalText(3_000),
     tareWeightKg: nullableWeight,
+    heightCm: nullableDimension,
+    lengthCm: nullableDimension,
+    widthCm: nullableDimension,
     items: compositionInputSchema.optional(),
   })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
@@ -603,7 +642,10 @@ export const warehouseAssetListQuerySchema = z.object({
   itemModelId: z.uuid().optional(),
   warehouseId: z.union([z.uuid(), z.literal('NONE')]).optional(),
   equipmentMode: z.enum(['ALL', 'INDIVIDUAL', 'EM_CASE']).default('ALL'),
-  status: warehouseAssetStatusFilterSchema.default('ALL'),
+  status: z
+    .union([warehouseAssetStatusFilterSchema, z.literal('')])
+    .transform((value) => (value === '' ? 'ALL' : value))
+    .default('ALL'),
   inCase: z.enum(['ALL', 'YES', 'NO']).default('ALL'),
   caseLink: warehouseAssetCaseLinkFilterSchema.default('ALL'),
   page: pageQuery,
@@ -762,7 +804,13 @@ export const warehouseCaseListQuerySchema = z.object({
   categoryId: z.uuid().optional(),
   caseModelId: z.uuid().optional(),
   warehouseId: z.union([z.uuid(), z.literal('NONE')]).optional(),
-  status: z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']).default('ALL'),
+  status: z
+    .union([
+      z.enum(['ALL', 'DISPONIVEL', 'MANUTENCAO', 'AVARIADO', 'BAIXADO']),
+      z.literal(''),
+    ])
+    .transform((value) => (value === '' ? 'ALL' : value))
+    .default('ALL'),
   integrityStatus: z
     .enum(['ALL', 'COMPLETO', 'INCOMPLETO', 'AVARIADO'])
     .default('ALL'),

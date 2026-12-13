@@ -59,7 +59,6 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import {
-  CaseTypePill,
   CategoryPill,
   PhysicalWarehouseChip,
 } from './studio-primitives';
@@ -260,7 +259,6 @@ export function WarehouseCaseCreateDialog({
                       prefix={lockedCaseModel.categoryPrefix}
                       color={lockedCaseModel.categoryColor}
                     />
-                    <CaseTypePill caseType={lockedCaseModel.caseType} />
                   </div>
                 </div>
               </div>
@@ -308,7 +306,6 @@ export function WarehouseCaseCreateDialog({
                   <p className="font-semibold text-zinc-900">
                     Receita do modelo
                   </p>
-                  <CaseTypePill caseType={selectedCaseModel.caseType} />
                 </div>
                 {selectedCaseModel.items.length === 0 ? (
                   <p className="text-zinc-500">
@@ -944,7 +941,6 @@ export function WarehouseCaseDetailDialog({
             {caseItem ? (
               <WarehouseIntegrityBadge status={caseItem.integrityStatus} />
             ) : null}
-            {caseItem ? <CaseTypePill caseType={caseItem.caseType} /> : null}
             {caseItem ? (
               <CategoryPill
                 name={caseItem.categoryName}

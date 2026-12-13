@@ -8,7 +8,6 @@ import type {
 } from '@portalone/shared';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
-import { CASE_TYPE_LABELS } from './studio-primitives';
 import {
   WarehouseIntegrityBadge,
   WarehouseModelImage,
@@ -170,9 +169,6 @@ export function renderCaseModelOption(option: SearchableSelectOption) {
           <span className="truncate">
             {model.categoryName} · {model.categoryPrefix}
           </span>
-          <Badge variant="outline" className="text-[9px]">
-            {CASE_TYPE_LABELS[model.caseType] ?? 'Case'}
-          </Badge>
           {model.maxCreatableCases !== null &&
           model.maxCreatableCases !== undefined ? (
             <Badge

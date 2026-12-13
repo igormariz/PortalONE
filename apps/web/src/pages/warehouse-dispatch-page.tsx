@@ -44,7 +44,6 @@ import { Button } from '@/components/ui/button';
 import { BulkQuantityPanel } from '@/components/warehouse/bulk-quantity-panel';
 import {
   AvailabilityBadge,
-  CaseTypePill,
   CategoryPill,
   EventCallSheetHeader,
   PhysicalWarehouseChip,
@@ -848,9 +847,6 @@ export function WarehouseDispatchPage() {
                                     ? 'Case físico'
                                     : 'Equipamento individual'}
                                 </Badge>
-                                {demand.caseType ? (
-                                  <CaseTypePill caseType={demand.caseType} />
-                                ) : null}
                                 <CategoryPill
                                   name={demand.categoryName}
                                   color={demand.categoryColor}

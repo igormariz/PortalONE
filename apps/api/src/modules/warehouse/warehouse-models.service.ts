@@ -103,11 +103,14 @@ async function loadAssetCountsByModel(itemModelIds: string[]) {
   for (const row of rows) {
     const counts = map.get(row.itemModelId);
     if (!counts) continue;
+    if (row.status === 'BAIXADO') {
+      counts.retired += row.value;
+      continue;
+    }
     counts.total += row.value;
     if (row.status === 'DISPONIVEL') counts.available += row.value;
     if (row.status === 'MANUTENCAO') counts.maintenance += row.value;
     if (row.status === 'AVARIADO') counts.damaged += row.value;
-    if (row.status === 'BAIXADO') counts.retired += row.value;
   }
 
   return map;
@@ -169,6 +172,9 @@ function toItemModel(
     caseAccessoryQuantity,
     description: row.itemModel.description,
     weightKg: toNullableNumber(row.itemModel.weightKg),
+    heightCm: toNullableNumber(row.itemModel.heightCm),
+    lengthCm: toNullableNumber(row.itemModel.lengthCm),
+    widthCm: toNullableNumber(row.itemModel.widthCm),
     powerWatts: row.itemModel.powerWatts,
     imagePath: row.itemModel.imagePath,
     thumbPath: row.itemModel.thumbPath,
@@ -406,6 +412,18 @@ export async function createWarehouseItemModel(
       weightKg: input.weightKg === null || input.weightKg === undefined
         ? null
         : String(input.weightKg),
+      heightCm:
+        input.heightCm === null || input.heightCm === undefined
+          ? null
+          : String(input.heightCm),
+      lengthCm:
+        input.lengthCm === null || input.lengthCm === undefined
+          ? null
+          : String(input.lengthCm),
+      widthCm:
+        input.widthCm === null || input.widthCm === undefined
+          ? null
+          : String(input.widthCm),
       powerWatts: input.powerWatts ?? null,
       updatedAt: new Date(),
     })
@@ -730,6 +748,24 @@ export async function updateWarehouseItemModel(
                 input.weightKg === null ? null : String(input.weightKg),
             }
           : {}),
+        ...(input.heightCm !== undefined
+          ? {
+              heightCm:
+                input.heightCm === null ? null : String(input.heightCm),
+            }
+          : {}),
+        ...(input.lengthCm !== undefined
+          ? {
+              lengthCm:
+                input.lengthCm === null ? null : String(input.lengthCm),
+            }
+          : {}),
+        ...(input.widthCm !== undefined
+          ? {
+              widthCm:
+                input.widthCm === null ? null : String(input.widthCm),
+            }
+          : {}),
         ...(input.powerWatts !== undefined
           ? { powerWatts: input.powerWatts }
           : {}),
@@ -946,6 +982,10 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
   for (const row of rows) {
     const counts = map.get(row.caseModelId);
     if (!counts) continue;
+    if (row.status === 'BAIXADO') {
+      counts.retired += 1;
+      continue;
+    }
     counts.total += 1;
     if (row.status === 'DISPONIVEL') {
       if (
@@ -959,7 +999,6 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
     if (checkedOutCaseIds.has(row.id)) counts.checkedOut += 1;
     if (row.status === 'MANUTENCAO') counts.maintenance += 1;
     if (row.status === 'AVARIADO') counts.damaged += 1;
-    if (row.status === 'BAIXADO') counts.retired += 1;
     if (row.integrityStatus === 'COMPLETO') counts.complete += 1;
     if (row.integrityStatus === 'INCOMPLETO') counts.incomplete += 1;
     if (row.integrityStatus === 'AVARIADO') counts.integrityDamaged += 1;
@@ -1012,6 +1051,9 @@ function toCaseModel(
     description: row.caseModel.description,
     notes: row.caseModel.description,
     tareWeightKg: toNullableNumber(row.caseModel.tareWeightKg),
+    heightCm: toNullableNumber(row.caseModel.heightCm),
+    lengthCm: toNullableNumber(row.caseModel.lengthCm),
+    widthCm: toNullableNumber(row.caseModel.widthCm),
     imagePath: row.caseModel.imagePath,
     thumbPath: row.caseModel.thumbPath,
     isActive: row.caseModel.isActive,
@@ -1027,7 +1069,7 @@ function toCaseModel(
       integrityDamaged: counts.integrityDamaged,
     },
     summary: {
-      totalCases: Math.max(0, counts.total - counts.retired),
+      totalCases: counts.total,
       availableCases: counts.available,
       allocatedCases: counts.allocated,
       checkedOutCases: counts.checkedOut,
@@ -1190,12 +1232,23 @@ export async function createWarehouseCaseModel(
       .values({
         categoryId: input.categoryId,
         name: input.name,
-        caseType: input.caseType,
         description: input.description ?? null,
         tareWeightKg:
           input.tareWeightKg === null || input.tareWeightKg === undefined
             ? null
             : String(input.tareWeightKg),
+        heightCm:
+          input.heightCm === null || input.heightCm === undefined
+            ? null
+            : String(input.heightCm),
+        lengthCm:
+          input.lengthCm === null || input.lengthCm === undefined
+            ? null
+            : String(input.lengthCm),
+        widthCm:
+          input.widthCm === null || input.widthCm === undefined
+            ? null
+            : String(input.widthCm),
         updatedAt: new Date(),
       })
       .returning({ id: warehouseCaseModels.id });
@@ -1254,7 +1307,6 @@ export async function updateWarehouseCaseModel(
       .set({
         ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.caseType !== undefined ? { caseType: input.caseType } : {}),
         ...(input.description !== undefined
           ? { description: input.description }
           : {}),
@@ -1264,6 +1316,24 @@ export async function updateWarehouseCaseModel(
                 input.tareWeightKg === null
                   ? null
                   : String(input.tareWeightKg),
+            }
+          : {}),
+        ...(input.heightCm !== undefined
+          ? {
+              heightCm:
+                input.heightCm === null ? null : String(input.heightCm),
+            }
+          : {}),
+        ...(input.lengthCm !== undefined
+          ? {
+              lengthCm:
+                input.lengthCm === null ? null : String(input.lengthCm),
+            }
+          : {}),
+        ...(input.widthCm !== undefined
+          ? {
+              widthCm:
+                input.widthCm === null ? null : String(input.widthCm),
             }
           : {}),
         updatedAt: new Date(),

@@ -403,7 +403,11 @@ export async function listWarehouseCases(
   } else if (query.warehouseId) {
     conditions.push(eq(warehouseCases.warehouseId, query.warehouseId));
   }
-  if (query.status !== 'ALL') conditions.push(eq(warehouseCases.status, query.status));
+  if (query.status !== 'ALL') {
+    conditions.push(eq(warehouseCases.status, query.status));
+  } else {
+    conditions.push(ne(warehouseCases.status, 'BAIXADO'));
+  }
   if (query.integrityStatus !== 'ALL') {
     conditions.push(eq(warehouseCases.integrityStatus, query.integrityStatus));
   }

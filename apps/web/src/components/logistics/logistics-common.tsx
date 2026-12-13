@@ -12,7 +12,6 @@ import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
 import {
   AvailabilityBadge,
-  CaseTypePill,
   CategoryPill,
   PhysicalWarehouseChip,
 } from '@/components/warehouse/studio-primitives';
@@ -243,8 +242,10 @@ export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
           <span className="truncate font-semibold text-zinc-900">
             {model.name}
           </span>
-          {model.targetType === 'CASE_MODEL' && model.caseType ? (
-            <CaseTypePill caseType={model.caseType} />
+          {model.targetType === 'CASE_MODEL' ? (
+            <Badge variant="outline" className="text-[9px]">
+              Case
+            </Badge>
           ) : null}
           {!model.trackByAsset ? (
             <Badge variant="warning" className="text-[9px]">
