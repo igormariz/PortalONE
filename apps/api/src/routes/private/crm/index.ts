@@ -160,6 +160,9 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         'crm:view_all',
         'events:read',
         'events:manage',
+        'contracts:read',
+        'contracts:manage',
+        'contracts:view_all',
       ]),
     },
     async () => {

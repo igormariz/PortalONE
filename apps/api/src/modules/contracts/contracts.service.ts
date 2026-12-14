@@ -6,6 +6,7 @@ import {
   getPersonDisplayName,
   type ContractDetail,
   type ContractLeadSummary,
+  type ContractLifecycleStatus,
   type ContractListQuery,
   type ContractListResponse,
   type ContractListItem,
@@ -32,6 +33,7 @@ import {
   ne,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
@@ -47,6 +49,7 @@ import {
   crmLeadEventLines,
   crmLeads,
   crmStages,
+  events,
   people,
   users,
   venues,
@@ -68,15 +71,14 @@ import { removeUnreferencedContractAsset } from './contract-assets.service.js';
 import { getLeadDetail } from '../crm/crm-leads.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
-  contractCollaboratorCondition,
-  contractOwnerCondition,
   contractVisibilityCondition,
   getContractLeadAccess,
-  hasContractsViewAll,
 } from './contract-access.service.js';
 import {
-  validatePdfFile,
-} from '../crm/crm-documents.service.js';
+  contractLifecycleStatusSql,
+  resolveContractLifecycleStatus,
+} from './contract-lifecycle.js';
+import { validatePdfFile } from '../crm/crm-documents.service.js';
 
 export type ContractServiceActor = {
   userId: string;
@@ -145,11 +147,11 @@ function safeSignedPdfPath(relativePath: string): string {
 
 
 function assertContractMutable(contract: ContractRow): void {
-  if (contract.status === 'SIGNED' || contract.status === 'CANCELED') {
+  if (contract.status === 'ASSINADO' || contract.status === 'CANCELADO') {
     throw new HttpError(
       409,
       'CONTRACT_LOCKED',
-      contract.status === 'SIGNED'
+      contract.status === 'ASSINADO'
         ? 'O contrato está assinado e bloqueado para edição.'
         : 'O contrato está cancelado e bloqueado para edição.',
     );
@@ -353,8 +355,8 @@ function toVersionSummary(input: {
   const canEdit =
     input.actor.canManage &&
     input.version.status === 'DRAFT' &&
-    input.contract.status !== 'SIGNED' &&
-    input.contract.status !== 'CANCELED';
+    input.contract.status !== 'ASSINADO' &&
+    input.contract.status !== 'CANCELADO';
   const getUser = (id: string | null) =>
     id ? (input.userRefs.get(id) ?? null) : null;
 
@@ -521,9 +523,18 @@ export async function getContractDetail(
     canManage: actor.canManage || leadAccess.canEdit,
   };
 
-  const [lead, versions] = await Promise.all([
+  const [lead, versions, eventRow] = await Promise.all([
     loadLeadSummary(contract.leadId),
     loadVersionSummaries(contract, effectiveActor),
+    db
+      .select({
+        status: events.status,
+        eventEndAt: events.eventEndAt,
+      })
+      .from(events)
+      .where(eq(events.leadId, contract.leadId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null),
   ]);
   const selectedSummary = pickSelectedVersion(contract, versions, requestedVersionId);
   const [selectedRow, photos] = await Promise.all([
@@ -534,8 +545,34 @@ export async function getContractDetail(
   const currentVersionId = contract.currentVersionId;
   const canManage = effectiveActor.canManage;
   const signedOrCanceled =
-    contract.status === 'SIGNED' || contract.status === 'CANCELED';
+    contract.status === 'ASSINADO' || contract.status === 'CANCELADO';
   const hasSignedPdf = Boolean(contract.signedPdfStoragePath);
+  const lifecycleStatus: ContractLifecycleStatus = resolveContractLifecycleStatus({
+    status: contract.status as ContractStatus,
+    eventStatus: eventRow?.status ?? null,
+    eventEndAt: eventRow?.eventEndAt ?? null,
+    expectedEventAt: lead.expectedEventAt ? new Date(lead.expectedEventAt) : null,
+  });
+  const canSubmitForApproval =
+    canManage &&
+    contract.status === 'RASCUNHO' &&
+    Boolean(currentVersionId) &&
+    !hasOpenDraft &&
+    !hasSignedPdf;
+  const canApproveForSignature =
+    canManage &&
+    contract.status === 'AGUARDANDO_APROVACAO' &&
+    Boolean(currentVersionId) &&
+    !hasOpenDraft &&
+    !contract.approvedForSignatureAt &&
+    !hasSignedPdf;
+  const canUploadSignedPdf =
+    canManage &&
+    contract.status === 'APROVADO_AGUARDANDO_ASSINATURA' &&
+    Boolean(currentVersionId) &&
+    Boolean(contract.approvedForSignatureAt) &&
+    !hasOpenDraft &&
+    !hasSignedPdf;
 
   const selectedVersion: ContractVersion = {
     ...selectedSummary,
@@ -560,6 +597,7 @@ export async function getContractDetail(
     leadId: contract.leadId,
     partyType: contract.partyType as 'PF' | 'PJ',
     status: contract.status as ContractStatus,
+    lifecycleStatus,
     title: contract.title,
     currentVersionId: contract.currentVersionId,
     signedVersionId: contract.signedVersionId,
@@ -583,23 +621,14 @@ export async function getContractDetail(
     canManage,
     canSign:
       canManage &&
-      contract.status === 'ACTIVE' &&
-      Boolean(currentVersionId) &&
-      !hasOpenDraft,
-    canApproveForSignature:
-      canManage &&
-      contract.status === 'ACTIVE' &&
+      contract.status === 'APROVADO_AGUARDANDO_ASSINATURA' &&
       Boolean(currentVersionId) &&
       !hasOpenDraft &&
-      !contract.approvedForSignatureAt &&
       !hasSignedPdf,
-    canUploadSignedPdf:
-      canManage &&
-      contract.status === 'ACTIVE' &&
-      Boolean(currentVersionId) &&
-      Boolean(contract.approvedForSignatureAt) &&
-      !hasSignedPdf,
-    canCancel: canManage && contract.status !== 'CANCELED',
+    canSubmitForApproval,
+    canApproveForSignature,
+    canUploadSignedPdf,
+    canCancel: canManage && contract.status !== 'CANCELADO',
     canCreateVersion:
       canManage &&
       !hasOpenDraft &&
@@ -619,31 +648,26 @@ export async function listContracts(
   const ownerUser = alias(users, 'contract_owner_user');
   const ownerPerson = alias(people, 'contract_owner_person');
 
-  const conditions = [];
+  const conditions: SQL[] = [];
   const crmActor = toCrmActor(actor);
-  const canViewAllContracts = hasContractsViewAll(crmActor);
+  const visibility = contractVisibilityCondition(crmActor);
 
-  if (query.scope === 'MINE') {
-    conditions.push(contractOwnerCondition(crmActor));
-  } else if (query.scope === 'COLLAB') {
-    conditions.push(contractCollaboratorCondition(crmActor));
-  } else {
-    const visibility = contractVisibilityCondition(crmActor);
-    if (visibility) {
-      conditions.push(visibility);
-    }
+  if (visibility) {
+    conditions.push(visibility);
   }
 
-  if (query.status !== 'ALL') {
-    conditions.push(eq(contracts.status, query.status));
+  const lifecycleStatusSql = contractLifecycleStatusSql();
+
+  if (query.status) {
+    conditions.push(sql`${lifecycleStatusSql} = ${query.status}`);
   }
 
-  if (query.partyType && query.partyType !== 'ALL') {
-    conditions.push(eq(contracts.partyType, query.partyType));
+  if (query.personType) {
+    conditions.push(eq(contracts.partyType, query.personType));
   }
 
-  if (canViewAllContracts && query.ownerUserId) {
-    conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
+  if (query.producerId) {
+    conditions.push(eq(crmLeads.ownerUserId, query.producerId));
   }
 
   if (query.q) {
@@ -665,6 +689,7 @@ export async function listContracts(
     db
       .select({
         contract: contracts,
+        lifecycleStatus: lifecycleStatusSql,
         leadId: crmLeads.id,
         leadNumber: crmLeads.leadNumber,
         eventName: crmLeads.eventName,
@@ -682,6 +707,7 @@ export async function listContracts(
       })
       .from(contracts)
       .innerJoin(crmLeads, eq(crmLeads.id, contracts.leadId))
+      .leftJoin(events, eq(events.leadId, contracts.leadId))
       .leftJoin(client, eq(client.id, crmLeads.clientPersonId))
       .innerJoin(ownerUser, eq(ownerUser.id, crmLeads.ownerUserId))
       .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
@@ -693,6 +719,7 @@ export async function listContracts(
       .select({ value: count() })
       .from(contracts)
       .innerJoin(crmLeads, eq(crmLeads.id, contracts.leadId))
+      .leftJoin(events, eq(events.leadId, contracts.leadId))
       .leftJoin(client, eq(client.id, crmLeads.clientPersonId))
       .where(where),
   ]);
@@ -765,6 +792,7 @@ export async function listContracts(
       contractNumber: row.contract.contractNumber,
       title: row.contract.title,
       status: row.contract.status as ContractStatus,
+      lifecycleStatus: row.lifecycleStatus as ContractLifecycleStatus,
       partyType: row.contract.partyType as 'PF' | 'PJ',
       leadId: row.leadId,
       leadNumber: row.leadNumber,
@@ -966,7 +994,7 @@ export async function createContract(
     .select({ id: contracts.id })
     .from(contracts)
     .where(
-      and(eq(contracts.leadId, input.leadId), ne(contracts.status, 'CANCELED')),
+      and(eq(contracts.leadId, input.leadId), ne(contracts.status, 'CANCELADO')),
     )
     .limit(1);
 
@@ -1028,7 +1056,7 @@ export async function createContract(
           contractNumber: allocated.contractNumber,
           leadId: lead.id,
           partyType,
-          status: 'DRAFT',
+          status: 'RASCUNHO',
           title: lead.eventName,
           createdBy: actor.userId,
           updatedAt: new Date(),
@@ -1431,8 +1459,10 @@ export async function finalizeContractVersion(
     await tx
       .update(contracts)
       .set({
-        status: 'ACTIVE',
+        status: 'RASCUNHO',
         currentVersionId: versionId,
+        approvedForSignatureAt: null,
+        approvedForSignatureBy: null,
         updatedAt: new Date(),
       })
       .where(eq(contracts.id, contractId));
@@ -1443,7 +1473,7 @@ export async function finalizeContractVersion(
         version.versionNumber,
       ).padStart(2, '0')} finalizada`,
       description:
-        'Versão finalizada e definida como Contrato Atual do lead.',
+        'Versão finalizada e definida como Contrato Atual do lead. O contrato voltou ao status Rascunho aguardando envio para aprovação.',
       actorUserId: actor.userId,
     });
   });
@@ -1602,6 +1632,93 @@ export async function assertCanAccessContract(
   }
 }
 
+export async function submitContractForApproval(
+  contractId: string,
+  actor: ContractServiceActor,
+): Promise<ContractDetail> {
+  const contract = await loadContractRow(contractId);
+  await assertCanManageContract(contract, actor);
+
+  if (contract.status === 'CANCELADO') {
+    throw new HttpError(
+      409,
+      'CONTRACT_CANCELED',
+      'Não é possível enviar um contrato cancelado para aprovação.',
+    );
+  }
+
+  if (contract.status === 'ASSINADO') {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_SIGNED',
+      'Este contrato já está assinado.',
+    );
+  }
+
+  if (contract.status === 'AGUARDANDO_APROVACAO') {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_WAITING_APPROVAL',
+      'O contrato já está aguardando aprovação para assinatura.',
+    );
+  }
+
+  if (contract.status === 'APROVADO_AGUARDANDO_ASSINATURA') {
+    throw new HttpError(
+      409,
+      'CONTRACT_ALREADY_APPROVED',
+      'O contrato já foi aprovado para assinatura.',
+    );
+  }
+
+  if (!contract.currentVersionId) {
+    throw new HttpError(
+      409,
+      'CONTRACT_ACTIVE_VERSION_REQUIRED',
+      'Finalize uma versão antes de enviar o contrato para aprovação.',
+    );
+  }
+
+  const [openDraft] = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.contractId, contractId),
+        eq(contractVersions.status, 'DRAFT'),
+      ),
+    )
+    .limit(1);
+
+  if (openDraft) {
+    throw new HttpError(
+      409,
+      'CONTRACT_DRAFT_OPEN',
+      'Finalize a versão em rascunho antes de enviar o contrato para aprovação.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(contracts)
+      .set({
+        status: 'AGUARDANDO_APROVACAO',
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, contractId));
+
+    await insertLeadNote(tx, {
+      leadId: contract.leadId,
+      title: `Contrato ${contract.contractNumber} enviado para aprovação`,
+      description:
+        'Contrato enviado para aprovação de assinatura pelo Adm/Financeiro.',
+      actorUserId: actor.userId,
+    });
+  });
+
+  return getContractDetail(contractId, actor, contract.currentVersionId);
+}
+
 export async function approveContractForSignature(
   contractId: string,
   actor: ContractServiceActor,
@@ -1609,11 +1726,11 @@ export async function approveContractForSignature(
   const contract = await loadContractRow(contractId);
   await assertCanManageContract(contract, actor);
 
-  if (contract.status !== 'ACTIVE' || !contract.currentVersionId) {
+  if (contract.status !== 'AGUARDANDO_APROVACAO' || !contract.currentVersionId) {
     throw new HttpError(
       409,
-      'CONTRACT_ACTIVE_VERSION_REQUIRED',
-      'Finalize uma versão e mantenha o contrato ativo antes de aprovar para assinatura.',
+      'CONTRACT_WAITING_APPROVAL_REQUIRED',
+      'Envie o contrato para aprovação antes de aprová-lo para assinatura.',
     );
   }
 
@@ -1633,12 +1750,32 @@ export async function approveContractForSignature(
     );
   }
 
+  const [openDraft] = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.contractId, contractId),
+        eq(contractVersions.status, 'DRAFT'),
+      ),
+    )
+    .limit(1);
+
+  if (openDraft) {
+    throw new HttpError(
+      409,
+      'CONTRACT_DRAFT_OPEN',
+      'Existe uma versão em rascunho. Finalize-a antes de aprovar o contrato.',
+    );
+  }
+
   const version = await loadVersionRow(contractId, contract.currentVersionId);
 
   await db.transaction(async (tx) => {
     await tx
       .update(contracts)
       .set({
+        status: 'APROVADO_AGUARDANDO_ASSINATURA',
         approvedForSignatureAt: new Date(),
         approvedForSignatureBy: actor.userId,
         updatedAt: new Date(),
@@ -1680,11 +1817,19 @@ export async function uploadSignedContractPdf(
     );
   }
 
-  if (contract.status === 'SIGNED' || contract.signedPdfStoragePath) {
+  if (contract.status === 'ASSINADO' || contract.signedPdfStoragePath) {
     throw new HttpError(
       409,
       'CONTRACT_ALREADY_SIGNED',
       'O PDF assinado deste contrato já foi enviado.',
+    );
+  }
+
+  if (contract.status !== 'APROVADO_AGUARDANDO_ASSINATURA') {
+    throw new HttpError(
+      409,
+      'CONTRACT_NOT_APPROVED_FOR_SIGNATURE',
+      'Aprove o contrato para assinatura antes de registrar a assinatura.',
     );
   }
 
@@ -1693,6 +1838,25 @@ export async function uploadSignedContractPdf(
       409,
       'CONTRACT_NOT_APPROVED_FOR_SIGNATURE',
       'Aprove o contrato para assinatura antes de enviar o PDF assinado.',
+    );
+  }
+
+  const [openDraft] = await db
+    .select({ id: contractVersions.id })
+    .from(contractVersions)
+    .where(
+      and(
+        eq(contractVersions.contractId, contractId),
+        eq(contractVersions.status, 'DRAFT'),
+      ),
+    )
+    .limit(1);
+
+  if (openDraft) {
+    throw new HttpError(
+      409,
+      'CONTRACT_DRAFT_OPEN',
+      'Existe uma versão em rascunho. Finalize-a antes de registrar a assinatura.',
     );
   }
 
@@ -1728,7 +1892,7 @@ export async function uploadSignedContractPdf(
       await tx
         .update(contracts)
         .set({
-          status: 'SIGNED',
+          status: 'ASSINADO',
           signedVersionId: contract.currentVersionId,
           signedAt: new Date(),
           signedBy: actor.userId,
@@ -1855,7 +2019,7 @@ export async function signContract(
   const contract = await loadContractRow(contractId);
   await assertCanManageContract(contract, actor);
 
-  if (contract.status === 'CANCELED') {
+  if (contract.status === 'CANCELADO') {
     throw new HttpError(
       409,
       'CONTRACT_CANCELED',
@@ -1863,11 +2027,19 @@ export async function signContract(
     );
   }
 
-  if (contract.status === 'SIGNED') {
+  if (contract.status === 'ASSINADO') {
     throw new HttpError(
       409,
       'CONTRACT_ALREADY_SIGNED',
       'Este contrato já está assinado.',
+    );
+  }
+
+  if (contract.status !== 'APROVADO_AGUARDANDO_ASSINATURA') {
+    throw new HttpError(
+      409,
+      'CONTRACT_NOT_APPROVED_FOR_SIGNATURE',
+      'Aprove o contrato para assinatura antes de registrá-la.',
     );
   }
 
@@ -1902,7 +2074,7 @@ export async function signContract(
     await tx
       .update(contracts)
       .set({
-        status: 'SIGNED',
+        status: 'ASSINADO',
         signedVersionId: contract.currentVersionId,
         signedAt: new Date(),
         updatedAt: new Date(),
@@ -1927,7 +2099,7 @@ export async function cancelContract(
   const contract = await loadContractRow(contractId);
   await assertCanManageContract(contract, actor);
 
-  if (contract.status === 'CANCELED') {
+  if (contract.status === 'CANCELADO') {
     throw new HttpError(
       409,
       'CONTRACT_ALREADY_CANCELED',
@@ -1939,7 +2111,7 @@ export async function cancelContract(
     await tx
       .update(contracts)
       .set({
-        status: 'CANCELED',
+        status: 'CANCELADO',
         canceledAt: new Date(),
         updatedAt: new Date(),
       })

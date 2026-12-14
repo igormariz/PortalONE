@@ -33,7 +33,8 @@ import { useFormValidation } from '@/hooks/use-form-validation';
 import { PageHeader } from '@/components/page-header';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import {
-  ContractStatusBadge,
+  CONTRACT_LIFECYCLE_LABELS,
+  ContractLifecycleBadge,
   VersionStatusBadge,
   versionLabel,
 } from '@/components/contracts/contract-status-badge';
@@ -81,6 +82,7 @@ import {
   finalizeContractVersion,
   getContract,
   getContractTemplateMeta,
+  submitContractForApproval,
   updateContractPhoto,
   updateContractVersion,
   uploadContractVersionPhotos,
@@ -100,6 +102,66 @@ const TABS: Array<{
   { id: 'photos', label: 'Fotos e Ficha Técnica', icon: Images },
   { id: 'history', label: 'Histórico de Versões', icon: History },
 ];
+
+const LIFECYCLE_STEPS = [
+  'RASCUNHO',
+  'AGUARDANDO_APROVACAO',
+  'APROVADO_AGUARDANDO_ASSINATURA',
+  'ASSINADO_A_EXECUTAR',
+  'CONCLUIDO_EVENTO_REALIZADO',
+] as const;
+
+function LifecycleProgress({ status }: { status: ContractDetail['lifecycleStatus'] }) {
+  const activeIndex = LIFECYCLE_STEPS.findIndex((step) => step === status);
+  const canceled = status === 'CANCELADO';
+
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      {LIFECYCLE_STEPS.map((step, index) => {
+        const complete = !canceled && activeIndex >= index;
+        const current = !canceled && activeIndex === index;
+
+        return (
+          <div
+            key={step}
+            className={cn(
+              'flex min-w-0 items-start gap-2 rounded-xl border px-3 py-2',
+              current
+                ? 'border-amber-300 bg-amber-50/80 text-amber-950 shadow-sm'
+                : complete
+                  ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
+                  : 'border-zinc-200/80 bg-white/60 text-zinc-500',
+            )}
+          >
+            <span
+              className={cn(
+                'sv-stencil mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                current
+                  ? 'bg-amber-500 text-white'
+                  : complete
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-200 text-zinc-600',
+              )}
+            >
+              {index + 1}
+            </span>
+            <span className="min-w-0 text-xs leading-4 font-semibold">
+              {CONTRACT_LIFECYCLE_LABELS[step]}
+            </span>
+          </div>
+        );
+      })}
+      {canceled ? (
+        <div className="flex min-w-0 items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800 sm:col-span-2 xl:col-span-5">
+          <XCircle className="mt-0.5 size-4 shrink-0" />
+          <span className="text-xs leading-4 font-semibold">
+            Contrato cancelado — histórico preservado para consulta.
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function documentFromVersion(version: ContractVersion): ContractDocumentValue {
   return {
@@ -152,6 +214,7 @@ export function ContractDetailPage() {
 
   const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
+  const [submitBusy, setSubmitBusy] = useState(false);
   const [approveBusy, setApproveBusy] = useState(false);
   const [signedPdfBusy, setSignedPdfBusy] = useState(false);
   const [signedPdfError, setSignedPdfError] = useState<string | null>(null);
@@ -346,6 +409,25 @@ export function ContractDetailPage() {
     }
   }
 
+  async function handleSubmitForApproval() {
+    if (!contract) return;
+
+    setSubmitBusy(true);
+    setError(null);
+
+    try {
+      const updated = await submitContractForApproval(contract.id);
+      applyContract(updated, true);
+      setNotice(
+        'Contrato enviado para aprovação. Aguardando aprovação para assinatura.',
+      );
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
+
   async function handleApproveForSignature() {
     if (!contract) return;
 
@@ -356,7 +438,7 @@ export function ContractDetailPage() {
       const updated = await approveContractForSignature(contract.id);
       applyContract(updated, true);
       setNotice(
-        'Contrato aprovado para assinatura. Aguardando upload do PDF assinado.',
+        'Contrato aprovado para assinatura. Aguardando o registro da assinatura com o PDF assinado.',
       );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
@@ -392,7 +474,7 @@ export function ContractDetailPage() {
       const updated = await uploadSignedContractPdf(contract.id, selectedFile);
       applyContract(updated, true);
       setNotice(
-        'PDF do contrato assinado enviado. Lead movido automaticamente para Ganho — Contrato Assinado.',
+        'Assinatura registrada. O contrato foi marcado como Assinado e o lead foi movido para Ganho.',
       );
     } catch (caughtError) {
       const validationShown = validation.showApiValidationError(caughtError);
@@ -661,7 +743,7 @@ export function ContractDetailPage() {
 
   const draftMissing = editable && !readyToFinalize;
   const contractLocked =
-    contract.status === 'SIGNED' || contract.status === 'CANCELED';
+    contract.status === 'ASSINADO' || contract.status === 'CANCELADO';
 
   return (
     <div className="min-w-0 space-y-5">
@@ -720,7 +802,7 @@ export function ContractDetailPage() {
                 {contract.lead.leadCode}
               </Badge>
               <h2 className="text-lg font-semibold">{contract.title}</h2>
-              <ContractStatusBadge status={contract.status} />
+              <ContractLifecycleBadge status={contract.lifecycleStatus} />
               <Badge variant="outline">{contract.partyType}</Badge>
               {contract.currentVersionId ? (
                 <Badge variant="success">
@@ -764,20 +846,24 @@ export function ContractDetailPage() {
           </div>
         </div>
 
-        {contract.status === 'SIGNED' ? (
+        {contract.status === 'ASSINADO' ? (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
             <p className="flex items-center gap-2 font-medium">
               <FileSignature className="size-4" />
-              Contrato assinado
-              {contract.signedAt ? ` em ${formatDateTime(contract.signedAt)}` : ''}.
+              {contract.lifecycleStatus === 'CONCLUIDO_EVENTO_REALIZADO'
+                ? 'Concluído — evento realizado'
+                : 'Assinado — a ser executado'}
+              {contract.signedAt ? ` · assinado em ${formatDateTime(contract.signedAt)}` : ''}.
             </p>
             <p className="mt-1 text-xs">
-              Novas versões estão bloqueadas até o cancelamento do contrato.
+              {contract.lifecycleStatus === 'CONCLUIDO_EVENTO_REALIZADO'
+                ? 'O evento vinculado já foi realizado ou finalizado.'
+                : 'O contrato está assinado e o evento vinculado ainda não aconteceu.'}
             </p>
           </div>
         ) : null}
 
-        {contract.status === 'CANCELED' ? (
+        {contract.status === 'CANCELADO' ? (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             <p className="flex items-center gap-2 font-medium">
               <XCircle className="size-4" />
@@ -824,6 +910,16 @@ export function ContractDetailPage() {
             {!hasSpecs ? 'preencha a Ficha Técnica' : ''}.
           </div>
         ) : null}
+      </Card>
+
+      <Card className="space-y-3 rounded-3xl p-4 sm:p-5">
+        <div>
+          <h2 className="text-sm font-semibold">Etapas do contrato</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Rascunho, aprovação, assinatura e execução do evento vinculado.
+          </p>
+        </div>
+        <LifecycleProgress status={contract.lifecycleStatus} />
       </Card>
 
       <Card className="space-y-3 rounded-3xl p-4 sm:p-5">
@@ -886,6 +982,21 @@ export function ContractDetailPage() {
               Criar nova versão
             </Button>
           ) : null}
+          {contract.canSubmitForApproval ? (
+            <Button
+              type="button"
+              className="bg-sky-700 text-white hover:bg-sky-800"
+              onClick={() => void handleSubmitForApproval()}
+              disabled={submitBusy}
+            >
+              {submitBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <FileSignature className="size-4" />
+              )}
+              Enviar para aprovação
+            </Button>
+          ) : null}
           {contract.canApproveForSignature ? (
             <Button
               type="button"
@@ -930,7 +1041,7 @@ export function ContractDetailPage() {
         </div>
         {contractLocked ? (
           <p className="text-xs text-muted-foreground">
-            O contrato está {contract.status === 'SIGNED' ? 'assinado' : 'cancelado'} e
+            O contrato está {contract.status === 'ASSINADO' ? 'assinado' : 'cancelado'} e
             permanece somente para consulta e download.
           </p>
         ) : null}
@@ -940,14 +1051,15 @@ export function ContractDetailPage() {
         <Card className="space-y-3 border-sky-200 bg-sky-50/60 p-4">
           <div>
             <h2 className="text-sm font-semibold text-sky-950">
-              Upload do PDF do Contrato Assinado
+              Registrar assinatura do contrato
             </h2>
             <p className="mt-1 text-xs text-sky-800">
               Contrato aprovado para assinatura
               {contract.approvedForSignatureAt
                 ? ` em ${formatDateTime(contract.approvedForSignatureAt)}`
                 : ''}
-              . Envie o PDF assinado para marcar como SIGNED e mover o lead para Ganho.
+              . Envie o PDF assinado para registrar a assinatura, marcar o contrato como
+              Assinado e mover o lead para Ganho.
             </p>
           </div>
           <input
@@ -967,7 +1079,7 @@ export function ContractDetailPage() {
             ) : (
               <Upload className="size-4" />
             )}
-            {signedPdfBusy ? 'Enviando...' : 'Enviar PDF assinado'}
+            {signedPdfBusy ? 'Registrando...' : 'Registrar assinatura'}
           </Button>
           {signedPdfError ? (
             <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700">

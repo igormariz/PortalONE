@@ -22,6 +22,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
+import { CONTRACT_STATUS_LABELS } from '@/components/contracts/contract-status-badge';
 import { LogisticsListStatusBadge } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -544,7 +545,9 @@ export function EventDetailPage() {
             {contract ? (
               <Badge
                 variant={
-                  contract.status === 'SIGNED' || contract.status === 'ACTIVE'
+                  contract.status === 'ASSINADO' ||
+                  contract.status === 'AGUARDANDO_APROVACAO' ||
+                  contract.status === 'APROVADO_AGUARDANDO_ASSINATURA'
                     ? 'success'
                     : 'warning'
                 }
@@ -678,7 +681,7 @@ export function EventDetailPage() {
               <div className="space-y-1">
                 <p className="font-mono text-xs">{contract.contractNumber}</p>
                 <p className="text-xs text-muted-foreground">
-                  Status: {contract.status}
+                  Status: {CONTRACT_STATUS_LABELS[contract.status]}
                   {contract.signedAt
                     ? ` · assinado em ${formatDateTime(contract.signedAt)}`
                     : contract.approvedForSignatureAt

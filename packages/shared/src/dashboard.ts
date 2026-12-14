@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { contractStatusSchema } from './contracts.js';
 import { crmStageKindSchema } from './crm.js';
 
 export const dashboardPeriodSchema = z.enum([
@@ -186,9 +187,7 @@ export const crmDashboardLeadRowSchema = z.object({
   daysInStage: z.number().int().nonnegative(),
   openTasksCount: z.number().int().nonnegative(),
   overdueTasksCount: z.number().int().nonnegative(),
-  activeContractStatus: z
-    .enum(['DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED'])
-    .nullable(),
+  activeContractStatus: contractStatusSchema.nullable(),
 });
 
 export const crmDashboardResponseSchema = z.object({

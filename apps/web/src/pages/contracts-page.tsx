@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   ContractListItem,
-  ContractListQuery,
+  ContractStatusFilter,
   CrmOptionsResponse,
 } from '@portalone/shared';
 import {
@@ -21,7 +21,8 @@ import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import {
-  ContractStatusBadge,
+  CONTRACT_LIFECYCLE_LABELS,
+  ContractLifecycleBadge,
   versionLabel,
 } from '@/components/contracts/contract-status-badge';
 import { PendingContractLeads } from '@/components/contracts/pending-contract-leads';
@@ -55,13 +56,36 @@ import {
 
 const PAGE_SIZE = 20;
 
-const SCOPE_OPTIONS: Array<{
-  value: ContractListQuery['scope'];
+const STATUS_FILTER_OPTIONS: Array<{
+  value: ContractStatusFilter;
+  label: string;
+}> = [
+  { value: 'RASCUNHO', label: CONTRACT_LIFECYCLE_LABELS.RASCUNHO },
+  {
+    value: 'AGUARDANDO_APROVACAO',
+    label: CONTRACT_LIFECYCLE_LABELS.AGUARDANDO_APROVACAO,
+  },
+  {
+    value: 'APROVADO_AGUARDANDO_ASSINATURA',
+    label: CONTRACT_LIFECYCLE_LABELS.APROVADO_AGUARDANDO_ASSINATURA,
+  },
+  {
+    value: 'ASSINADO_A_EXECUTAR',
+    label: CONTRACT_LIFECYCLE_LABELS.ASSINADO_A_EXECUTAR,
+  },
+  {
+    value: 'CONCLUIDO_EVENTO_REALIZADO',
+    label: CONTRACT_LIFECYCLE_LABELS.CONCLUIDO_EVENTO_REALIZADO,
+  },
+];
+
+const PERSON_TYPE_OPTIONS: Array<{
+  value: 'ALL' | 'PF' | 'PJ';
   label: string;
 }> = [
   { value: 'ALL', label: 'Todos' },
-  { value: 'MINE', label: 'Meus contratos' },
-  { value: 'COLLAB', label: 'Contratos em colab' },
+  { value: 'PF', label: 'PF' },
+  { value: 'PJ', label: 'PJ' },
 ];
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -77,7 +101,6 @@ function downloadBlob(blob: Blob, filename: string) {
 
 export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
   const { hasPermission } = useAuth();
-  const canViewAll = hasPermission('contracts:view_all');
   const canDeleteRecords = useCanDeleteRecords();
   const [contractToDelete, setContractToDelete] =
     useState<ContractListItem | null>(null);
@@ -88,11 +111,9 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
-  const [status, setStatus] = useState<ContractListQuery['status']>('ALL');
-  const [partyType, setPartyType] =
-    useState<ContractListQuery['partyType']>('ALL');
-  const [scope, setScope] = useState<ContractListQuery['scope']>('ALL');
-  const [ownerUserId, setOwnerUserId] = useState('');
+  const [status, setStatus] = useState<ContractStatusFilter | ''>('');
+  const [personType, setPersonType] = useState<'ALL' | 'PF' | 'PJ'>('ALL');
+  const [producerId, setProducerId] = useState('');
   const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -105,10 +126,9 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
     try {
       const result = await listContracts({
         q: debouncedSearch.trim() || undefined,
-        status,
-        partyType,
-        scope,
-        ownerUserId: ownerUserId || undefined,
+        status: status || undefined,
+        personType: personType === 'ALL' ? undefined : personType,
+        producerId: producerId || undefined,
         page,
         pageSize: PAGE_SIZE,
       });
@@ -119,15 +139,21 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, status, partyType, scope, ownerUserId, page]);
+  }, [debouncedSearch, status, personType, producerId, page]);
 
   useEffect(() => {
-    if (!canViewAll) return;
+    const canLoadOptions = [
+      'contracts:read',
+      'contracts:manage',
+      'contracts:view_all',
+    ].some((permission) => hasPermission(permission));
+
+    if (!canLoadOptions) return;
 
     void getCrmOptions()
       .then(setOptions)
       .catch(() => undefined);
-  }, [canViewAll]);
+  }, [hasPermission]);
 
   useEffect(() => {
     void load();
@@ -135,23 +161,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, status, partyType, scope, ownerUserId]);
-
-  function handleScopeChange(nextScope: ContractListQuery['scope']) {
-    setScope(nextScope);
-
-    if (canViewAll && nextScope !== 'ALL') {
-      setOwnerUserId('');
-    }
-  }
-
-  function handleOwnerChange(nextOwnerUserId: string) {
-    setOwnerUserId(nextOwnerUserId);
-
-    if (nextOwnerUserId) {
-      setScope('ALL');
-    }
-  }
+  }, [debouncedSearch, status, personType, producerId]);
 
   async function handleDownload(contract: ContractListItem) {
     const versionId = contract.currentVersionId ?? contract.latestVersionId;
@@ -211,94 +221,79 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
       ) : null}
 
       <section className="sv-glass-bar rounded-3xl p-4">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div className="relative xl:col-span-2">
-            <Filter className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar por número, evento ou cliente..."
-              className="pl-10"
-              aria-label="Buscar contratos"
-            />
-          </div>
-          <Select
-            value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as ContractListQuery['status'])
-            }
-            aria-label="Filtrar por status"
-          >
-            <option value="ALL">Todos os status</option>
-            <option value="DRAFT">Rascunho</option>
-            <option value="ACTIVE">Ativo</option>
-            <option value="SIGNED">Assinado</option>
-            <option value="CANCELED">Cancelado</option>
-          </Select>
-          <Select
-            value={partyType}
-            onChange={(event) =>
-              setPartyType(event.target.value as ContractListQuery['partyType'])
-            }
-            aria-label="Filtrar por tipo de parte"
-          >
-            <option value="ALL">Ambos (PF e PJ)</option>
-            <option value="PF">Pessoa Física (PF)</option>
-            <option value="PJ">Pessoa Jurídica (PJ)</option>
-          </Select>
-        </div>
-
-        <div className="mt-3 flex flex-col gap-3 border-t border-zinc-200/80 pt-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-12">
+          <div className="min-w-0 space-y-1.5 sm:col-span-2 xl:col-span-5">
             <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-              Escopo
+              Busca
             </p>
-            <div
-              role="group"
-              aria-label="Escopo dos contratos"
-              className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1 sm:w-fit"
-            >
-              {SCOPE_OPTIONS.map((option) => {
-                const selected = scope === option.value;
-
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleScopeChange(option.value)}
-                    className={
-                      selected
-                        ? 'min-h-10 rounded-xl bg-white px-2 text-xs font-semibold text-zinc-900 shadow-sm ring-1 ring-zinc-900/10 sm:px-3 sm:text-sm'
-                        : 'min-h-10 rounded-xl px-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-white/60 hover:text-zinc-900 sm:px-3 sm:text-sm'
-                    }
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {canViewAll ? (
-            <div className="w-full space-y-1.5 lg:w-64">
-              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-                Produtor
-              </p>
-              <SearchableSelect
-                value={ownerUserId || null}
-                onChange={(value) => handleOwnerChange(value ?? '')}
-                placeholder="Todos os produtores"
-                searchPlaceholder="Buscar produtor..."
-                allowClear
-                options={(options?.owners ?? []).map((owner) => ({
-                  value: owner.id,
-                  label: owner.name,
-                }))}
-                aria-label="Filtrar por produtor"
+            <div className="relative">
+              <Filter className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar por número, evento ou cliente..."
+                className="pl-10"
+                aria-label="Buscar contratos"
               />
             </div>
-          ) : null}
+          </div>
+
+          <div className="min-w-0 space-y-1.5 xl:col-span-3">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Status
+            </p>
+            <Select
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value as ContractStatusFilter | '')
+              }
+              aria-label="Filtrar por status"
+            >
+              <option value="">Todos os status</option>
+              {STATUS_FILTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="min-w-0 space-y-1.5 xl:col-span-2">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Tipo de cliente
+            </p>
+            <Select
+              value={personType}
+              onChange={(event) =>
+                setPersonType(event.target.value as 'ALL' | 'PF' | 'PJ')
+              }
+              aria-label="Filtrar por tipo de cliente"
+            >
+              {PERSON_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="min-w-0 space-y-1.5 xl:col-span-2">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Produtor
+            </p>
+            <SearchableSelect
+              value={producerId || null}
+              onChange={(value) => setProducerId(value ?? '')}
+              placeholder="Todos os produtores"
+              searchPlaceholder="Buscar produtor..."
+              allowClear
+              options={(options?.owners ?? []).map((owner) => ({
+                value: owner.id,
+                label: owner.name,
+              }))}
+              aria-label="Filtrar por produtor"
+            />
+          </div>
         </div>
       </section>
 
@@ -353,7 +348,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                       </span>
                     </p>
                   </div>
-                  <ContractStatusBadge status={contract.status} />
+                  <ContractLifecycleBadge status={contract.lifecycleStatus} />
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-1">
@@ -468,7 +463,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
                       </Badge>
                     </TableCell>
                     <TableCell className="align-top">
-                      <ContractStatusBadge status={contract.status} />
+                      <ContractLifecycleBadge status={contract.lifecycleStatus} />
                     </TableCell>
                     <TableCell className="align-top">
                       <div className="flex flex-wrap gap-1">

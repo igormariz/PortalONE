@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { contractStatusSchema } from './contracts.js';
 import { personPhoneSchema } from './people.js';
 import { slugSchema } from './settings.js';
 
@@ -269,7 +270,7 @@ export const crmBoardQuerySchema = z
 export const crmActiveContractSchema = z.object({
   id: z.uuid(),
   contractNumber: z.string().min(1),
-  status: z.enum(['DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']),
+  status: contractStatusSchema,
   canView: z.boolean(),
   currentVersionId: z.uuid().nullable(),
   currentVersionNumber: z.number().int().positive().nullable(),

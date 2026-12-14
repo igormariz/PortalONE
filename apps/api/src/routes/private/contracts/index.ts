@@ -38,6 +38,7 @@ import {
   listContracts,
   renderContractVersionPdfForContract,
   signContract,
+  submitContractForApproval,
   updateContractPhoto,
   updateContractVersion,
   uploadSignedContractPdf,
@@ -469,6 +470,34 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
           metadata: {
             versionId: params.versionId,
             photoId: params.photoId,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return contractDetailResponseSchema.parse({ contract });
+    },
+  );
+
+  app.post(
+    '/:id/submit-for-approval',
+    { preHandler: writePermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      const contract = await submitContractForApproval(id, actorFrom(request));
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'contract.submit_for_approval',
+          resource: 'contracts',
+          resourceId: id,
+          metadata: {
+            contractNumber: contract.contractNumber,
+            versionId: contract.currentVersionId,
           },
           ipAddress: metadata.ipAddress,
         },

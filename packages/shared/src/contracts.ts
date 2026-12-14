@@ -201,11 +201,35 @@ export const contractTemplateMetaResponseSchema = z.object({
 // Lead contracts and versioning
 // ---------------------------------------------------------------------------
 
+/**
+ * Persisted contract lifecycle. `CANCELADO` is kept for historical records and
+ * is intentionally not offered by the operational status filter.
+ */
 export const contractStatusSchema = z.enum([
-  'DRAFT',
-  'ACTIVE',
-  'SIGNED',
-  'CANCELED',
+  'RASCUNHO',
+  'AGUARDANDO_APROVACAO',
+  'APROVADO_AGUARDANDO_ASSINATURA',
+  'ASSINADO',
+  'CANCELADO',
+]);
+export const contractStatusFilterSchema = z.enum([
+  'RASCUNHO',
+  'AGUARDANDO_APROVACAO',
+  'APROVADO_AGUARDANDO_ASSINATURA',
+  'ASSINADO_A_EXECUTAR',
+  'CONCLUIDO_EVENTO_REALIZADO',
+]);
+/**
+ * Effective status exposed to the UI. Signed contracts are split between
+ * "to be executed" and "event already happened" from the linked event data.
+ */
+export const contractLifecycleStatusSchema = z.enum([
+  'RASCUNHO',
+  'AGUARDANDO_APROVACAO',
+  'APROVADO_AGUARDANDO_ASSINATURA',
+  'ASSINADO_A_EXECUTAR',
+  'CONCLUIDO_EVENTO_REALIZADO',
+  'CANCELADO',
 ]);
 export const contractVersionStatusSchema = z.enum(['DRAFT', 'FINALIZED']);
 export const contractVersionModeSchema = z.enum(['CLONE_CURRENT', 'FROM_TEMPLATE']);
@@ -355,6 +379,7 @@ export const contractListItemSchema = z.object({
   contractNumber: z.string().min(1),
   title: z.string().min(1),
   status: contractStatusSchema,
+  lifecycleStatus: contractLifecycleStatusSchema,
   partyType: z.enum(['PF', 'PJ']),
   leadId: z.uuid(),
   leadNumber: z.number().int().positive(),
@@ -378,6 +403,7 @@ export const contractDetailSchema = z.object({
   leadId: z.uuid(),
   partyType: z.enum(['PF', 'PJ']),
   status: contractStatusSchema,
+  lifecycleStatus: contractLifecycleStatusSchema,
   title: z.string().min(1),
   currentVersionId: z.uuid().nullable(),
   signedVersionId: z.uuid().nullable(),
@@ -394,6 +420,7 @@ export const contractDetailSchema = z.object({
   updatedAt: z.iso.datetime(),
   canManage: z.boolean(),
   canSign: z.boolean(),
+  canSubmitForApproval: z.boolean(),
   canApproveForSignature: z.boolean(),
   canUploadSignedPdf: z.boolean(),
   canCancel: z.boolean(),
@@ -410,10 +437,12 @@ export const contractListQuerySchema = z.object({
     .max(200)
     .optional()
     .transform((value) => (value ? value : undefined)),
-  status: z.enum(['ALL', 'DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']).default('ALL'),
-  partyType: contractPartyTypeFilterSchema.optional(),
-  scope: z.enum(['ALL', 'MINE', 'COLLAB']).default('ALL'),
-  ownerUserId: z.uuid().optional(),
+  status: z
+    .union([contractStatusFilterSchema, z.literal('ALL')])
+    .optional()
+    .transform((value) => (value === 'ALL' ? undefined : value)),
+  personType: z.enum(['PF', 'PJ']).optional(),
+  producerId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -526,6 +555,10 @@ export const contractDetailResponseSchema = z.object({
 });
 
 export type ContractStatus = z.infer<typeof contractStatusSchema>;
+export type ContractStatusFilter = z.infer<typeof contractStatusFilterSchema>;
+export type ContractLifecycleStatus = z.infer<
+  typeof contractLifecycleStatusSchema
+>;
 export type ContractVersionStatus = z.infer<typeof contractVersionStatusSchema>;
 export type ContractVersionMode = z.infer<typeof contractVersionModeSchema>;
 export type ContractSnapshotData = z.infer<typeof contractSnapshotDataSchema>;

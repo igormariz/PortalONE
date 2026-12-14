@@ -148,6 +148,13 @@
       "when": 1797145255370,
       "tag": "0020_model_dimensions",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797205607059,
+      "tag": "0021_contract_lifecycle_statuses",
+      "breakpoints": true
     }
   ]
 }

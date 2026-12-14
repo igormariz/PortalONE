@@ -71,9 +71,17 @@ function EventStatusBadge({ status }: { status: EventStatus }) {
 
 function ContractBadge({ contract }: { contract: EventContractSummary | null }) {
   if (!contract) return <Badge variant="warning">Aguardando contrato</Badge>;
-  if (contract.status === 'SIGNED') return <Badge variant="success">Assinado</Badge>;
-  if (contract.status === 'ACTIVE') return <Badge variant="success">Pronto</Badge>;
-  if (contract.status === 'DRAFT') return <Badge variant="secondary">Em elaboração</Badge>;
+  if (contract.status === 'ASSINADO')
+    return <Badge variant="success">Assinado</Badge>;
+  if (
+    contract.status === 'AGUARDANDO_APROVACAO' ||
+    contract.status === 'APROVADO_AGUARDANDO_ASSINATURA'
+  ) {
+    return <Badge variant="success">Pronto</Badge>;
+  }
+  if (contract.status === 'RASCUNHO') {
+    return <Badge variant="secondary">Em elaboração</Badge>;
+  }
   return <Badge variant="muted">Cancelado</Badge>;
 }
 

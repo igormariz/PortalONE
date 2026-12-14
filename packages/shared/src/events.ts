@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { contractStatusSchema } from './contracts.js';
 import { crmUserSummarySchema } from './crm.js';
 
 export const eventStatusSchema = z.enum([
@@ -66,7 +67,7 @@ export const eventListQuerySchema = z.object({
 export const eventContractSummarySchema = z.object({
   id: z.uuid(),
   contractNumber: z.string().min(1),
-  status: z.enum(['DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED']),
+  status: contractStatusSchema,
   hasSignedPdf: z.boolean(),
   canView: z.boolean(),
   approvedForSignatureAt: z.iso.datetime().nullable(),

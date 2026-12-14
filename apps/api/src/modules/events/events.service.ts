@@ -286,8 +286,17 @@ function buildConditions(
 
   if (query.contractStatus === 'PENDING') {
     conditions.push(isNull(contracts.id));
-  } else if (query.contractStatus !== 'ALL') {
-    conditions.push(eq(contracts.status, query.contractStatus));
+  } else if (query.contractStatus === 'DRAFT') {
+    conditions.push(eq(contracts.status, 'RASCUNHO'));
+  } else if (query.contractStatus === 'ACTIVE') {
+    conditions.push(
+      inArray(contracts.status, [
+        'AGUARDANDO_APROVACAO',
+        'APROVADO_AGUARDANDO_ASSINATURA',
+      ]),
+    );
+  } else if (query.contractStatus === 'SIGNED') {
+    conditions.push(eq(contracts.status, 'ASSINADO'));
   }
 
   if (query.logisticsWindow === 'PENDING') {
@@ -368,7 +377,7 @@ export async function listEvents(
       .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
       .leftJoin(
         contracts,
-        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELED')),
+        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELADO')),
       )
       .where(where)
       .orderBy(asc(events.eventStartAt), desc(events.eventNumber))
@@ -387,7 +396,7 @@ export async function listEvents(
       .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
       .leftJoin(
         contracts,
-        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELED')),
+        and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELADO')),
       )
       .where(where),
     hasCrmViewAll(actor)

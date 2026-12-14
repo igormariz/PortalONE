@@ -103,11 +103,14 @@ function WonContractBadge({ card }: { card: CrmBoardCard }) {
     return <Badge variant="warning">Aguardando contrato</Badge>;
   }
 
-  if (contract.status === 'SIGNED') {
+  if (contract.status === 'ASSINADO') {
     return <Badge variant="success">Contrato assinado</Badge>;
   }
 
-  if (contract.status === 'ACTIVE') {
+  if (
+    contract.status === 'AGUARDANDO_APROVACAO' ||
+    contract.status === 'APROVADO_AGUARDANDO_ASSINATURA'
+  ) {
     return <Badge variant="success">Contrato pronto</Badge>;
   }
 

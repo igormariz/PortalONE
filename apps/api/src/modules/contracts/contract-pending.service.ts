@@ -49,7 +49,7 @@ export async function listPendingContractLeads(
         .where(
           and(
             eq(contracts.leadId, crmLeads.id),
-            sql`${contracts.status} <> 'CANCELED'`,
+            sql`${contracts.status} <> 'CANCELADO'`,
           ),
         ),
     ),

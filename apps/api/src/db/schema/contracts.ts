@@ -211,7 +211,7 @@ export const contracts = pgTable(
       .notNull()
       .references(() => crmLeads.id, { onDelete: 'restrict' }),
     partyType: text('party_type').notNull(),
-    status: text('status').notNull().default('DRAFT'),
+    status: text('status').notNull().default('RASCUNHO'),
     title: text('title').notNull(),
     // These two columns also receive database-level FKs in migration 0006.
     // They are declared without .references() to avoid a circular import
@@ -244,11 +244,11 @@ export const contracts = pgTable(
     check('contracts_party_type_check', sql`${table.partyType} in ('PF', 'PJ')`),
     check(
       'contracts_status_check',
-      sql`${table.status} in ('DRAFT', 'ACTIVE', 'SIGNED', 'CANCELED')`,
+      sql`${table.status} in ('RASCUNHO', 'AGUARDANDO_APROVACAO', 'APROVADO_AGUARDANDO_ASSINATURA', 'ASSINADO', 'CANCELADO')`,
     ),
     uniqueIndex('contracts_one_active_per_lead_idx')
       .on(table.leadId)
-      .where(sql`${table.status} <> 'CANCELED'`),
+      .where(sql`${table.status} <> 'CANCELADO'`),
     index('contracts_lead_id_idx').on(table.leadId),
     index('contracts_status_idx').on(table.status),
     index('contracts_created_by_idx').on(table.createdBy),

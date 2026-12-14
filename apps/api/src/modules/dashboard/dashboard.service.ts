@@ -595,7 +595,7 @@ export async function getCrmDashboard(
             .where(
               and(
                 inArray(contracts.leadId, leadIds),
-                ne(contracts.status, 'CANCELED'),
+                ne(contracts.status, 'CANCELADO'),
               ),
             ),
           db

@@ -90,7 +90,7 @@ export async function getActiveContractSummaries(
     );
 
   const activeContracts = contractRows.filter(
-    (contract) => contract.status !== 'CANCELED',
+    (contract) => contract.status !== 'CANCELADO',
   );
 
   if (activeContracts.length === 0) return result;

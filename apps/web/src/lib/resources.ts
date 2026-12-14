@@ -1079,13 +1079,12 @@ export async function listContracts(
   const params = new URLSearchParams({
     page: String(query.page),
     pageSize: String(query.pageSize),
-    status: query.status,
-    scope: query.scope,
   });
 
   if (query.q) params.set('q', query.q);
-  if (query.partyType) params.set('partyType', query.partyType);
-  if (query.ownerUserId) params.set('ownerUserId', query.ownerUserId);
+  if (query.status) params.set('status', query.status);
+  if (query.personType) params.set('personType', query.personType);
+  if (query.producerId) params.set('producerId', query.producerId);
 
   return apiRequest(`/api/private/contracts?${params.toString()}`, {
     schema: contractListResponseSchema,
@@ -1237,6 +1236,21 @@ export async function signContract(contractId: string): Promise<ContractDetail> 
     body: {},
     schema: contractDetailResponseSchema,
   });
+
+  return response.contract;
+}
+
+export async function submitContractForApproval(
+  contractId: string,
+): Promise<ContractDetail> {
+  const response = await apiRequest(
+    `/api/private/contracts/${contractId}/submit-for-approval`,
+    {
+      method: 'POST',
+      body: {},
+      schema: contractDetailResponseSchema,
+    },
+  );
 
   return response.contract;
 }
