@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   getCrmAutoAdvanceHint,
   type CrmContractReadinessItem,
@@ -49,6 +49,9 @@ import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
+import {
+  useTaskCompletionAnimation,
+} from '@/components/crm/use-task-completion-animation';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
 import { ContractStatusBadge } from '@/components/contracts/contract-status-badge';
 import { PersonFormModal } from '@/components/people/person-form-modal';
@@ -238,12 +241,14 @@ function ActivityCard({
   automationHint,
   automationHintTitle = 'Conclusão automática',
   onComplete,
+  zoomIn = false,
 }: {
   activity: CrmLeadActivity;
   canManage: boolean;
   automationHint: string | null;
   automationHintTitle?: string;
   onComplete: (activity: CrmLeadActivity, notes: string | null) => Promise<void>;
+  zoomIn?: boolean;
 }) {
   const validation = useFormValidation();
   const [notes, setNotes] = useState('');
@@ -333,7 +338,17 @@ function ActivityCard({
               Trava de etapa
             </Badge>
           ) : null}
-          {taskStatusBadge(activity)}
+          <span
+            className={cn(
+              'inline-flex',
+              zoomIn && 'sv-task-completion-zoom-in',
+            )}
+            style={zoomIn ? { animationDelay: '0ms' } : undefined}
+            data-crm-completion-new={zoomIn ? 'status' : undefined}
+            data-crm-zoom-delay={zoomIn ? '0ms' : undefined}
+          >
+            {taskStatusBadge(activity)}
+          </span>
         </div>
       </div>
 
@@ -345,12 +360,26 @@ function ActivityCard({
 
       {activity.completedAt ? (
         <div className="mt-3 space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-          <p className="font-medium">
+          <p
+            className={cn('font-medium', zoomIn && 'sv-task-completion-zoom-in')}
+            style={zoomIn ? { animationDelay: '85ms' } : undefined}
+            data-crm-completion-new={zoomIn ? 'meta' : undefined}
+            data-crm-zoom-delay={zoomIn ? '85ms' : undefined}
+          >
             Concluída em {formatDateTime(activity.completedAt)}
             {activity.completedByName ? ` por ${activity.completedByName}` : ''}
           </p>
           {activity.completionNotes ? (
-            <p className="whitespace-pre-line" data-completion-notes="true">
+            <p
+              className={cn(
+                'whitespace-pre-line',
+                zoomIn && 'sv-task-completion-zoom-in',
+              )}
+              style={zoomIn ? { animationDelay: '170ms' } : undefined}
+              data-completion-notes="true"
+              data-crm-completion-new={zoomIn ? 'notes' : undefined}
+              data-crm-zoom-delay={zoomIn ? '170ms' : undefined}
+            >
               {formatCompletionNotes(activity.completionNotes)}
             </p>
           ) : null}
@@ -836,6 +865,19 @@ export function LeadDetailModal({
   const [activityDueAt, setActivityDueAt] = useState('');
   const [activitySubmitting, setActivitySubmitting] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const historySectionRef = useRef<HTMLElement | null>(null);
+  const completionAnimation = useTaskCompletionAnimation({
+    resetKey: open ? (leadId ?? '') : '',
+    scrollAnchorRef: historySectionRef,
+  });
+
+  function triggerCompletionAnimation(previous: CrmLead, next: CrmLead) {
+    const started = completionAnimation.startCompletion(previous, next);
+
+    if (started) {
+      setMobileTab('history');
+    }
+  }
 
   function applyLead(next: CrmLead, syncForm: boolean) {
     const previousStageId = lead?.stage.id;
@@ -1350,6 +1392,7 @@ export function LeadDetailModal({
 
     const updated = await completeCrmLeadActivity(lead.id, activity.id, notes);
     const stageChanged = updated.stage.id !== lead.stage.id;
+    triggerCompletionAnimation(lead, updated);
     applyLead(updated, false);
     setNotice(
       stageChanged
@@ -1366,6 +1409,7 @@ export function LeadDetailModal({
     try {
       const updated = await approveCrmLeadDocument(lead.id, document.id);
       const stageChanged = updated.stage.id !== lead.stage.id;
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, false);
       setNotice(
         stageChanged
@@ -1460,6 +1504,7 @@ export function LeadDetailModal({
 
     try {
       const updated = await winCrmLead(lead.id);
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, true);
       setNotice(
         'Lead concluído e enviado para Ganho. Liberado para criação de contrato no Adm/Financeiro.',
@@ -2603,7 +2648,11 @@ export function LeadDetailModal({
                   </form>
                 ) : null}
 
-                <section className="space-y-3">
+                <section
+                  ref={historySectionRef}
+                  data-crm-history-section="true"
+                  className="space-y-3"
+                >
                   <div className="flex items-center justify-between">
                     <h3 className="flex items-center gap-2 text-sm font-semibold">
                       <History className="size-4 text-muted-foreground" />
@@ -2619,8 +2668,14 @@ export function LeadDetailModal({
                       Nenhuma atividade registrada ainda.
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {orderedActivities.map((activity) => {
+                    <div
+                      className="flex flex-col"
+                      data-crm-completion-phase={completionAnimation.state.phase}
+                      data-completed-activity-id={
+                        completionAnimation.state.completedActivityId ?? undefined
+                      }
+                    >
+                      {orderedActivities.map((activity, index) => {
                         const activityStage = activity.stageId
                           ? options.stages.find((stage) => stage.id === activity.stageId)
                           : undefined;
@@ -2634,20 +2689,67 @@ export function LeadDetailModal({
                               ? (getCrmAutoAdvanceHint(activityStage.autoAdvanceTrigger) ??
                                 'Esta tarefa é concluída automaticamente pela ação da etapa.')
                               : null;
+                        const isNextStageWrapper =
+                          completionAnimation.state.nextStageActivityId === activity.id;
+                        const isLast = index === orderedActivities.length - 1;
 
                         return (
-                          <ActivityCard
+                          <div
                             key={activity.id}
-                            activity={activity}
-                            canManage={canEdit}
-                            automationHint={automationHint}
-                            automationHintTitle={
-                              activityStage?.stageKind === 'CLOSING'
-                                ? 'Ação de fechamento'
-                                : 'Conclusão automática'
+                            ref={
+                              isNextStageWrapper
+                                ? completionAnimation.nextWrapperRef
+                                : undefined
                             }
-                            onComplete={handleCompleteActivity}
-                          />
+                            data-next-stage-wrapper={
+                              isNextStageWrapper ? 'true' : undefined
+                            }
+                            data-completed-activity-wrapper={
+                              completionAnimation.state.completedActivityId ===
+                              activity.id
+                                ? 'true'
+                                : undefined
+                            }
+                            style={completionAnimation.getActivityWrapperStyle(
+                              activity.id,
+                              isLast,
+                            )}
+                          >
+                            <div
+                              ref={
+                                isNextStageWrapper
+                                  ? completionAnimation.nextCardRef
+                                  : undefined
+                              }
+                              data-next-stage-card={
+                                isNextStageWrapper ? 'true' : undefined
+                              }
+                              className={cn(
+                                'rounded-2xl',
+                                completionAnimation.isEnteringNextActivity(
+                                  activity.id,
+                                ) && 'sv-next-stage-highlight',
+                              )}
+                              style={completionAnimation.getActivityCardStyle(
+                                activity.id,
+                              )}
+                            >
+                              <ActivityCard
+                                activity={activity}
+                                canManage={canEdit}
+                                automationHint={automationHint}
+                                automationHintTitle={
+                                  activityStage?.stageKind === 'CLOSING'
+                                    ? 'Ação de fechamento'
+                                    : 'Conclusão automática'
+                                }
+                                onComplete={handleCompleteActivity}
+                                zoomIn={completionAnimation.isZoomingActivity(
+                                  activity.id,
+                                )}
+                              />
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -2697,6 +2799,9 @@ export function LeadDetailModal({
           }}
           onUploaded={(updated) => {
             const stageChanged = Boolean(lead && updated.stage.id !== lead.stage.id);
+            if (lead) {
+              triggerCompletionAnimation(lead, updated);
+            }
             applyLead(updated, false);
             setNotice(
               stageChanged
