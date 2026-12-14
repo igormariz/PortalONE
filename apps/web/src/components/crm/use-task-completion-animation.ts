@@ -81,14 +81,6 @@ function detectCompletionTransition(previous: CrmLead, next: CrmLead): {
   };
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 export function useTaskCompletionAnimation(options: {
   resetKey: string;
   scrollAnchorRef?: RefObject<HTMLElement | null>;
@@ -132,11 +124,10 @@ export function useTaskCompletionAnimation(options: {
         return false;
       }
 
-      const reducedMotion = prefersReducedMotion();
       cancelScrollRaf();
       setState((current) => ({
         runId: current.runId + 1,
-        phase: reducedMotion ? 'idle' : 'zoom-in',
+        phase: 'zoom-in',
         completedActivityId: transition.completedActivityId,
         nextStageActivityId: transition.nextStageActivityId,
         targetHeight: null,
@@ -146,7 +137,7 @@ export function useTaskCompletionAnimation(options: {
         scrollRafRef.current = window.requestAnimationFrame(() => {
           scrollRafRef.current = null;
           scrollAnchorRef.current?.scrollIntoView({
-            behavior: reducedMotion ? 'auto' : 'smooth',
+            behavior: 'smooth',
             block: 'nearest',
           });
         });

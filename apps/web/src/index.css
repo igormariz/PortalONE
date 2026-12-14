@@ -459,10 +459,3 @@ body {
   border-radius: 1rem;
   will-change: box-shadow;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .sv-task-completion-zoom-in,
-  .sv-next-stage-highlight {
-    animation: none !important;
-  }
-}
