@@ -47,7 +47,7 @@ function detectCompletionTransition(previous: CrmLead, next: CrmLead): {
   const previousById = new Map(
     previous.activities.map((activity) => [activity.id, activity]),
   );
-  const completedCandidates = next.activities.filter((activity) => {
+  const transitionedExisting = next.activities.filter((activity) => {
     if (activity.activityType === 'NOTE' || !activity.completedAt) {
       return false;
     }
@@ -55,6 +55,20 @@ function detectCompletionTransition(previous: CrmLead, next: CrmLead): {
     const before = previousById.get(activity.id);
     return Boolean(before && !before.completedAt);
   });
+  // Em avanços em cascata, o backend pode criar e concluir STAGE_TASKs
+  // intermediárias na mesma ação. Se nenhuma atividade já existente tiver
+  // mudado para concluída, usamos essas tarefas recém-concluídas como âncora
+  // do zoom-in, sem jamais considerar NOTE como conclusão de etapa.
+  const newlyCompletedStageTasks = next.activities.filter(
+    (activity) =>
+      activity.activityType === 'STAGE_TASK' &&
+      Boolean(activity.completedAt) &&
+      !previousById.has(activity.id),
+  );
+  const completedCandidates =
+    transitionedExisting.length > 0
+      ? transitionedExisting
+      : newlyCompletedStageTasks;
   const completed =
     completedCandidates.find((activity) => activity.activityType === 'STAGE_TASK') ??
     completedCandidates[0];
@@ -64,16 +78,19 @@ function detectCompletionTransition(previous: CrmLead, next: CrmLead): {
   }
 
   const previousIds = new Set(previous.activities.map((activity) => activity.id));
-  const spawnedNextStage =
+  const openNextStageTasks =
     next.stage.id !== previous.stage.id
-      ? next.activities.find(
+      ? next.activities.filter(
           (activity) =>
-            !previousIds.has(activity.id) &&
             activity.activityType === 'STAGE_TASK' &&
             activity.stageId === next.stage.id &&
             !activity.completedAt,
         )
-      : null;
+      : [];
+  const spawnedNextStage =
+    openNextStageTasks.find((activity) => !previousIds.has(activity.id)) ??
+    openNextStageTasks[0] ??
+    null;
 
   return {
     completedActivityId: completed.id,

@@ -209,12 +209,15 @@ function stageToRef(stage: CrmStage): CrmStageRef {
   };
 }
 
-async function loadPersonCore(personId: string | null): Promise<PersonCore | null> {
+async function loadPersonCore(
+  personId: string | null,
+  executor: DbExecutor = db,
+): Promise<PersonCore | null> {
   if (!personId) {
     return null;
   }
 
-  const [row] = await db
+  const [row] = await executor
     .select(PERSON_COLUMNS)
     .from(people)
     .where(eq(people.id, personId))
@@ -469,8 +472,8 @@ async function getLostStage(): Promise<CrmStage> {
   return toCrmStage(row);
 }
 
-async function getWonStage(): Promise<CrmStage> {
-  const [row] = await db
+async function getWonStage(executor: DbExecutor = db): Promise<CrmStage> {
+  const [row] = await executor
     .select()
     .from(crmStages)
     .where(and(eq(crmStages.isActive, true), eq(crmStages.stageKind, 'WON')))
@@ -602,69 +605,472 @@ async function completeOpenStageTask(
   return true;
 }
 
-async function advanceLeadStageRecord(
+type LeadDocumentAutomationSnapshot = {
+  budgets: Array<{
+    id: string;
+    versionNumber: number;
+    amountCents: number | null;
+    isApproved: boolean;
+  }>;
+  latestBudget: {
+    id: string;
+    versionNumber: number;
+    amountCents: number | null;
+    isApproved: boolean;
+  } | null;
+  approvedBudget: {
+    id: string;
+    versionNumber: number;
+    amountCents: number | null;
+    isApproved: boolean;
+  } | null;
+  hasProject: boolean;
+};
+
+export type LeadStageEvaluationResult = {
+  advanced: boolean;
+  steps: number;
+  fromStage: CrmStage;
+  finalStage: CrmStage;
+  completedActivityIds: string[];
+  wonEventCode: string | null;
+  truncated: boolean;
+};
+
+type StageCriterionResult =
+  | { satisfied: false }
+  | { satisfied: true; type: 'TRIAGE' }
+  | {
+      satisfied: true;
+      type: 'BUDGET_UPLOADED';
+      budgetVersionNumber: number;
+    }
+  | {
+      satisfied: true;
+      type: 'BUDGET_APPROVED';
+      budgetVersionNumber: number;
+      amountCents: number | null;
+    }
+  | { satisfied: true; type: 'SIGNED_CONTRACT' }
+  | { satisfied: true; type: 'CLOSING' };
+
+const DEFAULT_STAGE_EVALUATION_MAX_STEPS = 10;
+
+async function loadLeadDocumentAutomationSnapshot(
   leadId: string,
   executor: DbExecutor = db,
-): Promise<{ current: CrmStage; next: CrmStage } | null> {
-  const lead = await loadLeadRow(leadId, executor);
-  const current = await getStageById(lead.stageId, executor);
-  const next = await findNextActiveStage(current, executor);
-
-  if (!next) return null;
-
-  await executor
-    .update(crmLeads)
-    .set({
-      stageId: next.id,
-      previousStageId: null,
-      lostAt: null,
-      updatedAt: new Date(),
+): Promise<LeadDocumentAutomationSnapshot> {
+  const rows = await executor
+    .select({
+      id: crmLeadDocuments.id,
+      kind: crmLeadDocuments.kind,
+      versionNumber: crmLeadDocuments.versionNumber,
+      amountCents: crmLeadDocuments.amountCents,
+      isApproved: crmLeadDocuments.isApproved,
     })
-    .where(eq(crmLeads.id, leadId));
+    .from(crmLeadDocuments)
+    .where(eq(crmLeadDocuments.leadId, leadId))
+    .orderBy(
+      desc(crmLeadDocuments.versionNumber),
+      desc(crmLeadDocuments.createdAt),
+    );
 
-  return { current, next };
+  const budgets = rows
+    .filter((row) => row.kind === 'BUDGET')
+    .map((row) => ({
+      id: row.id,
+      versionNumber: row.versionNumber,
+      amountCents: row.amountCents,
+      isApproved: row.isApproved,
+    }));
+
+  return {
+    budgets,
+    latestBudget: budgets[0] ?? null,
+    approvedBudget: budgets.find((budget) => budget.isApproved) ?? null,
+    hasProject: rows.some((row) => row.kind === 'PROJECT'),
+  };
 }
 
-async function maybeAdvanceOnOwnerAssigned(
-  leadId: string,
-  previousLead: typeof crmLeads.$inferSelect,
-  ownerUserId: string,
-  actor: CrmActor,
-): Promise<void> {
-  const current = await getStageById(previousLead.stageId);
+function formatBrlCents(cents: number): string {
+  return `R$ ${(cents / 100).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
-  const ownerMap = await loadUserCores([ownerUserId]);
-  const owner = ownerMap.get(ownerUserId);
-  const ownerName = owner ? toUserSummary(owner).name : 'Produtor';
+function budgetVersionLabel(versionNumber: number): string {
+  return `Orçamento Versão ${String(versionNumber).padStart(2, '0')}`;
+}
 
-  if (
-    current.stageKind !== 'TRIAGE' ||
-    current.autoAdvanceTrigger !== 'ON_OWNER_ASSIGNED' ||
-    !current.autoAdvanceOnComplete
-  ) {
-    await addSystemNote(
-      leadId,
-      `Produtor ${ownerName} atribuído`,
-      'Lead permanece na etapa atual.',
-      actor.userId,
-    );
-    return;
+async function computeContractReadinessForLead(
+  lead: typeof crmLeads.$inferSelect,
+  executor: DbExecutor,
+): Promise<CrmContractReadiness> {
+  const [client, documents] = await Promise.all([
+    loadPersonCore(lead.clientPersonId, executor),
+    loadLeadDocumentAutomationSnapshot(lead.id, executor),
+  ]);
+
+  return buildContractReadiness({
+    eventName: lead.eventName,
+    expectedEventAt: lead.expectedEventAt,
+    eventDurationMinutes: lead.eventDurationMinutes,
+    venueId: lead.venueId,
+    contractPartyType: lead.contractPartyType,
+    client,
+    clientPendingViaAgency: lead.clientPendingViaAgency,
+    hasApprovedBudget: Boolean(documents.approvedBudget),
+    hasProject: documents.hasProject,
+  });
+}
+
+async function evaluateStageCriterion(
+  lead: typeof crmLeads.$inferSelect,
+  stage: CrmStage,
+  executor: DbExecutor,
+): Promise<StageCriterionResult> {
+  if (stage.stageKind === 'TRIAGE') {
+    return lead.ownerUserId
+      ? { satisfied: true, type: 'TRIAGE' }
+      : { satisfied: false };
   }
 
-  await db.transaction(async (tx) => {
-    const advanced = await advanceLeadStageRecord(leadId, tx);
+  if (stage.stageKind === 'CLOSING') {
+    const readiness = await computeContractReadinessForLead(lead, executor);
+    return readiness.isReady
+      ? { satisfied: true, type: 'CLOSING' }
+      : { satisfied: false };
+  }
 
-    if (!advanced) return;
+  if (stage.stageKind !== 'NORMAL') {
+    return { satisfied: false };
+  }
 
-    await addSystemNote(
-      leadId,
-      `Produtor ${ownerName} atribuído`,
-      `Lead avançou automaticamente para ${advanced.next.name}.`,
-      actor.userId,
-      tx,
+  if (stage.autoAdvanceTrigger === 'MANUAL_COMPLETE') {
+    // Etapas manuais (Raio-X e Follow-up) só avançam quando o produtor
+    // conclui a STAGE_TASK correspondente na coluna direita.
+    return { satisfied: false };
+  }
+
+  if (stage.autoAdvanceTrigger === 'ON_SIGNED_CONTRACT_UPLOAD') {
+    const [signedContract] = await executor
+      .select({ id: contracts.id })
+      .from(contracts)
+      .where(
+        and(
+          eq(contracts.leadId, lead.id),
+          eq(contracts.status, 'ASSINADO'),
+        ),
+      )
+      .limit(1);
+
+    return signedContract
+      ? { satisfied: true, type: 'SIGNED_CONTRACT' }
+      : { satisfied: false };
+  }
+
+  const requiresApprovedBudget =
+    stage.autoAdvanceTrigger === 'ON_BUDGET_APPROVED' ||
+    stage.requireApprovedBudgetToAdvance;
+  const requiresBudgetAttachment =
+    stage.autoAdvanceTrigger === 'ON_BUDGET_UPLOAD' ||
+    stage.requireBudgetToAdvance ||
+    requiresApprovedBudget;
+
+  if (!requiresBudgetAttachment) {
+    return { satisfied: false };
+  }
+
+  const documents = await loadLeadDocumentAutomationSnapshot(lead.id, executor);
+
+  if (requiresApprovedBudget) {
+    if (!documents.approvedBudget) {
+      return { satisfied: false };
+    }
+
+    return {
+      satisfied: true,
+      type: 'BUDGET_APPROVED',
+      budgetVersionNumber: documents.approvedBudget.versionNumber,
+      amountCents: documents.approvedBudget.amountCents,
+    };
+  }
+
+  if (!documents.latestBudget) {
+    return { satisfied: false };
+  }
+
+  return {
+    satisfied: true,
+    type: 'BUDGET_UPLOADED',
+    budgetVersionNumber: documents.latestBudget.versionNumber,
+  };
+}
+
+function buildStageCompletionSummary(
+  criterion: Exclude<StageCriterionResult, { satisfied: false }>,
+  nextStageName: string,
+): string {
+  if (criterion.type === 'BUDGET_UPLOADED') {
+    return `Etapa concluída automaticamente: ${budgetVersionLabel(
+      criterion.budgetVersionNumber,
+    )} já estava anexado.\nLead avançou automaticamente para ${nextStageName}.`;
+  }
+
+  if (criterion.type === 'BUDGET_APPROVED') {
+    const approvedValue =
+      criterion.amountCents !== null
+        ? ` (Valor aprovado: ${formatBrlCents(criterion.amountCents)})`
+        : '';
+    return `Etapa concluída automaticamente: ${budgetVersionLabel(
+      criterion.budgetVersionNumber,
+    )} já estava aprovado${approvedValue}.\nLead avançou automaticamente para ${nextStageName}.`;
+  }
+
+  if (criterion.type === 'SIGNED_CONTRACT') {
+    return `Etapa concluída automaticamente: contrato assinado já estava registrado.\nLead avançou automaticamente para ${nextStageName}.`;
+  }
+
+  return `Lead avançou automaticamente para ${nextStageName}.`;
+}
+
+async function completeStageTaskWithSummary(
+  leadId: string,
+  stage: CrmStage,
+  actorUserId: string,
+  completionSummary: string,
+  executor: DbExecutor,
+): Promise<string | null> {
+  if (!stage.autoTaskEnabled) {
+    return null;
+  }
+
+  await createStageTask(leadId, stage, actorUserId, executor);
+  const openTask = await findOpenStageTask(leadId, stage.id, executor);
+
+  if (!openTask) {
+    return null;
+  }
+
+  const completedAt = new Date();
+  const [completed] = await executor
+    .update(crmLeadActivities)
+    .set({
+      completedAt,
+      completedBy: actorUserId,
+      completionNotes: completionSummary,
+      updatedAt: completedAt,
+    })
+    .where(
+      and(
+        eq(crmLeadActivities.id, openTask.id),
+        isNull(crmLeadActivities.completedAt),
+      ),
+    )
+    .returning({ id: crmLeadActivities.id });
+
+  return completed?.id ?? null;
+}
+
+async function loadLeadRowForUpdate(
+  leadId: string,
+  executor: DbExecutor,
+): Promise<typeof crmLeads.$inferSelect> {
+  const [row] = await executor
+    .select()
+    .from(crmLeads)
+    .where(eq(crmLeads.id, leadId))
+    .limit(1)
+    .for('update');
+
+  if (!row) {
+    throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+  }
+
+  return row;
+}
+
+async function evaluateAndAdvanceLeadStagesCore(
+  leadId: string,
+  actorUserId: string,
+  executor: DbExecutor,
+  maxSteps: number,
+): Promise<LeadStageEvaluationResult> {
+  const initialLead = await loadLeadRowForUpdate(leadId, executor);
+  const initialStage = await getStageById(initialLead.stageId, executor);
+  const completedActivityIds: string[] = [];
+
+  let lead = initialLead;
+  let current = initialStage;
+  let advanced = false;
+  let steps = 0;
+  let wonEventCode: string | null = null;
+
+  while (steps < maxSteps) {
+    if (
+      lead.lostAt ||
+      current.stageKind === 'WON' ||
+      current.stageKind === 'LOST'
+    ) {
+      break;
+    }
+
+    const criterion = await evaluateStageCriterion(lead, current, executor);
+
+    if (!criterion.satisfied) {
+      if (current.autoTaskEnabled) {
+        await createStageTask(leadId, current, actorUserId, executor);
+      }
+      break;
+    }
+
+    if (criterion.type === 'CLOSING') {
+      const wonStage = await getWonStage(executor);
+      const [updatedLead] = await executor
+        .update(crmLeads)
+        .set({
+          stageId: wonStage.id,
+          previousStageId: null,
+          wonAt: sql`coalesce(${crmLeads.wonAt}, now())`,
+          lostAt: null,
+          lossReasonId: null,
+          lossNotes: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(crmLeads.id, leadId))
+        .returning();
+
+      if (!updatedLead) {
+        throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+      }
+
+      const event = await createEventFromWonLead(executor, lead, actorUserId);
+      wonEventCode = event.eventCode;
+      const closingSummary = [
+        'Checklist completo. Etapa concluída automaticamente e lead enviado para Ganho.',
+        `Evento ${event.eventCode} criado automaticamente e lead liberado para elaboração de contrato no Adm/Financeiro.`,
+      ].join('\n');
+      const completedActivityId = await completeStageTaskWithSummary(
+        leadId,
+        current,
+        actorUserId,
+        closingSummary,
+        executor,
+      );
+
+      if (completedActivityId) {
+        completedActivityIds.push(completedActivityId);
+      }
+
+      lead = updatedLead;
+      current = wonStage;
+      advanced = true;
+      steps += 1;
+      break;
+    }
+
+    const nextStage = await findNextActiveStage(current, executor);
+
+    if (!nextStage || nextStage.stageKind === 'WON') {
+      break;
+    }
+
+    const completionSummary = buildStageCompletionSummary(
+      criterion,
+      nextStage.name,
     );
-    await createStageTask(leadId, advanced.next, actor.userId, tx);
-  });
+    const completedActivityId = await completeStageTaskWithSummary(
+      leadId,
+      current,
+      actorUserId,
+      completionSummary,
+      executor,
+    );
+
+    if (completedActivityId) {
+      completedActivityIds.push(completedActivityId);
+    }
+
+    const [updatedLead] = await executor
+      .update(crmLeads)
+      .set({
+        stageId: nextStage.id,
+        previousStageId: null,
+        lostAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(crmLeads.id, leadId))
+      .returning();
+
+    if (!updatedLead) {
+      throw new HttpError(404, 'CRM_LEAD_NOT_FOUND', 'Lead não encontrado.');
+    }
+
+    lead = updatedLead;
+    current = nextStage;
+    advanced = true;
+    steps += 1;
+  }
+
+  return {
+    advanced,
+    steps,
+    fromStage: initialStage,
+    finalStage: current,
+    completedActivityIds,
+    wonEventCode,
+    truncated: steps >= maxSteps,
+  };
+}
+
+export async function evaluateAndAdvanceLeadStages(
+  leadId: string,
+  actorUserId: string,
+  options: {
+    executor?: DbExecutor;
+    maxSteps?: number;
+  } = {},
+): Promise<LeadStageEvaluationResult> {
+  const maxSteps = Math.max(
+    1,
+    options.maxSteps ?? DEFAULT_STAGE_EVALUATION_MAX_STEPS,
+  );
+
+  if (options.executor) {
+    return evaluateAndAdvanceLeadStagesCore(
+      leadId,
+      actorUserId,
+      options.executor,
+      maxSteps,
+    );
+  }
+
+  return db.transaction((tx) =>
+    evaluateAndAdvanceLeadStagesCore(leadId, actorUserId, tx, maxSteps),
+  );
+}
+
+export async function evaluateAndAdvanceLeadsForClientPerson(
+  clientPersonId: string,
+  actorUserId: string,
+): Promise<void> {
+  const rows = await db
+    .select({ id: crmLeads.id })
+    .from(crmLeads)
+    .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
+    .where(
+      and(
+        eq(crmLeads.clientPersonId, clientPersonId),
+        isNull(crmLeads.lostAt),
+        ne(crmStages.stageKind, 'WON'),
+        ne(crmStages.stageKind, 'LOST'),
+      ),
+    );
+
+  for (const row of rows) {
+    await evaluateAndAdvanceLeadStages(row.id, actorUserId);
+  }
 }
 
 function documentVersionLabel(document: CrmLeadDocument): string {
@@ -682,48 +1088,27 @@ export async function applyDocumentUploadAutomation(
   document: CrmLeadDocument,
   actor: CrmActor,
 ): Promise<CrmStage | null> {
-  const lead = await loadLeadRow(leadId);
-  const current = await getStageById(lead.stageId);
-  const canAdvance =
-    document.kind === 'BUDGET' &&
-    current.autoAdvanceOnComplete &&
-    current.autoAdvanceTrigger === 'ON_BUDGET_UPLOAD';
   const title = `${documentVersionLabel(document)} anexado`;
-  let nextStage: CrmStage | null = null;
 
-  await db.transaction(async (tx) => {
-    const advanced = canAdvance ? await advanceLeadStageRecord(leadId, tx) : null;
-    nextStage = advanced?.next ?? null;
+  const evaluation = await db.transaction(async (tx) => {
+    const result = await evaluateAndAdvanceLeadStages(leadId, actor.userId, {
+      executor: tx,
+    });
 
-    const transition = advanced
-      ? `Lead avançou automaticamente para ${advanced.next.name}.`
-      : null;
-    const completed = canAdvance
-      ? await completeOpenStageTask(
-          leadId,
-          current.id,
-          actor.userId,
-          joinNoteParts(title, document.notes, transition),
-          tx,
-        )
-      : false;
-
-    if (!completed) {
+    if (!result.advanced) {
       await addSystemNote(
         leadId,
         title,
-        joinNoteParts(document.notes, transition),
+        joinNoteParts(document.notes),
         actor.userId,
         tx,
       );
     }
 
-    if (advanced) {
-      await createStageTask(leadId, advanced.next, actor.userId, tx);
-    }
+    return result;
   });
 
-  return nextStage;
+  return evaluation.advanced ? evaluation.finalStage : null;
 }
 
 export async function applyDocumentApprovalAutomation(
@@ -731,55 +1116,31 @@ export async function applyDocumentApprovalAutomation(
   document: CrmLeadDocument,
   actor: CrmActor,
 ): Promise<CrmStage | null> {
-  const lead = await loadLeadRow(leadId);
-  const current = await getStageById(lead.stageId);
-  const canAdvance =
-    document.kind === 'BUDGET' &&
-    current.autoAdvanceOnComplete &&
-    current.autoAdvanceTrigger === 'ON_BUDGET_APPROVED';
   const title = `${documentVersionLabel(document)} aprovado`;
   const amountDescription =
     document.kind === 'BUDGET' && document.amountCents !== null
-      ? `Valor aprovado: ${(document.amountCents / 100).toLocaleString('pt-BR', {
-          style: 'currency',
-          currency: 'BRL',
-        })}`
+      ? `Valor aprovado: ${formatBrlCents(document.amountCents)}`
       : null;
-  let nextStage: CrmStage | null = null;
 
-  await db.transaction(async (tx) => {
-    const advanced = canAdvance ? await advanceLeadStageRecord(leadId, tx) : null;
-    nextStage = advanced?.next ?? null;
+  const evaluation = await db.transaction(async (tx) => {
+    const result = await evaluateAndAdvanceLeadStages(leadId, actor.userId, {
+      executor: tx,
+    });
 
-    const transition = advanced
-      ? `Lead avançou automaticamente para ${advanced.next.name}.`
-      : null;
-    const completed = canAdvance
-      ? await completeOpenStageTask(
-          leadId,
-          current.id,
-          actor.userId,
-          joinNoteParts(title, amountDescription, transition),
-          tx,
-        )
-      : false;
-
-    if (!completed) {
+    if (!result.advanced) {
       await addSystemNote(
         leadId,
         title,
-        joinNoteParts(amountDescription, transition),
+        joinNoteParts(amountDescription),
         actor.userId,
         tx,
       );
     }
 
-    if (advanced) {
-      await createStageTask(leadId, advanced.next, actor.userId, tx);
-    }
+    return result;
   });
 
-  return nextStage;
+  return evaluation.advanced ? evaluation.finalStage : null;
 }
 
 async function countBudgets(
@@ -2004,12 +2365,34 @@ export async function updateLead(
     await setLeadCollaborators(leadId, input.collaboratorUserIds);
   }
 
-  if (
+  const ownerAssignedFromUnset = Boolean(
     input.ownerUserId !== undefined &&
-    input.ownerUserId &&
-    !existing.ownerUserId
-  ) {
-    await maybeAdvanceOnOwnerAssigned(leadId, existing, input.ownerUserId, actor);
+      input.ownerUserId &&
+      !existing.ownerUserId,
+  );
+  const previousStage = await getStageById(existing.stageId);
+  const evaluation = await evaluateAndAdvanceLeadStages(
+    leadId,
+    actor.userId,
+  );
+
+  if (ownerAssignedFromUnset && input.ownerUserId) {
+    const ownerMap = await loadUserCores([input.ownerUserId]);
+    const owner = ownerMap.get(input.ownerUserId);
+    const ownerName = owner ? toUserSummary(owner).name : 'Produtor';
+    const shouldRecordOwnerNote =
+      previousStage.stageKind === 'TRIAGE' || !evaluation.advanced;
+
+    if (shouldRecordOwnerNote) {
+      await addSystemNote(
+        leadId,
+        `Produtor ${ownerName} atribuído`,
+        evaluation.advanced
+          ? `Lead avançou automaticamente para ${evaluation.finalStage.name}.`
+          : 'Lead permanece na etapa atual.',
+        actor.userId,
+      );
+    }
   }
 
   return getLeadDetail(leadId, actor);
@@ -2226,6 +2609,8 @@ export async function moveLeadStage(
     await createStageTask(leadId, target, actor.userId, tx);
   });
 
+  await evaluateAndAdvanceLeadStages(leadId, actor.userId);
+
   return getLeadDetail(leadId, actor);
 }
 
@@ -2333,6 +2718,10 @@ export async function reopenLead(
     );
     await createStageTask(leadId, target, actor.userId, tx);
   });
+
+  if (target.stageKind !== 'WON' && target.stageKind !== 'LOST') {
+    await evaluateAndAdvanceLeadStages(leadId, actor.userId);
+  }
 
   return getLeadDetail(leadId, actor);
 }
@@ -2444,20 +2833,30 @@ export async function completeLeadActivity(
   }
 
   await db.transaction(async (tx) => {
-    let advanced: { current: CrmStage; next: CrmStage } | null = null;
+    const lead = await loadLeadRowForUpdate(leadId, tx);
+    let nextStage: CrmStage | null = null;
 
     if (
       activity.activityType === 'STAGE_TASK' &&
       activity.stageId &&
       stageRow &&
       stageRow.autoAdvanceOnComplete &&
-      stageRow.autoAdvanceTrigger === 'MANUAL_COMPLETE'
+      stageRow.autoAdvanceTrigger === 'MANUAL_COMPLETE' &&
+      lead.stageId === activity.stageId
     ) {
-      const lead = await loadLeadRow(leadId, tx);
+      nextStage = await findNextActiveStage(toCrmStage(stageRow), tx);
+    }
 
-      if (lead.stageId === activity.stageId) {
-        advanced = await advanceLeadStageRecord(leadId, tx);
-      }
+    if (nextStage) {
+      await tx
+        .update(crmLeads)
+        .set({
+          stageId: nextStage.id,
+          previousStageId: null,
+          lostAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(crmLeads.id, leadId));
     }
 
     await tx
@@ -2467,17 +2866,17 @@ export async function completeLeadActivity(
         completedBy: actor.userId,
         completionNotes: joinNoteParts(
           input.completionNotes,
-          advanced
-            ? `Lead avançou automaticamente para ${advanced.next.name}.`
+          nextStage
+            ? `Lead avançou automaticamente para ${nextStage.name}.`
             : null,
         ),
         updatedAt: new Date(),
       })
       .where(eq(crmLeadActivities.id, activityId));
 
-    if (advanced) {
-      await createStageTask(leadId, advanced.next, actor.userId, tx);
-    }
+    await evaluateAndAdvanceLeadStages(leadId, actor.userId, {
+      executor: tx,
+    });
   });
 
   return getLeadDetail(leadId, actor);

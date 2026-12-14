@@ -102,7 +102,6 @@ import {
   getCrmLead,
   getPerson,
   loseCrmLead,
-  moveCrmLeadStage,
   reopenCrmLead,
   updateCrmLead,
   uploadCrmLeadDocument,
@@ -888,7 +887,6 @@ export function LeadDetailModal({
   const [mobileTab, setMobileTab] = useState<'data' | 'history'>('data');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [moveTargetStageId, setMoveTargetStageId] = useState('');
 
   const [agencySelected, setAgencySelected] = useState<
     PersonListItem | CrmPersonSummary | null
@@ -1012,7 +1010,6 @@ export function LeadDetailModal({
         setClientSelected(loaded.client);
         setVenueSelected(loaded.venue);
         setCollaboratorIds(loaded.collaborators.map((collaborator) => collaborator.id));
-        setMoveTargetStageId('');
       })
       .catch((caughtError) => {
         if (active) {
@@ -1034,65 +1031,6 @@ export function LeadDetailModal({
     () => (lead ? options.stages.find((stage) => stage.id === lead.stage.id) : null),
     [lead, options.stages],
   );
-
-  const nextStage = useMemo(() => {
-    if (!lead) {
-      return null;
-    }
-
-    return (
-      options.stages
-        .filter(
-          (stage) =>
-            stage.isActive &&
-            stage.stageKind !== 'LOST' &&
-            stage.sortOrder > lead.stage.sortOrder,
-        )
-        .sort((a, b) => a.sortOrder - b.sortOrder)[0] ?? null
-    );
-  }, [lead, options.stages]);
-
-  const openStageTask = useMemo(() => {
-    if (!lead) {
-      return null;
-    }
-
-    return (
-      lead.activities.find(
-        (activity) =>
-          activity.activityType === 'STAGE_TASK' &&
-          activity.stageId === lead.stage.id &&
-          !activity.completedAt,
-      ) ?? null
-    );
-  }, [lead]);
-
-  const advanceBlockedReason = useMemo(() => {
-    if (!lead) {
-      return null;
-    }
-
-    if (lead.lostAt) {
-      return 'Reabra o lead antes de avançar.';
-    }
-
-    if (openStageTask) {
-      return `Conclua a tarefa "${openStageTask.title}" antes de avançar.`;
-    }
-
-    if (currentStage?.requireBudgetToAdvance && lead.documents.budgets.length === 0) {
-      return 'Anexe pelo menos um orçamento antes de avançar.';
-    }
-
-    if (
-      currentStage?.requireApprovedBudgetToAdvance &&
-      !lead.documents.budgets.some((budget) => budget.isApproved)
-    ) {
-      return 'Aprove um orçamento antes de avançar.';
-    }
-
-    return null;
-  }, [lead, openStageTask, currentStage]);
 
   function patchForm(patchValue: Partial<LeadFormState>) {
     setForm((current) => (current ? { ...current, ...patchValue } : current));
@@ -1128,8 +1066,13 @@ export function LeadDetailModal({
       clientPersonId: personId,
       clientPendingViaAgency: false,
     });
+    triggerCompletionAnimation(lead, updated);
     applyLead(updated, true);
-    setNotice('Cliente existente vinculado ao lead.');
+    setNotice(
+      updated.stage.id !== lead.stage.id
+        ? `Cliente existente vinculado ao lead. Lead avançou automaticamente para ${updated.stage.name}.`
+        : 'Cliente existente vinculado ao lead.',
+    );
   }
 
   async function handleLinkClientSelected(
@@ -1177,6 +1120,7 @@ export function LeadDetailModal({
         const updated = await updateCrmLead(lead.id, {
           agencyPersonId: person.id,
         });
+        triggerCompletionAnimation(lead, updated);
         applyLead(updated, true);
         setNotice('Assessoria vinculada ao lead.');
       } catch (caughtError) {
@@ -1196,8 +1140,13 @@ export function LeadDetailModal({
 
     try {
       const refreshed = await getCrmLead(lead.id);
+      triggerCompletionAnimation(lead, refreshed);
       applyLead(refreshed, false);
-      setNotice('Cadastro do cliente atualizado.');
+      setNotice(
+        refreshed.stage.id !== lead.stage.id
+          ? `Cadastro do cliente atualizado. Lead avançou automaticamente para ${refreshed.stage.name}.`
+          : 'Cadastro do cliente atualizado.',
+      );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     }
@@ -1212,8 +1161,13 @@ export function LeadDetailModal({
 
     try {
       const updated = await updateCrmLead(lead.id, { venueId: venue.id });
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, true);
-      setNotice('Local do evento vinculado.');
+      setNotice(
+        updated.stage.id !== lead.stage.id
+          ? `Local do evento vinculado. Lead avançou automaticamente para ${updated.stage.name}.`
+          : 'Local do evento vinculado.',
+      );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     }
@@ -1269,6 +1223,7 @@ export function LeadDetailModal({
         eventLineIds: form.eventLineIds,
       });
 
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, true);
       setNotice(
         updated.stage.id !== lead.stage.id
@@ -1291,45 +1246,6 @@ export function LeadDetailModal({
       setError(validationShown ? null : getErrorMessage(caughtError));
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleMoveNext() {
-    if (!lead || !nextStage || !canEdit) {
-      return;
-    }
-
-    setActionBusy(true);
-    setActionError(null);
-
-    try {
-      const updated = await moveCrmLeadStage(lead.id, nextStage.id);
-      applyLead(updated, true);
-      setNotice(`Lead avançou para ${updated.stage.name}.`);
-    } catch (caughtError) {
-      setActionError(getErrorMessage(caughtError));
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
-  async function handleMoveToTarget() {
-    if (!lead || !moveTargetStageId || moveTargetStageId === lead.stage.id) {
-      return;
-    }
-
-    setActionBusy(true);
-    setActionError(null);
-
-    try {
-      const updated = await moveCrmLeadStage(lead.id, moveTargetStageId);
-      applyLead(updated, true);
-      setMoveTargetStageId('');
-      setNotice(`Lead movido para ${updated.stage.name}.`);
-    } catch (caughtError) {
-      setActionError(getErrorMessage(caughtError));
-    } finally {
-      setActionBusy(false);
     }
   }
 
@@ -1384,8 +1300,13 @@ export function LeadDetailModal({
 
     try {
       const updated = await reopenCrmLead(lead.id);
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, true);
-      setNotice('Lead reaberto.');
+      setNotice(
+        updated.stage.id !== lead.stage.id
+          ? `Lead reaberto e avançou automaticamente para ${updated.stage.name}.`
+          : 'Lead reaberto.',
+      );
     } catch (caughtError) {
       setActionError(getErrorMessage(caughtError));
     } finally {
@@ -1552,8 +1473,13 @@ export function LeadDetailModal({
       const updated = await updateCrmLead(lead.id, {
         contractPartyType: partyType,
       });
+      triggerCompletionAnimation(lead, updated);
       applyLead(updated, true);
-      setNotice(`Contrato definido como ${partyType}.`);
+      setNotice(
+        updated.stage.id !== lead.stage.id
+          ? `Contrato definido como ${partyType}. Lead avançou automaticamente para ${updated.stage.name}.`
+          : `Contrato definido como ${partyType}.`,
+      );
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     }
@@ -1703,7 +1629,7 @@ export function LeadDetailModal({
         >
           <DialogHeader className="shrink-0 px-4 py-3 pr-12 sm:px-6 sm:pr-12">
             <div className="flex flex-wrap items-center gap-2 pr-6">
-              <DialogTitle className="truncate text-base sm:text-lg">
+              <DialogTitle className="max-w-full min-w-0 truncate text-base sm:text-lg">
                 {lead?.eventName ?? 'Lead'}
               </DialogTitle>
               {lead ? (
@@ -1715,7 +1641,7 @@ export function LeadDetailModal({
                     {lead.leadCode}
                   </Badge>
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
                     style={{
                       borderColor: `${lead.stage.color}55`,
                       backgroundColor: `${lead.stage.color}12`,
@@ -1729,22 +1655,45 @@ export function LeadDetailModal({
                     {lead.stage.name}
                   </span>
                   {lead.lostAt ? (
-                    <Badge variant="destructive">Perdido</Badge>
+                    <Badge variant="destructive" className="gap-1">
+                      <ThumbsDown className="size-3" />
+                      Perdido
+                    </Badge>
                   ) : null}
-                  {canDeleteRecords ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      data-delete-record-button="true"
-                      onClick={() => setConfirmDeleteLeadOpen(true)}
-                      className="ml-auto h-8 gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
-                      aria-label={`Excluir lead ${lead.eventName}`}
-                    >
-                      <Trash2 className="size-3.5" />
-                      Excluir lead
-                    </Button>
+                  {lead.stage.stageKind === 'WON' ? (
+                    <Badge variant="success" className="gap-1">
+                      <CheckCircle2 className="size-3" />
+                      Ganho
+                    </Badge>
                   ) : null}
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+                    {!lead.lostAt && canEdit ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                        onClick={() => setLostOpen(true)}
+                      >
+                        <ThumbsDown className="size-4" />
+                        Lead Perdido
+                      </Button>
+                    ) : null}
+                    {canDeleteRecords ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        data-delete-record-button="true"
+                        onClick={() => setConfirmDeleteLeadOpen(true)}
+                        className="gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        aria-label={`Excluir lead ${lead.eventName}`}
+                      >
+                        <Trash2 className="size-3.5" />
+                        Excluir lead
+                      </Button>
+                    ) : null}
+                  </div>
                 </>
               ) : null}
             </div>
@@ -1893,6 +1842,15 @@ export function LeadDetailModal({
                       <span>{notice}</span>
                     </div>
                   ) : null}
+                  {actionError ? (
+                    <p
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                    >
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                      <span>{actionError}</span>
+                    </p>
+                  ) : null}
 
                   {lead.stage.stageKind === 'TRIAGE' && !lead.owner ? (
                     <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
@@ -2037,136 +1995,10 @@ export function LeadDetailModal({
                           disabled={actionBusy}
                         >
                           <RotateCcw className="size-4" />
-                          Reabrir Lead
+                          Reabrir lead
                         </Button>
                       ) : null}
                     </div>
-                  ) : null}
-
-                  {!isWonLocked ? (
-                    <section
-                      data-lead-card="etapa"
-                      className={cn(LEAD_SECTION_CARD_CLASS, 'space-y-3')}
-                    >
-                      <div className="border-b border-zinc-100 pb-3">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700 shadow-[0_1px_2px_rgba(217,119,6,0.08)]">
-                            <ClipboardCheck className="size-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <h3 className="text-[15px] font-bold tracking-tight text-zinc-900">
-                              Controle da etapa
-                            </h3>
-                            <p className="mt-0.5 text-xs leading-5 text-zinc-500">
-                              Avanço, movimentação e desfecho do lead.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        {lead.stage.stageKind !== 'CLOSING' && !isWonLocked ? (
-                          <Button
-                            type="button"
-                            className="min-h-11 sm:flex-1"
-                            onClick={() => void handleMoveNext()}
-                            disabled={
-                              !canEdit ||
-                              !nextStage ||
-                              Boolean(advanceBlockedReason) ||
-                              actionBusy
-                            }
-                            title={advanceBlockedReason ?? undefined}
-                          >
-                            {actionBusy ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <ArrowRight className="size-4" />
-                            )}
-                            {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
-                          </Button>
-                        ) : null}
-                        {!lead.lostAt && canEdit ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className={cn(
-                              'min-h-11 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800',
-                              lead.stage.stageKind !== 'CLOSING' && 'sm:flex-1',
-                            )}
-                            onClick={() => setLostOpen(true)}
-                          >
-                            <ThumbsDown className="size-4" />
-                            Lead Perdido
-                          </Button>
-                        ) : null}
-                      </div>
-
-                      {canEdit && !lead.lostAt ? (
-                        <div className="flex flex-col gap-2 border-t border-zinc-100 pt-3 sm:flex-row sm:items-center">
-                          <span className="shrink-0 text-xs font-medium text-zinc-500 sm:w-28">
-                            Mover para etapa
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <Select
-                              value={moveTargetStageId}
-                              onChange={(event) => setMoveTargetStageId(event.target.value)}
-                              aria-label="Etapa de destino"
-                            >
-                              <option value="">Selecione a etapa</option>
-                              {options.stages
-                                .filter(
-                                  (stage) =>
-                                    stage.isActive &&
-                                    stage.stageKind !== 'LOST' &&
-                                    stage.stageKind !== 'WON' &&
-                                    stage.id !== lead.stage.id,
-                                )
-                                .sort((a, b) => a.sortOrder - b.sortOrder)
-                                .map((stage) => (
-                                  <option key={stage.id} value={stage.id}>
-                                    {stage.name}
-                                  </option>
-                                ))}
-                            </Select>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="min-h-11 shrink-0 sm:min-h-9"
-                            onClick={() => void handleMoveToTarget()}
-                            disabled={
-                              !moveTargetStageId ||
-                              moveTargetStageId === lead.stage.id ||
-                              actionBusy
-                            }
-                          >
-                            {actionBusy ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <ArrowRight className="size-4" />
-                            )}
-                            Mover
-                          </Button>
-                        </div>
-                      ) : null}
-
-                      {advanceBlockedReason ? (
-                        <p className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs leading-5 text-amber-900">
-                          <LockKeyhole className="mt-0.5 size-3.5 shrink-0" />
-                          <span>{advanceBlockedReason}</span>
-                        </p>
-                      ) : null}
-                      {actionError ? (
-                        <p
-                          role="alert"
-                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700"
-                        >
-                          {actionError}
-                        </p>
-                      ) : null}
-                    </section>
                   ) : null}
 
                   <form
@@ -2976,10 +2808,16 @@ export function LeadDetailModal({
                         const activityStage = activity.stageId
                           ? options.stages.find((stage) => stage.id === activity.stageId)
                           : undefined;
+                        const pendingChecklistLabels =
+                          lead.contractReadiness.items
+                            .filter((item) => !item.satisfied)
+                            .map((item) => item.label);
                         const automationHint =
                           activity.activityType === 'STAGE_TASK' &&
                           activityStage?.stageKind === 'CLOSING'
-                            ? "Complete todos os itens obrigatórios do checklist e clique em 'Concluir lead e enviar para Ganho'."
+                            ? pendingChecklistLabels.length > 0
+                              ? `Checklist pendente: ${pendingChecklistLabels.join('; ')}. O lead será concluído automaticamente e enviado para Ganho assim que todos os itens forem preenchidos.`
+                              : 'Checklist completo. O lead será concluído automaticamente e enviado para Ganho.'
                             : activity.activityType === 'STAGE_TASK' &&
                                 activityStage &&
                                 activityStage.autoAdvanceTrigger !== 'MANUAL_COMPLETE'

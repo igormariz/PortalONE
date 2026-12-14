@@ -25,6 +25,7 @@ import {
   lookupPersonByDocument,
   updatePerson,
 } from '../../../modules/people/people.service.js';
+import { evaluateAndAdvanceLeadsForClientPerson } from '../../../modules/crm/crm-leads.service.js';
 import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { HttpError } from '../../../lib/http-error.js';
@@ -124,6 +125,7 @@ export const peopleRoutes: FastifyPluginAsync = async (app) => {
       const input = parseInput(personUpdateRequestSchema, request.body);
       const metadata = getRequestMetadata(request);
       const person = await updatePerson(id, input);
+      await evaluateAndAdvanceLeadsForClientPerson(person.id, auth.user.id);
 
       await recordAudit(
         {

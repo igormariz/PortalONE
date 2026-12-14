@@ -68,7 +68,10 @@ import {
 } from './contract-context.service.js';
 import { renderContractVersionPdf } from './contract-pdf.service.js';
 import { removeUnreferencedContractAsset } from './contract-assets.service.js';
-import { getLeadDetail } from '../crm/crm-leads.service.js';
+import {
+  evaluateAndAdvanceLeadStages,
+  getLeadDetail,
+} from '../crm/crm-leads.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
   contractVisibilityCondition,
@@ -1094,6 +1097,8 @@ export async function createContract(
       return createdContract.id;
     });
 
+    await evaluateAndAdvanceLeadStages(lead.id, actor.userId);
+
     return getContractDetail(contractId, actor);
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -1984,6 +1989,8 @@ export async function uploadSignedContractPdf(
       }
     });
 
+    await evaluateAndAdvanceLeadStages(contract.leadId, actor.userId);
+
     return getContractDetail(contractId, actor, contract.currentVersionId);
   } catch (error) {
     await unlink(absolutePath).catch(() => undefined);
@@ -2102,6 +2109,8 @@ export async function signContract(
       actorUserId: actor.userId,
     });
   });
+
+  await evaluateAndAdvanceLeadStages(contract.leadId, actor.userId);
 
   return getContractDetail(contractId, actor, contract.currentVersionId ?? undefined);
 }
