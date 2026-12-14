@@ -1939,8 +1939,11 @@ export async function uploadSignedContractPdf(
             .set({
               completedAt: new Date(),
               completedBy: actor.userId,
-              completionNotes:
+              completionNotes: [
+                `Contrato ${contract.contractNumber} assinado.`,
                 'PDF do contrato assinado enviado pelo Adm/Financeiro.',
+                'Lead movido para Ganho.',
+              ].join('\n'),
               updatedAt: new Date(),
             })
             .where(eq(crmLeadActivities.id, openStageTask.id));
@@ -1958,16 +1961,27 @@ export async function uploadSignedContractPdf(
             updatedAt: new Date(),
           })
           .where(eq(crmLeads.id, contract.leadId));
-      }
 
-      await tx.insert(crmLeadActivities).values({
-        leadId: contract.leadId,
-        activityType: 'NOTE',
-        title: `Contrato ${contract.contractNumber} assinado`,
-        description: `PDF do contrato assinado enviado pelo Adm/Financeiro (Contrato ${contract.contractNumber}).`,
-        dueAt: null,
-        createdBy: actor.userId,
-      });
+        if (!openStageTask) {
+          await tx.insert(crmLeadActivities).values({
+            leadId: contract.leadId,
+            activityType: 'NOTE',
+            title: `Contrato ${contract.contractNumber} assinado`,
+            description: `PDF do contrato assinado enviado pelo Adm/Financeiro (Contrato ${contract.contractNumber}). Lead movido para Ganho.`,
+            dueAt: null,
+            createdBy: actor.userId,
+          });
+        }
+      } else {
+        await tx.insert(crmLeadActivities).values({
+          leadId: contract.leadId,
+          activityType: 'NOTE',
+          title: `Contrato ${contract.contractNumber} assinado`,
+          description: `PDF do contrato assinado enviado pelo Adm/Financeiro (Contrato ${contract.contractNumber}).`,
+          dueAt: null,
+          createdBy: actor.userId,
+        });
+      }
     });
 
     return getContractDetail(contractId, actor, contract.currentVersionId);

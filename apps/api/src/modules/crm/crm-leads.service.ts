@@ -584,10 +584,10 @@ async function completeOpenStageTask(
   actorUserId: string,
   notes: string | null,
   executor: DbExecutor = db,
-): Promise<void> {
+): Promise<boolean> {
   const openTask = await findOpenStageTask(leadId, stageId, executor);
 
-  if (!openTask) return;
+  if (!openTask) return false;
 
   await executor
     .update(crmLeadActivities)
@@ -598,6 +598,8 @@ async function completeOpenStageTask(
       updatedAt: new Date(),
     })
     .where(eq(crmLeadActivities.id, openTask.id));
+
+  return true;
 }
 
 async function advanceLeadStageRecord(
@@ -690,29 +692,31 @@ export async function applyDocumentUploadAutomation(
   let nextStage: CrmStage | null = null;
 
   await db.transaction(async (tx) => {
-    if (canAdvance) {
-      await completeOpenStageTask(
-        leadId,
-        current.id,
-        actor.userId,
-        title,
-        tx,
-      );
-    }
-
     const advanced = canAdvance ? await advanceLeadStageRecord(leadId, tx) : null;
     nextStage = advanced?.next ?? null;
 
-    await addSystemNote(
-      leadId,
-      title,
-      joinNoteParts(
-        document.notes,
-        advanced ? `Lead avançou automaticamente para ${advanced.next.name}.` : null,
-      ),
-      actor.userId,
-      tx,
-    );
+    const transition = advanced
+      ? `Lead avançou automaticamente para ${advanced.next.name}.`
+      : null;
+    const completed = canAdvance
+      ? await completeOpenStageTask(
+          leadId,
+          current.id,
+          actor.userId,
+          joinNoteParts(title, document.notes, transition),
+          tx,
+        )
+      : false;
+
+    if (!completed) {
+      await addSystemNote(
+        leadId,
+        title,
+        joinNoteParts(document.notes, transition),
+        actor.userId,
+        tx,
+      );
+    }
 
     if (advanced) {
       await createStageTask(leadId, advanced.next, actor.userId, tx);
@@ -744,29 +748,31 @@ export async function applyDocumentApprovalAutomation(
   let nextStage: CrmStage | null = null;
 
   await db.transaction(async (tx) => {
-    if (canAdvance) {
-      await completeOpenStageTask(
-        leadId,
-        current.id,
-        actor.userId,
-        title,
-        tx,
-      );
-    }
-
     const advanced = canAdvance ? await advanceLeadStageRecord(leadId, tx) : null;
     nextStage = advanced?.next ?? null;
 
-    await addSystemNote(
-      leadId,
-      title,
-      joinNoteParts(
-        amountDescription,
-        advanced ? `Lead avançou automaticamente para ${advanced.next.name}.` : null,
-      ),
-      actor.userId,
-      tx,
-    );
+    const transition = advanced
+      ? `Lead avançou automaticamente para ${advanced.next.name}.`
+      : null;
+    const completed = canAdvance
+      ? await completeOpenStageTask(
+          leadId,
+          current.id,
+          actor.userId,
+          joinNoteParts(title, amountDescription, transition),
+          tx,
+        )
+      : false;
+
+    if (!completed) {
+      await addSystemNote(
+        leadId,
+        title,
+        joinNoteParts(amountDescription, transition),
+        actor.userId,
+        tx,
+      );
+    }
 
     if (advanced) {
       await createStageTask(leadId, advanced.next, actor.userId, tx);
@@ -2107,23 +2113,28 @@ export async function winLead(leadId: string, actor: CrmActor): Promise<CrmLead>
       );
     }
 
-    await completeOpenStageTask(
+    const event = await createEventFromWonLead(tx, access.lead, actor.userId);
+    const completionSummary = joinNoteParts(
+      'Checklist completo. Lead concluído e enviado para Ganho.',
+      `Evento ${event.eventCode} criado automaticamente e lead liberado para elaboração de contrato no Adm/Financeiro.`,
+    );
+    const completed = await completeOpenStageTask(
       leadId,
       current.id,
       actor.userId,
-      'Checklist completo. Lead concluído e enviado para Ganho.',
+      completionSummary,
       tx,
     );
 
-    const event = await createEventFromWonLead(tx, access.lead, actor.userId);
-
-    await addSystemNote(
-      leadId,
-      'Lead concluído e enviado para Ganho',
-      `Lead concluído pelo comercial e enviado para Ganho. Evento ${event.eventCode} criado automaticamente e lead liberado para elaboração de contrato no Adm/Financeiro.`,
-      actor.userId,
-      tx,
-    );
+    if (!completed) {
+      await addSystemNote(
+        leadId,
+        'Lead concluído e enviado para Ganho',
+        `Lead concluído pelo comercial e enviado para Ganho. Evento ${event.eventCode} criado automaticamente e lead liberado para elaboração de contrato no Adm/Financeiro.`,
+        actor.userId,
+        tx,
+      );
+    }
   });
 
   return getLeadDetail(leadId, actor);
@@ -2433,44 +2444,40 @@ export async function completeLeadActivity(
   }
 
   await db.transaction(async (tx) => {
+    let advanced: { current: CrmStage; next: CrmStage } | null = null;
+
+    if (
+      activity.activityType === 'STAGE_TASK' &&
+      activity.stageId &&
+      stageRow &&
+      stageRow.autoAdvanceOnComplete &&
+      stageRow.autoAdvanceTrigger === 'MANUAL_COMPLETE'
+    ) {
+      const lead = await loadLeadRow(leadId, tx);
+
+      if (lead.stageId === activity.stageId) {
+        advanced = await advanceLeadStageRecord(leadId, tx);
+      }
+    }
+
     await tx
       .update(crmLeadActivities)
       .set({
         completedAt: new Date(),
         completedBy: actor.userId,
-        completionNotes: input.completionNotes,
+        completionNotes: joinNoteParts(
+          input.completionNotes,
+          advanced
+            ? `Lead avançou automaticamente para ${advanced.next.name}.`
+            : null,
+        ),
         updatedAt: new Date(),
       })
       .where(eq(crmLeadActivities.id, activityId));
 
-    if (activity.activityType !== 'STAGE_TASK' || !activity.stageId || !stageRow) {
-      return;
+    if (advanced) {
+      await createStageTask(leadId, advanced.next, actor.userId, tx);
     }
-
-    const lead = await loadLeadRow(leadId, tx);
-
-    if (lead.stageId !== activity.stageId) {
-      return;
-    }
-
-    if (!stageRow.autoAdvanceOnComplete || stageRow.autoAdvanceTrigger !== 'MANUAL_COMPLETE') {
-      return;
-    }
-
-    const advanced = await advanceLeadStageRecord(leadId, tx);
-
-    if (!advanced) {
-      return;
-    }
-
-    await addSystemNote(
-      leadId,
-      `${stageRow.name} concluída`,
-      `Lead avançou automaticamente para ${advanced.next.name}.`,
-      actor.userId,
-      tx,
-    );
-    await createStageTask(leadId, advanced.next, actor.userId, tx);
   });
 
   return getLeadDetail(leadId, actor);

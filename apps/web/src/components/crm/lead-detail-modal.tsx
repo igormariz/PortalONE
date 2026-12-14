@@ -184,6 +184,30 @@ function SectionHeading({
   );
 }
 
+function formatCompletionNotes(value: string): string {
+  const seen = new Set<string>();
+
+  return value
+    .split(/\r?\n/)
+    .filter((line) => {
+      const normalized = line.trim();
+
+      if (!normalized) {
+        return true;
+      }
+
+      if (seen.has(normalized)) {
+        return false;
+      }
+
+      seen.add(normalized);
+      return true;
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function taskStatusBadge(activity: CrmLeadActivity) {
   if (activity.completedAt) {
     return (
@@ -260,6 +284,9 @@ function ActivityCard({
 
   return (
     <article
+      data-activity-card="true"
+      data-activity-type={activity.activityType}
+      data-activity-id={activity.id}
       className={cn(
         'rounded-2xl border bg-white p-4 shadow-2xs',
         isStageTask ? 'sv-warm-amber-glow' : 'border-zinc-200/85',
@@ -287,7 +314,9 @@ function ActivityCard({
             )}
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold">{activity.title}</p>
+            <p className="text-sm font-semibold" data-activity-title="true">
+              {activity.title}
+            </p>
             <p className="mt-0.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               {isStageTask
                 ? 'Follow-up da etapa · Sistema'
@@ -321,7 +350,9 @@ function ActivityCard({
             {activity.completedByName ? ` por ${activity.completedByName}` : ''}
           </p>
           {activity.completionNotes ? (
-            <p className="whitespace-pre-line">{activity.completionNotes}</p>
+            <p className="whitespace-pre-line" data-completion-notes="true">
+              {formatCompletionNotes(activity.completionNotes)}
+            </p>
           ) : null}
         </div>
       ) : automationHint ? (
