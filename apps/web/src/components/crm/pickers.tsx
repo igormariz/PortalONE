@@ -95,9 +95,9 @@ export function CrmPersonPicker({
     return (
       <div className="space-y-2">
         {label ? <p className="text-sm font-medium">{label}</p> : null}
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.03] p-3">
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200/80 bg-[#fffdf8] p-3 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <div className="flex min-w-0 gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
               {selected.isPj && !selected.isPf ? (
                 <Building2 className="size-4" />
               ) : (
@@ -105,7 +105,9 @@ export function CrmPersonPicker({
               )}
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{selected.displayName}</p>
+              <p className="truncate text-sm font-semibold text-zinc-900">
+                {selected.displayName}
+              </p>
               <p className="truncate text-xs text-muted-foreground">
                 {documentLabel(selected)}
               </p>
@@ -148,7 +150,7 @@ export function CrmPersonPicker({
 
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
 
-      <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-1.5">
+      <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5">
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
@@ -168,7 +170,7 @@ export function CrmPersonPicker({
                 setSearch('');
               }}
               disabled={disabled}
-              className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-50"
+              className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{person.displayName}</p>
@@ -264,13 +266,15 @@ export function CrmVenuePicker({
     return (
       <div className="space-y-2">
         {label ? <p className="text-sm font-medium">{label}</p> : null}
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.03] p-3">
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-200/80 bg-[#fffdf8] p-3 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <div className="flex min-w-0 gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700">
               <MapPin className="size-4" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{selected.name}</p>
+              <p className="truncate text-sm font-semibold text-zinc-900">
+                {selected.name}
+              </p>
               <p className="truncate text-xs text-muted-foreground">
                 {[
                   'cityName' in selected ? selected.cityName : selected.addressCityName,
@@ -313,7 +317,7 @@ export function CrmVenuePicker({
 
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
 
-      <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-1.5">
+      <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5">
         {loading ? (
           <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
@@ -333,7 +337,7 @@ export function CrmVenuePicker({
                 setSearch('');
               }}
               disabled={disabled}
-              className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-50"
+              className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
             >
               <MapPin className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0">

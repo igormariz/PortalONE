@@ -17,6 +17,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
   CalendarCheck,
   CalendarClock,
   Check,
@@ -31,6 +32,7 @@ import {
   Link2,
   Loader2,
   LockKeyhole,
+  MapPin,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -41,6 +43,7 @@ import {
   Trash2,
   Upload,
   UserRound,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -158,6 +161,29 @@ function buildForm(lead: CrmLead): LeadFormState {
   };
 }
 
+type LeadSectionId =
+  | 'evento'
+  | 'comercial'
+  | 'cliente'
+  | 'parceiros'
+  | 'observacoes'
+  | 'documentos';
+
+const LEAD_SECTION_SHORTCUTS: Array<{ id: LeadSectionId; label: string }> = [
+  { id: 'evento', label: 'Evento' },
+  { id: 'comercial', label: 'Comercial' },
+  { id: 'cliente', label: 'Cliente' },
+  { id: 'parceiros', label: 'Assessoria & Local' },
+  { id: 'observacoes', label: 'Observações' },
+  { id: 'documentos', label: 'Documentos' },
+];
+
+const LEAD_SECTION_CARD_CLASS =
+  'min-w-0 rounded-2xl border border-black/[0.07] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[border-color,box-shadow] duration-300';
+
+const LEAD_SECTION_CARD_HIGHLIGHT_CLASS =
+  'border-amber-300/80 ring-2 ring-amber-400/25 shadow-[0_12px_30px_-18px_rgba(245,158,11,0.52)]';
+
 function SectionHeading({
   icon: Icon,
   title,
@@ -170,20 +196,67 @@ function SectionHeading({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-3">
-      <div className="flex items-start gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700 shadow-[0_1px_2px_rgba(217,119,6,0.08)]">
           <Icon className="size-4" />
         </div>
-        <div>
-          <h3 className="text-sm font-semibold">{title}</h3>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-bold tracking-tight text-zinc-900">
+            {title}
+          </h3>
           {description ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+            <p className="mt-0.5 text-xs leading-5 text-zinc-500">{description}</p>
           ) : null}
         </div>
       </div>
-      {action}
+      {action ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>
+      ) : null}
     </div>
+  );
+}
+
+function LeadSectionCard({
+  id,
+  cardKey,
+  icon,
+  title,
+  description,
+  action,
+  highlighted = false,
+  className,
+  children,
+}: {
+  id?: string;
+  cardKey?: string;
+  icon: typeof FileText;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  highlighted?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      data-lead-card={cardKey}
+      data-section-highlighted={highlighted ? 'true' : undefined}
+      className={cn(
+        LEAD_SECTION_CARD_CLASS,
+        highlighted && LEAD_SECTION_CARD_HIGHLIGHT_CLASS,
+        className,
+      )}
+    >
+      <SectionHeading
+        icon={icon}
+        title={title}
+        description={description}
+        action={action}
+      />
+      <div className="mt-4">{children}</div>
+    </section>
   );
 }
 
@@ -625,6 +698,7 @@ function DocumentsManager({
   kind,
   documents,
   canManage,
+  highlighted = false,
   onUpload,
   onApprove,
   onDelete,
@@ -633,6 +707,7 @@ function DocumentsManager({
   kind: DocumentKind;
   documents: CrmLeadDocument[];
   canManage: boolean;
+  highlighted?: boolean;
   onUpload: () => void;
   onApprove: (document: CrmLeadDocument) => void;
   onDelete: (document: CrmLeadDocument) => void;
@@ -646,50 +721,46 @@ function DocumentsManager({
   const Icon = kind === 'BUDGET' ? FileCheck2 : FileText;
 
   return (
-    <section className="space-y-3">
-      <div className="flex flex-col gap-3 border-b border-border/70 pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
-            <Icon className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold">{title}</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-          </div>
-        </div>
-        {canManage ? (
+    <LeadSectionCard
+      icon={Icon}
+      title={title}
+      description={description}
+      highlighted={highlighted}
+      cardKey={kind === 'BUDGET' ? 'orcamentos' : 'projetos'}
+      action={
+        canManage ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0 self-start sm:self-center"
+            className="shrink-0"
             onClick={onUpload}
           >
             <Upload className="size-4" />
             {kind === 'BUDGET' ? 'Anexar Orçamento' : 'Anexar Projeto'}
           </Button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+    >
       {documents.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-muted/10 p-6 text-center">
-          <p className="text-sm font-medium">
+        <div className="rounded-xl border border-dashed border-zinc-200 bg-[#faf9f7] p-6 text-center">
+          <p className="text-sm font-medium text-zinc-800">
             Nenhum {kind === 'BUDGET' ? 'orçamento' : 'projeto'} anexado
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-zinc-500">
             Envie o primeiro PDF para liberar as travas de avanço.
           </p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {documents.map((document) => (
             <article
               key={document.id}
               className={cn(
-                'rounded-xl border p-3',
+                'rounded-xl border p-3.5',
                 document.isApproved
                   ? 'border-emerald-300 bg-emerald-50/60'
-                  : 'border-border/70 bg-background',
+                  : 'border-zinc-200/80 bg-[#faf9f7]',
               )}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -763,7 +834,7 @@ function DocumentsManager({
           ))}
         </div>
       )}
-    </section>
+    </LeadSectionCard>
   );
 }
 
@@ -865,7 +936,9 @@ export function LeadDetailModal({
   const [activityDueAt, setActivityDueAt] = useState('');
   const [activitySubmitting, setActivitySubmitting] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<LeadSectionId>('evento');
   const historySectionRef = useRef<HTMLElement | null>(null);
+  const leftColumnScrollRef = useRef<HTMLDivElement | null>(null);
   const completionAnimation = useTaskCompletionAnimation({
     resetKey: open ? (leadId ?? '') : '',
     scrollAnchorRef: historySectionRef,
@@ -925,6 +998,7 @@ export function LeadDetailModal({
     setActionError(null);
     setActivityMode(null);
     setMobileTab('data');
+    setActiveSection('evento');
 
     void getCrmLead(leadId)
       .then((loaded) => {
@@ -1549,6 +1623,17 @@ export function LeadDetailModal({
     });
   }
 
+  function jumpToSection(section: LeadSectionId) {
+    setActiveSection(section);
+    const target =
+      leftColumnScrollRef.current?.querySelector<HTMLElement>(
+        `#lead-section-${section}`,
+      ) ??
+      document.getElementById(`lead-section-${section}`);
+
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   const suggestedAgencyCategoryId = categories.find(
     (category) => category.slug === 'assessoria',
   )?.id;
@@ -1565,6 +1650,25 @@ export function LeadDetailModal({
     lead &&
       !lead.client &&
       (lead.tempClientName || lead.tempClientPhone || lead.tempClientEmail),
+  );
+
+  const clientStatusBadge = lead?.client ? (
+    <Badge variant="success" className="gap-1">
+      <CheckCircle2 className="size-3" />
+      Cadastrado
+    </Badge>
+  ) : hasTempClient ? (
+    <Badge variant="warning" className="gap-1">
+      <Clock className="size-3" />
+      Cadastro temporário
+    </Badge>
+  ) : lead?.clientPendingViaAgency ? (
+    <Badge variant="outline" className="gap-1">
+      <Link2 className="size-3" />
+      Via assessoria
+    </Badge>
+  ) : (
+    <Badge variant="muted">Não vinculado</Badge>
   );
 
   const orderedActivities = useMemo(() => {
@@ -1730,697 +1834,890 @@ export function LeadDetailModal({
               {/* Left column */}
               <div
                 className={cn(
-                  'min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6',
-                  mobileTab !== 'data' && 'hidden lg:block',
+                  'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#faf9f7]',
+                  mobileTab === 'data' ? 'flex' : 'hidden lg:flex',
                 )}
               >
-                {error ? (
-                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                    {error}
+                <nav
+                  aria-label="Navegação rápida do lead"
+                  className="shrink-0 border-b border-black/[0.06] bg-white/85 px-4 py-2.5 backdrop-blur sm:px-6"
+                >
+                  <div className="sv-kanban-scroll-hidden flex max-w-full items-center gap-1.5 overflow-x-auto">
+                    {LEAD_SECTION_SHORTCUTS.map((section) => {
+                      const active = activeSection === section.id;
+
+                      return (
+                        <button
+                          key={section.id}
+                          type="button"
+                          data-lead-section-shortcut={section.id}
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => jumpToSection(section.id)}
+                          className={cn(
+                            'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors sm:min-h-9',
+                            active
+                              ? 'border-amber-300/80 bg-amber-50 text-amber-950 shadow-[0_1px_2px_rgba(217,119,6,0.12)]'
+                              : 'border-transparent bg-white/70 text-zinc-600 hover:border-zinc-200 hover:bg-white hover:text-zinc-900',
+                          )}
+                        >
+                          {active ? (
+                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                          ) : null}
+                          {section.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                ) : null}
-                {notice ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-                    {notice}
-                  </div>
-                ) : null}
+                </nav>
 
-                {lead.stage.stageKind === 'TRIAGE' && !lead.owner ? (
-                  <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-                    <p className="flex items-center gap-2 font-medium">
-                      <Link2 className="size-4" />
-                      Lead em Triagem sem produtor
-                    </p>
-                    <p className="mt-1 text-xs">
-                      Selecione um produtor responsável abaixo para avançar automaticamente
-                      para a Etapa 1 (Raio-X do Evento).
-                    </p>
-                  </div>
-                ) : null}
+                <div
+                  ref={leftColumnScrollRef}
+                  data-lead-left-scroll="true"
+                  className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#faf9f7] px-3 py-4 sm:space-y-5 sm:px-6 sm:py-5"
+                >
+                  {error ? (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                    >
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                      <span>{error}</span>
+                    </div>
+                  ) : null}
+                  {notice ? (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-xs text-emerald-800 shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                    >
+                      <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                      <span>{notice}</span>
+                    </div>
+                  ) : null}
 
-                {lead.stage.stageKind === 'WON' ? (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
-                    <p className="flex items-center gap-2 font-medium">
-                      <CheckCircle2 className="size-4" />
-                      Lead Ganho
-                    </p>
-                    <p className="mt-1 text-xs">
-                      {lead.wonAt
-                        ? `Ganho em ${formatDateTime(lead.wonAt)}.`
-                        : 'Lead concluído pelo comercial.'}
-                    </p>
-                    <p className="mt-2 rounded-lg border border-emerald-200 bg-white/60 p-2 text-xs font-medium text-emerald-900">
-                      Lead concluído como Ganho — bloqueado para edição. Todas
-                      as alterações a partir de agora devem ser feitas no
-                      Evento.
-                    </p>
-
-                    {lead.linkedEvent ? (
-                      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
-                        <CalendarCheck className="size-4 text-emerald-700" />
-                        <span className="font-mono text-xs font-semibold">
-                          {lead.linkedEvent.eventCode}
-                        </span>
-                        <Badge variant="outline">{lead.linkedEvent.status}</Badge>
-                        {canAccessEvents ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="ml-auto"
-                            onClick={() =>
-                              navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
-                            }
-                          >
-                            Abrir Evento ({lead.linkedEvent.eventCode})
-                            <ArrowRight className="size-4" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    {!lead.activeContract ? (
-                      <p className="mt-2 text-xs">
-                        Enviado para o setor Adm/Financeiro para elaboração do contrato.
+                  {lead.stage.stageKind === 'TRIAGE' && !lead.owner ? (
+                    <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+                      <p className="flex items-center gap-2 font-medium">
+                        <Link2 className="size-4" />
+                        Lead em Triagem sem produtor
                       </p>
-                    ) : (
-                      <div className="mt-3 space-y-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <p className="mt-1 text-xs">
+                        Selecione um produtor responsável abaixo para avançar automaticamente
+                        para a Etapa 1 (Raio-X do Evento).
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {lead.stage.stageKind === 'WON' ? (
+                    <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
+                      <p className="flex items-center gap-2 font-medium">
+                        <CheckCircle2 className="size-4" />
+                        Lead Ganho
+                      </p>
+                      <p className="mt-1 text-xs">
+                        {lead.wonAt
+                          ? `Ganho em ${formatDateTime(lead.wonAt)}.`
+                          : 'Lead concluído pelo comercial.'}
+                      </p>
+                      <p className="mt-2 rounded-lg border border-emerald-200 bg-white/60 p-2 text-xs font-medium text-emerald-900">
+                        Lead concluído como Ganho — bloqueado para edição. Todas
+                        as alterações a partir de agora devem ser feitas no
+                        Evento.
+                      </p>
+
+                      {lead.linkedEvent ? (
+                        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
+                          <CalendarCheck className="size-4 text-emerald-700" />
                           <span className="font-mono text-xs font-semibold">
-                            {lead.activeContract.contractNumber}
+                            {lead.linkedEvent.eventCode}
                           </span>
-                          <ContractStatusBadge status={lead.activeContract.status} />
+                          <Badge variant="outline">{lead.linkedEvent.status}</Badge>
+                          {canAccessEvents ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="ml-auto"
+                              onClick={() =>
+                                navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
+                              }
+                            >
+                              Abrir Evento ({lead.linkedEvent.eventCode})
+                              <ArrowRight className="size-4" />
+                            </Button>
+                          ) : null}
                         </div>
-                        {!lead.activeContract.canView ? (
-                          <p className="text-xs text-emerald-800">
-                            Status resumido do contrato. Você não possui acesso ao arquivo.
-                          </p>
-                        ) : null}
-                      </div>
-                    )}
+                      ) : null}
 
-                    {!lead.activeContract && canManageContracts ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-2 border-emerald-300 bg-white/70 text-emerald-800"
-                        onClick={() => navigate('/adm-financeiro?tab=contratos')}
-                      >
-                        <FileText className="size-4" />
-                        Ir para Adm/Financeiro
-                      </Button>
-                    ) : null}
+                      {!lead.activeContract ? (
+                        <p className="mt-2 text-xs">
+                          Enviado para o setor Adm/Financeiro para elaboração do contrato.
+                        </p>
+                      ) : (
+                        <div className="mt-3 space-y-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-semibold">
+                              {lead.activeContract.contractNumber}
+                            </span>
+                            <ContractStatusBadge status={lead.activeContract.status} />
+                          </div>
+                          {!lead.activeContract.canView ? (
+                            <p className="text-xs text-emerald-800">
+                              Status resumido do contrato. Você não possui acesso ao arquivo.
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
 
-                    {lead.activeContract?.canView && canAccessContracts ? (
-                      <div className="mt-2 flex flex-wrap gap-2">
+                      {!lead.activeContract && canManageContracts ? (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="border-emerald-300 bg-white/70 text-emerald-800"
-                          onClick={() =>
-                            navigate('/adm-financeiro?tab=contratos')
-                          }
+                          className="mt-2 border-emerald-300 bg-white/70 text-emerald-800"
+                          onClick={() => navigate('/adm-financeiro?tab=contratos')}
                         >
                           <FileText className="size-4" />
-                          Ver em Adm/Financeiro
+                          Ir para Adm/Financeiro
                         </Button>
-                        {lead.activeContract.hasSignedPdf ? (
+                      ) : null}
+
+                      {lead.activeContract?.canView && canAccessContracts ? (
+                        <div className="mt-2 flex flex-wrap gap-2">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             className="border-emerald-300 bg-white/70 text-emerald-800"
-                            onClick={() => void handleDownloadSignedPdf()}
-                            disabled={contractPdfBusy}
+                            onClick={() =>
+                              navigate('/adm-financeiro?tab=contratos')
+                            }
                           >
-                            <Download className="size-4" />
-                            Baixar PDF Assinado
+                            <FileText className="size-4" />
+                            Ver em Adm/Financeiro
                           </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {lead.lostAt ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-red-800">
-                        Lead marcado como perdido
-                      </p>
-                      <p className="mt-1 text-xs text-red-700">
-                        {lead.lossReason?.name ?? 'Motivo não informado'}
-                        {lead.lostAt ? ` · ${formatDateTime(lead.lostAt)}` : ''}
-                      </p>
-                      {lead.lossNotes ? (
-                        <p className="mt-1 text-xs whitespace-pre-line text-red-700">
-                          {lead.lossNotes}
-                        </p>
+                          {lead.activeContract.hasSignedPdf ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="border-emerald-300 bg-white/70 text-emerald-800"
+                              onClick={() => void handleDownloadSignedPdf()}
+                              disabled={contractPdfBusy}
+                            >
+                              <Download className="size-4" />
+                              Baixar PDF Assinado
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
-                    {canEdit ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleReopen()}
-                        disabled={actionBusy}
-                      >
-                        <RotateCcw className="size-4" />
-                        Reabrir Lead
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {lead.stage.stageKind !== 'CLOSING' && !isWonLocked ? (
-                    <Button
-                      type="button"
-                      onClick={() => void handleMoveNext()}
-                      disabled={!canEdit || !nextStage || Boolean(advanceBlockedReason) || actionBusy}
-                      title={advanceBlockedReason ?? undefined}
-                    >
-                      {actionBusy ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <ArrowRight className="size-4" />
-                      )}
-                      {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
-                    </Button>
                   ) : null}
-                  {!lead.lostAt && canEdit ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="border-red-200 text-red-700 hover:bg-red-50"
-                      onClick={() => setLostOpen(true)}
-                    >
-                      <ThumbsDown className="size-4" />
-                      Lead Perdido
-                    </Button>
+
+                  {lead.lostAt ? (
+                    <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-red-800">
+                          Lead marcado como perdido
+                        </p>
+                        <p className="mt-1 text-xs text-red-700">
+                          {lead.lossReason?.name ?? 'Motivo não informado'}
+                          {lead.lostAt ? ` · ${formatDateTime(lead.lostAt)}` : ''}
+                        </p>
+                        {lead.lossNotes ? (
+                          <p className="mt-1 text-xs whitespace-pre-line text-red-700">
+                            {lead.lossNotes}
+                          </p>
+                        ) : null}
+                      </div>
+                      {canEdit ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleReopen()}
+                          disabled={actionBusy}
+                        >
+                          <RotateCcw className="size-4" />
+                          Reabrir Lead
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : null}
-                </div>
 
-                {canEdit && !lead.lostAt ? (
-                  <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/10 p-3 sm:flex-row sm:items-center">
-                    <span className="text-xs font-medium text-muted-foreground sm:w-32">
-                      Mover para etapa
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <Select
-                        value={moveTargetStageId}
-                        onChange={(event) => setMoveTargetStageId(event.target.value)}
-                        aria-label="Etapa de destino"
-                      >
-                        <option value="">Selecione a etapa</option>
-                        {options.stages
-                          .filter(
-                            (stage) =>
-                              stage.isActive &&
-                              stage.stageKind !== 'LOST' &&
-                              stage.stageKind !== 'WON' &&
-                              stage.id !== lead.stage.id,
-                          )
-                          .sort((a, b) => a.sortOrder - b.sortOrder)
-                          .map((stage) => (
-                            <option key={stage.id} value={stage.id}>
-                              {stage.name}
-                            </option>
-                          ))}
-                      </Select>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleMoveToTarget()}
-                      disabled={
-                        !moveTargetStageId ||
-                        moveTargetStageId === lead.stage.id ||
-                        actionBusy
-                      }
+                  {!isWonLocked ? (
+                    <section
+                      data-lead-card="etapa"
+                      className={cn(LEAD_SECTION_CARD_CLASS, 'space-y-3')}
                     >
-                      {actionBusy ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <ArrowRight className="size-4" />
-                      )}
-                      Mover
-                    </Button>
-                  </div>
-                ) : null}
-
-                {advanceBlockedReason ? (
-                  <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                    <LockKeyhole className="mt-0.5 size-4 shrink-0" />
-                    {advanceBlockedReason}
-                  </p>
-                ) : null}
-                {actionError ? (
-                  <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                    {actionError}
-                  </p>
-                ) : null}
-
-                <form
-                  id="lead-data-form"
-                  onSubmit={handleSave}
-                  className="space-y-6"
-                  noValidate
-                >
-                  <fieldset
-                    disabled={!canEdit}
-                    className="m-0 min-w-0 space-y-6 border-0 p-0"
-                  >
-                  <section className="space-y-4">
-                    <SectionHeading
-                      icon={CalendarClock}
-                      title="Dados do lead"
-                      description="Informações comerciais e do evento."
-                    />
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label htmlFor="crm-lead-event-name">Nome do evento *</Label>
-                        <Input
-                          id="crm-lead-event-name"
-                          value={form.eventName}
-                          onChange={(event) =>
-                            patchForm({ eventName: event.target.value })
-                          }
-                          required
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label>Origem do lead</Label>
-                        <Select
-                          value={form.leadSourceId}
-                          onChange={(event) =>
-                            patchForm({ leadSourceId: event.target.value })
-                          }
-                        >
-                          <option value="">Não informada</option>
-                          {options.leadSources
-                            .filter((source) => source.isActive)
-                            .map((source) => (
-                              <option key={source.id} value={source.id}>
-                                {source.name}
-                              </option>
-                            ))}
-                        </Select>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label>Tipo do evento</Label>
-                        <Select
-                          value={form.eventTypeId}
-                          onChange={(event) =>
-                            patchForm({ eventTypeId: event.target.value })
-                          }
-                        >
-                          <option value="">Não informado</option>
-                          {options.eventTypes
-                            .filter((eventType) => eventType.isActive)
-                            .map((eventType) => (
-                              <option key={eventType.id} value={eventType.id}>
-                                {eventType.name}
-                              </option>
-                            ))}
-                        </Select>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="crm-lead-owner">Produtor responsável</Label>
-                        <SearchableSelect
-                          id="crm-lead-owner"
-                          value={form.ownerUserId || null}
-                          onChange={(value) =>
-                            patchForm({ ownerUserId: value ?? '' })
-                          }
-                          placeholder="Sem produtor (Triagem)"
-                          searchPlaceholder="Buscar produtor..."
-                          allowClear
-                          options={options.owners.map((owner) => ({
-                            value: owner.id,
-                            label: owner.name,
-                          }))}
-                          disabled={!canEdit}
-                        />
-                      </div>
-
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label>Colaboradores (Colab)</Label>
-                        <UserMultiSelect
-                          users={options.owners}
-                          selectedIds={collaboratorIds}
-                          onChange={setCollaboratorIds}
-                          disabled={!lead.canEdit}
-                        />
-                        <p className="text-[11px] text-muted-foreground">
-                          Colaboradores podem editar este lead, tarefas, documentos e
-                          contratos.
-                        </p>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="crm-lead-date">Data e hora prevista</Label>
-                        <DateTimePicker
-                          id="crm-lead-date"
-                          value={form.expectedEventAt}
-                          onChange={(value) =>
-                            patchForm({ expectedEventAt: value })
-                          }
-                          placeholder="Selecione data e hora"
-                        />
-                      </div>
-
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label>Duração do evento</Label>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="relative">
-                            <Input
-                              value={form.durationHours}
-                              onChange={(event) =>
-                                patchForm({
-                                  durationHours: digitsOnly(event.target.value).slice(0, 3),
-                                })
-                              }
-                              inputMode="numeric"
-                              placeholder="Horas"
-                              aria-label="Horas de duração"
-                            />
-                            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-                              h
-                            </span>
+                      <div className="border-b border-zinc-100 pb-3">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700 shadow-[0_1px_2px_rgba(217,119,6,0.08)]">
+                            <ClipboardCheck className="size-4" />
                           </div>
-                          <div className="relative">
-                            <Input
-                              value={form.durationMinutes}
-                              onChange={(event) =>
-                                patchForm({
-                                  durationMinutes: digitsOnly(event.target.value).slice(0, 2),
-                                })
-                              }
-                              inputMode="numeric"
-                              placeholder="Minutos"
-                              aria-label="Minutos de duração"
-                            />
-                            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-                              min
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label htmlFor="crm-client-budget">
-                          Valor previsto pelo cliente
-                        </Label>
-                        <div className="relative">
-                          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
-                            R$
-                          </span>
-                          <Input
-                            id="crm-client-budget"
-                            value={currencyInputFromCents(form.clientBudgetCents)}
-                            onChange={(event) =>
-                              patchForm({
-                                clientBudgetCents: centsFromCurrencyInput(
-                                  event.target.value,
-                                ),
-                              })
-                            }
-                            inputMode="numeric"
-                            placeholder="0,00"
-                            className="pl-10"
-                          />
-                        </div>
-                        <p className="text-[11px] text-muted-foreground">
-                          Percepção de valor informada pelo cliente. Não substitui o
-                          orçamento oficial aprovado.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Linhas do evento</Label>
-                      <div className="flex flex-wrap gap-2">
-                        {options.eventLines
-                          .filter((line) => line.isActive)
-                          .map((line) => {
-                            const selected = form.eventLineIds.includes(line.id);
-
-                            return (
-                              <button
-                                key={line.id}
-                                type="button"
-                                onClick={() => toggleEventLine(line.id)}
-                                aria-pressed={selected}
-                                className={cn(
-                                  'flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
-                                  selected
-                                    ? 'border-primary bg-primary/5 text-foreground'
-                                    : 'border-border text-muted-foreground hover:bg-muted',
-                                )}
-                              >
-                                {selected ? (
-                                  <Check className="size-3.5" />
-                                ) : (
-                                  <Plus className="size-3.5" />
-                                )}
-                                {line.name}
-                              </button>
-                            );
-                          })}
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="space-y-4">
-                    <SectionHeading
-                      icon={UserRound}
-                      title="Assessoria"
-                      description="Opcional. Vincule a assessoria responsável pelo cliente."
-                    />
-                    <CrmPersonPicker
-                      selected={agencySelected}
-                      onSelect={(person) => {
-                        setAgencySelected(person);
-                        patchForm({ agencyPersonId: person?.id ?? '' });
-                      }}
-                      categorySlug="assessoria"
-                      placeholder="Buscar assessoria..."
-                      emptyMessage="Nenhuma assessoria encontrada."
-                      createLabel="Nova Assessoria"
-                      onCreateNew={() => openCreatePerson('agency')}
-                      disabled={!canEdit}
-                    />
-                  </section>
-
-                  <section className="space-y-4">
-                    <SectionHeading
-                      icon={FileCheck2}
-                      title="Local do evento"
-                      description="Espaço onde o evento será realizado."
-                    />
-                    <CrmVenuePicker
-                      selected={venueSelected}
-                      onSelect={(venue) => {
-                        setVenueSelected(venue);
-                        patchForm({ venueId: venue?.id ?? '' });
-                      }}
-                      onCreateNew={() => setVenueModalOpen(true)}
-                      disabled={!canEdit}
-                    />
-                  </section>
-
-                  <section className="space-y-4">
-                    <SectionHeading
-                      icon={UserRound}
-                      title="Cliente"
-                      description="Pessoa física ou jurídica que contratará o evento."
-                    />
-
-                    {!lead.client &&
-                    (lead.tempClientName || lead.tempClientPhone || lead.tempClientEmail) ? (
-                      <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                        <div>
-                          <p className="text-sm font-semibold text-amber-950">
-                            Cliente com cadastro temporário
-                          </p>
-                          <p className="mt-1 text-xs text-amber-800">
-                            Esses dados foram informados na criação do lead. Complete o
-                            cadastro definitivo para liberar o contrato.
-                          </p>
-                        </div>
-                        <div className="grid gap-1 text-xs text-amber-900 sm:grid-cols-2">
-                          <p className="sm:col-span-2 font-medium">
-                            {lead.tempClientName ?? 'Nome não informado'}
-                          </p>
-                          <p>Telefone: {lead.tempClientPhone ?? '—'}</p>
-                          <p>E-mail: {lead.tempClientEmail ?? '—'}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => setPersonModal({ kind: 'client-temp', person: null })}
-                            disabled={!lead.canEdit}
-                          >
-                            <Plus className="size-4" />
-                            Completar e criar cadastro do cliente
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setLinkClientSelected(null);
-                              setLinkClientError(null);
-                              setLinkClientBusy(false);
-                              setLinkClientOpen(true);
-                            }}
-                            disabled={!lead.canEdit}
-                          >
-                            <Link2 className="size-4" />
-                            Vincular cliente já cadastrado
-                          </Button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {!hasTempClient ? (
-                      <>
-                        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-3">
-                          <div>
-                            <p className="text-sm font-medium">
-                              Lead veio por assessoria (sem dados do cliente)
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              Marque quando a assessoria ainda não enviou o cadastro do cliente.
+                          <div className="min-w-0">
+                            <h3 className="text-[15px] font-bold tracking-tight text-zinc-900">
+                              Controle da etapa
+                            </h3>
+                            <p className="mt-0.5 text-xs leading-5 text-zinc-500">
+                              Avanço, movimentação e desfecho do lead.
                             </p>
                           </div>
-                          <Switch
-                            checked={form.clientPendingViaAgency}
-                            onCheckedChange={(checked) =>
-                              patchForm({ clientPendingViaAgency: checked })
-                            }
-                            disabled={!canEdit}
-                            aria-label="Cliente pendente via assessoria"
-                          />
                         </div>
+                      </div>
 
-                        <CrmPersonPicker
-                          selected={clientSelected}
-                          onSelect={(person) => {
-                            setClientSelected(person);
-                            patchForm({
-                              clientPersonId: person?.id ?? '',
-                              contractPartyType: '',
-                            });
-                          }}
-                          categorySlug="cliente"
-                          placeholder="Buscar cliente..."
-                          emptyMessage="Nenhum cliente encontrado."
-                          createLabel="Novo Cliente"
-                          onCreateNew={() => openCreatePerson('client')}
-                          disabled={!canEdit}
-                        />
-
-                        {lead.client ? (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        {lead.stage.stageKind !== 'CLOSING' && !isWonLocked ? (
                           <Button
                             type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void openEditClient()}
-                            disabled={personLoading}
+                            className="min-h-11 sm:flex-1"
+                            onClick={() => void handleMoveNext()}
+                            disabled={
+                              !canEdit ||
+                              !nextStage ||
+                              Boolean(advanceBlockedReason) ||
+                              actionBusy
+                            }
+                            title={advanceBlockedReason ?? undefined}
                           >
-                            {personLoading ? (
+                            {actionBusy ? (
                               <Loader2 className="size-4 animate-spin" />
                             ) : (
-                              <Pencil className="size-4" />
+                              <ArrowRight className="size-4" />
                             )}
-                            Editar cadastro do cliente
+                            {nextStage ? `Avançar para ${nextStage.name}` : 'Última etapa'}
                           </Button>
                         ) : null}
-                      </>
-                    ) : null}
-
-                    {lead.client?.isPf && lead.client?.isPj ? (
-                      <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                        <Label>Contrato como *</Label>
-                        <div className="grid grid-cols-2 gap-2">
-                          {(['PF', 'PJ'] as const).map((partyType) => (
-                            <button
-                              key={partyType}
-                              type="button"
-                              onClick={() => void handlePartyType(partyType)}
-                              disabled={!canEdit}
-                              className={cn(
-                                'min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors',
-                                form.contractPartyType === partyType
-                                  ? 'border-primary bg-primary text-primary-foreground'
-                                  : 'border-border bg-background hover:bg-muted',
-                              )}
-                            >
-                              {partyType === 'PF'
-                                ? 'Pessoa Física (PF)'
-                                : 'Pessoa Jurídica (PJ)'}
-                            </button>
-                          ))}
-                        </div>
-                        <p className="text-xs text-amber-800">
-                          Este cliente possui PF e PJ. Escolha qual documento será usado
-                          no contrato.
-                        </p>
+                        {!lead.lostAt && canEdit ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className={cn(
+                              'min-h-11 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800',
+                              lead.stage.stageKind !== 'CLOSING' && 'sm:flex-1',
+                            )}
+                            onClick={() => setLostOpen(true)}
+                          >
+                            <ThumbsDown className="size-4" />
+                            Lead Perdido
+                          </Button>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </section>
 
-                  <section>
-                    <SectionHeading
-                      icon={FileText}
-                      title="Observações importantes"
-                      description="Visão comercial, preferências e alinhamentos internos."
+                      {canEdit && !lead.lostAt ? (
+                        <div className="flex flex-col gap-2 border-t border-zinc-100 pt-3 sm:flex-row sm:items-center">
+                          <span className="shrink-0 text-xs font-medium text-zinc-500 sm:w-28">
+                            Mover para etapa
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <Select
+                              value={moveTargetStageId}
+                              onChange={(event) => setMoveTargetStageId(event.target.value)}
+                              aria-label="Etapa de destino"
+                            >
+                              <option value="">Selecione a etapa</option>
+                              {options.stages
+                                .filter(
+                                  (stage) =>
+                                    stage.isActive &&
+                                    stage.stageKind !== 'LOST' &&
+                                    stage.stageKind !== 'WON' &&
+                                    stage.id !== lead.stage.id,
+                                )
+                                .sort((a, b) => a.sortOrder - b.sortOrder)
+                                .map((stage) => (
+                                  <option key={stage.id} value={stage.id}>
+                                    {stage.name}
+                                  </option>
+                                ))}
+                            </Select>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-11 shrink-0 sm:min-h-9"
+                            onClick={() => void handleMoveToTarget()}
+                            disabled={
+                              !moveTargetStageId ||
+                              moveTargetStageId === lead.stage.id ||
+                              actionBusy
+                            }
+                          >
+                            {actionBusy ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <ArrowRight className="size-4" />
+                            )}
+                            Mover
+                          </Button>
+                        </div>
+                      ) : null}
+
+                      {advanceBlockedReason ? (
+                        <p className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs leading-5 text-amber-900">
+                          <LockKeyhole className="mt-0.5 size-3.5 shrink-0" />
+                          <span>{advanceBlockedReason}</span>
+                        </p>
+                      ) : null}
+                      {actionError ? (
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs leading-5 text-red-700"
+                        >
+                          {actionError}
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null}
+
+                  <form
+                    id="lead-data-form"
+                    onSubmit={handleSave}
+                    className="space-y-4 sm:space-y-5"
+                    noValidate
+                  >
+                    <fieldset
+                      disabled={!canEdit}
+                      className="m-0 min-w-0 space-y-4 border-0 p-0 sm:space-y-5"
+                    >
+                      <LeadSectionCard
+                        id="lead-section-evento"
+                        cardKey="evento"
+                        icon={CalendarClock}
+                        title="Dados do Evento"
+                        description="O que é, quando acontece e qual o formato do evento."
+                        highlighted={activeSection === 'evento'}
+                      >
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="crm-lead-event-name">Nome do evento *</Label>
+                            <Input
+                              id="crm-lead-event-name"
+                              value={form.eventName}
+                              onChange={(event) =>
+                                patchForm({ eventName: event.target.value })
+                              }
+                              required
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0 space-y-2">
+                              <Label>Tipo do evento</Label>
+                              <Select
+                                value={form.eventTypeId}
+                                onChange={(event) =>
+                                  patchForm({ eventTypeId: event.target.value })
+                                }
+                              >
+                                <option value="">Não informado</option>
+                                {options.eventTypes
+                                  .filter((eventType) => eventType.isActive)
+                                  .map((eventType) => (
+                                    <option key={eventType.id} value={eventType.id}>
+                                      {eventType.name}
+                                    </option>
+                                  ))}
+                              </Select>
+                            </div>
+
+                            <div className="min-w-0 space-y-2">
+                              <Label htmlFor="crm-lead-date">Data e hora prevista</Label>
+                              <DateTimePicker
+                                id="crm-lead-date"
+                                value={form.expectedEventAt}
+                                onChange={(value) =>
+                                  patchForm({ expectedEventAt: value })
+                                }
+                                placeholder="Selecione data e hora"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label>Duração do evento</Label>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="relative min-w-0">
+                                <Input
+                                  id="crm-lead-duration-hours"
+                                  value={form.durationHours}
+                                  onChange={(event) =>
+                                    patchForm({
+                                      durationHours: digitsOnly(
+                                        event.target.value,
+                                      ).slice(0, 3),
+                                    })
+                                  }
+                                  inputMode="numeric"
+                                  placeholder="Horas"
+                                  aria-label="Horas de duração"
+                                />
+                                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                                  h
+                                </span>
+                              </div>
+                              <div className="relative min-w-0">
+                                <Input
+                                  id="crm-lead-duration-minutes"
+                                  value={form.durationMinutes}
+                                  onChange={(event) =>
+                                    patchForm({
+                                      durationMinutes: digitsOnly(
+                                        event.target.value,
+                                      ).slice(0, 2),
+                                    })
+                                  }
+                                  inputMode="numeric"
+                                  placeholder="Minutos"
+                                  aria-label="Minutos de duração"
+                                />
+                                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                                  min
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label>Linhas do evento</Label>
+                            <div className="flex flex-wrap gap-2">
+                              {options.eventLines
+                                .filter((line) => line.isActive)
+                                .map((line) => {
+                                  const selected = form.eventLineIds.includes(line.id);
+
+                                  return (
+                                    <button
+                                      key={line.id}
+                                      type="button"
+                                      onClick={() => toggleEventLine(line.id)}
+                                      aria-pressed={selected}
+                                      className={cn(
+                                        'flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
+                                        selected
+                                          ? 'border-amber-300/80 bg-amber-50 text-amber-950 shadow-[0_1px_2px_rgba(217,119,6,0.08)]'
+                                          : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-[#faf9f7] hover:text-zinc-900',
+                                      )}
+                                    >
+                                      {selected ? (
+                                        <Check className="size-3.5" />
+                                      ) : (
+                                        <Plus className="size-3.5" />
+                                      )}
+                                      {line.name}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        </div>
+                      </LeadSectionCard>
+
+                      <LeadSectionCard
+                        id="lead-section-comercial"
+                        cardKey="comercial"
+                        icon={Users}
+                        title="Comercial & Equipe"
+                        description="Origem, valor percebido e responsáveis pelo lead."
+                        highlighted={activeSection === 'comercial'}
+                      >
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0 space-y-2">
+                              <Label>Origem do lead</Label>
+                              <Select
+                                value={form.leadSourceId}
+                                onChange={(event) =>
+                                  patchForm({ leadSourceId: event.target.value })
+                                }
+                              >
+                                <option value="">Não informada</option>
+                                {options.leadSources
+                                  .filter((source) => source.isActive)
+                                  .map((source) => (
+                                    <option key={source.id} value={source.id}>
+                                      {source.name}
+                                    </option>
+                                  ))}
+                              </Select>
+                            </div>
+
+                            <div className="min-w-0 space-y-2">
+                              <Label htmlFor="crm-client-budget">
+                                Valor previsto pelo cliente
+                              </Label>
+                              <div className="relative">
+                                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                                  R$
+                                </span>
+                                <Input
+                                  id="crm-client-budget"
+                                  value={currencyInputFromCents(
+                                    form.clientBudgetCents,
+                                  )}
+                                  onChange={(event) =>
+                                    patchForm({
+                                      clientBudgetCents: centsFromCurrencyInput(
+                                        event.target.value,
+                                      ),
+                                    })
+                                  }
+                                  inputMode="numeric"
+                                  placeholder="0,00"
+                                  className="pl-10"
+                                />
+                              </div>
+                              <p className="text-[11px] leading-4 text-zinc-500">
+                                Percepção de valor informada pelo cliente. Não
+                                substitui o orçamento oficial aprovado.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="min-w-0 space-y-2">
+                              <Label htmlFor="crm-lead-owner">Produtor responsável</Label>
+                              <SearchableSelect
+                                id="crm-lead-owner"
+                                value={form.ownerUserId || null}
+                                onChange={(value) =>
+                                  patchForm({ ownerUserId: value ?? '' })
+                                }
+                                placeholder="Sem produtor (Triagem)"
+                                searchPlaceholder="Buscar produtor..."
+                                allowClear
+                                options={options.owners.map((owner) => ({
+                                  value: owner.id,
+                                  label: owner.name,
+                                }))}
+                                disabled={!canEdit}
+                              />
+                            </div>
+
+                            <div className="min-w-0 space-y-2">
+                              <Label>Colaboradores (Colab)</Label>
+                              <UserMultiSelect
+                                users={options.owners}
+                                selectedIds={collaboratorIds}
+                                onChange={setCollaboratorIds}
+                                disabled={!lead.canEdit}
+                              />
+                              <p className="text-[11px] leading-4 text-zinc-500">
+                                Colaboradores podem editar este lead, tarefas,
+                                documentos e contratos.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </LeadSectionCard>
+
+                      <LeadSectionCard
+                        id="lead-section-cliente"
+                        cardKey="cliente"
+                        icon={UserRound}
+                        title="Cliente"
+                        description="Pessoa física ou jurídica que contratará o evento."
+                        action={clientStatusBadge}
+                        highlighted={activeSection === 'cliente'}
+                      >
+                        <div className="space-y-4">
+                          {!lead.client &&
+                          (lead.tempClientName ||
+                            lead.tempClientPhone ||
+                            lead.tempClientEmail) ? (
+                            <div className="space-y-3 rounded-2xl border border-amber-300/80 bg-amber-50/80 p-4">
+                              <div className="flex items-start gap-3">
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100/80 text-amber-800">
+                                  <AlertTriangle className="size-4" />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold text-amber-950">
+                                    Cliente com cadastro temporário
+                                  </p>
+                                  <p className="mt-1 text-xs leading-5 text-amber-800">
+                                    Esses dados foram informados na criação do lead.
+                                    Complete o cadastro definitivo para liberar o
+                                    contrato.
+                                  </p>
+                                </div>
+                              </div>
+
+                              <dl className="grid gap-2 rounded-xl border border-amber-200/70 bg-white/65 p-3 text-xs text-amber-900 sm:grid-cols-2">
+                                <div className="min-w-0 sm:col-span-2">
+                                  <dt className="text-[10px] font-semibold tracking-wide text-amber-700 uppercase">
+                                    Nome informado
+                                  </dt>
+                                  <dd className="mt-0.5 font-medium break-words">
+                                    {lead.tempClientName ?? 'Nome não informado'}
+                                  </dd>
+                                </div>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-semibold tracking-wide text-amber-700 uppercase">
+                                    Telefone
+                                  </dt>
+                                  <dd className="mt-0.5 break-words">
+                                    {lead.tempClientPhone ?? '—'}
+                                  </dd>
+                                </div>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-semibold tracking-wide text-amber-700 uppercase">
+                                    E-mail
+                                  </dt>
+                                  <dd className="mt-0.5 break-words">
+                                    {lead.tempClientEmail ?? '—'}
+                                  </dd>
+                                </div>
+                              </dl>
+
+                              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="min-h-11"
+                                  onClick={() =>
+                                    setPersonModal({ kind: 'client-temp', person: null })
+                                  }
+                                  disabled={!lead.canEdit}
+                                >
+                                  <Plus className="size-4" />
+                                  Completar e criar cadastro do cliente
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="min-h-11"
+                                  onClick={() => {
+                                    setLinkClientSelected(null);
+                                    setLinkClientError(null);
+                                    setLinkClientBusy(false);
+                                    setLinkClientOpen(true);
+                                  }}
+                                  disabled={!lead.canEdit}
+                                >
+                                  <Link2 className="size-4" />
+                                  Vincular cliente já cadastrado
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {!hasTempClient ? (
+                            <>
+                              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-3">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium text-zinc-800">
+                                    Lead veio por assessoria (sem dados do cliente)
+                                  </p>
+                                  <p className="mt-0.5 text-xs leading-5 text-zinc-500">
+                                    Marque quando a assessoria ainda não enviou o
+                                    cadastro do cliente.
+                                  </p>
+                                </div>
+                                <Switch
+                                  checked={form.clientPendingViaAgency}
+                                  onCheckedChange={(checked) =>
+                                    patchForm({ clientPendingViaAgency: checked })
+                                  }
+                                  disabled={!canEdit}
+                                  aria-label="Cliente pendente via assessoria"
+                                />
+                              </div>
+
+                              <CrmPersonPicker
+                                selected={clientSelected}
+                                onSelect={(person) => {
+                                  setClientSelected(person);
+                                  patchForm({
+                                    clientPersonId: person?.id ?? '',
+                                    contractPartyType: '',
+                                  });
+                                }}
+                                categorySlug="cliente"
+                                placeholder="Buscar cliente..."
+                                emptyMessage="Nenhum cliente encontrado."
+                                createLabel="Novo Cliente"
+                                onCreateNew={() => openCreatePerson('client')}
+                                disabled={!canEdit}
+                              />
+
+                              {lead.client ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void openEditClient()}
+                                  disabled={personLoading}
+                                >
+                                  {personLoading ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                  ) : (
+                                    <Pencil className="size-4" />
+                                  )}
+                                  Editar cadastro do cliente
+                                </Button>
+                              ) : null}
+                            </>
+                          ) : null}
+
+                          {lead.client?.isPf && lead.client?.isPj ? (
+                            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                              <Label>Contrato como *</Label>
+                              <div className="grid grid-cols-2 gap-2">
+                                {(['PF', 'PJ'] as const).map((partyType) => (
+                                  <button
+                                    key={partyType}
+                                    type="button"
+                                    onClick={() => void handlePartyType(partyType)}
+                                    disabled={!canEdit}
+                                    className={cn(
+                                      'min-h-11 rounded-lg border px-3 text-sm font-medium transition-colors',
+                                      form.contractPartyType === partyType
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-border bg-background hover:bg-muted',
+                                    )}
+                                  >
+                                    {partyType === 'PF'
+                                      ? 'Pessoa Física (PF)'
+                                      : 'Pessoa Jurídica (PJ)'}
+                                  </button>
+                                ))}
+                              </div>
+                              <p className="text-xs leading-5 text-amber-800">
+                                Este cliente possui PF e PJ. Escolha qual documento
+                                será usado no contrato.
+                              </p>
+                            </div>
+                          ) : null}
+                        </div>
+                      </LeadSectionCard>
+
+                      <div
+                        id="lead-section-parceiros"
+                        data-section-highlighted={
+                          activeSection === 'parceiros' ? 'true' : undefined
+                        }
+                        className="space-y-4 sm:space-y-5"
+                      >
+                        <LeadSectionCard
+                          cardKey="assessoria"
+                          icon={Building2}
+                          title="Assessoria"
+                          description="Opcional. Vincule a assessoria responsável pelo cliente."
+                          highlighted={activeSection === 'parceiros'}
+                          action={
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="shrink-0"
+                              onClick={() => openCreatePerson('agency')}
+                              disabled={!canEdit}
+                            >
+                              <Plus className="size-4" />
+                              Nova Assessoria
+                            </Button>
+                          }
+                        >
+                          <CrmPersonPicker
+                            selected={agencySelected}
+                            onSelect={(person) => {
+                              setAgencySelected(person);
+                              patchForm({ agencyPersonId: person?.id ?? '' });
+                            }}
+                            categorySlug="assessoria"
+                            placeholder="Buscar assessoria..."
+                            emptyMessage="Nenhuma assessoria encontrada."
+                            disabled={!canEdit}
+                          />
+                        </LeadSectionCard>
+
+                        <LeadSectionCard
+                          cardKey="local"
+                          icon={MapPin}
+                          title="Local do evento"
+                          description="Espaço onde o evento será realizado."
+                          highlighted={activeSection === 'parceiros'}
+                          action={
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="shrink-0"
+                              onClick={() => setVenueModalOpen(true)}
+                              disabled={!canEdit}
+                            >
+                              <Plus className="size-4" />
+                              Novo Local
+                            </Button>
+                          }
+                        >
+                          <CrmVenuePicker
+                            selected={venueSelected}
+                            onSelect={(venue) => {
+                              setVenueSelected(venue);
+                              patchForm({ venueId: venue?.id ?? '' });
+                            }}
+                            disabled={!canEdit}
+                          />
+                        </LeadSectionCard>
+                      </div>
+
+                      <LeadSectionCard
+                        id="lead-section-observacoes"
+                        cardKey="observacoes"
+                        icon={MessageSquarePlus}
+                        title="Observações importantes"
+                        description="Visão comercial, preferências e alinhamentos internos."
+                        highlighted={activeSection === 'observacoes'}
+                      >
+                        <Textarea
+                          id="crm-lead-notes"
+                          aria-label="Observações importantes"
+                          value={form.notes}
+                          onChange={(event) => patchForm({ notes: event.target.value })}
+                          rows={4}
+                          maxLength={5000}
+                          className="min-h-28 resize-y leading-6"
+                          placeholder="Observações sobre o lead..."
+                        />
+                      </LeadSectionCard>
+                    </fieldset>
+                  </form>
+
+                  <section
+                    id="lead-section-documentos"
+                    data-section-highlighted={
+                      activeSection === 'documentos' ? 'true' : undefined
+                    }
+                    className="space-y-4 sm:space-y-5"
+                  >
+                    <DocumentsManager
+                      kind="BUDGET"
+                      documents={lead.documents.budgets}
+                      canManage={canEdit}
+                      highlighted={activeSection === 'documentos'}
+                      onUpload={() => {
+                        setUploadKind('BUDGET');
+                      }}
+                      onApprove={(document) => void handleApproveDocument(document)}
+                      onDelete={setDeleteDocument}
+                      onView={(document) => void handleViewDocument(document)}
                     />
-                    <Textarea
-                      value={form.notes}
-                      onChange={(event) => patchForm({ notes: event.target.value })}
-                      rows={4}
-                      maxLength={5000}
-                      className="mt-4"
-                      placeholder="Observações sobre o lead..."
+
+                    <DocumentsManager
+                      kind="PROJECT"
+                      documents={lead.documents.projects}
+                      canManage={canEdit}
+                      highlighted={activeSection === 'documentos'}
+                      onUpload={() => {
+                        setUploadKind('PROJECT');
+                      }}
+                      onApprove={(document) => void handleApproveDocument(document)}
+                      onDelete={setDeleteDocument}
+                      onView={(document) => void handleViewDocument(document)}
                     />
                   </section>
-                  </fieldset>
-                </form>
-
-                <DocumentsManager
-                  kind="BUDGET"
-                  documents={lead.documents.budgets}
-                  canManage={canEdit}
-                  onUpload={() => {
-                    setUploadKind('BUDGET');
-                  }}
-                  onApprove={(document) => void handleApproveDocument(document)}
-                  onDelete={setDeleteDocument}
-                  onView={(document) => void handleViewDocument(document)}
-                />
-
-                <DocumentsManager
-                  kind="PROJECT"
-                  documents={lead.documents.projects}
-                  canManage={canEdit}
-                  onUpload={() => {
-                    setUploadKind('PROJECT');
-                  }}
-                  onApprove={(document) => void handleApproveDocument(document)}
-                  onDelete={setDeleteDocument}
-                  onView={(document) => void handleViewDocument(document)}
-                />
+                </div>
               </div>
 
               {/* Right column */}
