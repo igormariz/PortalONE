@@ -248,6 +248,11 @@ export const crmStageRefSchema = z.object({
   stageKind: crmStageKindSchema,
 });
 
+const optionalBooleanQuery = z
+  .enum(['true', 'false'])
+  .optional()
+  .transform((value) => value === 'true');
+
 export const crmBoardQuerySchema = z
   .object({
     q: z
@@ -261,10 +266,11 @@ export const crmBoardQuerySchema = z
     leadSourceId: z.uuid().optional(),
     eventTypeId: z.uuid().optional(),
     stageId: z.uuid().optional(),
-    includeLost: z
-      .enum(['true', 'false'])
-      .transform((value) => value === 'true')
-      .optional(),
+    includeLost: optionalBooleanQuery,
+    includeWon: optionalBooleanQuery,
+    overdueTasksOnly: optionalBooleanQuery,
+    limit: z.coerce.number().int().min(1).max(50).default(10),
+    offset: z.coerce.number().int().min(0).default(0),
   });
 
 export const crmActiveContractSchema = z.object({
@@ -320,8 +326,18 @@ export const crmBoardCardSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const crmBoardStageColumnSchema = z.object({
+  stage: crmStageSchema,
+  stageId: z.uuid(),
+  totalCount: z.number().int().nonnegative(),
+  totalValue: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  items: z.array(crmBoardCardSchema),
+});
+
 export const crmBoardResponseSchema = z.object({
   stages: z.array(crmStageSchema),
+  columns: z.array(crmBoardStageColumnSchema),
   cards: z.array(crmBoardCardSchema),
   owners: z.array(crmUserSummarySchema),
 });
@@ -598,6 +614,7 @@ export type CrmBoardQuery = z.infer<typeof crmBoardQuerySchema>;
 export type CrmActiveContract = z.infer<typeof crmActiveContractSchema>;
 export type CrmLinkedEvent = z.infer<typeof crmLinkedEventSchema>;
 export type CrmBoardCard = z.infer<typeof crmBoardCardSchema>;
+export type CrmBoardStageColumn = z.infer<typeof crmBoardStageColumnSchema>;
 export type CrmBoardResponse = z.infer<typeof crmBoardResponseSchema>;
 export type CrmOptionsResponse = z.infer<typeof crmOptionsResponseSchema>;
 export type CrmLeadDocument = z.infer<typeof crmLeadDocumentSchema>;

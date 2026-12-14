@@ -182,7 +182,10 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 ## Comercial / CRM — Fase 2
 
 - **Kanban responsivo** em `/crm`: chips de etapa + lista no celular, colunas com
-  drag-and-drop no desktop, filtros por produtor/origem/tipo e opção de exibir perdidos.
+  rolagem vertical infinita de 10 em 10, barra horizontal sincronizada no topo e
+  arraste com o mouse (*drag-to-pan*) no desktop. Filtros por produtor/origem/tipo,
+  participação (`Meus Leads` / `Em colab`), `Mostrar perdidos`, `Mostrar ganhos`
+  (inicialmente desabilitado) e `Tarefas atrasadas`.
 - **Configuração administrativa** em `Configurações → CRM / Kanban`: etapas com cor,
   ordem, tarefa automática (título, instruções, prazo em dias) e travas de avanço
   (`exigir observação`, `exigir orçamento`, `exigir orçamento aprovado`), além de origens,
@@ -242,7 +245,7 @@ login, cabeçalho, listagem de usuários e auditoria vem de `people`.
 - **Avanço automático centralizado**: `auto_advance_on_complete` + `auto_advance_trigger` permitem avançar ao atribuir produtor, concluir tarefa, anexar orçamento, aprovar orçamento ou enviar o PDF assinado. Toda transição cria a tarefa da nova etapa e registra histórico.
 - **Triagem sem produtor**: `crm_leads.owner_user_id` agora é nullable. Lead sem produtor entra na Etapa 0 sem tarefa; ao receber produtor, avança automaticamente para Raio-X.
 - **Criação simplificada**: nome do evento, tipo do evento, produtor opcional, Colab, origem e cliente em três modos — cadastrado, dados temporários (nome + telefone/e-mail) ou assessoria sem cliente (assessoria obrigatória).
-- **Colaboradores (Colab)**: `crm_lead_collaborators` concede acesso de edição ao lead, tarefas, documentos e contratos mesmo sem `crm:manage`; board/detalhe retornam `collaborators` e `canEdit`. O board ganhou filtros “Meus leads” e “Leads que sou Colab”.
+- **Colaboradores (Colab)**: `crm_lead_collaborators` concede acesso de edição ao lead, tarefas, documentos e contratos mesmo sem `crm:manage`; board/detalhe retornam `collaborators` e `canEdit`. O board ganhou os filtros “Meus Leads” e “Em colab”.
 - **CPF/CNPJ duplicado**: `GET /api/private/people/lookup-document` faz alerta antecipado; `POST/PATCH /people` retorna `409 PERSON_DOCUMENT_DUPLICATE` com `field` e `existingPerson`. O CRM permite usar o cadastro encontrado diretamente no lead.
 - **Checklist PJ**: exige razão social, CNPJ, endereço, telefone, e-mail, **Nome completo do Representante Legal**, **CPF do Representante Legal**, e-mail e telefone do representante, além dos dados do evento, orçamento aprovado e projeto.
 - **Fechamento e assinatura**: o produtor envia o contrato para aprovação, o Adm/Financeiro aprova (`approve-for-signature`) e registra a assinatura com o PDF real (`signed-pdf`, até 20 MB, magic bytes `%PDF-`); o sistema marca `ASSINADO`, grava metadados em `UPLOAD_DIR/contracts/<contractId>/signed/<uuid>.pdf`, conclui a tarefa da Etapa 5 e move o lead para Ganho com `won_at`.

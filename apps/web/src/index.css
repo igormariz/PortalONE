@@ -307,6 +307,41 @@
   backdrop-filter: blur(10px);
 }
 
+/* Dedicated Studio Glow horizontal scrollbar used above the CRM Kanban. */
+.sv-kanban-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #d6d3d1 transparent;
+}
+
+.sv-kanban-scrollbar::-webkit-scrollbar {
+  height: 10px;
+}
+
+.sv-kanban-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sv-kanban-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  background-color: #d6d3d1;
+}
+
+.sv-kanban-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #a8a29e;
+}
+
+/* The Kanban remains scrollable; the visible control lives at the top. */
+.sv-kanban-scroll-hidden {
+  scrollbar-width: none;
+}
+
+.sv-kanban-scroll-hidden::-webkit-scrollbar {
+  height: 0;
+  display: none;
+}
+
 .sv-spotlight-cone {
   position: relative;
   overflow: hidden;

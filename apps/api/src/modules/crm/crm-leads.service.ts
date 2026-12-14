@@ -8,6 +8,7 @@ import {
   type CrmBoardCard,
   type CrmBoardQuery,
   type CrmBoardResponse,
+  type CrmBoardStageColumn,
   type CrmContractReadiness,
   type CrmContractReadinessItem,
   type CrmLead,
@@ -1218,123 +1219,56 @@ export async function getLeadDetail(
 // Board
 // ---------------------------------------------------------------------------
 
-export async function getCrmBoard(
-  query: CrmBoardQuery,
+type BoardLeadRow = {
+  id: string;
+  leadNumber: number;
+  stageId: string;
+  ownerUserId: string | null;
+  eventName: string;
+  clientPersonId: string | null;
+  agencyPersonId: string | null;
+  clientPendingViaAgency: boolean;
+  tempClientName: string | null;
+  tempClientPhone: string | null;
+  tempClientEmail: string | null;
+  clientBudgetCents: number | null;
+  contractPartyType: string | null;
+  venueId: string | null;
+  expectedEventAt: Date | null;
+  eventDurationMinutes: number | null;
+  estimatedValueCents: number | null;
+  wonAt: Date | null;
+  lostAt: Date | null;
+  updatedAt: Date;
+  stageKind: string;
+};
+
+const BOARD_CARD_VALUE_SQL = sql<number>`coalesce(
+  (
+    select ${crmLeadDocuments.amountCents}
+    from ${crmLeadDocuments}
+    where ${crmLeadDocuments.leadId} = ${crmLeads.id}
+      and ${crmLeadDocuments.kind} = 'BUDGET'
+      and ${crmLeadDocuments.isApproved} = true
+    order by ${crmLeadDocuments.versionNumber} desc
+    limit 1
+  ),
+  (
+    select ${crmLeadDocuments.amountCents}
+    from ${crmLeadDocuments}
+    where ${crmLeadDocuments.leadId} = ${crmLeads.id}
+      and ${crmLeadDocuments.kind} = 'BUDGET'
+    order by ${crmLeadDocuments.versionNumber} desc
+    limit 1
+  ),
+  ${crmLeads.estimatedValueCents},
+  0
+)`;
+
+async function loadBoardCards(
+  rows: BoardLeadRow[],
   actor: CrmActor,
-): Promise<CrmBoardResponse> {
-  const includeLost = query.includeLost ?? false;
-  const boardClient = alias(people, 'board_client');
-  const boardAgency = alias(people, 'board_agency');
-
-  const conditions: SQL[] = [];
-  const visibility = leadVisibilityCondition(actor);
-
-  if (visibility) {
-    conditions.push(visibility);
-  }
-
-  if (!includeLost) {
-    conditions.push(ne(crmStages.stageKind, 'LOST'), isNull(crmLeads.lostAt));
-  }
-
-  if (query.scope === 'MINE') {
-    conditions.push(eq(crmLeads.ownerUserId, actor.userId));
-  } else if (query.scope === 'COLLAB') {
-    conditions.push(
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(crmLeadCollaborators)
-          .where(
-            and(
-              eq(crmLeadCollaborators.leadId, crmLeads.id),
-              eq(crmLeadCollaborators.userId, actor.userId),
-            ),
-          ),
-      ),
-    );
-  }
-
-  if (query.stageId) {
-    conditions.push(eq(crmLeads.stageId, query.stageId));
-  }
-
-  if (
-    query.ownerUserId &&
-    (hasCrmViewAll(actor) || query.ownerUserId === actor.userId)
-  ) {
-    conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
-  }
-
-  if (query.leadSourceId) {
-    conditions.push(eq(crmLeads.leadSourceId, query.leadSourceId));
-  }
-
-  if (query.eventTypeId) {
-    conditions.push(eq(crmLeads.eventTypeId, query.eventTypeId));
-  }
-
-  if (query.q) {
-    const pattern = `%${query.q}%`;
-    const numericMatch = /^#?0*(\d{1,9})$/.exec(query.q.trim());
-    const parsedLeadNumber = numericMatch ? Number(numericMatch[1]) : null;
-    const searchConditions: SQL[] = [
-      ilike(crmLeads.eventName, pattern),
-      ilike(crmLeads.tempClientName, pattern),
-      ilike(boardClient.name, pattern),
-      ilike(boardClient.tradeName, pattern),
-      ilike(boardClient.legalName, pattern),
-      ilike(boardAgency.name, pattern),
-      ilike(boardAgency.tradeName, pattern),
-      ilike(boardAgency.legalName, pattern),
-    ];
-
-    if (parsedLeadNumber !== null && parsedLeadNumber > 0) {
-      searchConditions.push(eq(crmLeads.leadNumber, parsedLeadNumber));
-    }
-
-    const search = or(...searchConditions);
-
-    if (search) {
-      conditions.push(search);
-    }
-  }
-
-  const rows = await db
-    .select({
-      id: crmLeads.id,
-      leadNumber: crmLeads.leadNumber,
-      stageId: crmLeads.stageId,
-      ownerUserId: crmLeads.ownerUserId,
-      eventName: crmLeads.eventName,
-      clientPersonId: crmLeads.clientPersonId,
-      agencyPersonId: crmLeads.agencyPersonId,
-      clientPendingViaAgency: crmLeads.clientPendingViaAgency,
-      tempClientName: crmLeads.tempClientName,
-      tempClientPhone: crmLeads.tempClientPhone,
-      tempClientEmail: crmLeads.tempClientEmail,
-      clientBudgetCents: crmLeads.clientBudgetCents,
-      contractPartyType: crmLeads.contractPartyType,
-      venueId: crmLeads.venueId,
-      expectedEventAt: crmLeads.expectedEventAt,
-      eventDurationMinutes: crmLeads.eventDurationMinutes,
-      estimatedValueCents: crmLeads.estimatedValueCents,
-      wonAt: crmLeads.wonAt,
-      lostAt: crmLeads.lostAt,
-      updatedAt: crmLeads.updatedAt,
-      stageSlug: crmStages.slug,
-      stageName: crmStages.name,
-      stageColor: crmStages.color,
-      stageSortOrder: crmStages.sortOrder,
-      stageKind: crmStages.stageKind,
-    })
-    .from(crmLeads)
-    .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
-    .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
-    .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId))
-    .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(crmLeads.updatedAt));
-
+): Promise<CrmBoardCard[]> {
   const leadIds = rows.map((row) => row.id);
   const personIds = [
     ...new Set(
@@ -1348,55 +1282,53 @@ export async function getCrmBoard(
   const [
     personMap,
     ownerMap,
-    allOwners,
     documentSummaries,
     stageTasks,
     activeContracts,
     collaboratorMap,
     linkedEvents,
   ] = await Promise.all([
-      loadPersonCores(personIds),
-      loadUserCores(
-        rows
-          .map((row) => row.ownerUserId)
-          .filter((id): id is string => Boolean(id)),
-      ),
-      listOwnerSummaries(),
-      leadIds.length > 0
-        ? db
-            .select({
-              leadId: crmLeadDocuments.leadId,
-              kind: crmLeadDocuments.kind,
-              amountCents: crmLeadDocuments.amountCents,
-              isApproved: crmLeadDocuments.isApproved,
-              versionNumber: crmLeadDocuments.versionNumber,
-            })
-            .from(crmLeadDocuments)
-            .where(inArray(crmLeadDocuments.leadId, leadIds))
-        : Promise.resolve([]),
-      leadIds.length > 0
-        ? db
-            .select({
-              leadId: crmLeadActivities.leadId,
-              stageId: crmLeadActivities.stageId,
-              dueAt: crmLeadActivities.dueAt,
-              completedAt: crmLeadActivities.completedAt,
-              seq: crmLeadActivities.seq,
-              createdAt: crmLeadActivities.createdAt,
-            })
-            .from(crmLeadActivities)
-            .where(
-              and(
-                eq(crmLeadActivities.activityType, 'STAGE_TASK'),
-                inArray(crmLeadActivities.leadId, leadIds),
-              ),
-            )
-            .orderBy(desc(crmLeadActivities.seq))
-        : Promise.resolve([]),
-      getActiveContractSummaries(leadIds, actor),
-      getLeadCollaborators(leadIds),
-      getLinkedEventSummaries(leadIds),
-    ]);
+    loadPersonCores(personIds),
+    loadUserCores(
+      rows
+        .map((row) => row.ownerUserId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+    leadIds.length > 0
+      ? db
+          .select({
+            leadId: crmLeadDocuments.leadId,
+            kind: crmLeadDocuments.kind,
+            amountCents: crmLeadDocuments.amountCents,
+            isApproved: crmLeadDocuments.isApproved,
+            versionNumber: crmLeadDocuments.versionNumber,
+          })
+          .from(crmLeadDocuments)
+          .where(inArray(crmLeadDocuments.leadId, leadIds))
+      : Promise.resolve([]),
+    leadIds.length > 0
+      ? db
+          .select({
+            leadId: crmLeadActivities.leadId,
+            stageId: crmLeadActivities.stageId,
+            dueAt: crmLeadActivities.dueAt,
+            completedAt: crmLeadActivities.completedAt,
+            seq: crmLeadActivities.seq,
+            createdAt: crmLeadActivities.createdAt,
+          })
+          .from(crmLeadActivities)
+          .where(
+            and(
+              eq(crmLeadActivities.activityType, 'STAGE_TASK'),
+              inArray(crmLeadActivities.leadId, leadIds),
+            ),
+          )
+          .orderBy(desc(crmLeadActivities.seq))
+      : Promise.resolve([]),
+    getActiveContractSummaries(leadIds, actor),
+    getLeadCollaborators(leadIds),
+    getLinkedEventSummaries(leadIds),
+  ]);
 
   const documentsByLead = new Map<string, DocumentSummary[]>();
   for (const document of documentSummaries) {
@@ -1431,7 +1363,7 @@ export async function getCrmBoard(
     }
   }
 
-  const cards: CrmBoardCard[] = rows.map((row) => {
+  return rows.map((row) => {
     const client = row.clientPersonId ? personMap.get(row.clientPersonId) ?? null : null;
     const documents = documentsByLead.get(row.id) ?? [];
     const budgets = documents.filter((document) => document.kind === 'BUDGET');
@@ -1510,21 +1442,236 @@ export async function getCrmBoard(
       updatedAt: row.updatedAt.toISOString(),
     };
   });
+}
+
+export async function getCrmBoard(
+  query: CrmBoardQuery,
+  actor: CrmActor,
+): Promise<CrmBoardResponse> {
+  const includeLost = query.includeLost ?? false;
+  const includeWon = query.includeWon ?? false;
+  const overdueTasksOnly = query.overdueTasksOnly ?? false;
+  const limit = query.limit ?? 10;
+  const offset = query.offset ?? 0;
+  const boardClient = alias(people, 'board_client');
+  const boardAgency = alias(people, 'board_agency');
+
+  const conditions: SQL[] = [];
+  const visibility = leadVisibilityCondition(actor);
+
+  if (visibility) {
+    conditions.push(visibility);
+  }
+
+  if (!includeLost) {
+    conditions.push(ne(crmStages.stageKind, 'LOST'), isNull(crmLeads.lostAt));
+  }
+
+  if (!includeWon) {
+    conditions.push(ne(crmStages.stageKind, 'WON'), isNull(crmLeads.wonAt));
+  }
+
+  if (query.scope === 'MINE') {
+    conditions.push(eq(crmLeads.ownerUserId, actor.userId));
+  } else if (query.scope === 'COLLAB') {
+    conditions.push(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(crmLeadCollaborators)
+          .where(
+            and(
+              eq(crmLeadCollaborators.leadId, crmLeads.id),
+              eq(crmLeadCollaborators.userId, actor.userId),
+            ),
+          ),
+      ),
+    );
+  }
+
+  if (
+    query.ownerUserId &&
+    (hasCrmViewAll(actor) || query.ownerUserId === actor.userId)
+  ) {
+    conditions.push(eq(crmLeads.ownerUserId, query.ownerUserId));
+  }
+
+  if (query.leadSourceId) {
+    conditions.push(eq(crmLeads.leadSourceId, query.leadSourceId));
+  }
+
+  if (query.eventTypeId) {
+    conditions.push(eq(crmLeads.eventTypeId, query.eventTypeId));
+  }
+
+  if (overdueTasksOnly) {
+    conditions.push(
+      sql`exists (
+        select 1
+        from ${crmLeadActivities} as overdue_task
+        where overdue_task.lead_id = ${crmLeads.id}
+          and overdue_task.activity_type = 'STAGE_TASK'
+          and overdue_task.stage_id = ${crmLeads.stageId}
+          and overdue_task.completed_at is null
+          and overdue_task.due_at < now()
+          and overdue_task.seq = (
+            select max(latest_task.seq)
+            from ${crmLeadActivities} as latest_task
+            where latest_task.lead_id = ${crmLeads.id}
+              and latest_task.activity_type = 'STAGE_TASK'
+              and latest_task.stage_id = ${crmLeads.stageId}
+          )
+      )`,
+    );
+  }
+
+  if (query.q) {
+    const pattern = `%${query.q}%`;
+    const numericMatch = /^#?0*(\d{1,9})$/.exec(query.q.trim());
+    const parsedLeadNumber = numericMatch ? Number(numericMatch[1]) : null;
+    const searchConditions: SQL[] = [
+      ilike(crmLeads.eventName, pattern),
+      ilike(crmLeads.tempClientName, pattern),
+      ilike(boardClient.name, pattern),
+      ilike(boardClient.tradeName, pattern),
+      ilike(boardClient.legalName, pattern),
+      ilike(boardAgency.name, pattern),
+      ilike(boardAgency.tradeName, pattern),
+      ilike(boardAgency.legalName, pattern),
+    ];
+
+    if (parsedLeadNumber !== null && parsedLeadNumber > 0) {
+      searchConditions.push(eq(crmLeads.leadNumber, parsedLeadNumber));
+    }
+
+    const search = or(...searchConditions);
+
+    if (search) {
+      conditions.push(search);
+    }
+  }
+
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const stageConditions: SQL[] = [eq(crmStages.isActive, true)];
+
+  if (!includeLost) {
+    stageConditions.push(ne(crmStages.stageKind, 'LOST'));
+  }
+
+  if (!includeWon) {
+    stageConditions.push(ne(crmStages.stageKind, 'WON'));
+  }
 
   const stageRows = await db
     .select()
     .from(crmStages)
-    .where(
-      includeLost
-        ? eq(crmStages.isActive, true)
-        : and(eq(crmStages.isActive, true), ne(crmStages.stageKind, 'LOST')),
-    )
+    .where(and(...stageConditions))
     .orderBy(asc(crmStages.sortOrder), asc(crmStages.name));
+
+  const targetStages = query.stageId
+    ? stageRows.filter((stage) => stage.id === query.stageId)
+    : stageRows;
+
+  const baseFrom = () =>
+    db
+      .select({
+        stageId: crmLeads.stageId,
+        totalCount: count(),
+        totalValue: sql<number>`coalesce(sum(${BOARD_CARD_VALUE_SQL}), 0)`,
+      })
+      .from(crmLeads)
+      .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
+      .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
+      .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId));
+
+  const countRows = await baseFrom()
+    .where(where)
+    .groupBy(crmLeads.stageId);
+
+  const statsByStage = new Map<
+    string,
+    { totalCount: number; totalValue: number }
+  >();
+
+  for (const row of countRows) {
+    statsByStage.set(row.stageId, {
+      totalCount: Number(row.totalCount),
+      totalValue: Number(row.totalValue ?? 0),
+    });
+  }
+
+  const boardRows = await Promise.all(
+    targetStages.map(async (stage) => {
+      const rows = await db
+        .select({
+          id: crmLeads.id,
+          leadNumber: crmLeads.leadNumber,
+          stageId: crmLeads.stageId,
+          ownerUserId: crmLeads.ownerUserId,
+          eventName: crmLeads.eventName,
+          clientPersonId: crmLeads.clientPersonId,
+          agencyPersonId: crmLeads.agencyPersonId,
+          clientPendingViaAgency: crmLeads.clientPendingViaAgency,
+          tempClientName: crmLeads.tempClientName,
+          tempClientPhone: crmLeads.tempClientPhone,
+          tempClientEmail: crmLeads.tempClientEmail,
+          clientBudgetCents: crmLeads.clientBudgetCents,
+          contractPartyType: crmLeads.contractPartyType,
+          venueId: crmLeads.venueId,
+          expectedEventAt: crmLeads.expectedEventAt,
+          eventDurationMinutes: crmLeads.eventDurationMinutes,
+          estimatedValueCents: crmLeads.estimatedValueCents,
+          wonAt: crmLeads.wonAt,
+          lostAt: crmLeads.lostAt,
+          updatedAt: crmLeads.updatedAt,
+          stageKind: crmStages.stageKind,
+        })
+        .from(crmLeads)
+        .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
+        .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
+        .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId))
+        .where(and(...conditions, eq(crmLeads.stageId, stage.id)))
+        .orderBy(desc(crmLeads.updatedAt))
+        .limit(limit)
+        .offset(offset);
+
+      return { stageId: stage.id, rows };
+    }),
+  );
+
+  const allRows = boardRows.flatMap((entry) => entry.rows);
+  const allCards = await loadBoardCards(allRows, actor);
+  const cardsByStage = new Map<string, CrmBoardCard[]>();
+
+  for (const card of allCards) {
+    const list = cardsByStage.get(card.stageId) ?? [];
+    list.push(card);
+    cardsByStage.set(card.stageId, list);
+  }
+
+  const columns: CrmBoardStageColumn[] = targetStages.map((stage) => {
+    const items = cardsByStage.get(stage.id) ?? [];
+    const stats = statsByStage.get(stage.id);
+    const totalCount = stats?.totalCount ?? 0;
+    const totalValue = stats?.totalValue ?? 0;
+
+    return {
+      stage: toCrmStage(stage),
+      stageId: stage.id,
+      totalCount,
+      totalValue,
+      hasMore: offset + items.length < totalCount,
+      items,
+    };
+  });
+
+  const owners = await listOwnerSummaries();
 
   return {
     stages: stageRows.map(toCrmStage),
-    cards,
-    owners: allOwners,
+    columns,
+    cards: allCards,
+    owners,
   };
 }
 

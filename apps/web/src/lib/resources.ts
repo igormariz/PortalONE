@@ -750,9 +750,11 @@ export async function listCrmBoard(query: CrmBoardQuery): Promise<CrmBoardRespon
   if (query.leadSourceId) params.set('leadSourceId', query.leadSourceId);
   if (query.eventTypeId) params.set('eventTypeId', query.eventTypeId);
   if (query.stageId) params.set('stageId', query.stageId);
-  if (query.includeLost !== undefined) {
-    params.set('includeLost', String(query.includeLost));
-  }
+  params.set('includeLost', String(query.includeLost ?? false));
+  params.set('includeWon', String(query.includeWon ?? false));
+  params.set('overdueTasksOnly', String(query.overdueTasksOnly ?? false));
+  params.set('limit', String(query.limit ?? 10));
+  params.set('offset', String(query.offset ?? 0));
 
   const suffix = params.toString() ? `?${params.toString()}` : '';
   return apiRequest(`/api/private/crm/board${suffix}`, {
