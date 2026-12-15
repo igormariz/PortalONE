@@ -724,11 +724,11 @@ function CrmWorkspacePage() {
     ]);
 
     if (personCategoriesResult.status === 'fulfilled') {
-      setCategories(personCategoriesResult.value);
+      setCategories(sortByPtBrName(personCategoriesResult.value));
     }
 
     if (venueTypesResult.status === 'fulfilled') {
-      setVenueTypes(venueTypesResult.value);
+      setVenueTypes(sortByPtBrName(venueTypesResult.value));
     }
   }, []);
 

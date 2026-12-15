@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type RefObject,
 } from 'react';
 import type {
   CrmReferenceCreateRequest,
@@ -17,7 +16,6 @@ import type {
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   Kanban,
   Layers,
   Loader2,
@@ -28,7 +26,6 @@ import {
   Tag,
   Trash2,
   TrendingDown,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
@@ -50,9 +47,9 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useValidationAlert } from '@/components/ui/floating-alert';
+import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
 import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
 import { getErrorMessage, slugify, sortByPtBrName } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { collectFormIssues } from '@/lib/form-validation';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import {
@@ -759,215 +756,6 @@ function ReferenceCreateDialog({
   );
 }
 
-function ReferenceCatalogList({
-  kind,
-  items,
-  canManage,
-  canDeleteRecords,
-  editingId,
-  editingName,
-  savingId,
-  togglingId,
-  inputRef,
-  onEditingNameChange,
-  onStartEdit,
-  onCancelEdit,
-  onSaveEdit,
-  onToggle,
-  onDelete,
-}: {
-  kind: RefKind;
-  items: CrmReferenceItem[];
-  canManage: boolean;
-  canDeleteRecords: boolean;
-  editingId: string | null;
-  editingName: string;
-  savingId: string | null;
-  togglingId: string | null;
-  inputRef: RefObject<HTMLInputElement | null>;
-  onEditingNameChange: (value: string) => void;
-  onStartEdit: (item: CrmReferenceItem) => void;
-  onCancelEdit: () => void;
-  onSaveEdit: (item: CrmReferenceItem) => void;
-  onToggle: (item: CrmReferenceItem, checked: boolean) => void;
-  onDelete: (item: CrmReferenceItem) => void;
-}) {
-  const config = SECTION_CONFIG[kind];
-  const Icon = config.icon;
-  const isEventTypes = kind === 'event-types';
-
-  if (items.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-black/[0.08] bg-white p-8 text-center text-sm text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-        {config.emptyMessage}
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-reference-list={kind}
-      data-event-types-list={isEventTypes ? 'true' : undefined}
-      className="rounded-2xl border border-black/[0.07] bg-white divide-y divide-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-    >
-      {items.map((item) => {
-        const isEditing = editingId === item.id;
-        const isSaving = savingId === item.id;
-        const isToggling = togglingId === item.id;
-
-        return (
-          <div
-            key={item.id}
-            data-reference-row="true"
-            data-reference-kind={kind}
-            data-reference-id={item.id}
-            data-reference-name={item.name}
-            data-event-type-row={isEventTypes ? 'true' : undefined}
-            data-event-type-id={isEventTypes ? item.id : undefined}
-            data-event-type-name={isEventTypes ? item.name : undefined}
-            className={cn(
-              'flex min-h-16 items-center justify-between gap-3 px-4 py-3 transition-colors',
-              item.isActive ? 'bg-white' : 'bg-zinc-50/70',
-            )}
-          >
-            {isEditing ? (
-              <>
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span
-                    className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
-                      item.isActive
-                        ? 'border-amber-200/70 bg-amber-50 text-amber-700'
-                        : 'border-zinc-200 bg-zinc-100 text-neutral-400',
-                    )}
-                  >
-                    <Icon className="size-4" />
-                  </span>
-                  <Input
-                    ref={inputRef}
-                    id={
-                      isEventTypes
-                        ? `event-type-inline-${item.id}`
-                        : `reference-inline-${item.id}`
-                    }
-                    data-reference-inline="true"
-                    value={editingName}
-                    onChange={(event) =>
-                      onEditingNameChange(event.target.value)
-                    }
-                    onFocus={(event) => event.currentTarget.select()}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onSaveEdit(item);
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onCancelEdit();
-                      }
-                    }}
-                    autoFocus
-                    maxLength={120}
-                    disabled={isSaving}
-                    aria-label={`Nome de ${item.name}`}
-                    className="min-w-0 flex-1"
-                  />
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    onClick={() => onSaveEdit(item)}
-                    disabled={isSaving}
-                    aria-label={`Salvar novo nome de ${item.name}`}
-                  >
-                    {isSaving ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Check className="size-4" />
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    onClick={onCancelEdit}
-                    disabled={isSaving}
-                    aria-label={`Cancelar edição de ${item.name}`}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span
-                    className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
-                      item.isActive
-                        ? 'border-amber-200/70 bg-amber-50 text-amber-700'
-                        : 'border-zinc-200 bg-zinc-100 text-neutral-400',
-                    )}
-                  >
-                    <Icon className="size-4" />
-                  </span>
-                  <span
-                    data-reference-label="true"
-                    data-event-type-label={isEventTypes ? 'true' : undefined}
-                    className={cn(
-                      'min-w-0 text-sm leading-5 font-semibold break-words',
-                      item.isActive ? 'text-zinc-900' : 'text-neutral-400',
-                    )}
-                  >
-                    {item.name}
-                  </span>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Switch
-                    checked={item.isActive}
-                    onCheckedChange={(checked) => onToggle(item, checked)}
-                    disabled={!canManage || isToggling}
-                    aria-label={`Alternar status de ${item.name}`}
-                    className="data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200"
-                  />
-                  {canManage ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => onStartEdit(item)}
-                      aria-label={`Editar ${item.name}`}
-                      className="text-zinc-500 hover:text-zinc-900"
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                  ) : null}
-                  {canDeleteRecords ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      data-delete-record-button="true"
-                      onClick={() => onDelete(item)}
-                      className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                      aria-label={`Excluir ${item.name}`}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  ) : null}
-                </div>
-              </>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 async function createReference(
   kind: RefKind,
   input: CrmReferenceCreateRequest,
@@ -1514,7 +1302,9 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       ) : activeRefKind ? (
         <ReferenceCatalogList
           kind={activeRefKind}
+          icon={SECTION_CONFIG[activeRefKind].icon}
           items={sortedRefs}
+          emptyMessage={SECTION_CONFIG[activeRefKind].emptyMessage}
           canManage={canManage}
           canDeleteRecords={canDeleteRecords}
           editingId={editingReferenceId}

@@ -24,23 +24,17 @@ export const personCategoriesResponseSchema = z.object({
 });
 
 export const personCategoryCreateRequestSchema = z.object({
-  slug: slugSchema,
   name: z.string().trim().min(2, 'Informe o nome.').max(120),
-  isActive: z.boolean().default(true),
-  sortOrder: z.number().int().min(0).max(10_000).default(0),
+  isActive: z.boolean().optional(),
 });
 
 export const personCategoryUpdateRequestSchema = z
   .object({
     name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
     isActive: z.boolean().optional(),
-    sortOrder: z.number().int().min(0).max(10_000).optional(),
   })
   .refine(
-    (value) =>
-      value.name !== undefined ||
-      value.isActive !== undefined ||
-      value.sortOrder !== undefined,
+    (value) => value.name !== undefined || value.isActive !== undefined,
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 
@@ -63,23 +57,17 @@ export const venueTypesResponseSchema = z.object({
 });
 
 export const venueTypeCreateRequestSchema = z.object({
-  slug: slugSchema,
   name: z.string().trim().min(2, 'Informe o nome.').max(120),
-  isActive: z.boolean().default(true),
-  sortOrder: z.number().int().min(0).max(10_000).default(0),
+  isActive: z.boolean().optional(),
 });
 
 export const venueTypeUpdateRequestSchema = z
   .object({
     name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
     isActive: z.boolean().optional(),
-    sortOrder: z.number().int().min(0).max(10_000).optional(),
   })
   .refine(
-    (value) =>
-      value.name !== undefined ||
-      value.isActive !== undefined ||
-      value.sortOrder !== undefined,
+    (value) => value.name !== undefined || value.isActive !== undefined,
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 

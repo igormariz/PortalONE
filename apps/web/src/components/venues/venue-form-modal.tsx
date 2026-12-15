@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
-import { getErrorMessage } from '@/lib/format';
+import { getErrorMessage, sortByPtBrName } from '@/lib/format';
 import {
   collectFormIssues,
   digitsOnly,
@@ -107,9 +107,11 @@ export function VenueFormModal({
 
   const selectableTypes = useMemo(
     () =>
-      venueTypes
-        .filter((type) => type.isActive || type.id === form.venueTypeId)
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR')),
+      sortByPtBrName(
+        venueTypes.filter(
+          (type) => type.isActive || type.id === form.venueTypeId,
+        ),
+      ),
     [venueTypes, form.venueTypeId],
   );
 

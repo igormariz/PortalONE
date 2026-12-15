@@ -37,6 +37,7 @@ import {
   users,
   type NewPerson,
 } from '../../db/schema/index.js';
+import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { validateCityStatePair } from '../locations/locations.service.js';
@@ -123,6 +124,10 @@ async function getCategoriesByPersonIds(
     const list = result.get(row.personId) ?? [];
     list.push(toCategory(row.category));
     result.set(row.personId, list);
+  }
+
+  for (const list of result.values()) {
+    list.sort(compareCatalogReferenceNamesPtBr);
   }
 
   return result;

@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/table';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useStates } from '@/hooks/use-locations';
-import { getErrorMessage } from '@/lib/format';
+import { getErrorMessage, sortByPtBrName } from '@/lib/format';
 import {
   deleteVenue,
   getVenue,
@@ -153,9 +153,9 @@ export function VenuesPage() {
     }
   }
 
-  const activeTypes = venueTypes
-    .filter((type) => type.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR'));
+  const activeTypes = sortByPtBrName(
+    venueTypes.filter((type) => type.isActive),
+  );
 
   function addressLine(venue: Venue): string {
     return [venue.addressStreet, venue.addressNumber].filter(Boolean).join(', ');

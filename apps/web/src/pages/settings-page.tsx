@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PersonCategory, VenueType } from '@portalone/shared';
 import {
+  Building2,
   Kanban,
   Loader2,
-  LockKeyhole,
   MapPin,
-  Pencil,
   Plus,
   RefreshCw,
-  Trash2,
+  Tag,
   Users,
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
@@ -16,23 +15,29 @@ import { useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
-import { SettingFormModal } from '@/components/settings/setting-form-modal';
+import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
+import {
+  SettingFormModal,
+  type SettingKind,
+} from '@/components/settings/setting-form-modal';
 import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
 import { WarehousesSettingsPanel } from '@/components/settings/warehouses-settings-panel';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import { StudioSlidingTabs } from '@/components/ui/studio-primitives';
-import { getErrorMessage } from '@/lib/format';
+import { getErrorMessage, sortByPtBrName } from '@/lib/format';
 import {
   deletePersonCategory,
   deleteVenueType,
   listPersonCategories,
   listVenueTypes,
+  updatePersonCategory,
+  updateVenueType,
 } from '@/lib/resources';
 
 type DomainTabId = 'users' | 'locations' | 'warehouse' | 'crm';
+type SettingItem = PersonCategory | VenueType;
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
@@ -83,9 +88,14 @@ function resolveSettingsLocation(value: string | null): {
   return { tab, subTab: DEFAULT_SUBTABS[tab] };
 }
 
+function isPersonCategory(item: SettingItem): item is PersonCategory {
+  return 'isSystem' in item;
+}
+
 export function SettingsPage() {
   const canManage = usePermission('settings:manage');
   const canDeleteRecords = useCanDeleteRecords();
+  const { showValidationAlert } = useValidationAlert();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const { tab, subTab } = resolveSettingsLocation(requestedTab);
@@ -95,8 +105,13 @@ export function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<PersonCategory | VenueType | null>(null);
+  const [dialogKind, setDialogKind] = useState<SettingKind | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const referenceInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (requestedTab && requestedTab !== tab) {
@@ -117,8 +132,8 @@ export function SettingsPage() {
         listPersonCategories(),
         listVenueTypes(),
       ]);
-      setCategories(categoryList);
-      setVenueTypes(venueTypeList);
+      setCategories(sortByPtBrName(categoryList));
+      setVenueTypes(sortByPtBrName(venueTypeList));
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     } finally {
@@ -130,21 +145,229 @@ export function SettingsPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!editingId) {
+      return;
+    }
+
+    const input = referenceInputRef.current;
+
+    if (!input) {
+      return;
+    }
+
+    input.focus();
+    input.select();
+  }, [editingId]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setEditingName('');
+  }, [tab]);
+
   function openCreate() {
-    setEditingItem(null);
+    setDialogKind(tab === 'users' ? 'person-category' : 'venue-type');
     setDialogOpen(true);
   }
 
-  function openEdit(item: PersonCategory | VenueType) {
-    setEditingItem(item);
-    setDialogOpen(true);
-  }
+  function handleCreated(created: SettingItem) {
+    if (isPersonCategory(created)) {
+      setCategories((current) =>
+        sortByPtBrName([
+          ...current.filter((item) => item.id !== created.id),
+          created,
+        ]),
+      );
+      showValidationAlert({
+        tone: 'success',
+        title: 'Classificação criada',
+        messages: [`"${created.name}" foi adicionada.`],
+      });
+    } else {
+      setVenueTypes((current) =>
+        sortByPtBrName([
+          ...current.filter((item) => item.id !== created.id),
+          created,
+        ]),
+      );
+      showValidationAlert({
+        tone: 'success',
+        title: 'Tipo de local criado',
+        messages: [`"${created.name}" foi adicionado.`],
+      });
+    }
 
-  function handleSaved(message: string) {
-    setNotice(message);
+    setEditingId(null);
+    setEditingName('');
     setError(null);
-    setDeleteTarget(null);
-    void load();
+    setNotice(null);
+  }
+
+  function startEditing(item: SettingItem) {
+    if (!canManage) {
+      return;
+    }
+
+    setEditingId(item.id);
+    setEditingName(item.name);
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setEditingName('');
+  }
+
+  async function saveEditing(item: SettingItem) {
+    if (!canManage || savingId) {
+      return;
+    }
+
+    const isCategory = isPersonCategory(item);
+    const trimmed = editingName.trim();
+
+    if (trimmed.length < 2) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Nome inválido',
+        messages: [
+          isCategory
+            ? 'O nome da classificação deve ter pelo menos 2 caracteres.'
+            : 'O nome do tipo de local deve ter pelo menos 2 caracteres.',
+        ],
+      });
+      return;
+    }
+
+    if (trimmed === item.name) {
+      cancelEditing();
+      return;
+    }
+
+    setSavingId(item.id);
+    setError(null);
+
+    try {
+      if (isCategory) {
+        const updated = await updatePersonCategory(item.id, { name: trimmed });
+        setCategories((current) =>
+          sortByPtBrName(
+            current.map((category) =>
+              category.id === updated.id ? updated : category,
+            ),
+          ),
+        );
+        showValidationAlert({
+          tone: 'success',
+          title: 'Classificação atualizada',
+          messages: [`O nome foi alterado para "${updated.name}".`],
+        });
+      } else {
+        const updated = await updateVenueType(item.id, { name: trimmed });
+        setVenueTypes((current) =>
+          sortByPtBrName(
+            current.map((venueType) =>
+              venueType.id === updated.id ? updated : venueType,
+            ),
+          ),
+        );
+        showValidationAlert({
+          tone: 'success',
+          title: 'Tipo de local atualizado',
+          messages: [`O nome foi alterado para "${updated.name}".`],
+        });
+      }
+      cancelEditing();
+    } catch (caughtError) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível salvar o nome',
+        messages: [getErrorMessage(caughtError)],
+      });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function toggleItem(item: SettingItem, checked: boolean) {
+    if (!canManage) {
+      return;
+    }
+
+    const isCategory = isPersonCategory(item);
+
+    if (isCategory && item.isSystem && !checked) {
+      return;
+    }
+
+    const previousCategories = categories;
+    const previousVenueTypes = venueTypes;
+    setTogglingId(item.id);
+    setError(null);
+
+    if (isCategory) {
+      setCategories((current) =>
+        current.map((category) =>
+          category.id === item.id
+            ? { ...category, isActive: checked }
+            : category,
+        ),
+      );
+    } else {
+      setVenueTypes((current) =>
+        current.map((venueType) =>
+          venueType.id === item.id
+            ? { ...venueType, isActive: checked }
+            : venueType,
+        ),
+      );
+    }
+
+    try {
+      if (isCategory) {
+        const updated = await updatePersonCategory(item.id, {
+          isActive: checked,
+        });
+        setCategories((current) =>
+          sortByPtBrName(
+            current.map((category) =>
+              category.id === updated.id ? updated : category,
+            ),
+          ),
+        );
+      } else {
+        const updated = await updateVenueType(item.id, { isActive: checked });
+        setVenueTypes((current) =>
+          sortByPtBrName(
+            current.map((venueType) =>
+              venueType.id === updated.id ? updated : venueType,
+            ),
+          ),
+        );
+      }
+    } catch (caughtError) {
+      if (isCategory) {
+        setCategories(previousCategories);
+      } else {
+        setVenueTypes(previousVenueTypes);
+      }
+      showValidationAlert({
+        tone: 'error',
+        title: isCategory
+          ? 'Não foi possível atualizar a classificação'
+          : 'Não foi possível atualizar o tipo de local',
+        messages: [getErrorMessage(caughtError)],
+      });
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  function requestDelete(item: SettingItem) {
+    if (isPersonCategory(item)) {
+      setDeleteTarget({ kind: 'person-category', item });
+    } else {
+      setDeleteTarget({ kind: 'venue-type', item });
+    }
   }
 
   async function handleDelete() {
@@ -164,14 +387,14 @@ export function SettingsPage() {
     await load();
   }
 
-  const items =
-    tab === 'users' ? categories : tab === 'locations' ? venueTypes : [];
-  const settingKind =
-    tab === 'users'
-      ? 'person-category'
+  const isCategoryTab = tab === 'users';
+  const sortedItems: SettingItem[] = sortByPtBrName<SettingItem>(
+    isCategoryTab
+      ? categories
       : tab === 'locations'
-        ? 'venue-type'
-        : null;
+        ? venueTypes
+        : [],
+  );
   const catalogDomain =
     tab === 'users'
       ? {
@@ -280,105 +503,60 @@ export function SettingsPage() {
             ) : null
           }
         >
-          {loading && items.length === 0 ? (
+          {loading && sortedItems.length === 0 ? (
             <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               Carregando configurações...
             </div>
-          ) : items.length === 0 ? (
-            <Card className="items-center justify-center py-12 text-center">
-              <p className="text-sm font-medium">Nenhuma configuração cadastrada</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Adicione a primeira opção para usá-la nos formulários.
-              </p>
-            </Card>
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((item) => {
-                const isCategory = tab === 'users';
-                const isSystem =
-                  isCategory && 'isSystem' in item ? Boolean(item.isSystem) : false;
-
-                return (
-                  <article
-                    key={item.id}
-                    className="sv-surface sv-surface-interactive rounded-3xl p-4"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate text-sm font-semibold">{item.name}</p>
-                          {isSystem ? (
-                            <Badge variant="outline" className="gap-1">
-                              <LockKeyhole className="size-3" />
-                              Padrão
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                          {item.slug}
-                        </p>
-                      </div>
-                      <Badge variant={item.isActive ? 'success' : 'muted'}>
-                        {item.isActive ? 'Ativo' : 'Inativo'}
-                      </Badge>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
-                      <span className="text-xs text-muted-foreground">
-                        Ordem: {item.sortOrder}
-                      </span>
-                      {canManage || (canDeleteRecords && !isSystem) ? (
-                        <div className="flex gap-1">
-                          {canManage ? (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => openEdit(item)}
-                              aria-label={`Editar ${item.name}`}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                          ) : null}
-                          {canDeleteRecords && !isSystem ? (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              data-delete-record-button="true"
-                              onClick={() =>
-                                setDeleteTarget(
-                                  isCategory
-                                    ? {
-                                        kind: 'person-category',
-                                        item: item as PersonCategory,
-                                      }
-                                    : { kind: 'venue-type', item: item as VenueType },
-                                )
-                              }
-                              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                              aria-label={`Excluir ${item.name}`}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+            <ReferenceCatalogList
+              kind={isCategoryTab ? 'person-categories' : 'venue-types'}
+              icon={isCategoryTab ? Tag : Building2}
+              items={sortedItems}
+              emptyMessage={
+                isCategoryTab
+                  ? 'Nenhuma classificação cadastrada.'
+                  : 'Nenhum tipo de local cadastrado.'
+              }
+              canManage={canManage}
+              canDeleteRecords={canDeleteRecords}
+              showSystemBadge={isCategoryTab}
+              canToggle={(item) =>
+                !(isPersonCategory(item) && item.isSystem)
+              }
+              canDelete={(item) =>
+                !(isPersonCategory(item) && item.isSystem)
+              }
+              getToggleDisabledTitle={(item) =>
+                isPersonCategory(item) && item.isSystem
+                  ? 'Classificações padrão do sistema não podem ser desativadas.'
+                  : undefined
+              }
+              editingId={editingId}
+              editingName={editingName}
+              savingId={savingId}
+              togglingId={togglingId}
+              inputRef={referenceInputRef}
+              onEditingNameChange={setEditingName}
+              onStartEdit={startEditing}
+              onCancelEdit={cancelEditing}
+              onSaveEdit={(item) => void saveEditing(item)}
+              onToggle={(item, checked) => void toggleItem(item, checked)}
+              onDelete={requestDelete}
+            />
           )}
         </SettingsDomainShell>
       ) : null}
 
-      {settingKind ? (
+      {dialogKind ? (
         <SettingFormModal
-          kind={settingKind}
+          kind={dialogKind}
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          item={editingItem}
-          onSaved={handleSaved}
+          onOpenChange={(open) => {
+            setDialogOpen(open);
+            if (!open) setDialogKind(null);
+          }}
+          onCreated={handleCreated}
         />
       ) : null}
 

@@ -40,7 +40,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '@/lib/api';
-import { getErrorMessage } from '@/lib/format';
+import { getErrorMessage, sortByPtBrName } from '@/lib/format';
 import {
   collectFormIssues,
   isValidCnpj,
@@ -376,12 +376,12 @@ export function PersonFormModal({
 
   const visibleCategories = useMemo(
     () =>
-      [...categories]
-        .filter(
+      sortByPtBrName(
+        categories.filter(
           (category) =>
             category.isActive || form.categoryIds.includes(category.id),
-        )
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR')),
+        ),
+      ),
     [categories, form.categoryIds],
   );
 

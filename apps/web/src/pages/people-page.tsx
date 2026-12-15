@@ -48,7 +48,7 @@ import {
   formatCpf,
   formatPhone,
 } from '@/lib/masks';
-import { getErrorMessage } from '@/lib/format';
+import { getErrorMessage, sortByPtBrName } from '@/lib/format';
 import {
   deletePerson,
   getPerson,
@@ -143,10 +143,7 @@ export function PeoplePage() {
   }, [debouncedSearch, profileFilter, categoryFilter, statusFilter]);
 
   const activeCategories = useMemo(
-    () =>
-      categories
-        .filter((category) => category.isActive)
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR')),
+    () => sortByPtBrName(categories.filter((category) => category.isActive)),
     [categories],
   );
 

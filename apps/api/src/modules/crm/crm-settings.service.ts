@@ -25,6 +25,11 @@ import {
   eventEventLines,
   events,
 } from '../../db/schema/index.js';
+import {
+  catalogReferenceSlugBase,
+  compareCatalogReferenceNamesPtBr,
+  uniqueCatalogReferenceSlug,
+} from '../../lib/catalog-reference.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 
@@ -81,51 +86,7 @@ export function compareCrmReferenceNamesPtBr(
   left: { name: string },
   right: { name: string },
 ): number {
-  const primary = left.name.localeCompare(right.name, 'pt-BR', {
-    sensitivity: 'base',
-  });
-
-  if (primary !== 0) {
-    return primary;
-  }
-
-  return left.name.localeCompare(right.name, 'pt-BR');
-}
-
-function referenceSlugBase(name: string, fallback: string): string {
-  const normalized = name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-
-  return normalized || fallback;
-}
-
-function uniqueReferenceSlug(base: string, usedSlugs: Set<string>): string {
-  if (!usedSlugs.has(base)) {
-    return base;
-  }
-
-  let suffix = 2;
-
-  while (true) {
-    const suffixText = `-${suffix}`;
-    const prefix = base
-      .slice(0, Math.max(1, 60 - suffixText.length))
-      .replace(/-+$/g, '');
-    const candidate = `${prefix}${suffixText}`;
-
-    if (!usedSlugs.has(candidate)) {
-      return candidate;
-    }
-
-    suffix += 1;
-  }
+  return compareCatalogReferenceNamesPtBr(left, right);
 }
 
 type CrmReferenceTable =
@@ -393,8 +354,8 @@ export async function createCrmLeadSource(
         })
         .from(crmLeadSources);
       const usedSlugs = new Set(existing.map((row) => row.slug));
-      const slug = uniqueReferenceSlug(
-        referenceSlugBase(input.name, 'origem'),
+      const slug = uniqueCatalogReferenceSlug(
+        catalogReferenceSlugBase(input.name, 'origem'),
         usedSlugs,
       );
       const nextSortOrder =
@@ -468,8 +429,8 @@ export async function updateCrmLeadSource(
         const usedSlugs = new Set(
           rows.filter((row) => row.id !== id).map((row) => row.slug),
         );
-        updates.slug = uniqueReferenceSlug(
-          referenceSlugBase(input.name, 'origem'),
+        updates.slug = uniqueCatalogReferenceSlug(
+          catalogReferenceSlugBase(input.name, 'origem'),
           usedSlugs,
         );
       }
@@ -576,8 +537,8 @@ export async function createCrmEventLine(
         })
         .from(crmEventLines);
       const usedSlugs = new Set(existing.map((row) => row.slug));
-      const slug = uniqueReferenceSlug(
-        referenceSlugBase(input.name, 'linha-de-evento'),
+      const slug = uniqueCatalogReferenceSlug(
+        catalogReferenceSlugBase(input.name, 'linha-de-evento'),
         usedSlugs,
       );
       const nextSortOrder =
@@ -651,8 +612,8 @@ export async function updateCrmEventLine(
         const usedSlugs = new Set(
           rows.filter((row) => row.id !== id).map((row) => row.slug),
         );
-        updates.slug = uniqueReferenceSlug(
-          referenceSlugBase(input.name, 'linha-de-evento'),
+        updates.slug = uniqueCatalogReferenceSlug(
+          catalogReferenceSlugBase(input.name, 'linha-de-evento'),
           usedSlugs,
         );
       }
@@ -776,8 +737,8 @@ export async function createCrmEventType(
         })
         .from(crmEventTypes);
       const usedSlugs = new Set(existing.map((row) => row.slug));
-      const slug = uniqueReferenceSlug(
-        referenceSlugBase(input.name, 'tipo-de-evento'),
+      const slug = uniqueCatalogReferenceSlug(
+        catalogReferenceSlugBase(input.name, 'tipo-de-evento'),
         usedSlugs,
       );
       const nextSortOrder =
@@ -851,8 +812,8 @@ export async function updateCrmEventType(
         const usedSlugs = new Set(
           rows.filter((row) => row.id !== id).map((row) => row.slug),
         );
-        updates.slug = uniqueReferenceSlug(
-          referenceSlugBase(input.name, 'tipo-de-evento'),
+        updates.slug = uniqueCatalogReferenceSlug(
+          catalogReferenceSlugBase(input.name, 'tipo-de-evento'),
           usedSlugs,
         );
       }
@@ -976,8 +937,8 @@ export async function createCrmLossReason(
         })
         .from(crmLossReasons);
       const usedSlugs = new Set(existing.map((row) => row.slug));
-      const slug = uniqueReferenceSlug(
-        referenceSlugBase(input.name, 'motivo-de-perda'),
+      const slug = uniqueCatalogReferenceSlug(
+        catalogReferenceSlugBase(input.name, 'motivo-de-perda'),
         usedSlugs,
       );
       const nextSortOrder =
@@ -1051,8 +1012,8 @@ export async function updateCrmLossReason(
         const usedSlugs = new Set(
           rows.filter((row) => row.id !== id).map((row) => row.slug),
         );
-        updates.slug = uniqueReferenceSlug(
-          referenceSlugBase(input.name, 'motivo-de-perda'),
+        updates.slug = uniqueCatalogReferenceSlug(
+          catalogReferenceSlugBase(input.name, 'motivo-de-perda'),
           usedSlugs,
         );
       }

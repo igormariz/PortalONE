@@ -35,7 +35,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { UserFormDialog } from '@/components/users/user-form-dialog';
-import { getErrorMessage, formatDateTime, initials } from '@/lib/format';
+import {
+  formatDateTime,
+  getErrorMessage,
+  initials,
+  sortByPtBrName,
+} from '@/lib/format';
 import {
   deleteUser,
   getPerson,
@@ -97,7 +102,7 @@ export function UsersPage() {
       const categoryList = canManagePeople ? await listPersonCategories() : [];
       setUsers(userList);
       setRoles(roleList);
-      setPersonCategories(categoryList);
+      setPersonCategories(sortByPtBrName(categoryList));
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     } finally {
