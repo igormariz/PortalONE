@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from 'react';
 import type {
   CrmReferenceCreateRequest,
@@ -18,13 +19,17 @@ import {
   ArrowUp,
   Check,
   Kanban,
+  Layers,
   Loader2,
   LockKeyhole,
+  Megaphone,
   Pencil,
   Plus,
   Tag,
   Trash2,
+  TrendingDown,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
@@ -45,7 +50,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useValidationAlert } from '@/components/ui/floating-alert';
-import { getErrorMessage, slugify } from '@/lib/format';
+import { getErrorMessage, slugify, sortByPtBrName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { collectFormIssues } from '@/lib/form-validation';
 import { useFormValidation } from '@/hooks/use-form-validation';
@@ -84,6 +89,15 @@ const SECTION_CONFIG: Record<
     plural: string;
     createLabel: string;
     createTitle: string;
+    createdTitle: string;
+    createdMessage: (name: string) => string;
+    updatedTitle: string;
+    updateErrorTitle: string;
+    toggleErrorTitle: string;
+    invalidNameMessage: string;
+    emptyMessage: string;
+    placeholder: string;
+    icon: LucideIcon;
   }
 > = {
   'lead-sources': {
@@ -92,6 +106,15 @@ const SECTION_CONFIG: Record<
     plural: 'origens',
     createLabel: 'Nova origem',
     createTitle: 'Nova origem',
+    createdTitle: 'Origem criada',
+    createdMessage: (name) => `"${name}" foi adicionada.`,
+    updatedTitle: 'Origem atualizada',
+    updateErrorTitle: 'Não foi possível salvar o nome',
+    toggleErrorTitle: 'Não foi possível atualizar a origem',
+    invalidNameMessage: 'O nome da origem deve ter pelo menos 2 caracteres.',
+    emptyMessage: 'Nenhuma origem cadastrada.',
+    placeholder: 'Ex.: Indicação',
+    icon: Megaphone,
   },
   'event-lines': {
     title: 'Linhas do Evento',
@@ -99,6 +122,15 @@ const SECTION_CONFIG: Record<
     plural: 'linhas',
     createLabel: 'Nova linha',
     createTitle: 'Nova linha',
+    createdTitle: 'Linha criada',
+    createdMessage: (name) => `"${name}" foi adicionada.`,
+    updatedTitle: 'Linha atualizada',
+    updateErrorTitle: 'Não foi possível salvar o nome',
+    toggleErrorTitle: 'Não foi possível atualizar a linha',
+    invalidNameMessage: 'O nome da linha deve ter pelo menos 2 caracteres.',
+    emptyMessage: 'Nenhuma linha de evento cadastrada.',
+    placeholder: 'Ex.: Casamento',
+    icon: Layers,
   },
   'event-types': {
     title: 'Tipos de Evento',
@@ -106,6 +138,16 @@ const SECTION_CONFIG: Record<
     plural: 'tipos',
     createLabel: 'Novo tipo',
     createTitle: 'Novo tipo de evento',
+    createdTitle: 'Tipo de evento criado',
+    createdMessage: (name) => `"${name}" foi adicionado.`,
+    updatedTitle: 'Tipo de evento atualizado',
+    updateErrorTitle: 'Não foi possível salvar o nome',
+    toggleErrorTitle: 'Não foi possível atualizar o tipo de evento',
+    invalidNameMessage:
+      'O nome do tipo de evento deve ter pelo menos 2 caracteres.',
+    emptyMessage: 'Nenhum tipo de evento cadastrado.',
+    placeholder: 'Ex.: Workshop Técnico',
+    icon: Tag,
   },
   'loss-reasons': {
     title: 'Motivos de Perda',
@@ -113,6 +155,15 @@ const SECTION_CONFIG: Record<
     plural: 'motivos',
     createLabel: 'Novo motivo',
     createTitle: 'Novo motivo',
+    createdTitle: 'Motivo criado',
+    createdMessage: (name) => `"${name}" foi adicionado.`,
+    updatedTitle: 'Motivo atualizado',
+    updateErrorTitle: 'Não foi possível salvar o nome',
+    toggleErrorTitle: 'Não foi possível atualizar o motivo',
+    invalidNameMessage: 'O nome do motivo deve ter pelo menos 2 caracteres.',
+    emptyMessage: 'Nenhum motivo de perda cadastrado.',
+    placeholder: 'Ex.: Orçamento acima do previsto',
+    icon: TrendingDown,
   },
 };
 
@@ -603,213 +654,20 @@ function StageFormDialog({
   );
 }
 
-function ReferenceFormDialog({
+function ReferenceCreateDialog({
   open,
   onOpenChange,
   kind,
-  item,
-  onSaved,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  kind: RefKind;
-  item: CrmReferenceItem | null;
-  onSaved: (message: string) => void;
-}) {
-  const config = SECTION_CONFIG[kind];
-  const validation = useFormValidation();
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [sortOrder, setSortOrder] = useState('0');
-  const [isActive, setIsActive] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setName(item?.name ?? '');
-    setSlug(item?.slug ?? '');
-    setSortOrder(String(item?.sortOrder ?? 0));
-    setIsActive(item?.isActive ?? true);
-    setError(null);
-    setSubmitting(false);
-  }, [open, item]);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const issues = collectFormIssues(formElement, {
-      fieldLabels: {
-        'ref-name': 'Nome',
-        'ref-slug': 'Identificador',
-        'ref-order': 'Ordem',
-      },
-      custom: [
-        ...(name.trim().length > 0 && name.trim().length < 2
-          ? [
-              {
-                fieldId: 'ref-name',
-                message: 'O nome deve ter pelo menos 2 caracteres.',
-              },
-            ]
-          : []),
-        ...(!item &&
-        slug.trim() &&
-        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim())
-          ? [
-              {
-                fieldId: 'ref-slug',
-                message:
-                  'O identificador deve conter apenas letras minúsculas, números e hífens.',
-              },
-            ]
-          : []),
-      ],
-    });
-
-    if (validation.showIssues(issues, { form: formElement })) {
-      return;
-    }
-
-    setError(null);
-    setSubmitting(true);
-
-    try {
-      if (item) {
-        const update: CrmReferenceUpdateRequest = {
-          name: name.trim(),
-          sortOrder: Number(sortOrder || 0),
-          isActive,
-        };
-        await updateReference(kind, item.id, update);
-        onSaved(`${config.singular[0]?.toUpperCase()}${config.singular.slice(1)} atualizado(a).`);
-      } else {
-        const create: CrmReferenceCreateRequest = {
-          name: name.trim(),
-          slug: slug.trim(),
-          sortOrder: Number(sortOrder || 0),
-          isActive,
-        };
-        await createReference(kind, create);
-        onSaved(`${config.singular[0]?.toUpperCase()}${config.singular.slice(1)} criado(a).`);
-      }
-
-      onOpenChange(false);
-    } catch (caughtError) {
-      const validationShown = validation.showApiValidationError(caughtError, {
-        form: formElement,
-        fieldLabels: {
-          name: 'Nome',
-          slug: 'Identificador',
-          sortOrder: 'Ordem',
-        },
-      });
-      setError(
-        validationShown ? null : getErrorMessage(caughtError),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {item ? `Editar ${config.singular}` : config.createTitle}
-          </DialogTitle>
-          <DialogDescription>{config.title}</DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={handleSubmit}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          noValidate
-        >
-          <DialogBody className="space-y-4">
-            {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </div>
-            ) : null}
-
-          <div className="space-y-2">
-            <Label htmlFor="ref-name">Nome *</Label>
-            <Input
-              id="ref-name"
-              value={name}
-              onChange={(event) => {
-                const nextName = event.target.value;
-                setName(nextName);
-                if (!item) setSlug(slugify(nextName));
-              }}
-              required
-            />
-          </div>
-
-          {!item ? (
-            <div className="space-y-2">
-              <Label htmlFor="ref-slug">Identificador *</Label>
-              <Input
-                id="ref-slug"
-                value={slug}
-                onChange={(event) => setSlug(event.target.value)}
-                required
-              />
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="ref-order">Ordem</Label>
-              <Input
-                id="ref-order"
-                type="number"
-                min={0}
-                value={sortOrder}
-                onChange={(event) => setSortOrder(event.target.value)}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border/70 px-3">
-              <span className="text-sm">Ativo</span>
-              <Switch
-                checked={isActive}
-                onCheckedChange={setIsActive}
-                aria-label="Item ativo"
-              />
-            </div>
-          </div>
-          </DialogBody>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
-              {submitting ? 'Salvando...' : 'Salvar'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EventTypeCreateDialog({
-  open,
-  onOpenChange,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (eventType: CrmReferenceItem) => void;
+  kind: RefKind;
+  onCreated: (item: CrmReferenceItem) => void;
 }) {
+  const config = SECTION_CONFIG[kind];
+  const nameInputId =
+    kind === 'event-types' ? 'event-type-name' : 'reference-name';
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -826,7 +684,7 @@ function EventTypeCreateDialog({
     const trimmed = name.trim();
 
     if (trimmed.length < 2) {
-      setError('O nome do tipo de evento deve ter pelo menos 2 caracteres.');
+      setError(config.invalidNameMessage);
       return;
     }
 
@@ -834,7 +692,7 @@ function EventTypeCreateDialog({
     setSubmitting(true);
 
     try {
-      const created = await createCrmEventType({ name: trimmed });
+      const created = await createReference(kind, { name: trimmed });
       onCreated(created);
       onOpenChange(false);
     } catch (caughtError) {
@@ -848,10 +706,10 @@ function EventTypeCreateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Novo tipo de evento</DialogTitle>
+          <DialogTitle>{config.createTitle}</DialogTitle>
           <DialogDescription>
-            Informe apenas o nome. O tipo será criado ativo e organizado em ordem
-            alfabética.
+            Informe apenas o nome. O cadastro será criado ativo e organizado em
+            ordem alfabética.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -867,12 +725,12 @@ function EventTypeCreateDialog({
             ) : null}
 
             <div className="space-y-2">
-              <Label htmlFor="event-type-name">Nome *</Label>
+              <Label htmlFor={nameInputId}>Nome *</Label>
               <Input
-                id="event-type-name"
+                id={nameInputId}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="Ex.: Workshop Técnico"
+                placeholder={config.placeholder}
                 maxLength={120}
                 required
                 autoFocus
@@ -900,20 +758,213 @@ function EventTypeCreateDialog({
   );
 }
 
-function sortEventTypesAlphabetically(
-  items: CrmReferenceItem[],
-): CrmReferenceItem[] {
-  return [...items].sort((left, right) => {
-    const primary = left.name.localeCompare(right.name, 'pt-BR', {
-      sensitivity: 'base',
-    });
+function ReferenceCatalogList({
+  kind,
+  items,
+  canManage,
+  canDeleteRecords,
+  editingId,
+  editingName,
+  savingId,
+  togglingId,
+  inputRef,
+  onEditingNameChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onToggle,
+  onDelete,
+}: {
+  kind: RefKind;
+  items: CrmReferenceItem[];
+  canManage: boolean;
+  canDeleteRecords: boolean;
+  editingId: string | null;
+  editingName: string;
+  savingId: string | null;
+  togglingId: string | null;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onEditingNameChange: (value: string) => void;
+  onStartEdit: (item: CrmReferenceItem) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (item: CrmReferenceItem) => void;
+  onToggle: (item: CrmReferenceItem, checked: boolean) => void;
+  onDelete: (item: CrmReferenceItem) => void;
+}) {
+  const config = SECTION_CONFIG[kind];
+  const Icon = config.icon;
+  const isEventTypes = kind === 'event-types';
 
-    if (primary !== 0) {
-      return primary;
-    }
+  if (items.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-black/[0.08] bg-white p-8 text-center text-sm text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        {config.emptyMessage}
+      </div>
+    );
+  }
 
-    return left.name.localeCompare(right.name, 'pt-BR');
-  });
+  return (
+    <div
+      data-reference-list={kind}
+      data-event-types-list={isEventTypes ? 'true' : undefined}
+      className="rounded-2xl border border-black/[0.07] bg-white divide-y divide-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+    >
+      {items.map((item) => {
+        const isEditing = editingId === item.id;
+        const isSaving = savingId === item.id;
+        const isToggling = togglingId === item.id;
+
+        return (
+          <div
+            key={item.id}
+            data-reference-row="true"
+            data-reference-kind={kind}
+            data-reference-id={item.id}
+            data-reference-name={item.name}
+            data-event-type-row={isEventTypes ? 'true' : undefined}
+            data-event-type-id={isEventTypes ? item.id : undefined}
+            data-event-type-name={isEventTypes ? item.name : undefined}
+            className={cn(
+              'flex min-h-16 items-center justify-between gap-3 px-4 py-3 transition-colors',
+              item.isActive ? 'bg-white' : 'bg-zinc-50/70',
+            )}
+          >
+            {isEditing ? (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    className={cn(
+                      'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
+                      item.isActive
+                        ? 'border-amber-200/70 bg-amber-50 text-amber-700'
+                        : 'border-zinc-200 bg-zinc-100 text-neutral-400',
+                    )}
+                  >
+                    <Icon className="size-4" />
+                  </span>
+                  <Input
+                    ref={inputRef}
+                    id={
+                      isEventTypes
+                        ? `event-type-inline-${item.id}`
+                        : `reference-inline-${item.id}`
+                    }
+                    data-reference-inline="true"
+                    value={editingName}
+                    onChange={(event) =>
+                      onEditingNameChange(event.target.value)
+                    }
+                    onFocus={(event) => event.currentTarget.select()}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onSaveEdit(item);
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onCancelEdit();
+                      }
+                    }}
+                    autoFocus
+                    maxLength={120}
+                    disabled={isSaving}
+                    aria-label={`Nome de ${item.name}`}
+                    className="min-w-0 flex-1"
+                  />
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    onClick={() => onSaveEdit(item)}
+                    disabled={isSaving}
+                    aria-label={`Salvar novo nome de ${item.name}`}
+                  >
+                    {isSaving ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Check className="size-4" />
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={onCancelEdit}
+                    disabled={isSaving}
+                    aria-label={`Cancelar edição de ${item.name}`}
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    className={cn(
+                      'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
+                      item.isActive
+                        ? 'border-amber-200/70 bg-amber-50 text-amber-700'
+                        : 'border-zinc-200 bg-zinc-100 text-neutral-400',
+                    )}
+                  >
+                    <Icon className="size-4" />
+                  </span>
+                  <span
+                    data-reference-label="true"
+                    data-event-type-label={isEventTypes ? 'true' : undefined}
+                    className={cn(
+                      'min-w-0 text-sm leading-5 font-semibold break-words',
+                      item.isActive ? 'text-zinc-900' : 'text-neutral-400',
+                    )}
+                  >
+                    {item.name}
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Switch
+                    checked={item.isActive}
+                    onCheckedChange={(checked) => onToggle(item, checked)}
+                    disabled={!canManage || isToggling}
+                    aria-label={`Alternar status de ${item.name}`}
+                    className="data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200"
+                  />
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => onStartEdit(item)}
+                      aria-label={`Editar ${item.name}`}
+                      className="text-zinc-500 hover:text-zinc-900"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  ) : null}
+                  {canDeleteRecords ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-delete-record-button="true"
+                      onClick={() => onDelete(item)}
+                      className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                      aria-label={`Excluir ${item.name}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  ) : null}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 async function createReference(
@@ -982,19 +1033,17 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const [stageDialogOpen, setStageDialogOpen] = useState(false);
   const [editingStage, setEditingStage] = useState<CrmStage | null>(null);
   const [refDialogOpen, setRefDialogOpen] = useState(false);
-  const [editingRef, setEditingRef] = useState<CrmReferenceItem | null>(null);
-  const [eventTypeDialogOpen, setEventTypeDialogOpen] = useState(false);
-  const [editingEventTypeId, setEditingEventTypeId] = useState<string | null>(
+  const [editingReferenceId, setEditingReferenceId] = useState<string | null>(
     null,
   );
-  const [editingEventTypeName, setEditingEventTypeName] = useState('');
-  const [savingEventTypeId, setSavingEventTypeId] = useState<string | null>(
+  const [editingReferenceName, setEditingReferenceName] = useState('');
+  const [savingReferenceId, setSavingReferenceId] = useState<string | null>(
     null,
   );
-  const [togglingEventTypeId, setTogglingEventTypeId] = useState<string | null>(
+  const [togglingReferenceId, setTogglingReferenceId] = useState<string | null>(
     null,
   );
-  const eventTypeInputRef = useRef<HTMLInputElement | null>(null);
+  const referenceInputRef = useRef<HTMLInputElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: 'stage'; stage: CrmStage }
     | { type: 'reference'; kind: RefKind; item: CrmReferenceItem }
@@ -1015,10 +1064,10 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
           listCrmLossReasonsSettings(),
         ]);
       setStages(stageList);
-      setLeadSources(sourceList);
-      setEventLines(lineList);
-      setEventTypes(sortEventTypesAlphabetically(typeList));
-      setLossReasons(reasonList);
+      setLeadSources(sortByPtBrName(sourceList));
+      setEventLines(sortByPtBrName(lineList));
+      setEventTypes(sortByPtBrName(typeList));
+      setLossReasons(sortByPtBrName(reasonList));
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
     } finally {
@@ -1031,11 +1080,11 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   }, [load]);
 
   useEffect(() => {
-    if (!editingEventTypeId) {
+    if (!editingReferenceId) {
       return;
     }
 
-    const input = eventTypeInputRef.current;
+    const input = referenceInputRef.current;
 
     if (!input) {
       return;
@@ -1043,27 +1092,12 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
 
     input.focus();
     input.select();
-  }, [editingEventTypeId]);
+  }, [editingReferenceId]);
 
   useEffect(() => {
-    setEditingEventTypeId(null);
-    setEditingEventTypeName('');
+    setEditingReferenceId(null);
+    setEditingReferenceName('');
   }, [section]);
-
-  function currentRefs(): CrmReferenceItem[] {
-    switch (section) {
-      case 'lead-sources':
-        return leadSources;
-      case 'event-lines':
-        return eventLines;
-      case 'event-types':
-        return eventTypes;
-      case 'loss-reasons':
-        return lossReasons;
-      default:
-        return [];
-    }
-  }
 
   function handleSaved(message: string) {
     setNotice(message);
@@ -1078,23 +1112,12 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       return;
     }
 
-    if (section === 'event-types') {
-      setEventTypeDialogOpen(true);
-      return;
-    }
-
-    setEditingRef(null);
     setRefDialogOpen(true);
   }
 
   function openEditStage(stage: CrmStage) {
     setEditingStage(stage);
     setStageDialogOpen(true);
-  }
-
-  function openEditRef(item: CrmReferenceItem) {
-    setEditingRef(item);
-    setRefDialogOpen(true);
   }
 
   async function moveStage(stage: CrmStage, direction: -1 | 1) {
@@ -1132,25 +1155,65 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     }
   }
 
-  function handleEventTypeCreated(created: CrmReferenceItem) {
-    setEventTypes((current) =>
-      sortEventTypesAlphabetically([
-        ...current.filter((item) => item.id !== created.id),
-        created,
-      ]),
-    );
-    setEditingEventTypeId(null);
-    setEditingEventTypeName('');
+  function getReferenceItems(kind: RefKind): CrmReferenceItem[] {
+    switch (kind) {
+      case 'lead-sources':
+        return leadSources;
+      case 'event-lines':
+        return eventLines;
+      case 'event-types':
+        return eventTypes;
+      case 'loss-reasons':
+        return lossReasons;
+    }
+  }
+
+  function updateReferenceItems(
+    kind: RefKind,
+    updater: (current: CrmReferenceItem[]) => CrmReferenceItem[],
+  ) {
+    const apply = (current: CrmReferenceItem[]) =>
+      sortByPtBrName(updater(current));
+
+    switch (kind) {
+      case 'lead-sources':
+        setLeadSources(apply);
+        break;
+      case 'event-lines':
+        setEventLines(apply);
+        break;
+      case 'event-types':
+        setEventTypes(apply);
+        break;
+      case 'loss-reasons':
+        setLossReasons(apply);
+        break;
+    }
+  }
+
+  function replaceReferenceItems(kind: RefKind, items: CrmReferenceItem[]) {
+    updateReferenceItems(kind, () => items);
+  }
+
+  function handleReferenceCreated(kind: RefKind, created: CrmReferenceItem) {
+    const config = SECTION_CONFIG[kind];
+    updateReferenceItems(kind, (current) => [
+      ...current.filter((item) => item.id !== created.id),
+      created,
+    ]);
+    setEditingReferenceId(null);
+    setEditingReferenceName('');
     setError(null);
     setNotice(null);
     showValidationAlert({
       tone: 'success',
-      title: 'Tipo de evento criado',
-      messages: [`"${created.name}" foi adicionado.`],
+      title: config.createdTitle,
+      messages: [config.createdMessage(created.name)],
     });
   }
 
-  async function handleToggleEventType(
+  async function handleToggleReference(
+    kind: RefKind,
     item: CrmReferenceItem,
     checked: boolean,
   ) {
@@ -1158,103 +1221,99 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       return;
     }
 
-    const previous = eventTypes;
-    setTogglingEventTypeId(item.id);
+    const config = SECTION_CONFIG[kind];
+    const previous = getReferenceItems(kind);
+    setTogglingReferenceId(item.id);
     setError(null);
-    setEventTypes((current) =>
-      sortEventTypesAlphabetically(
-        current.map((eventType) =>
-          eventType.id === item.id
-            ? { ...eventType, isActive: checked }
-            : eventType,
-        ),
+    updateReferenceItems(kind, (current) =>
+      current.map((reference) =>
+        reference.id === item.id
+          ? { ...reference, isActive: checked }
+          : reference,
       ),
     );
 
     try {
-      const updated = await updateCrmEventType(item.id, { isActive: checked });
-      setEventTypes((current) =>
-        sortEventTypesAlphabetically(
-          current.map((eventType) =>
-            eventType.id === updated.id ? updated : eventType,
-          ),
+      const updated = await updateReference(kind, item.id, {
+        isActive: checked,
+      });
+      updateReferenceItems(kind, (current) =>
+        current.map((reference) =>
+          reference.id === updated.id ? updated : reference,
         ),
       );
     } catch (caughtError) {
-      setEventTypes(sortEventTypesAlphabetically(previous));
+      replaceReferenceItems(kind, previous);
       showValidationAlert({
         tone: 'error',
-        title: 'Não foi possível atualizar o tipo de evento',
+        title: config.toggleErrorTitle,
         messages: [getErrorMessage(caughtError)],
       });
     } finally {
-      setTogglingEventTypeId(null);
+      setTogglingReferenceId(null);
     }
   }
 
-  function startEditingEventType(item: CrmReferenceItem) {
+  function startEditingReference(item: CrmReferenceItem) {
     if (!canManage) {
       return;
     }
 
-    setEditingEventTypeId(item.id);
-    setEditingEventTypeName(item.name);
+    setEditingReferenceId(item.id);
+    setEditingReferenceName(item.name);
   }
 
-  function cancelEditingEventType() {
-    setEditingEventTypeId(null);
-    setEditingEventTypeName('');
+  function cancelEditingReference() {
+    setEditingReferenceId(null);
+    setEditingReferenceName('');
   }
 
-  async function saveEditingEventType(item: CrmReferenceItem) {
-    if (!canManage || savingEventTypeId) {
+  async function saveEditingReference(kind: RefKind, item: CrmReferenceItem) {
+    if (!canManage || savingReferenceId) {
       return;
     }
 
-    const trimmed = editingEventTypeName.trim();
+    const config = SECTION_CONFIG[kind];
+    const trimmed = editingReferenceName.trim();
 
     if (trimmed.length < 2) {
       showValidationAlert({
         tone: 'error',
         title: 'Nome inválido',
-        messages: [
-          'O nome do tipo de evento deve ter pelo menos 2 caracteres.',
-        ],
+        messages: [config.invalidNameMessage],
       });
       return;
     }
 
     if (trimmed === item.name) {
-      cancelEditingEventType();
+      cancelEditingReference();
       return;
     }
 
-    setSavingEventTypeId(item.id);
+    setSavingReferenceId(item.id);
     setError(null);
 
     try {
-      const updated = await updateCrmEventType(item.id, { name: trimmed });
-      setEventTypes((current) =>
-        sortEventTypesAlphabetically(
-          current.map((eventType) =>
-            eventType.id === updated.id ? updated : eventType,
-          ),
+      const updated = await updateReference(kind, item.id, { name: trimmed });
+      updateReferenceItems(kind, (current) =>
+        current.map((reference) =>
+          reference.id === updated.id ? updated : reference,
         ),
       );
-      cancelEditingEventType();
+      cancelEditingReference();
       showValidationAlert({
         tone: 'success',
-        title: 'Tipo de evento atualizado',
+        title: config.updatedTitle,
         messages: [`O nome foi alterado para "${updated.name}".`],
       });
     } catch (caughtError) {
       showValidationAlert({
         tone: 'error',
-        title: 'Não foi possível salvar o nome',
+        title: config.updateErrorTitle,
         messages: [getErrorMessage(caughtError)],
       });
     } finally {
-      setSavingEventTypeId(null);
+      setSavingReferenceId(null);
     }
   }
 
@@ -1275,10 +1334,11 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     await load();
   }
 
-  const refs = currentRefs();
-  const sortedEventTypes = sortEventTypesAlphabetically(eventTypes);
-  const refConfig =
-    section === 'stages' ? null : SECTION_CONFIG[section as RefKind];
+  const activeRefKind: RefKind | null =
+    section === 'stages' ? null : section;
+  const refs = activeRefKind ? getReferenceItems(activeRefKind) : [];
+  const sortedRefs = sortByPtBrName(refs);
+  const refConfig = activeRefKind ? SECTION_CONFIG[activeRefKind] : null;
   const nextStageOrder =
     stages.reduce((max, stage) => Math.max(max, stage.sortOrder), 0) + 10;
 
@@ -1474,233 +1534,33 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
               ))
           )}
         </div>
-      ) : section === 'event-types' ? (
-        sortedEventTypes.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-black/[0.08] bg-white p-8 text-center text-sm text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-            Nenhum tipo de evento cadastrado.
-          </div>
-        ) : (
-          <div
-            data-event-types-list="true"
-            className="rounded-2xl border border-black/[0.07] bg-white divide-y divide-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-          >
-            {sortedEventTypes.map((item) => {
-              const isEditing = editingEventTypeId === item.id;
-              const isSaving = savingEventTypeId === item.id;
-              const isToggling = togglingEventTypeId === item.id;
-
-              return (
-                <div
-                  key={item.id}
-                  data-event-type-row="true"
-                  data-event-type-id={item.id}
-                  data-event-type-name={item.name}
-                  className={cn(
-                    'flex min-h-16 items-center justify-between gap-3 px-4 py-3 transition-colors',
-                    item.isActive ? 'bg-white' : 'bg-zinc-50/70',
-                  )}
-                >
-                  {isEditing ? (
-                    <>
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700 shadow-[0_1px_2px_rgba(217,119,6,0.08)]">
-                          <Tag className="size-4" />
-                        </span>
-                        <Input
-                          ref={eventTypeInputRef}
-                          id={`event-type-inline-${item.id}`}
-                          value={editingEventTypeName}
-                          onChange={(event) =>
-                            setEditingEventTypeName(event.target.value)
-                          }
-                          onFocus={(event) => event.currentTarget.select()}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              void saveEditingEventType(item);
-                            } else if (event.key === 'Escape') {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              cancelEditingEventType();
-                            }
-                          }}
-                          autoFocus
-                          maxLength={120}
-                          disabled={isSaving}
-                          aria-label={`Nome do tipo de evento ${item.name}`}
-                          className="min-w-0 flex-1"
-                        />
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          onClick={() => void saveEditingEventType(item)}
-                          disabled={isSaving}
-                          aria-label={`Salvar novo nome de ${item.name}`}
-                        >
-                          {isSaving ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Check className="size-4" />
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon-sm"
-                          onClick={cancelEditingEventType}
-                          disabled={isSaving}
-                          aria-label={`Cancelar edição de ${item.name}`}
-                        >
-                          <X className="size-4" />
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <span
-                          className={cn(
-                            'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
-                            item.isActive
-                              ? 'border-amber-200/70 bg-amber-50 text-amber-700'
-                              : 'border-zinc-200 bg-zinc-100 text-neutral-400',
-                          )}
-                        >
-                          <Tag className="size-4" />
-                        </span>
-                        <span
-                          data-event-type-label="true"
-                          className={cn(
-                            'min-w-0 text-sm leading-5 font-semibold break-words',
-                            item.isActive
-                              ? 'text-zinc-900'
-                              : 'text-neutral-400',
-                          )}
-                        >
-                          {item.name}
-                        </span>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Switch
-                          checked={item.isActive}
-                          onCheckedChange={(checked) =>
-                            void handleToggleEventType(item, checked)
-                          }
-                          disabled={!canManage || isToggling}
-                          aria-label={`Alternar status de ${item.name}`}
-                          className="data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200"
-                        />
-                        {canManage ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => startEditingEventType(item)}
-                            aria-label={`Editar ${item.name}`}
-                            className="text-zinc-500 hover:text-zinc-900"
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                        ) : null}
-                        {canDeleteRecords ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            data-delete-record-button="true"
-                            onClick={() =>
-                              setDeleteTarget({
-                                type: 'reference',
-                                kind: 'event-types',
-                                item,
-                              })
-                            }
-                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                            aria-label={`Excluir ${item.name}`}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {refs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground md:col-span-2 xl:col-span-3">
-              Nenhum item cadastrado.
-            </div>
-          ) : (
-            refs
-              .sort((a, b) => a.sortOrder - b.sortOrder)
-              .map((item) => (
-                <article
-                  key={item.id}
-                  className="sv-surface sv-surface-interactive rounded-2xl p-4"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-2 text-sm font-semibold">
-                        <Tag className="size-3.5 text-muted-foreground" />
-                        {item.name}
-                      </p>
-                      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                        {item.slug} · ordem {item.sortOrder}
-                      </p>
-                    </div>
-                    <Badge variant={item.isActive ? 'success' : 'muted'}>
-                      {item.isActive ? 'Ativo' : 'Inativo'}
-                    </Badge>
-                  </div>
-
-                  {canManage || canDeleteRecords ? (
-                    <div className="mt-3 flex justify-end gap-1 border-t border-border/60 pt-2">
-                      {canManage ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => openEditRef(item)}
-                          aria-label={`Editar ${item.name}`}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                      ) : null}
-                      {canDeleteRecords ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          data-delete-record-button="true"
-                          onClick={() =>
-                            setDeleteTarget({
-                              type: 'reference',
-                              kind: section as RefKind,
-                              item,
-                            })
-                          }
-                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                          aria-label={`Excluir ${item.name}`}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </article>
-              ))
-          )}
-        </div>
-      )}
+      ) : activeRefKind ? (
+        <ReferenceCatalogList
+          kind={activeRefKind}
+          items={sortedRefs}
+          canManage={canManage}
+          canDeleteRecords={canDeleteRecords}
+          editingId={editingReferenceId}
+          editingName={editingReferenceName}
+          savingId={savingReferenceId}
+          togglingId={togglingReferenceId}
+          inputRef={referenceInputRef}
+          onEditingNameChange={setEditingReferenceName}
+          onStartEdit={startEditingReference}
+          onCancelEdit={cancelEditingReference}
+          onSaveEdit={(item) => void saveEditingReference(activeRefKind, item)}
+          onToggle={(item, checked) =>
+            void handleToggleReference(activeRefKind, item, checked)
+          }
+          onDelete={(item) =>
+            setDeleteTarget({
+              type: 'reference',
+              kind: activeRefKind,
+              item,
+            })
+          }
+        />
+      ) : null}
 
       <StageFormDialog
         open={stageDialogOpen}
@@ -1710,21 +1570,14 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
         onSaved={handleSaved}
       />
 
-      {section !== 'stages' && section !== 'event-types' ? (
-        <ReferenceFormDialog
+      {activeRefKind ? (
+        <ReferenceCreateDialog
           open={refDialogOpen}
           onOpenChange={setRefDialogOpen}
-          kind={section}
-          item={editingRef}
-          onSaved={handleSaved}
-        />
-      ) : null}
-
-      {section === 'event-types' ? (
-        <EventTypeCreateDialog
-          open={eventTypeDialogOpen}
-          onOpenChange={setEventTypeDialogOpen}
-          onCreated={handleEventTypeCreated}
+          kind={activeRefKind}
+          onCreated={(created) =>
+            handleReferenceCreated(activeRefKind, created)
+          }
         />
       ) : null}
 

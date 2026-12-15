@@ -92,7 +92,7 @@ export function compareCrmReferenceNamesPtBr(
   return left.name.localeCompare(right.name, 'pt-BR');
 }
 
-function eventTypeSlugBase(name: string): string {
+function referenceSlugBase(name: string, fallback: string): string {
   const normalized = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -103,10 +103,10 @@ function eventTypeSlugBase(name: string): string {
     .slice(0, 60)
     .replace(/-+$/g, '');
 
-  return normalized || 'tipo-de-evento';
+  return normalized || fallback;
 }
 
-function uniqueEventTypeSlug(base: string, usedSlugs: Set<string>): string {
+function uniqueReferenceSlug(base: string, usedSlugs: Set<string>): string {
   if (!usedSlugs.has(base)) {
     return base;
   }
@@ -128,14 +128,21 @@ function uniqueEventTypeSlug(base: string, usedSlugs: Set<string>): string {
   }
 }
 
-type EventTypeOrderExecutor = Pick<typeof db, 'select' | 'update'>;
+type CrmReferenceTable =
+  | typeof crmLeadSources
+  | typeof crmEventLines
+  | typeof crmEventTypes
+  | typeof crmLossReasons;
 
-async function resequenceCrmEventTypeSortOrders(
-  executor: EventTypeOrderExecutor,
+type ReferenceOrderExecutor = Pick<typeof db, 'select' | 'update'>;
+
+async function resequenceCrmReferenceSortOrders(
+  executor: ReferenceOrderExecutor,
+  table: CrmReferenceTable,
 ): Promise<void> {
   const rows = await executor
-    .select({ id: crmEventTypes.id, name: crmEventTypes.name })
-    .from(crmEventTypes);
+    .select({ id: table.id, name: table.name })
+    .from(table);
   const sorted = [...rows].sort(compareCrmReferenceNamesPtBr);
 
   for (let index = 0; index < sorted.length; index += 1) {
@@ -143,9 +150,9 @@ async function resequenceCrmEventTypeSortOrders(
     if (!row) continue;
 
     await executor
-      .update(crmEventTypes)
+      .update(table)
       .set({ sortOrder: (index + 1) * 10 })
-      .where(eq(crmEventTypes.id, row.id));
+      .where(eq(table.id, row.id));
   }
 }
 
@@ -369,30 +376,52 @@ export async function reorderCrmStages(input: CrmStageReorderRequest): Promise<C
 // ---------------------------------------------------------------------------
 
 export async function listCrmLeadSources(): Promise<CrmReferenceItem[]> {
-  const rows = await db
-    .select()
-    .from(crmLeadSources)
-    .orderBy(asc(crmLeadSources.sortOrder), asc(crmLeadSources.name));
+  const rows = await db.select().from(crmLeadSources);
 
-  return rows.map(toReference);
+  return rows.map(toReference).sort(compareCrmReferenceNamesPtBr);
 }
 
 export async function createCrmLeadSource(
   input: CrmReferenceCreateRequest,
 ): Promise<CrmReferenceItem> {
   try {
-    const [created] = await db
-      .insert(crmLeadSources)
-      .values({
-        slug: input.slug,
-        name: input.name,
-        isActive: input.isActive,
-        sortOrder: input.sortOrder,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({
+          slug: crmLeadSources.slug,
+          sortOrder: crmLeadSources.sortOrder,
+        })
+        .from(crmLeadSources);
+      const usedSlugs = new Set(existing.map((row) => row.slug));
+      const slug = uniqueReferenceSlug(
+        referenceSlugBase(input.name, 'origem'),
+        usedSlugs,
+      );
+      const nextSortOrder =
+        existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
 
-    if (!created) throw new Error('Unable to create lead source');
-    return toReference(created);
+      const [created] = await tx
+        .insert(crmLeadSources)
+        .values({
+          slug,
+          name: input.name,
+          isActive: input.isActive ?? true,
+          sortOrder: nextSortOrder,
+        })
+        .returning();
+
+      if (!created) throw new Error('Unable to create lead source');
+
+      await resequenceCrmReferenceSortOrders(tx, crmLeadSources);
+
+      const [finalRow] = await tx
+        .select()
+        .from(crmLeadSources)
+        .where(eq(crmLeadSources.id, created.id))
+        .limit(1);
+
+      return toReference(finalRow ?? created);
+    });
   } catch (error) {
     slugConflict(error, 'Já existe uma origem de lead com este identificador.');
   }
@@ -402,17 +431,80 @@ export async function updateCrmLeadSource(
   id: string,
   input: CrmReferenceUpdateRequest,
 ): Promise<CrmReferenceItem> {
-  const [updated] = await db
-    .update(crmLeadSources)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(crmLeadSources.id, id))
-    .returning();
+  try {
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(crmLeadSources)
+        .where(eq(crmLeadSources.id, id))
+        .limit(1);
 
-  if (!updated) {
-    throw new HttpError(404, 'CRM_LEAD_SOURCE_NOT_FOUND', 'Origem de lead não encontrada.');
+      if (!existing) {
+        throw new HttpError(
+          404,
+          'CRM_LEAD_SOURCE_NOT_FOUND',
+          'Origem de lead não encontrada.',
+        );
+      }
+
+      const updates: Partial<typeof crmLeadSources.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      const nameChanged =
+        input.name !== undefined && input.name !== existing.name;
+
+      if (input.name !== undefined) {
+        updates.name = input.name;
+      }
+
+      if (input.isActive !== undefined) {
+        updates.isActive = input.isActive;
+      }
+
+      if (nameChanged && input.name !== undefined) {
+        const rows = await tx
+          .select({ id: crmLeadSources.id, slug: crmLeadSources.slug })
+          .from(crmLeadSources);
+        const usedSlugs = new Set(
+          rows.filter((row) => row.id !== id).map((row) => row.slug),
+        );
+        updates.slug = uniqueReferenceSlug(
+          referenceSlugBase(input.name, 'origem'),
+          usedSlugs,
+        );
+      }
+
+      await tx
+        .update(crmLeadSources)
+        .set(updates)
+        .where(eq(crmLeadSources.id, id));
+
+      if (nameChanged) {
+        await resequenceCrmReferenceSortOrders(tx, crmLeadSources);
+      }
+
+      const [updated] = await tx
+        .select()
+        .from(crmLeadSources)
+        .where(eq(crmLeadSources.id, id))
+        .limit(1);
+
+      if (!updated) {
+        throw new HttpError(
+          404,
+          'CRM_LEAD_SOURCE_NOT_FOUND',
+          'Origem de lead não encontrada.',
+        );
+      }
+
+      return toReference(updated);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    slugConflict(error, 'Já existe uma origem de lead com este identificador.');
   }
-
-  return toReference(updated);
 }
 
 export async function deleteCrmLeadSource(
@@ -467,30 +559,52 @@ export async function deleteCrmLeadSource(
 }
 
 export async function listCrmEventLines(): Promise<CrmReferenceItem[]> {
-  const rows = await db
-    .select()
-    .from(crmEventLines)
-    .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name));
+  const rows = await db.select().from(crmEventLines);
 
-  return rows.map(toReference);
+  return rows.map(toReference).sort(compareCrmReferenceNamesPtBr);
 }
 
 export async function createCrmEventLine(
   input: CrmReferenceCreateRequest,
 ): Promise<CrmReferenceItem> {
   try {
-    const [created] = await db
-      .insert(crmEventLines)
-      .values({
-        slug: input.slug,
-        name: input.name,
-        isActive: input.isActive,
-        sortOrder: input.sortOrder,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({
+          slug: crmEventLines.slug,
+          sortOrder: crmEventLines.sortOrder,
+        })
+        .from(crmEventLines);
+      const usedSlugs = new Set(existing.map((row) => row.slug));
+      const slug = uniqueReferenceSlug(
+        referenceSlugBase(input.name, 'linha-de-evento'),
+        usedSlugs,
+      );
+      const nextSortOrder =
+        existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
 
-    if (!created) throw new Error('Unable to create event line');
-    return toReference(created);
+      const [created] = await tx
+        .insert(crmEventLines)
+        .values({
+          slug,
+          name: input.name,
+          isActive: input.isActive ?? true,
+          sortOrder: nextSortOrder,
+        })
+        .returning();
+
+      if (!created) throw new Error('Unable to create event line');
+
+      await resequenceCrmReferenceSortOrders(tx, crmEventLines);
+
+      const [finalRow] = await tx
+        .select()
+        .from(crmEventLines)
+        .where(eq(crmEventLines.id, created.id))
+        .limit(1);
+
+      return toReference(finalRow ?? created);
+    });
   } catch (error) {
     slugConflict(error, 'Já existe uma linha de evento com este identificador.');
   }
@@ -500,17 +614,80 @@ export async function updateCrmEventLine(
   id: string,
   input: CrmReferenceUpdateRequest,
 ): Promise<CrmReferenceItem> {
-  const [updated] = await db
-    .update(crmEventLines)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(crmEventLines.id, id))
-    .returning();
+  try {
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(crmEventLines)
+        .where(eq(crmEventLines.id, id))
+        .limit(1);
 
-  if (!updated) {
-    throw new HttpError(404, 'CRM_EVENT_LINE_NOT_FOUND', 'Linha de evento não encontrada.');
+      if (!existing) {
+        throw new HttpError(
+          404,
+          'CRM_EVENT_LINE_NOT_FOUND',
+          'Linha de evento não encontrada.',
+        );
+      }
+
+      const updates: Partial<typeof crmEventLines.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      const nameChanged =
+        input.name !== undefined && input.name !== existing.name;
+
+      if (input.name !== undefined) {
+        updates.name = input.name;
+      }
+
+      if (input.isActive !== undefined) {
+        updates.isActive = input.isActive;
+      }
+
+      if (nameChanged && input.name !== undefined) {
+        const rows = await tx
+          .select({ id: crmEventLines.id, slug: crmEventLines.slug })
+          .from(crmEventLines);
+        const usedSlugs = new Set(
+          rows.filter((row) => row.id !== id).map((row) => row.slug),
+        );
+        updates.slug = uniqueReferenceSlug(
+          referenceSlugBase(input.name, 'linha-de-evento'),
+          usedSlugs,
+        );
+      }
+
+      await tx
+        .update(crmEventLines)
+        .set(updates)
+        .where(eq(crmEventLines.id, id));
+
+      if (nameChanged) {
+        await resequenceCrmReferenceSortOrders(tx, crmEventLines);
+      }
+
+      const [updated] = await tx
+        .select()
+        .from(crmEventLines)
+        .where(eq(crmEventLines.id, id))
+        .limit(1);
+
+      if (!updated) {
+        throw new HttpError(
+          404,
+          'CRM_EVENT_LINE_NOT_FOUND',
+          'Linha de evento não encontrada.',
+        );
+      }
+
+      return toReference(updated);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    slugConflict(error, 'Já existe uma linha de evento com este identificador.');
   }
-
-  return toReference(updated);
 }
 
 export async function deleteCrmEventLine(
@@ -599,8 +776,8 @@ export async function createCrmEventType(
         })
         .from(crmEventTypes);
       const usedSlugs = new Set(existing.map((row) => row.slug));
-      const slug = uniqueEventTypeSlug(
-        eventTypeSlugBase(input.name),
+      const slug = uniqueReferenceSlug(
+        referenceSlugBase(input.name, 'tipo-de-evento'),
         usedSlugs,
       );
       const nextSortOrder =
@@ -618,7 +795,7 @@ export async function createCrmEventType(
 
       if (!created) throw new Error('Unable to create event type');
 
-      await resequenceCrmEventTypeSortOrders(tx);
+      await resequenceCrmReferenceSortOrders(tx, crmEventTypes);
 
       const [finalRow] = await tx
         .select()
@@ -674,8 +851,8 @@ export async function updateCrmEventType(
         const usedSlugs = new Set(
           rows.filter((row) => row.id !== id).map((row) => row.slug),
         );
-        updates.slug = uniqueEventTypeSlug(
-          eventTypeSlugBase(input.name),
+        updates.slug = uniqueReferenceSlug(
+          referenceSlugBase(input.name, 'tipo-de-evento'),
           usedSlugs,
         );
       }
@@ -686,7 +863,7 @@ export async function updateCrmEventType(
         .where(eq(crmEventTypes.id, id));
 
       if (nameChanged) {
-        await resequenceCrmEventTypeSortOrders(tx);
+        await resequenceCrmReferenceSortOrders(tx, crmEventTypes);
       }
 
       const [updated] = await tx
@@ -782,30 +959,52 @@ export async function deleteCrmEventType(
 }
 
 export async function listCrmLossReasons(): Promise<CrmReferenceItem[]> {
-  const rows = await db
-    .select()
-    .from(crmLossReasons)
-    .orderBy(asc(crmLossReasons.sortOrder), asc(crmLossReasons.name));
+  const rows = await db.select().from(crmLossReasons);
 
-  return rows.map(toReference);
+  return rows.map(toReference).sort(compareCrmReferenceNamesPtBr);
 }
 
 export async function createCrmLossReason(
   input: CrmReferenceCreateRequest,
 ): Promise<CrmReferenceItem> {
   try {
-    const [created] = await db
-      .insert(crmLossReasons)
-      .values({
-        slug: input.slug,
-        name: input.name,
-        isActive: input.isActive,
-        sortOrder: input.sortOrder,
-      })
-      .returning();
+    return await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({
+          slug: crmLossReasons.slug,
+          sortOrder: crmLossReasons.sortOrder,
+        })
+        .from(crmLossReasons);
+      const usedSlugs = new Set(existing.map((row) => row.slug));
+      const slug = uniqueReferenceSlug(
+        referenceSlugBase(input.name, 'motivo-de-perda'),
+        usedSlugs,
+      );
+      const nextSortOrder =
+        existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
 
-    if (!created) throw new Error('Unable to create loss reason');
-    return toReference(created);
+      const [created] = await tx
+        .insert(crmLossReasons)
+        .values({
+          slug,
+          name: input.name,
+          isActive: input.isActive ?? true,
+          sortOrder: nextSortOrder,
+        })
+        .returning();
+
+      if (!created) throw new Error('Unable to create loss reason');
+
+      await resequenceCrmReferenceSortOrders(tx, crmLossReasons);
+
+      const [finalRow] = await tx
+        .select()
+        .from(crmLossReasons)
+        .where(eq(crmLossReasons.id, created.id))
+        .limit(1);
+
+      return toReference(finalRow ?? created);
+    });
   } catch (error) {
     slugConflict(error, 'Já existe um motivo de perda com este identificador.');
   }
@@ -815,17 +1014,80 @@ export async function updateCrmLossReason(
   id: string,
   input: CrmReferenceUpdateRequest,
 ): Promise<CrmReferenceItem> {
-  const [updated] = await db
-    .update(crmLossReasons)
-    .set({ ...input, updatedAt: new Date() })
-    .where(eq(crmLossReasons.id, id))
-    .returning();
+  try {
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(crmLossReasons)
+        .where(eq(crmLossReasons.id, id))
+        .limit(1);
 
-  if (!updated) {
-    throw new HttpError(404, 'CRM_LOSS_REASON_NOT_FOUND', 'Motivo de perda não encontrado.');
+      if (!existing) {
+        throw new HttpError(
+          404,
+          'CRM_LOSS_REASON_NOT_FOUND',
+          'Motivo de perda não encontrado.',
+        );
+      }
+
+      const updates: Partial<typeof crmLossReasons.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      const nameChanged =
+        input.name !== undefined && input.name !== existing.name;
+
+      if (input.name !== undefined) {
+        updates.name = input.name;
+      }
+
+      if (input.isActive !== undefined) {
+        updates.isActive = input.isActive;
+      }
+
+      if (nameChanged && input.name !== undefined) {
+        const rows = await tx
+          .select({ id: crmLossReasons.id, slug: crmLossReasons.slug })
+          .from(crmLossReasons);
+        const usedSlugs = new Set(
+          rows.filter((row) => row.id !== id).map((row) => row.slug),
+        );
+        updates.slug = uniqueReferenceSlug(
+          referenceSlugBase(input.name, 'motivo-de-perda'),
+          usedSlugs,
+        );
+      }
+
+      await tx
+        .update(crmLossReasons)
+        .set(updates)
+        .where(eq(crmLossReasons.id, id));
+
+      if (nameChanged) {
+        await resequenceCrmReferenceSortOrders(tx, crmLossReasons);
+      }
+
+      const [updated] = await tx
+        .select()
+        .from(crmLossReasons)
+        .where(eq(crmLossReasons.id, id))
+        .limit(1);
+
+      if (!updated) {
+        throw new HttpError(
+          404,
+          'CRM_LOSS_REASON_NOT_FOUND',
+          'Motivo de perda não encontrado.',
+        );
+      }
+
+      return toReference(updated);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    slugConflict(error, 'Já existe um motivo de perda com este identificador.');
   }
-
-  return toReference(updated);
 }
 
 export async function deleteCrmLossReason(

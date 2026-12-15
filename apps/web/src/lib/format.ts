@@ -119,6 +119,25 @@ export function getErrorMessage(error: unknown): string {
   return 'Ocorreu um erro inesperado. Tente novamente.';
 }
 
+export function compareNamesPtBr(
+  left: { name: string },
+  right: { name: string },
+): number {
+  const primary = left.name.localeCompare(right.name, 'pt-BR', {
+    sensitivity: 'base',
+  });
+
+  if (primary !== 0) {
+    return primary;
+  }
+
+  return left.name.localeCompare(right.name, 'pt-BR');
+}
+
+export function sortByPtBrName<T extends { name: string }>(items: T[]): T[] {
+  return [...items].sort(compareNamesPtBr);
+}
+
 export function slugify(value: string): string {
   return value
     .normalize('NFD')

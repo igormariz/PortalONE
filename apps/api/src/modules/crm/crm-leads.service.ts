@@ -2072,10 +2072,10 @@ export async function getCrmOptions(): Promise<CrmOptionsResponse> {
 
   return {
     stages: stageRows.map(toCrmStage),
-    leadSources: sources.map(toRef),
-    eventLines: lines.map(toRef),
+    leadSources: sources.map(toRef).sort(compareCrmReferenceNamesPtBr),
+    eventLines: lines.map(toRef).sort(compareCrmReferenceNamesPtBr),
     eventTypes: types.map(toRef).sort(compareCrmReferenceNamesPtBr),
-    lossReasons: losses.map(toRef),
+    lossReasons: losses.map(toRef).sort(compareCrmReferenceNamesPtBr),
     owners,
   };
 }

@@ -55,6 +55,7 @@ import {
   formatDateShort,
   getErrorMessage,
   initials,
+  sortByPtBrName,
 } from '@/lib/format';
 import {
   deleteCrmLead,
@@ -709,7 +710,13 @@ function CrmWorkspacePage() {
 
   const loadOptions = useCallback(async () => {
     const crmOptions = await getCrmOptions();
-    setOptions(crmOptions);
+    setOptions({
+      ...crmOptions,
+      leadSources: sortByPtBrName(crmOptions.leadSources),
+      eventLines: sortByPtBrName(crmOptions.eventLines),
+      eventTypes: sortByPtBrName(crmOptions.eventTypes),
+      lossReasons: sortByPtBrName(crmOptions.lossReasons),
+    });
 
     const [personCategoriesResult, venueTypesResult] = await Promise.allSettled([
       listPersonCategories(),
