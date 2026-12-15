@@ -10,8 +10,10 @@ import {
   Search,
   Trash2,
   Users,
+  Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
+import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -36,6 +38,10 @@ import {
 import { WarehouseFormModal } from './warehouse-form-modal';
 
 type StatusFilter = 'all' | 'true' | 'false';
+
+const WAREHOUSE_SUBTABS = [
+  { id: 'warehouses', label: 'Armazéns (Locais)' },
+];
 
 function ContactChips({ contacts }: { contacts: WarehouseLocation['contacts'] }) {
   if (contacts.length === 0) {
@@ -138,281 +144,295 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
-      <div className="sv-glass-bar flex flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
-              placeholder="Buscar por nome, cidade, bairro ou contato..."
-              className="pl-9"
-              aria-label="Buscar armazéns"
-            />
-          </div>
-          <Select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as StatusFilter)}
-            aria-label="Filtrar armazéns por status"
-          >
-            <option value="all">Todos os armazéns</option>
-            <option value="true">Ativos</option>
-            <option value="false">Arquivados</option>
-          </Select>
-        </div>
-        {canManage ? (
-          <Button type="button" onClick={openCreate} className="shrink-0">
+    <SettingsDomainShell
+      domainId="warehouse"
+      icon={WarehouseIcon}
+      title="Armazém"
+      description="Configure os armazéns e locais físicos utilizados na gestão de estoque e equipamentos."
+      tabs={WAREHOUSE_SUBTABS}
+      activeTab="warehouses"
+      onTabChange={() => undefined}
+      sectionTitle="Armazéns (Locais)"
+      sectionDescription="Cadastre e gerencie os armazéns físicos vinculados a equipamentos, cases e contatos."
+      action={
+        canManage ? (
+          <Button type="button" onClick={openCreate} size="sm">
             <Plus className="size-4" />
             Novo Armazém
           </Button>
+        ) : null
+      }
+    >
+      <div className="min-w-0 space-y-4">
+        <div className="sv-glass-bar flex flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                placeholder="Buscar por nome, cidade, bairro ou contato..."
+                className="pl-9"
+                aria-label="Buscar armazéns"
+              />
+            </div>
+            <Select
+              value={status}
+              onChange={(event) => setStatus(event.target.value as StatusFilter)}
+              aria-label="Filtrar armazéns por status"
+            >
+              <option value="all">Todos os armazéns</option>
+              <option value="true">Ativos</option>
+              <option value="false">Arquivados</option>
+            </Select>
+          </div>
+        </div>
+
+        {error ? (
+          <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+            <span>{error}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void load()}
+              className="border-red-200 bg-white/60"
+            >
+              <RefreshCw className="size-4" />
+              Tentar novamente
+            </Button>
+          </div>
         ) : null}
-      </div>
 
-      {error ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
-          <span>{error}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            className="border-red-200 bg-white/60"
-          >
-            <RefreshCw className="size-4" />
-            Tentar novamente
-          </Button>
-        </div>
-      ) : null}
+        {notice ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="text-xs underline"
+              onClick={() => setNotice(null)}
+            >
+              Fechar
+            </button>
+          </div>
+        ) : null}
 
-      {notice ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          <span>{notice}</span>
-          <button
-            type="button"
-            className="text-xs underline"
-            onClick={() => setNotice(null)}
-          >
-            Fechar
-          </button>
-        </div>
-      ) : null}
-
-      {loading && warehouses.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-zinc-500">
-          <Loader2 className="size-4 animate-spin text-amber-600" />
-          Carregando armazéns...
-        </div>
-      ) : warehouses.length === 0 ? (
-        <StudioEmptyState
-          icon={<MapPin className="size-6" />}
-          title="Nenhum armazém encontrado"
-          description="Cadastre o primeiro armazém para vincular equipamentos, cases e contatos responsáveis."
-        />
-      ) : (
-        <>
-          <div className="grid gap-3 lg:hidden">
-            {warehouses.map((warehouse) => (
-              <article
-                key={warehouse.id}
-                className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold tracking-tight text-zinc-950">
-                      {warehouse.name}
-                    </p>
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      {warehouse.addressSummary}
-                    </p>
+        {loading && warehouses.length === 0 ? (
+          <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-zinc-500">
+            <Loader2 className="size-4 animate-spin text-amber-600" />
+            Carregando armazéns...
+          </div>
+        ) : warehouses.length === 0 ? (
+          <StudioEmptyState
+            icon={<MapPin className="size-6" />}
+            title="Nenhum armazém encontrado"
+            description="Cadastre o primeiro armazém para vincular equipamentos, cases e contatos responsáveis."
+          />
+        ) : (
+          <>
+            <div className="grid gap-3 lg:hidden">
+              {warehouses.map((warehouse) => (
+                <article
+                  key={warehouse.id}
+                  className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold tracking-tight text-zinc-950">
+                        {warehouse.name}
+                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-500">
+                        {warehouse.addressSummary}
+                      </p>
+                    </div>
+                    <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
+                      {warehouse.isActive ? 'Ativo' : 'Arquivado'}
+                    </Badge>
                   </div>
-                  <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
-                    {warehouse.isActive ? 'Ativo' : 'Arquivado'}
-                  </Badge>
-                </div>
 
-                <div className="mt-2.5 flex items-start gap-1.5 text-xs text-zinc-500">
-                  <Users className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-                  <ContactChips contacts={warehouse.contacts} />
-                </div>
+                  <div className="mt-2.5 flex items-start gap-1.5 text-xs text-zinc-500">
+                    <Users className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                    <ContactChips contacts={warehouse.contacts} />
+                  </div>
 
-                <p className="sv-stencil mt-2.5 text-[11px] font-medium text-zinc-600">
-                  {warehouse.assetCount} equipamento(s) · {warehouse.caseCount}{' '}
-                  case(s)
-                </p>
+                  <p className="sv-stencil mt-2.5 text-[11px] font-medium text-zinc-600">
+                    {warehouse.assetCount} equipamento(s) · {warehouse.caseCount}{' '}
+                    case(s)
+                  </p>
 
-                {canManage || canDeleteRecords ? (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200/70 pt-3">
-                    {canManage ? (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openEdit(warehouse)}
-                        >
-                          <Pencil className="size-4" />
-                          Editar
-                        </Button>
+                  {canManage || canDeleteRecords ? (
+                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200/70 pt-3">
+                      {canManage ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openEdit(warehouse)}
+                          >
+                            <Pencil className="size-4" />
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleToggle(warehouse)}
+                            disabled={togglingId === warehouse.id}
+                          >
+                            {togglingId === warehouse.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <Archive className="size-4" />
+                            )}
+                            {warehouse.isActive ? 'Arquivar' : 'Reativar'}
+                          </Button>
+                        </>
+                      ) : null}
+                      {canDeleteRecords ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => void handleToggle(warehouse)}
-                          disabled={togglingId === warehouse.id}
+                          data-delete-record-button="true"
+                          onClick={() => setWarehouseToDelete(warehouse)}
+                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                          aria-label={`Excluir ${warehouse.name}`}
                         >
-                          {togglingId === warehouse.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Archive className="size-4" />
-                          )}
-                          {warehouse.isActive ? 'Arquivar' : 'Reativar'}
+                          <Trash2 className="size-4" />
+                          Excluir
                         </Button>
-                      </>
-                    ) : null}
-                    {canDeleteRecords ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        data-delete-record-button="true"
-                        onClick={() => setWarehouseToDelete(warehouse)}
-                        className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                        aria-label={`Excluir ${warehouse.name}`}
-                      >
-                        <Trash2 className="size-4" />
-                        Excluir
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </article>
-            ))}
-          </div>
-
-          <div className="sv-table-surface hidden lg:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-44 pl-4">Armazém</TableHead>
-                  <TableHead className="min-w-64">Endereço</TableHead>
-                  <TableHead className="min-w-44">Contatos</TableHead>
-                  <TableHead>Vinculados</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="pr-4 text-right">Ações</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {warehouses.map((warehouse) => (
-                  <TableRow key={warehouse.id} className="align-top">
-                    <TableCell className="pl-4">
-                      <p className="font-medium">{warehouse.name}</p>
-                      {warehouse.notes ? (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                          {warehouse.notes}
-                        </p>
                       ) : null}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {warehouse.addressSummary}
-                    </TableCell>
-                    <TableCell>
-                      <ContactChips contacts={warehouse.contacts} />
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {warehouse.assetCount} equipamento(s)
-                      <br />
-                      {warehouse.caseCount} case(s)
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
-                        {warehouse.isActive ? 'Ativo' : 'Arquivado'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      {canManage || canDeleteRecords ? (
-                        <div className="flex justify-end gap-1">
-                          {canManage ? (
-                            <>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openEdit(warehouse)}
-                              >
-                                <Pencil className="size-4" />
-                                Editar
-                              </Button>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+
+            <div className="sv-table-surface hidden lg:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="min-w-44 pl-4">Armazém</TableHead>
+                    <TableHead className="min-w-64">Endereço</TableHead>
+                    <TableHead className="min-w-44">Contatos</TableHead>
+                    <TableHead>Vinculados</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-4 text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {warehouses.map((warehouse) => (
+                    <TableRow key={warehouse.id} className="align-top">
+                      <TableCell className="pl-4">
+                        <p className="font-medium">{warehouse.name}</p>
+                        {warehouse.notes ? (
+                          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                            {warehouse.notes}
+                          </p>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {warehouse.addressSummary}
+                      </TableCell>
+                      <TableCell>
+                        <ContactChips contacts={warehouse.contacts} />
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {warehouse.assetCount} equipamento(s)
+                        <br />
+                        {warehouse.caseCount} case(s)
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
+                          {warehouse.isActive ? 'Ativo' : 'Arquivado'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        {canManage || canDeleteRecords ? (
+                          <div className="flex justify-end gap-1">
+                            {canManage ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openEdit(warehouse)}
+                                >
+                                  <Pencil className="size-4" />
+                                  Editar
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => void handleToggle(warehouse)}
+                                  disabled={togglingId === warehouse.id}
+                                >
+                                  {togglingId === warehouse.id ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                  ) : (
+                                    <Archive className="size-4" />
+                                  )}
+                                  {warehouse.isActive ? 'Arquivar' : 'Reativar'}
+                                </Button>
+                              </>
+                            ) : null}
+                            {canDeleteRecords ? (
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="sm"
-                                onClick={() => void handleToggle(warehouse)}
-                                disabled={togglingId === warehouse.id}
+                                size="icon-sm"
+                                data-delete-record-button="true"
+                                onClick={() => setWarehouseToDelete(warehouse)}
+                                className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                                aria-label={`Excluir ${warehouse.name}`}
+                                title="Excluir armazém"
                               >
-                                {togglingId === warehouse.id ? (
-                                  <Loader2 className="size-4 animate-spin" />
-                                ) : (
-                                  <Archive className="size-4" />
-                                )}
-                                {warehouse.isActive ? 'Arquivar' : 'Reativar'}
+                                <Trash2 className="size-4" />
                               </Button>
-                            </>
-                          ) : null}
-                          {canDeleteRecords ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              data-delete-record-button="true"
-                              onClick={() => setWarehouseToDelete(warehouse)}
-                              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                              aria-label={`Excluir ${warehouse.name}`}
-                              title="Excluir armazém"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          Somente leitura
-                        </span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </>
-      )}
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Somente leitura
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
 
-      <WarehouseFormModal
-        open={modalOpen}
-        onOpenChange={(open) => {
-          setModalOpen(open);
-          if (!open) setEditing(null);
-        }}
-        warehouse={editing}
-        onSaved={handleSaved}
-      />
+        <WarehouseFormModal
+          open={modalOpen}
+          onOpenChange={(open) => {
+            setModalOpen(open);
+            if (!open) setEditing(null);
+          }}
+          warehouse={editing}
+          onSaved={handleSaved}
+        />
 
-      <ConfirmDeleteDialog
-        open={Boolean(warehouseToDelete)}
-        onOpenChange={(open) => {
-          if (!open) setWarehouseToDelete(null);
-        }}
-        entityLabel="armazém físico"
-        itemName={warehouseToDelete?.name ?? ''}
-        itemDetails={warehouseToDelete?.addressSummary}
-        onConfirm={async () => {
-          if (!warehouseToDelete) return;
-          await deleteWarehouseLocation(warehouseToDelete.id);
-          setNotice(`Armazém ${warehouseToDelete.name} excluído.`);
-          setRefreshToken((current) => current + 1);
-        }}
-      />
-    </div>
+        <ConfirmDeleteDialog
+          open={Boolean(warehouseToDelete)}
+          onOpenChange={(open) => {
+            if (!open) setWarehouseToDelete(null);
+          }}
+          entityLabel="armazém físico"
+          itemName={warehouseToDelete?.name ?? ''}
+          itemDetails={warehouseToDelete?.addressSummary}
+          onConfirm={async () => {
+            if (!warehouseToDelete) return;
+            await deleteWarehouseLocation(warehouseToDelete.id);
+            setNotice(`Armazém ${warehouseToDelete.name} excluído.`);
+            setRefreshToken((current) => current + 1);
+          }}
+        />
+      </div>
+    </SettingsDomainShell>
   );
 }

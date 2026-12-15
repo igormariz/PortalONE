@@ -50,6 +50,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useValidationAlert } from '@/components/ui/floating-alert';
+import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
 import { getErrorMessage, slugify, sortByPtBrName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { collectFormIssues } from '@/lib/form-validation';
@@ -1343,71 +1344,47 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     stages.reduce((max, stage) => Math.max(max, stage.sortOrder), 0) + 10;
 
   return (
-    <div className="space-y-4">
-      <div className="sv-surface sv-spotlight-cone rounded-3xl p-4 sm:p-5">
-        <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-amber-200/80 bg-amber-50 text-amber-700">
-            <Kanban className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-zinc-950">CRM / Kanban</h2>
-            <p className="mt-0.5 text-sm text-zinc-600">
-              Configure etapas, tarefas automáticas, travas de avanço e catálogos
-              usados nos leads. Alterações não sobrescrevem leads existentes.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {notice}
-        </div>
-      ) : null}
-
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {SECTIONS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setSection(item.id)}
-            className={`min-h-11 shrink-0 rounded-full border px-3.5 text-sm font-medium transition-colors ${
-              section === item.id
-                ? 'border-zinc-900 bg-zinc-900 text-white shadow-xs'
-                : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold">
-            {section === 'stages' ? 'Etapas do funil' : refConfig?.title}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            {section === 'stages'
-              ? 'A ordem define a sequência de avanço. A etapa de perda fica ao final.'
-              : `Cadastre as ${refConfig?.plural} disponíveis nos formulários do CRM.`}
-          </p>
-        </div>
-        {canManage ? (
+    <SettingsDomainShell
+      domainId="crm"
+      icon={Kanban}
+      title="CRM / Kanban"
+      description="Configure etapas, tarefas automáticas, travas de avanço e catálogos usados nos leads. Alterações não sobrescrevem leads existentes."
+      tabs={SECTIONS}
+      activeTab={section}
+      onTabChange={(next) => setSection(next as SectionId)}
+      sectionTitle={
+        section === 'stages' ? 'Etapas do funil' : (refConfig?.title ?? '')
+      }
+      sectionDescription={
+        section === 'stages'
+          ? 'A ordem define a sequência de avanço. A etapa de perda fica ao final.'
+          : `Cadastre as ${refConfig?.plural} disponíveis nos formulários do CRM.`
+      }
+      action={
+        canManage ? (
           <Button onClick={openCreate} size="sm">
             <Plus className="size-4" />
             {section === 'stages'
               ? 'Nova etapa'
               : (refConfig?.createLabel ?? 'Novo item')}
           </Button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+      beforeTabs={
+        <>
+          {error ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+              {notice}
+            </div>
+          ) : null}
+        </>
+      }
+    >
       {loading ? (
         <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
@@ -1605,6 +1582,6 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
         }
         onConfirm={handleDelete}
       />
-    </div>
+    </SettingsDomainShell>
   );
 }
