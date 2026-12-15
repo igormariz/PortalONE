@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type {
   CrmReferenceCreateRequest,
   CrmReferenceItem,
@@ -10,6 +16,7 @@ import type {
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   Kanban,
   Loader2,
   LockKeyhole,
@@ -17,6 +24,7 @@ import {
   Plus,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
@@ -36,7 +44,9 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import { getErrorMessage, slugify } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { collectFormIssues } from '@/lib/form-validation';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import {
@@ -68,27 +78,41 @@ type SectionId = 'stages' | RefKind;
 
 const SECTION_CONFIG: Record<
   RefKind,
-  { title: string; singular: string; plural: string }
+  {
+    title: string;
+    singular: string;
+    plural: string;
+    createLabel: string;
+    createTitle: string;
+  }
 > = {
   'lead-sources': {
     title: 'Origens do Lead',
     singular: 'origem',
     plural: 'origens',
+    createLabel: 'Nova origem',
+    createTitle: 'Nova origem',
   },
   'event-lines': {
     title: 'Linhas do Evento',
     singular: 'linha',
     plural: 'linhas',
+    createLabel: 'Nova linha',
+    createTitle: 'Nova linha',
   },
   'event-types': {
     title: 'Tipos de Evento',
     singular: 'tipo',
     plural: 'tipos',
+    createLabel: 'Novo tipo',
+    createTitle: 'Novo tipo de evento',
   },
   'loss-reasons': {
     title: 'Motivos de Perda',
     singular: 'motivo',
     plural: 'motivos',
+    createLabel: 'Novo motivo',
+    createTitle: 'Novo motivo',
   },
 };
 
@@ -693,7 +717,7 @@ function ReferenceFormDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {item ? `Editar ${config.singular}` : `Nova ${config.singular}`}
+            {item ? `Editar ${config.singular}` : config.createTitle}
           </DialogTitle>
           <DialogDescription>{config.title}</DialogDescription>
         </DialogHeader>
@@ -777,6 +801,121 @@ function ReferenceFormDialog({
   );
 }
 
+function EventTypeCreateDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (eventType: CrmReferenceItem) => void;
+}) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setName('');
+    setError(null);
+    setSubmitting(false);
+  }, [open]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = name.trim();
+
+    if (trimmed.length < 2) {
+      setError('O nome do tipo de evento deve ter pelo menos 2 caracteres.');
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const created = await createCrmEventType({ name: trimmed });
+      onCreated(created);
+      onOpenChange(false);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Novo tipo de evento</DialogTitle>
+          <DialogDescription>
+            Informe apenas o nome. O tipo será criado ativo e organizado em ordem
+            alfabética.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="event-type-name">Nome *</Label>
+              <Input
+                id="event-type-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ex.: Workshop Técnico"
+                maxLength={120}
+                required
+                autoFocus
+              />
+            </div>
+          </DialogBody>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? 'Salvando...' : 'Salvar'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function sortEventTypesAlphabetically(
+  items: CrmReferenceItem[],
+): CrmReferenceItem[] {
+  return [...items].sort((left, right) => {
+    const primary = left.name.localeCompare(right.name, 'pt-BR', {
+      sensitivity: 'base',
+    });
+
+    if (primary !== 0) {
+      return primary;
+    }
+
+    return left.name.localeCompare(right.name, 'pt-BR');
+  });
+}
+
 async function createReference(
   kind: RefKind,
   input: CrmReferenceCreateRequest,
@@ -829,6 +968,7 @@ async function deleteReference(kind: RefKind, id: string): Promise<void> {
 
 export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const canDeleteRecords = useCanDeleteRecords();
+  const { showValidationAlert } = useValidationAlert();
   const [section, setSection] = useState<SectionId>('stages');
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [leadSources, setLeadSources] = useState<CrmReferenceItem[]>([]);
@@ -843,6 +983,18 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const [editingStage, setEditingStage] = useState<CrmStage | null>(null);
   const [refDialogOpen, setRefDialogOpen] = useState(false);
   const [editingRef, setEditingRef] = useState<CrmReferenceItem | null>(null);
+  const [eventTypeDialogOpen, setEventTypeDialogOpen] = useState(false);
+  const [editingEventTypeId, setEditingEventTypeId] = useState<string | null>(
+    null,
+  );
+  const [editingEventTypeName, setEditingEventTypeName] = useState('');
+  const [savingEventTypeId, setSavingEventTypeId] = useState<string | null>(
+    null,
+  );
+  const [togglingEventTypeId, setTogglingEventTypeId] = useState<string | null>(
+    null,
+  );
+  const eventTypeInputRef = useRef<HTMLInputElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: 'stage'; stage: CrmStage }
     | { type: 'reference'; kind: RefKind; item: CrmReferenceItem }
@@ -865,7 +1017,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       setStages(stageList);
       setLeadSources(sourceList);
       setEventLines(lineList);
-      setEventTypes(typeList);
+      setEventTypes(sortEventTypesAlphabetically(typeList));
       setLossReasons(reasonList);
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
@@ -877,6 +1029,26 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!editingEventTypeId) {
+      return;
+    }
+
+    const input = eventTypeInputRef.current;
+
+    if (!input) {
+      return;
+    }
+
+    input.focus();
+    input.select();
+  }, [editingEventTypeId]);
+
+  useEffect(() => {
+    setEditingEventTypeId(null);
+    setEditingEventTypeName('');
+  }, [section]);
 
   function currentRefs(): CrmReferenceItem[] {
     switch (section) {
@@ -903,6 +1075,11 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     if (section === 'stages') {
       setEditingStage(null);
       setStageDialogOpen(true);
+      return;
+    }
+
+    if (section === 'event-types') {
+      setEventTypeDialogOpen(true);
       return;
     }
 
@@ -955,6 +1132,132 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     }
   }
 
+  function handleEventTypeCreated(created: CrmReferenceItem) {
+    setEventTypes((current) =>
+      sortEventTypesAlphabetically([
+        ...current.filter((item) => item.id !== created.id),
+        created,
+      ]),
+    );
+    setEditingEventTypeId(null);
+    setEditingEventTypeName('');
+    setError(null);
+    setNotice(null);
+    showValidationAlert({
+      tone: 'success',
+      title: 'Tipo de evento criado',
+      messages: [`"${created.name}" foi adicionado.`],
+    });
+  }
+
+  async function handleToggleEventType(
+    item: CrmReferenceItem,
+    checked: boolean,
+  ) {
+    if (!canManage) {
+      return;
+    }
+
+    const previous = eventTypes;
+    setTogglingEventTypeId(item.id);
+    setError(null);
+    setEventTypes((current) =>
+      sortEventTypesAlphabetically(
+        current.map((eventType) =>
+          eventType.id === item.id
+            ? { ...eventType, isActive: checked }
+            : eventType,
+        ),
+      ),
+    );
+
+    try {
+      const updated = await updateCrmEventType(item.id, { isActive: checked });
+      setEventTypes((current) =>
+        sortEventTypesAlphabetically(
+          current.map((eventType) =>
+            eventType.id === updated.id ? updated : eventType,
+          ),
+        ),
+      );
+    } catch (caughtError) {
+      setEventTypes(sortEventTypesAlphabetically(previous));
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível atualizar o tipo de evento',
+        messages: [getErrorMessage(caughtError)],
+      });
+    } finally {
+      setTogglingEventTypeId(null);
+    }
+  }
+
+  function startEditingEventType(item: CrmReferenceItem) {
+    if (!canManage) {
+      return;
+    }
+
+    setEditingEventTypeId(item.id);
+    setEditingEventTypeName(item.name);
+  }
+
+  function cancelEditingEventType() {
+    setEditingEventTypeId(null);
+    setEditingEventTypeName('');
+  }
+
+  async function saveEditingEventType(item: CrmReferenceItem) {
+    if (!canManage || savingEventTypeId) {
+      return;
+    }
+
+    const trimmed = editingEventTypeName.trim();
+
+    if (trimmed.length < 2) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Nome inválido',
+        messages: [
+          'O nome do tipo de evento deve ter pelo menos 2 caracteres.',
+        ],
+      });
+      return;
+    }
+
+    if (trimmed === item.name) {
+      cancelEditingEventType();
+      return;
+    }
+
+    setSavingEventTypeId(item.id);
+    setError(null);
+
+    try {
+      const updated = await updateCrmEventType(item.id, { name: trimmed });
+      setEventTypes((current) =>
+        sortEventTypesAlphabetically(
+          current.map((eventType) =>
+            eventType.id === updated.id ? updated : eventType,
+          ),
+        ),
+      );
+      cancelEditingEventType();
+      showValidationAlert({
+        tone: 'success',
+        title: 'Tipo de evento atualizado',
+        messages: [`O nome foi alterado para "${updated.name}".`],
+      });
+    } catch (caughtError) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível salvar o nome',
+        messages: [getErrorMessage(caughtError)],
+      });
+    } finally {
+      setSavingEventTypeId(null);
+    }
+  }
+
   async function handleDelete() {
     if (!deleteTarget) {
       return;
@@ -973,6 +1276,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   }
 
   const refs = currentRefs();
+  const sortedEventTypes = sortEventTypesAlphabetically(eventTypes);
   const refConfig =
     section === 'stages' ? null : SECTION_CONFIG[section as RefKind];
   const nextStageOrder =
@@ -1039,7 +1343,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
             <Plus className="size-4" />
             {section === 'stages'
               ? 'Nova etapa'
-              : `Nova ${refConfig?.singular}`}
+              : (refConfig?.createLabel ?? 'Novo item')}
           </Button>
         ) : null}
       </div>
@@ -1170,6 +1474,165 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
               ))
           )}
         </div>
+      ) : section === 'event-types' ? (
+        sortedEventTypes.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-black/[0.08] bg-white p-8 text-center text-sm text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            Nenhum tipo de evento cadastrado.
+          </div>
+        ) : (
+          <div
+            data-event-types-list="true"
+            className="rounded-2xl border border-black/[0.07] bg-white divide-y divide-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+          >
+            {sortedEventTypes.map((item) => {
+              const isEditing = editingEventTypeId === item.id;
+              const isSaving = savingEventTypeId === item.id;
+              const isToggling = togglingEventTypeId === item.id;
+
+              return (
+                <div
+                  key={item.id}
+                  data-event-type-row="true"
+                  data-event-type-id={item.id}
+                  data-event-type-name={item.name}
+                  className={cn(
+                    'flex min-h-16 items-center justify-between gap-3 px-4 py-3 transition-colors',
+                    item.isActive ? 'bg-white' : 'bg-zinc-50/70',
+                  )}
+                >
+                  {isEditing ? (
+                    <>
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-700 shadow-[0_1px_2px_rgba(217,119,6,0.08)]">
+                          <Tag className="size-4" />
+                        </span>
+                        <Input
+                          ref={eventTypeInputRef}
+                          id={`event-type-inline-${item.id}`}
+                          value={editingEventTypeName}
+                          onChange={(event) =>
+                            setEditingEventTypeName(event.target.value)
+                          }
+                          onFocus={(event) => event.currentTarget.select()}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              void saveEditingEventType(item);
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              cancelEditingEventType();
+                            }
+                          }}
+                          autoFocus
+                          maxLength={120}
+                          disabled={isSaving}
+                          aria-label={`Nome do tipo de evento ${item.name}`}
+                          className="min-w-0 flex-1"
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          onClick={() => void saveEditingEventType(item)}
+                          disabled={isSaving}
+                          aria-label={`Salvar novo nome de ${item.name}`}
+                        >
+                          {isSaving ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Check className="size-4" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-sm"
+                          onClick={cancelEditingEventType}
+                          disabled={isSaving}
+                          aria-label={`Cancelar edição de ${item.name}`}
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span
+                          className={cn(
+                            'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
+                            item.isActive
+                              ? 'border-amber-200/70 bg-amber-50 text-amber-700'
+                              : 'border-zinc-200 bg-zinc-100 text-neutral-400',
+                          )}
+                        >
+                          <Tag className="size-4" />
+                        </span>
+                        <span
+                          data-event-type-label="true"
+                          className={cn(
+                            'min-w-0 text-sm leading-5 font-semibold break-words',
+                            item.isActive
+                              ? 'text-zinc-900'
+                              : 'text-neutral-400',
+                          )}
+                        >
+                          {item.name}
+                        </span>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Switch
+                          checked={item.isActive}
+                          onCheckedChange={(checked) =>
+                            void handleToggleEventType(item, checked)
+                          }
+                          disabled={!canManage || isToggling}
+                          aria-label={`Alternar status de ${item.name}`}
+                          className="data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200"
+                        />
+                        {canManage ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => startEditingEventType(item)}
+                            aria-label={`Editar ${item.name}`}
+                            className="text-zinc-500 hover:text-zinc-900"
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                        ) : null}
+                        {canDeleteRecords ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            data-delete-record-button="true"
+                            onClick={() =>
+                              setDeleteTarget({
+                                type: 'reference',
+                                kind: 'event-types',
+                                item,
+                              })
+                            }
+                            className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                            aria-label={`Excluir ${item.name}`}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {refs.length === 0 ? (
@@ -1247,13 +1710,21 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
         onSaved={handleSaved}
       />
 
-      {section !== 'stages' ? (
+      {section !== 'stages' && section !== 'event-types' ? (
         <ReferenceFormDialog
           open={refDialogOpen}
           onOpenChange={setRefDialogOpen}
           kind={section}
           item={editingRef}
           onSaved={handleSaved}
+        />
+      ) : null}
+
+      {section === 'event-types' ? (
+        <EventTypeCreateDialog
+          open={eventTypeDialogOpen}
+          onOpenChange={setEventTypeDialogOpen}
+          onCreated={handleEventTypeCreated}
         />
       ) : null}
 

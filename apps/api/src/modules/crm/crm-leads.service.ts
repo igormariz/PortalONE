@@ -67,7 +67,10 @@ import {
 import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
-import { toCrmStage } from './crm-settings.service.js';
+import {
+  compareCrmReferenceNamesPtBr,
+  toCrmStage,
+} from './crm-settings.service.js';
 import { getLeadAccess } from './crm-access.service.js';
 import { listLeadDocuments } from './crm-documents.service.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
@@ -2071,7 +2074,7 @@ export async function getCrmOptions(): Promise<CrmOptionsResponse> {
     stages: stageRows.map(toCrmStage),
     leadSources: sources.map(toRef),
     eventLines: lines.map(toRef),
-    eventTypes: types.map(toRef),
+    eventTypes: types.map(toRef).sort(compareCrmReferenceNamesPtBr),
     lossReasons: losses.map(toRef),
     owners,
   };

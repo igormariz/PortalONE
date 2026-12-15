@@ -1,7 +1,9 @@
 import {
   crmEventLineResponseSchema,
   crmEventLinesResponseSchema,
+  crmEventTypeCreateRequestSchema,
   crmEventTypeResponseSchema,
+  crmEventTypeUpdateRequestSchema,
   crmEventTypesResponseSchema,
   crmLeadSourceResponseSchema,
   crmLeadSourcesResponseSchema,
@@ -235,7 +237,7 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/event-types', { preHandler: managePermission }, async (request, reply) => {
-    const input = parseInput(crmReferenceCreateRequestSchema, request.body);
+    const input = parseInput(crmEventTypeCreateRequestSchema, request.body);
     const eventType = await createCrmEventType(input);
     await audit(request, 'crm_event_type.create', eventType.id, {
       slug: eventType.slug,
@@ -249,7 +251,7 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      const input = parseInput(crmReferenceUpdateRequestSchema, request.body);
+      const input = parseInput(crmEventTypeUpdateRequestSchema, request.body);
       const eventType = await updateCrmEventType(id, input);
       await audit(request, 'crm_event_type.update', id, {
         fields: Object.keys(input),

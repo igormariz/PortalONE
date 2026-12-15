@@ -8,13 +8,13 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type ValidationAlertOptions = {
   title?: string;
   messages: string[];
-  tone?: 'error' | 'warning';
+  tone?: 'error' | 'warning' | 'success';
 };
 
 type AlertState = ValidationAlertOptions & { id: number };
@@ -69,9 +69,11 @@ export function ValidationAlertProvider({ children }: { children: ReactNode }) {
         id: alertIdRef.current,
         title:
           options.title ??
-          (options.tone === 'warning'
-            ? 'Confira os dados informados'
-            : 'Verifique os campos obrigatórios'),
+          (options.tone === 'success'
+            ? 'Tudo certo'
+            : options.tone === 'warning'
+              ? 'Confira os dados informados'
+              : 'Verifique os campos obrigatórios'),
         messages,
         tone: options.tone ?? 'error',
       });
@@ -118,8 +120,8 @@ export function ValidationAlertProvider({ children }: { children: ReactNode }) {
             >
               <div
                 key={alert.id}
-                role="alert"
-                aria-live="assertive"
+                role={tone === 'success' ? 'status' : 'alert'}
+                aria-live={tone === 'success' ? 'polite' : 'assertive'}
                 aria-atomic="true"
                 style={{
                   animation: closing
@@ -128,21 +130,29 @@ export function ValidationAlertProvider({ children }: { children: ReactNode }) {
                 }}
                 className={cn(
                   'pointer-events-auto relative max-w-full overflow-hidden rounded-xl border bg-background shadow-2xl',
-                  tone === 'warning'
-                    ? 'border-amber-300 ring-1 ring-amber-200/70'
-                    : 'border-red-300 ring-1 ring-red-200/70',
+                  tone === 'success'
+                    ? 'border-emerald-300 ring-1 ring-emerald-200/70'
+                    : tone === 'warning'
+                      ? 'border-amber-300 ring-1 ring-amber-200/70'
+                      : 'border-red-300 ring-1 ring-red-200/70',
                 )}
               >
                 <div className="flex items-start gap-3 p-4 pr-11">
                   <span
                     className={cn(
                       'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border',
-                      tone === 'warning'
-                        ? 'border-amber-200 bg-amber-50 text-amber-700'
-                        : 'border-red-200 bg-red-50 text-red-600',
+                      tone === 'success'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : tone === 'warning'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-red-200 bg-red-50 text-red-600',
                     )}
                   >
-                    <AlertTriangle className="size-4" />
+                    {tone === 'success' ? (
+                      <CheckCircle2 className="size-4" />
+                    ) : (
+                      <AlertTriangle className="size-4" />
+                    )}
                   </span>
 
                   <div className="min-w-0 flex-1">
@@ -186,7 +196,11 @@ export function ValidationAlertProvider({ children }: { children: ReactNode }) {
                     key={`${alert.id}-progress`}
                     className={cn(
                       'h-full origin-left',
-                      tone === 'warning' ? 'bg-amber-500' : 'bg-red-500',
+                      tone === 'success'
+                        ? 'bg-emerald-500'
+                        : tone === 'warning'
+                          ? 'bg-amber-500'
+                          : 'bg-red-500',
                     )}
                     style={{
                       animation: 'floating-alert-progress 5s linear forwards',

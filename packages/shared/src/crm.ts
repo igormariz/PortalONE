@@ -171,6 +171,21 @@ export const crmReferenceUpdateRequestSchema = z
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 
+export const crmEventTypeCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome.').max(120),
+  isActive: z.boolean().optional(),
+});
+
+export const crmEventTypeUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) => value.name !== undefined || value.isActive !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
 export const crmStagesResponseSchema = z.object({
   stages: z.array(crmStageSchema),
 });
@@ -605,6 +620,12 @@ export type CrmReferenceCreateRequest = z.infer<
 >;
 export type CrmReferenceUpdateRequest = z.infer<
   typeof crmReferenceUpdateRequestSchema
+>;
+export type CrmEventTypeCreateRequest = z.infer<
+  typeof crmEventTypeCreateRequestSchema
+>;
+export type CrmEventTypeUpdateRequest = z.infer<
+  typeof crmEventTypeUpdateRequestSchema
 >;
 export type CrmStageRef = z.infer<typeof crmStageRefSchema>;
 export type CrmPersonSummary = z.infer<typeof crmPersonSummarySchema>;

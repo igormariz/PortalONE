@@ -101,6 +101,8 @@ import {
   type CrmDashboardQuery,
   type CrmDashboardResponse,
   type CrmDocumentKind,
+  type CrmEventTypeCreateRequest,
+  type CrmEventTypeUpdateRequest,
   type CrmLead,
   type CrmLeadCreateRequest,
   type CrmLeadDocument,
@@ -660,7 +662,7 @@ export async function listCrmEventTypesSettings(): Promise<CrmReferenceItem[]> {
 }
 
 export async function createCrmEventType(
-  input: CrmReferenceCreateRequest,
+  input: CrmEventTypeCreateRequest,
 ): Promise<CrmReferenceItem> {
   const response = await apiRequest('/api/private/settings/crm/event-types', {
     method: 'POST',
@@ -673,7 +675,7 @@ export async function createCrmEventType(
 
 export async function updateCrmEventType(
   id: string,
-  input: CrmReferenceUpdateRequest,
+  input: CrmEventTypeUpdateRequest,
 ): Promise<CrmReferenceItem> {
   const response = await apiRequest(
     `/api/private/settings/crm/event-types/${id}`,
