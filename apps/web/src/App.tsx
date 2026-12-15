@@ -37,6 +37,18 @@ function ContractsRedirect() {
   return <Navigate to={`/adm-financeiro?tab=${tab}`} replace />;
 }
 
+function SettingsRedirect() {
+  const [searchParams] = useSearchParams();
+  const query = searchParams.toString();
+
+  return (
+    <Navigate
+      to={`/configuracoes${query ? `?${query}` : ''}`}
+      replace
+    />
+  );
+}
+
 const CRM_PERMISSIONS = ['crm:read', 'crm:manage', 'crm:view_all'];
 
 function CrmRoute() {
@@ -238,6 +250,7 @@ export function App() {
                   </RequirePermission>
                 }
               />
+              <Route path="settings" element={<SettingsRedirect />} />
               <Route
                 path="auditoria"
                 element={

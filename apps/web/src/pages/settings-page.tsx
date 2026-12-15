@@ -36,18 +36,19 @@ import {
   updateVenueType,
 } from '@/lib/resources';
 
-type DomainTabId = 'users' | 'locations' | 'warehouse' | 'crm';
+type DomainTabId = 'people' | 'locations' | 'warehouse' | 'crm';
 type SettingItem = PersonCategory | VenueType;
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
 
 const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
-  'person-categories': 'users',
-  classifications: 'users',
-  classificacoes: 'users',
-  users: 'users',
-  usuarios: 'users',
+  'person-categories': 'people',
+  classifications: 'people',
+  classificacoes: 'people',
+  users: 'people',
+  usuarios: 'people',
+  people: 'people',
   'venue-types': 'locations',
   'venue-types-locais': 'locations',
   'tipos-de-locais': 'locations',
@@ -63,7 +64,7 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
 };
 
 const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
-  users: 'classifications',
+  people: 'classifications',
   locations: 'venue-types',
   warehouse: 'warehouses',
   crm: 'stages',
@@ -83,7 +84,7 @@ function resolveSettingsLocation(value: string | null): {
   subTab: string;
 } {
   const key = normalizeTabKey(value);
-  const tab = LEGACY_TAB_ALIASES[key] ?? 'users';
+  const tab = LEGACY_TAB_ALIASES[key] ?? 'people';
 
   return { tab, subTab: DEFAULT_SUBTABS[tab] };
 }
@@ -166,7 +167,7 @@ export function SettingsPage() {
   }, [tab]);
 
   function openCreate() {
-    setDialogKind(tab === 'users' ? 'person-category' : 'venue-type');
+    setDialogKind(tab === 'people' ? 'person-category' : 'venue-type');
     setDialogOpen(true);
   }
 
@@ -387,7 +388,7 @@ export function SettingsPage() {
     await load();
   }
 
-  const isCategoryTab = tab === 'users';
+  const isCategoryTab = tab === 'people';
   const sortedItems: SettingItem[] = sortByPtBrName<SettingItem>(
     isCategoryTab
       ? categories
@@ -396,16 +397,16 @@ export function SettingsPage() {
         : [],
   );
   const catalogDomain =
-    tab === 'users'
+    tab === 'people'
       ? {
           icon: Users,
-          title: 'Usuários',
+          title: 'Pessoas',
           description:
-            'Configure classificações e parâmetros utilizados nos cadastros de pessoas e usuários.',
+            'Configure classificações e parâmetros utilizados no cadastro de pessoas.',
           tabs: [{ id: subTab, label: 'Classificações' }],
           sectionTitle: 'Classificações',
           sectionDescription:
-            'Cadastre as classificações disponíveis nos cadastros de pessoas e usuários.',
+            'Cadastre as classificações disponíveis no cadastro de pessoas.',
           createLabel: 'Nova classificação',
         }
       : tab === 'locations'
@@ -427,7 +428,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="PARÂMETROS DO SISTEMA"
         title="Configurações de cadastros"
-        description="Gerencie parâmetros de usuários, locais, armazém e opções do CRM."
+        description="Gerencie parâmetros de pessoas, locais, armazém e opções do CRM."
       />
 
       {error ? (
@@ -457,8 +458,8 @@ export function SettingsPage() {
         onChange={selectTab}
         tabs={[
           {
-            id: 'users',
-            label: 'Usuários',
+            id: 'people',
+            label: 'Pessoas',
             icon: <Users className="size-4" />,
           },
           {
