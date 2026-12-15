@@ -9,7 +9,7 @@ import { Building2, Loader2, MapPin, Search, UserPlus, UserRound, X } from 'luci
 import { ProfileBadges } from '@/components/people/profile-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useInlineSearchQuery } from '@/hooks/use-inline-search-query';
 import { getErrorMessage } from '@/lib/format';
 import { formatCnpj, formatCpf } from '@/lib/masks';
 import { listPeople, listVenues } from '@/lib/resources';
@@ -44,13 +44,26 @@ export function CrmPersonPicker({
   label,
 }: CrmPersonPickerProps) {
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const { debouncedQuery, hasQuery, isWaitingForDebounce } =
+    useInlineSearchQuery(search);
   const [people, setPeople] = useState<PersonListItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selected) {
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
+      return;
+    }
+
+    if (!hasQuery || !debouncedQuery) {
+      setPeople([]);
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
       return;
     }
 
@@ -65,16 +78,19 @@ export function CrmPersonPicker({
           page: 1,
           pageSize: 20,
           profileFilter: 'ALL',
-          q: debouncedSearch.trim() || undefined,
+          q: debouncedQuery,
           categorySlug,
           isActive: true,
         });
 
         if (active) {
           setPeople(result.items);
+          setLoadedQuery(debouncedQuery);
         }
       } catch (caughtError) {
         if (active) {
+          setPeople([]);
+          setLoadedQuery(debouncedQuery);
           setError(getErrorMessage(caughtError));
         }
       } finally {
@@ -89,7 +105,13 @@ export function CrmPersonPicker({
     return () => {
       active = false;
     };
-  }, [debouncedSearch, selected, categorySlug]);
+  }, [debouncedQuery, hasQuery, selected, categorySlug]);
+
+  const awaitingResults =
+    hasQuery &&
+    (loading ||
+      isWaitingForDebounce ||
+      loadedQuery !== debouncedQuery);
 
   if (selected) {
     return (
@@ -140,7 +162,16 @@ export function CrmPersonPicker({
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setSearch(value);
+            if (!value.trim()) {
+              setPeople([]);
+              setLoading(false);
+              setLoadedQuery(null);
+              setError(null);
+            }
+          }}
           placeholder={placeholder}
           className="pl-9"
           disabled={disabled}
@@ -148,42 +179,53 @@ export function CrmPersonPicker({
         />
       </div>
 
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
-
-      <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Buscando...
-          </div>
-        ) : people.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">
-            {emptyMessage}
-          </p>
+      {hasQuery ? (
+        error ? (
+          <p className="text-xs text-red-600">{error}</p>
         ) : (
-          people.map((person) => (
-            <button
-              key={person.id}
-              type="button"
-              onClick={() => {
-                onSelect(person);
-                setSearch('');
-              }}
-              disabled={disabled}
-              className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{person.displayName}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {documentLabel(person)}
-                  {person.email ? ` · ${person.email}` : ''}
-                </p>
+          <div
+            data-inline-search-results="true"
+            className="max-h-52 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5"
+          >
+            {awaitingResults ? (
+              <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                Buscando...
               </div>
-              <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
-            </button>
-          ))
-        )}
-      </div>
+            ) : people.length === 0 ? (
+              <p className="p-4 text-center text-sm text-muted-foreground">
+                {emptyMessage}
+              </p>
+            ) : (
+              people.map((person) => (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(person);
+                    setSearch('');
+                    setPeople([]);
+                    setLoading(false);
+                    setLoadedQuery(null);
+                    setError(null);
+                  }}
+                  disabled={disabled}
+                  className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{person.displayName}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {documentLabel(person)}
+                      {person.email ? ` · ${person.email}` : ''}
+                    </p>
+                  </div>
+                  <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
+                </button>
+              ))
+            )}
+          </div>
+        )
+      ) : null}
 
       {onCreateNew ? (
         <Button
@@ -217,13 +259,26 @@ export function CrmVenuePicker({
   label,
 }: CrmVenuePickerProps) {
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const { debouncedQuery, hasQuery, isWaitingForDebounce } =
+    useInlineSearchQuery(search);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selected) {
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
+      return;
+    }
+
+    if (!hasQuery || !debouncedQuery) {
+      setVenues([]);
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
       return;
     }
 
@@ -237,15 +292,18 @@ export function CrmVenuePicker({
         const result = await listVenues({
           page: 1,
           pageSize: 20,
-          q: debouncedSearch.trim() || undefined,
+          q: debouncedQuery,
           isActive: true,
         });
 
         if (active) {
           setVenues(result.items);
+          setLoadedQuery(debouncedQuery);
         }
       } catch (caughtError) {
         if (active) {
+          setVenues([]);
+          setLoadedQuery(debouncedQuery);
           setError(getErrorMessage(caughtError));
         }
       } finally {
@@ -260,7 +318,13 @@ export function CrmVenuePicker({
     return () => {
       active = false;
     };
-  }, [debouncedSearch, selected]);
+  }, [debouncedQuery, hasQuery, selected]);
+
+  const awaitingResults =
+    hasQuery &&
+    (loading ||
+      isWaitingForDebounce ||
+      loadedQuery !== debouncedQuery);
 
   if (selected) {
     return (
@@ -307,7 +371,16 @@ export function CrmVenuePicker({
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setSearch(value);
+            if (!value.trim()) {
+              setVenues([]);
+              setLoading(false);
+              setLoadedQuery(null);
+              setError(null);
+            }
+          }}
           placeholder="Buscar local por nome ou endereço..."
           className="pl-9"
           disabled={disabled}
@@ -315,43 +388,54 @@ export function CrmVenuePicker({
         />
       </div>
 
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
-
-      <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Buscando locais...
-          </div>
-        ) : venues.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">
-            Nenhum local encontrado.
-          </p>
+      {hasQuery ? (
+        error ? (
+          <p className="text-xs text-red-600">{error}</p>
         ) : (
-          venues.map((venue) => (
-            <button
-              key={venue.id}
-              type="button"
-              onClick={() => {
-                onSelect(venue);
-                setSearch('');
-              }}
-              disabled={disabled}
-              className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
-            >
-              <MapPin className="size-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{venue.name}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {[venue.addressCityName, venue.addressStateUf]
-                    .filter(Boolean)
-                    .join(' / ')}
-                </p>
+          <div
+            data-inline-search-results="true"
+            className="max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200/80 bg-[#faf9f7] p-1.5"
+          >
+            {awaitingResults ? (
+              <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                Buscando locais...
               </div>
-            </button>
-          ))
-        )}
-      </div>
+            ) : venues.length === 0 ? (
+              <p className="p-4 text-center text-sm text-muted-foreground">
+                Nenhum local encontrado.
+              </p>
+            ) : (
+              venues.map((venue) => (
+                <button
+                  key={venue.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(venue);
+                    setSearch('');
+                    setVenues([]);
+                    setLoading(false);
+                    setLoadedQuery(null);
+                    setError(null);
+                  }}
+                  disabled={disabled}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white disabled:opacity-50"
+                >
+                  <MapPin className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{venue.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[venue.addressCityName, venue.addressStateUf]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </p>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        )
+      ) : null}
 
       {onCreateNew ? (
         <Button

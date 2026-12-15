@@ -4,7 +4,7 @@ import { Loader2, Search, UserPlus, UserRound, X } from 'lucide-react';
 import { ProfileBadges } from '@/components/people/profile-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useInlineSearchQuery } from '@/hooks/use-inline-search-query';
 import { getErrorMessage } from '@/lib/format';
 import { formatCnpj, formatCpf } from '@/lib/masks';
 import { listPeople } from '@/lib/resources';
@@ -34,13 +34,26 @@ export function PersonPicker({
   disabled = false,
 }: PersonPickerProps) {
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const { debouncedQuery, hasQuery, isWaitingForDebounce } =
+    useInlineSearchQuery(search);
   const [people, setPeople] = useState<PersonListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (selected) {
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
+      return;
+    }
+
+    if (!hasQuery || !debouncedQuery) {
+      setPeople([]);
+      setLoading(false);
+      setLoadedQuery(null);
+      setError(null);
       return;
     }
 
@@ -55,7 +68,7 @@ export function PersonPicker({
           page: 1,
           pageSize: 20,
           profileFilter: 'ALL',
-          q: debouncedSearch.trim() || undefined,
+          q: debouncedQuery,
           categorySlug: undefined,
           withoutUser: true,
         };
@@ -63,9 +76,12 @@ export function PersonPicker({
 
         if (active) {
           setPeople(result.items);
+          setLoadedQuery(debouncedQuery);
         }
       } catch (caughtError) {
         if (active) {
+          setPeople([]);
+          setLoadedQuery(debouncedQuery);
           setError(getErrorMessage(caughtError));
         }
       } finally {
@@ -80,7 +96,13 @@ export function PersonPicker({
     return () => {
       active = false;
     };
-  }, [debouncedSearch, selected]);
+  }, [debouncedQuery, hasQuery, selected]);
+
+  const awaitingResults =
+    hasQuery &&
+    (loading ||
+      isWaitingForDebounce ||
+      loadedQuery !== debouncedQuery);
 
   if (selected) {
     return (
@@ -123,7 +145,16 @@ export function PersonPicker({
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setSearch(value);
+            if (!value.trim()) {
+              setPeople([]);
+              setLoading(false);
+              setLoadedQuery(null);
+              setError(null);
+            }
+          }}
           placeholder="Buscar pessoa por nome, CPF/CNPJ ou e-mail..."
           className="pl-9"
           disabled={disabled}
@@ -131,42 +162,53 @@ export function PersonPicker({
         />
       </div>
 
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
-
-      <div className="max-h-64 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-1.5">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Buscando pessoas...
-          </div>
-        ) : people.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">
-            Nenhuma pessoa sem usuário vinculado encontrada.
-          </p>
+      {hasQuery ? (
+        error ? (
+          <p className="text-xs text-red-600">{error}</p>
         ) : (
-          people.map((person) => (
-            <button
-              key={person.id}
-              type="button"
-              onClick={() => {
-                onSelect(person);
-                setSearch('');
-              }}
-              disabled={disabled}
-              className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{person.displayName}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {documentLabel(person)}
-                  {person.email ? ` · ${person.email}` : ''}
-                </p>
+          <div
+            data-inline-search-results="true"
+            className="max-h-64 space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-1.5"
+          >
+            {awaitingResults ? (
+              <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                Buscando pessoas...
               </div>
-              <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
-            </button>
-          ))
-        )}
-      </div>
+            ) : people.length === 0 ? (
+              <p className="p-4 text-center text-sm text-muted-foreground">
+                Nenhuma pessoa sem usuário vinculado encontrada.
+              </p>
+            ) : (
+              people.map((person) => (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(person);
+                    setSearch('');
+                    setPeople([]);
+                    setLoading(false);
+                    setLoadedQuery(null);
+                    setError(null);
+                  }}
+                  disabled={disabled}
+                  className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{person.displayName}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {documentLabel(person)}
+                      {person.email ? ` · ${person.email}` : ''}
+                    </p>
+                  </div>
+                  <ProfileBadges isPf={person.isPf} isPj={person.isPj} />
+                </button>
+              ))
+            )}
+          </div>
+        )
+      ) : null}
 
       {onCreatePerson ? (
         <Button type="button" variant="outline" onClick={onCreatePerson} disabled={disabled}>
