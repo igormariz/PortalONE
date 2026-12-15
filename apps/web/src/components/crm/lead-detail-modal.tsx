@@ -936,9 +936,11 @@ export function LeadDetailModal({
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<LeadSectionId>('evento');
   const historySectionRef = useRef<HTMLElement | null>(null);
-  const leftColumnScrollRef = useRef<HTMLDivElement | null>(null);
+  const leftScrollRef = useRef<HTMLDivElement | null>(null);
+  const rightScrollRef = useRef<HTMLDivElement | null>(null);
   const completionAnimation = useTaskCompletionAnimation({
     resetKey: open ? (leadId ?? '') : '',
+    scrollContainerRef: rightScrollRef,
     scrollAnchorRef: historySectionRef,
   });
 
@@ -1551,13 +1553,25 @@ export function LeadDetailModal({
 
   function jumpToSection(section: LeadSectionId) {
     setActiveSection(section);
+    const sectionId = `lead-section-${section}`;
+    const container = leftScrollRef.current;
     const target =
-      leftColumnScrollRef.current?.querySelector<HTMLElement>(
-        `#lead-section-${section}`,
-      ) ??
-      document.getElementById(`lead-section-${section}`);
+      container?.querySelector<HTMLElement>(`#${sectionId}`) ??
+      document.getElementById(sectionId);
 
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!container || !target) {
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const topOffset = 16;
+    const nextScrollTop = Math.max(
+      0,
+      container.scrollTop + (targetRect.top - containerRect.top) - topOffset,
+    );
+
+    container.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
   }
 
   const suggestedAgencyCategoryId = categories.find(
@@ -1779,11 +1793,11 @@ export function LeadDetailModal({
               </Button>
             </div>
           ) : lead && form ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:grid-rows-[minmax(0,1fr)]">
+            <div className="flex min-h-0 flex-1 flex-col overflow-clip lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:grid-rows-[minmax(0,1fr)]">
               {/* Left column */}
               <div
                 className={cn(
-                  'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#faf9f7]',
+                  'min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-[#faf9f7]',
                   mobileTab === 'data' ? 'flex' : 'hidden lg:flex',
                 )}
               >
@@ -1820,9 +1834,9 @@ export function LeadDetailModal({
                 </nav>
 
                 <div
-                  ref={leftColumnScrollRef}
+                  ref={leftScrollRef}
                   data-lead-left-scroll="true"
-                  className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#faf9f7] px-3 py-4 sm:space-y-5 sm:px-6 sm:py-5"
+                  className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#faf9f7] px-3 pt-4 pb-28 sm:space-y-5 sm:px-6 sm:pt-5 sm:pb-32"
                 >
                   {error ? (
                     <div
@@ -2554,8 +2568,10 @@ export function LeadDetailModal({
 
               {/* Right column */}
               <div
+                ref={rightScrollRef}
+                data-lead-right-scroll="true"
                 className={cn(
-                  'min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain border-t border-border/70 px-4 py-4 sm:px-6 lg:border-t-0 lg:border-l',
+                  'min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain border-t border-border/70 px-4 py-4 sm:px-6 lg:border-t-0 lg:border-l',
                   mobileTab !== 'history' && 'hidden lg:block',
                 )}
               >

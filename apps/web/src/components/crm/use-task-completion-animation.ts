@@ -100,9 +100,10 @@ function detectCompletionTransition(previous: CrmLead, next: CrmLead): {
 
 export function useTaskCompletionAnimation(options: {
   resetKey: string;
+  scrollContainerRef?: RefObject<HTMLElement | null>;
   scrollAnchorRef?: RefObject<HTMLElement | null>;
 }) {
-  const { resetKey, scrollAnchorRef } = options;
+  const { resetKey, scrollContainerRef, scrollAnchorRef } = options;
   const [state, setState] = useState<CompletionAnimationState>(INITIAL_STATE);
   const nextWrapperRef = useRef<HTMLDivElement | null>(null);
   const nextCardRef = useRef<HTMLDivElement | null>(null);
@@ -150,19 +151,31 @@ export function useTaskCompletionAnimation(options: {
         targetHeight: null,
       }));
 
-      if (scrollAnchorRef?.current) {
+      if (scrollAnchorRef?.current && scrollContainerRef?.current) {
         scrollRafRef.current = window.requestAnimationFrame(() => {
           scrollRafRef.current = null;
-          scrollAnchorRef.current?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'nearest',
-          });
+          const container = scrollContainerRef.current;
+          const anchor = scrollAnchorRef.current;
+
+          if (!container || !anchor) {
+            return;
+          }
+
+          const containerRect = container.getBoundingClientRect();
+          const anchorRect = anchor.getBoundingClientRect();
+          const topOffset = 8;
+          const nextScrollTop = Math.max(
+            0,
+            container.scrollTop + (anchorRect.top - containerRect.top) - topOffset,
+          );
+
+          container.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
         });
       }
 
       return true;
     },
-    [cancelScrollRaf, scrollAnchorRef],
+    [cancelScrollRaf, scrollAnchorRef, scrollContainerRef],
   );
 
   useEffect(() => {

@@ -327,7 +327,59 @@ export function focusFirstInvalidField(
 
   if (!target) return;
 
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  let scrollContainer: HTMLElement | null = null;
+  let ancestor = target.parentElement;
+
+  while (
+    ancestor &&
+    ancestor !== document.body &&
+    ancestor !== document.documentElement
+  ) {
+    const style = window.getComputedStyle(ancestor);
+    const overflowY = style.overflowY;
+
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll') &&
+      ancestor.scrollHeight > ancestor.clientHeight + 1
+    ) {
+      scrollContainer = ancestor;
+      break;
+    }
+
+    ancestor = ancestor.parentElement;
+  }
+
+  if (scrollContainer) {
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const targetCenter =
+      scrollContainer.scrollTop +
+      (targetRect.top - containerRect.top) +
+      targetRect.height / 2;
+    const nextScrollTop = Math.max(
+      0,
+      Math.min(
+        scrollContainer.scrollHeight - scrollContainer.clientHeight,
+        targetCenter - scrollContainer.clientHeight / 2,
+      ),
+    );
+
+    scrollContainer.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
+  } else {
+    const targetRect = target.getBoundingClientRect();
+
+    if (targetRect.top < 0 || targetRect.bottom > window.innerHeight) {
+      const nextScrollTop = Math.max(
+        0,
+        window.scrollY +
+          targetRect.top -
+          window.innerHeight / 2 +
+          targetRect.height / 2,
+      );
+      window.scrollTo({ top: nextScrollTop, behavior: 'smooth' });
+    }
+  }
+
   window.setTimeout(() => {
     target?.focus({ preventScroll: true });
   }, 120);
