@@ -1,9 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  AdminUser,
-  Person,
-  PersonCategory,
-  Role,
+import {
+  JOB_FUNCTION_FAMILIES,
+  JOB_FUNCTION_FAMILY_LABELS,
+  type AdminUser,
+  type JobFunctionFamily,
+  type Person,
+  type PersonCategory,
+  type Role,
+  type UserJobFunction,
 } from '@portalone/shared';
 import { Loader2, Pencil, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
@@ -25,9 +29,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
-import { getErrorMessage } from '@/lib/format';
+import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
 import { formatCnpj, formatCpf, formatPhone } from '@/lib/masks';
 import { createUser, getPerson, updateUser } from '@/lib/resources';
 
@@ -36,6 +41,7 @@ type UserFormDialogProps = {
   onOpenChange: (open: boolean) => void;
   user: AdminUser | null;
   roles: Role[];
+  jobFunctions: UserJobFunction[];
   personCategories: PersonCategory[];
   canAssignRoles: boolean;
   canManagePeople: boolean;
@@ -50,11 +56,37 @@ function personDocument(person: PersonPickerValue): string {
   return 'Documento não informado';
 }
 
+type JobFunctionSelection = Record<JobFunctionFamily, string>;
+
+function emptyJobFunctionSelection(): JobFunctionSelection {
+  return {
+    AUXILIAR: '',
+    COORDENADOR: '',
+    PRODUTOR: '',
+    FREELANCER: '',
+  };
+}
+
+function jobFunctionSelectionFromUser(
+  user: AdminUser | null,
+): JobFunctionSelection {
+  const selection = emptyJobFunctionSelection();
+
+  for (const jobFunction of user?.jobFunctions ?? []) {
+    if (jobFunction.family in selection) {
+      selection[jobFunction.family] = jobFunction.id;
+    }
+  }
+
+  return selection;
+}
+
 export function UserFormDialog({
   open,
   onOpenChange,
   user,
   roles,
+  jobFunctions,
   personCategories,
   canAssignRoles,
   canManagePeople,
@@ -69,6 +101,8 @@ export function UserFormDialog({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [roleIds, setRoleIds] = useState<string[]>([]);
+  const [jobFunctionSelection, setJobFunctionSelection] =
+    useState<JobFunctionSelection>(() => jobFunctionSelectionFromUser(user));
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -92,6 +126,7 @@ export function UserFormDialog({
     setEmail(user?.email ?? '');
     setPassword('');
     setRoleIds(user?.roles.map((role) => role.id) ?? []);
+    setJobFunctionSelection(jobFunctionSelectionFromUser(user));
     setIsActive(user?.isActive ?? true);
     setError(null);
     setSubmitting(false);
@@ -104,6 +139,31 @@ export function UserFormDialog({
     setRoleIds((current) =>
       checked ? [...new Set([...current, roleId])] : current.filter((id) => id !== roleId),
     );
+  }
+
+  function setFamilyJobFunction(family: JobFunctionFamily, value: string | null) {
+    setJobFunctionSelection((current) => ({
+      ...current,
+      [family]: value ?? '',
+    }));
+  }
+
+  function optionsForFamily(family: JobFunctionFamily) {
+    const selectedId = jobFunctionSelection[family];
+    const base = jobFunctions.filter(
+      (jobFunction) => jobFunction.family === family,
+    );
+    const selectedFromUser = user?.jobFunctions.find(
+      (jobFunction) => jobFunction.family === family && jobFunction.id === selectedId,
+    );
+
+    if (selectedFromUser && !base.some((item) => item.id === selectedFromUser.id)) {
+      base.push(selectedFromUser);
+    }
+
+    return base
+      .filter((jobFunction) => jobFunction.isActive || jobFunction.id === selectedId)
+      .sort((left, right) => left.level - right.level);
   }
 
   function selectPerson(person: PersonPickerValue | null) {
@@ -180,11 +240,16 @@ export function UserFormDialog({
     setError(null);
     setSubmitting(true);
 
+    const jobFunctionIds = JOB_FUNCTION_FAMILIES.map(
+      (family) => jobFunctionSelection[family],
+    ).filter(Boolean);
+
     try {
       if (user) {
         await updateUser(user.id, {
           email,
           isActive,
+          jobFunctionIds,
           ...(canAssignRoles ? { roleIds } : {}),
           ...(password ? { password } : {}),
         });
@@ -195,6 +260,7 @@ export function UserFormDialog({
           email,
           password,
           roleIds: canAssignRoles ? roleIds : [],
+          jobFunctionIds,
           isActive,
         });
         onSaved('Usuário criado com sucesso.');
@@ -209,6 +275,7 @@ export function UserFormDialog({
           password: 'Senha',
           personId: 'Pessoa vinculada',
           roleIds: 'Perfis de acesso',
+          jobFunctionIds: 'Funções do usuário',
         },
       });
       setError(
@@ -390,6 +457,69 @@ export function UserFormDialog({
                         Você não pode desativar a própria conta.
                       </p>
                     ) : null}
+                  </div>
+                </section>
+
+                <section className="space-y-4 border-t border-border/70 pt-5">
+                  <div>
+                    <h3 className="text-sm font-semibold">Funções do usuário</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Selecione no máximo um nível por família. Funções inativas já
+                      vinculadas são preservadas, mas não podem ser atribuídas a novos
+                      usuários.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {JOB_FUNCTION_FAMILIES.map((family) => {
+                      const familyLabel = JOB_FUNCTION_FAMILY_LABELS[family];
+                      const selectedId = jobFunctionSelection[family];
+                      const options = optionsForFamily(family);
+                      const selectedFunction = options.find(
+                        (jobFunction) => jobFunction.id === selectedId,
+                      );
+
+                      return (
+                        <div key={family} className="min-w-0 space-y-2">
+                          <Label htmlFor={`user-job-function-${family}`}>
+                            {familyLabel}
+                          </Label>
+                          <SearchableSelect
+                            id={`user-job-function-${family}`}
+                            value={selectedId || null}
+                            onChange={(value) =>
+                              setFamilyJobFunction(family, value)
+                            }
+                            placeholder="Não atribuído"
+                            searchPlaceholder={`Buscar função ${familyLabel.toLowerCase()}...`}
+                            emptyMessage="Nenhuma função ativa disponível."
+                            allowClear
+                            clearAriaLabel={`Remover função ${familyLabel}`}
+                            options={options.map((jobFunction) => ({
+                              value: jobFunction.id,
+                              label: `${jobFunction.label}${
+                                jobFunction.isActive ? '' : ' (inativa)'
+                              }`,
+                              searchText: `${jobFunction.label} ${familyLabel}`,
+                            }))}
+                            disabled={submitting}
+                            aria-label={`Função ${familyLabel}`}
+                          />
+                          {selectedFunction ? (
+                            <p className="text-[11px] leading-4 text-muted-foreground">
+                              Cachê fixo{' '}
+                              {formatCurrencyCents(
+                                selectedFunction.fixedFeeCents,
+                              )}{' '}
+                              · Viagem{' '}
+                              {formatCurrencyCents(
+                                selectedFunction.travelExtraCents,
+                              )}
+                            </p>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
 

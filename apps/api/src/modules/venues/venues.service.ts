@@ -46,6 +46,7 @@ function toVenue(row: VenueRow): Venue {
     venueTypeName: row.venueTypeName,
     venueTypeSlug: row.venueTypeSlug,
     isActive: row.isActive,
+    isTravel: row.isTravel,
     addressZipCode: row.addressZipCode,
     addressStateId: row.addressStateId,
     addressStateUf: row.stateUf,
@@ -107,6 +108,10 @@ export async function listVenues(query: VenuesQuery): Promise<VenuesResponse> {
     conditions.push(eq(venues.isActive, query.isActive));
   }
 
+  if (query.isTravel !== undefined) {
+    conditions.push(eq(venues.isTravel, query.isTravel));
+  }
+
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const offset = (query.page - 1) * query.pageSize;
 
@@ -162,6 +167,7 @@ export async function createVenue(
         name: input.name,
         venueTypeId: input.venueTypeId,
         isActive: input.isActive,
+        isTravel: input.isTravel,
         addressZipCode: input.addressZipCode,
         addressStateId: input.addressStateId,
         addressCityId: input.addressCityId,
@@ -220,6 +226,7 @@ export async function updateVenue(
   if (input.name !== undefined) updates.name = input.name;
   if (input.venueTypeId !== undefined) updates.venueTypeId = input.venueTypeId;
   if (input.isActive !== undefined) updates.isActive = input.isActive;
+  if (input.isTravel !== undefined) updates.isTravel = input.isTravel;
   if (input.addressZipCode !== undefined) updates.addressZipCode = input.addressZipCode;
   if (input.addressStateId !== undefined) updates.addressStateId = input.addressStateId;
   if (input.addressCityId !== undefined) updates.addressCityId = input.addressCityId;

@@ -86,6 +86,7 @@ export const eventListItemSchema = z.object({
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
   logisticsReturnAt: z.iso.datetime().nullable(),
+  isTravel: z.boolean(),
   clientDisplayName: z.string().min(1),
   clientPartyType: z.enum(['PF', 'PJ']).nullable(),
   venueName: z.string().min(1),
@@ -158,6 +159,7 @@ export const eventDetailSchema = z.object({
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
   logisticsReturnAt: z.iso.datetime().nullable(),
+  isTravel: z.boolean(),
   logisticsWindowUpdatedBy: z
     .object({
       id: z.uuid(),
@@ -196,6 +198,7 @@ export const eventDetailSchema = z.object({
   venue: z.object({
     id: z.uuid(),
     name: z.string().min(1),
+    isTravel: z.boolean(),
     address: eventAddressSchema,
   }),
   owner: crmUserSummarySchema,
@@ -228,6 +231,7 @@ export const eventUpdateRequestSchema = z
     eventStartAt: z.iso.datetime().optional(),
     eventEndAt: z.iso.datetime().optional(),
     venueId: z.uuid().optional(),
+    isTravel: z.boolean().optional(),
     eventTypeId: z.uuid().optional(),
     eventLineIds: z
       .array(z.uuid())
@@ -298,6 +302,10 @@ export const eventActivityCreateRequestSchema = z.object({
   body: z.string().trim().min(2, 'Escreva a anotação operacional.').max(5_000),
 });
 
+export const eventTravelUpdateRequestSchema = z.object({
+  isTravel: z.boolean(),
+});
+
 export type EventStatus = z.infer<typeof eventStatusSchema>;
 export type EventStatusFilter = z.infer<typeof eventStatusFilterSchema>;
 export type EventContractStatusFilter = z.infer<
@@ -324,4 +332,7 @@ export type EventStatusChangeRequest = z.infer<
 >;
 export type EventActivityCreateRequest = z.infer<
   typeof eventActivityCreateRequestSchema
+>;
+export type EventTravelUpdateRequest = z.infer<
+  typeof eventTravelUpdateRequestSchema
 >;

@@ -39,6 +39,7 @@ type VenueFormState = {
   name: string;
   venueTypeId: string;
   isActive: boolean;
+  isTravel: boolean;
   address: AddressValue;
   googleMapsUrl: string;
 };
@@ -57,6 +58,7 @@ function buildInitialState(venue: Venue | null): VenueFormState {
       name: '',
       venueTypeId: '',
       isActive: true,
+      isTravel: false,
       address: { ...EMPTY_ADDRESS },
       googleMapsUrl: '',
     };
@@ -66,6 +68,7 @@ function buildInitialState(venue: Venue | null): VenueFormState {
     name: venue.name,
     venueTypeId: venue.venueTypeId,
     isActive: venue.isActive,
+    isTravel: venue.isTravel,
     address: {
       zipCode: venue.addressZipCode ?? '',
       street: venue.addressStreet,
@@ -180,6 +183,7 @@ export function VenueFormModal({
         name: form.name.trim(),
         venueTypeId: form.venueTypeId,
         isActive: form.isActive,
+        isTravel: form.isTravel,
         addressZipCode: form.address.zipCode.trim() || null,
         addressStateId: form.address.stateId!,
         addressCityId: form.address.cityId!,
@@ -307,6 +311,20 @@ export function VenueFormModal({
                       checked={form.isActive}
                       onCheckedChange={(checked) => patch({ isActive: checked })}
                       aria-label="Local ativo"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-amber-50/40 p-3 sm:col-span-2">
+                    <div>
+                      <p className="text-sm font-medium">Local de viagem</p>
+                      <p className="text-xs text-muted-foreground">
+                        Quando marcado, eventos neste local já iniciam marcados como viagem.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={form.isTravel}
+                      onCheckedChange={(checked) => patch({ isTravel: checked })}
+                      aria-label="Local de viagem"
                     />
                   </div>
                 </div>

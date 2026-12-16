@@ -1,10 +1,17 @@
 import {
+  generalSettingsUpdateRequestSchema,
+  generalSettingsSchema,
   idParamSchema,
   personCategoriesResponseSchema,
   personCategoryCreateRequestSchema,
   personCategoryResponseSchema,
   personCategoryUpdateRequestSchema,
   successResponseSchema,
+  userJobFunctionCreateRequestSchema,
+  userJobFunctionResponseSchema,
+  userJobFunctionsQuerySchema,
+  userJobFunctionsResponseSchema,
+  userJobFunctionUpdateRequestSchema,
   venueTypeCreateRequestSchema,
   venueTypeResponseSchema,
   venueTypesResponseSchema,
@@ -20,12 +27,18 @@ import {
 } from '../../../auth/rbac.js';
 import {
   createPersonCategory,
+  createUserJobFunction,
   createVenueType,
   deletePersonCategory,
+  deleteUserJobFunction,
   deleteVenueType,
+  getGeneralSettings,
   listPersonCategories,
+  listUserJobFunctions,
   listVenueTypes,
+  updateGeneralSettings,
   updatePersonCategory,
+  updateUserJobFunction,
   updateVenueType,
 } from '../../../modules/settings/settings.service.js';
 import { parseInput } from '../../../lib/validation.js';
@@ -36,6 +49,140 @@ import { warehouseSettingsRoutes } from './warehouses.js';
 export const settingsRoutes: FastifyPluginAsync = async (app) => {
   await app.register(crmSettingsRoutes, { prefix: '/crm' });
   await app.register(warehouseSettingsRoutes, { prefix: '/warehouses' });
+
+  app.get(
+    '/general',
+    { preHandler: requireAnyPermission(['settings:read', 'settings:manage']) },
+    async () => {
+      return generalSettingsSchema.parse(await getGeneralSettings());
+    },
+  );
+
+  app.patch(
+    '/general',
+    { preHandler: requirePermission('settings:manage') },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const input = parseInput(generalSettingsUpdateRequestSchema, request.body);
+      const settings = await updateGeneralSettings(input, auth.user.id);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'settings.general.update',
+          resource: 'settings',
+          resourceId: 'general',
+          metadata: {
+            coordinatorAllowCustomDatetime: settings.coordinatorAllowCustomDatetime,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return generalSettingsSchema.parse(settings);
+    },
+  );
+
+  app.get(
+    '/user-job-functions',
+    {
+      preHandler: requireAnyPermission([
+        'settings:read',
+        'settings:manage',
+        'users:read',
+      ]),
+    },
+    async (request) => {
+      const query = parseInput(userJobFunctionsQuerySchema, request.query);
+      return userJobFunctionsResponseSchema.parse({
+        jobFunctions: await listUserJobFunctions(query),
+      });
+    },
+  );
+
+  app.post(
+    '/user-job-functions',
+    { preHandler: requirePermission('settings:manage') },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const input = parseInput(userJobFunctionCreateRequestSchema, request.body);
+      const jobFunction = await createUserJobFunction(input);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'user_job_function.create',
+          resource: 'settings',
+          resourceId: jobFunction.id,
+          metadata: {
+            family: jobFunction.family,
+            level: jobFunction.level,
+            label: jobFunction.label,
+            isActive: jobFunction.isActive,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return reply
+        .code(201)
+        .send(userJobFunctionResponseSchema.parse({ jobFunction }));
+    },
+  );
+
+  app.patch(
+    '/user-job-functions/:id',
+    { preHandler: requirePermission('settings:manage') },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(userJobFunctionUpdateRequestSchema, request.body);
+      const jobFunction = await updateUserJobFunction(id, input);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'user_job_function.update',
+          resource: 'settings',
+          resourceId: jobFunction.id,
+          metadata: {
+            fields: Object.keys(input),
+            family: jobFunction.family,
+            level: jobFunction.level,
+            isActive: jobFunction.isActive,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return userJobFunctionResponseSchema.parse({ jobFunction });
+    },
+  );
+
+  app.delete(
+    '/user-job-functions/:id',
+    {
+      preHandler: requireDeletePermission(['settings:read', 'settings:manage']),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+
+      await deleteUserJobFunction(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+
+      return successResponseSchema.parse({ success: true });
+    },
+  );
 
   app.get(
     '/person-categories',

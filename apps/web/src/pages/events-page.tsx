@@ -423,7 +423,12 @@ export function EventsPage() {
                       <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950">
                         {event.eventCode} · {event.leadCode}
                       </span>
-                      <EventStatusBadge status={event.status} />
+                      <div className="flex flex-wrap items-center gap-1">
+                        {event.isTravel ? (
+                          <Badge variant="warning">Viagem</Badge>
+                        ) : null}
+                        <EventStatusBadge status={event.status} />
+                      </div>
                     </div>
                     <p className="mt-1.5 line-clamp-2 text-sm font-bold text-zinc-900">
                       {event.name}
@@ -560,7 +565,12 @@ export function EventsPage() {
                     </TableCell>
                     <TableCell className="align-top">
                       <div className="flex flex-col items-start gap-1">
-                        <EventStatusBadge status={event.status} />
+                        <div className="flex flex-wrap items-center gap-1">
+                          <EventStatusBadge status={event.status} />
+                          {event.isTravel ? (
+                            <Badge variant="warning">Viagem</Badge>
+                          ) : null}
+                        </div>
                         <ContractBadge contract={event.contractSummary} />
                       </div>
                     </TableCell>

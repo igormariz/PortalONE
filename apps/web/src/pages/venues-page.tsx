@@ -278,9 +278,14 @@ export function VenuesPage() {
                         {venue.venueTypeName}
                       </p>
                     </div>
-                    <Badge variant={venue.isActive ? 'success' : 'muted'}>
-                      {venue.isActive ? 'Ativo' : 'Inativo'}
-                    </Badge>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      {venue.isTravel ? (
+                        <Badge variant="warning">Viagem</Badge>
+                      ) : null}
+                      <Badge variant={venue.isActive ? 'success' : 'muted'}>
+                        {venue.isActive ? 'Ativo' : 'Inativo'}
+                      </Badge>
+                    </div>
                   </div>
 
                   <div className="mt-3 space-y-1.5 text-xs text-muted-foreground">
@@ -371,9 +376,16 @@ export function VenuesPage() {
                   {venues.map((venue) => (
                     <TableRow key={venue.id}>
                       <TableCell className="pl-4">
-                        <p className="max-w-56 truncate text-sm font-medium">
-                          {venue.name}
-                        </p>
+                        <div className="flex max-w-64 items-center gap-1.5">
+                          <p className="min-w-0 truncate text-sm font-medium">
+                            {venue.name}
+                          </p>
+                          {venue.isTravel ? (
+                            <Badge variant="warning" className="shrink-0">
+                              Viagem
+                            </Badge>
+                          ) : null}
+                        </div>
                         <p className="text-xs text-muted-foreground">
                           {venue.addressNeighborhood}
                         </p>

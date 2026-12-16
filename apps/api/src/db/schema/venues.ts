@@ -12,6 +12,7 @@ export const venues = pgTable(
       .notNull()
       .references(() => venueTypes.id, { onDelete: 'restrict' }),
     isActive: boolean('is_active').notNull().default(true),
+    isTravel: boolean('is_travel').notNull().default(false),
     addressZipCode: text('address_zip_code'),
     addressStateId: integer('address_state_id')
       .notNull()

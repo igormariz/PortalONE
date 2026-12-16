@@ -41,6 +41,7 @@ export const venueSchema = z.object({
   venueTypeName: z.string().min(1),
   venueTypeSlug: z.string().min(1),
   isActive: z.boolean(),
+  isTravel: z.boolean(),
   addressZipCode: z.string().nullable(),
   addressStateId: z.number().int().positive(),
   addressStateUf: z.string().min(1),
@@ -61,6 +62,7 @@ export const venueCreateRequestSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome do local.').max(200),
   venueTypeId: z.uuid(),
   isActive: z.boolean().default(true),
+  isTravel: z.boolean().default(false),
   addressZipCode: nullableText(12),
   addressStateId: z.number().int().positive(),
   addressCityId: z.number().int().positive(),
@@ -76,6 +78,7 @@ export const venueUpdateRequestSchema = z
     name: z.string().trim().min(2, 'Informe o nome do local.').max(200).optional(),
     venueTypeId: z.uuid().optional(),
     isActive: z.boolean().optional(),
+    isTravel: z.boolean().optional(),
     addressZipCode: nullableText(12).optional(),
     addressStateId: z.number().int().positive().optional(),
     addressCityId: z.number().int().positive().optional(),
@@ -105,6 +108,10 @@ export const venuesQuerySchema = paginationQuerySchema.extend({
   stateId: z.coerce.number().int().positive().optional(),
   cityId: z.coerce.number().int().positive().optional(),
   isActive: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  isTravel: z
     .enum(['true', 'false'])
     .transform((value) => value === 'true')
     .optional(),

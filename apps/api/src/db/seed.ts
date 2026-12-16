@@ -26,6 +26,7 @@ import {
   rolePermissions,
   roles,
   states,
+  systemSettings,
   userRoles,
   users,
   venueTypes,
@@ -352,6 +353,8 @@ export async function seedDatabase(): Promise<SeedResult> {
           .onConflictDoNothing();
       }
     }
+
+    await tx.insert(systemSettings).values({ id: 1 }).onConflictDoNothing();
 
     for (const category of PERSON_CATEGORY_SEED) {
       await tx

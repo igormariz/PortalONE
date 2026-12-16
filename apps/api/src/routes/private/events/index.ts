@@ -7,6 +7,7 @@ import {
   eventLogisticsWindowRequestSchema,
   eventResponseSchema,
   eventStatusChangeRequestSchema,
+  eventTravelUpdateRequestSchema,
   eventUpdateRequestSchema,
   idParamSchema,
   successResponseSchema,
@@ -33,6 +34,7 @@ import {
   getEventDetail,
   listEvents,
   updateEvent,
+  updateEventTravel,
   updateLogisticsWindow,
 } from '../../../modules/events/events.service.js';
 
@@ -84,6 +86,30 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
 
     return eventResponseSchema.parse({ event });
   });
+
+  app.patch(
+    '/:id/travel',
+    { preHandler: readPermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(eventTravelUpdateRequestSchema, request.body);
+      const metadata = getRequestMetadata(request);
+      const event = await updateEventTravel(id, input.isTravel, actorFrom(request));
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'event.travel.update',
+          resource: 'events',
+          resourceId: id,
+          metadata: { isTravel: input.isTravel },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      return eventResponseSchema.parse({ event });
+    },
+  );
 
   app.patch(
     '/:id/logistics-window',

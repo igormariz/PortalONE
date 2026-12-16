@@ -157,6 +157,7 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
               </span>
               <LogisticsEventStatusBadge status={event.status} />
               <LogisticsListStatusBadge status={event.logisticsListStatus} />
+              {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
               {revised ? (
                 <Badge variant="warning">Revisada após envio</Badge>
               ) : null}

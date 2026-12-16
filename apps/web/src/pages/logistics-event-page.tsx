@@ -55,6 +55,7 @@ import {
   SearchableSelect,
   type SearchableSelectOption,
 } from '@/components/ui/searchable-select';
+import { Switch } from '@/components/ui/switch';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -88,6 +89,7 @@ import {
   returnLogisticsListToDraft,
   sendLogisticsListToWarehouse,
   updateLogisticsDemand,
+  updateLogisticsEventTravel,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -729,6 +731,7 @@ export function LogisticsEventPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('list');
   const [busy, setBusy] = useState<string | null>(null);
+  const [travelBusy, setTravelBusy] = useState(false);
   const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
@@ -763,6 +766,43 @@ export function LogisticsEventPage() {
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  async function handleToggleTravel(checked: boolean) {
+    if (!detail || travelBusy) return;
+
+    const previous = detail.event.isTravel;
+    setTravelBusy(true);
+    setError(null);
+    setDetail((current) =>
+      current
+        ? { ...current, event: { ...current.event, isTravel: checked } }
+        : current,
+    );
+
+    try {
+      await updateLogisticsEventTravel(detail.event.id, checked);
+      setNotice(
+        checked
+          ? 'Evento marcado como viagem.'
+          : 'Evento desmarcado como viagem.',
+      );
+    } catch (caught) {
+      setDetail((current) =>
+        current
+          ? { ...current, event: { ...current.event, isTravel: previous } }
+          : current,
+      );
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível atualizar a viagem',
+        messages: [message],
+        tone: 'error',
+      });
+    } finally {
+      setTravelBusy(false);
+    }
+  }
 
   const windowDefined = Boolean(
     detail?.event.logisticsDepartureAt && detail?.event.logisticsReturnAt,
@@ -1153,6 +1193,7 @@ export function LogisticsEventPage() {
           <>
             <LogisticsEventStatusBadge status={event.status} />
             <LogisticsListStatusBadge status={event.logisticsListStatus} />
+            {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
             {detail.listRevisedAfterSend ? (
               <Badge variant="warning">Revisada após envio</Badge>
             ) : null}
@@ -1160,6 +1201,22 @@ export function LogisticsEventPage() {
         }
         actions={
           <>
+            <div className="flex min-h-10 items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3">
+              <span
+                id="logistics-event-is-travel-label"
+                className="text-xs font-semibold text-amber-950"
+              >
+                Evento é viagem
+              </span>
+              <Switch
+                checked={event.isTravel}
+                onCheckedChange={(checked) => void handleToggleTravel(checked)}
+                disabled={!canManage || terminal || travelBusy}
+                aria-label="Evento é viagem"
+                aria-labelledby="logistics-event-is-travel-label"
+                data-logistics-event-travel="true"
+              />
+            </div>
             <Button
               type="button"
               variant="outline"

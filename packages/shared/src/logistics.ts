@@ -339,6 +339,7 @@ export const logisticsEventSummarySchema = z.object({
   clientDisplayName: z.string().min(1),
   venueName: z.string().min(1),
   venueCityUf: z.string().nullable(),
+  isTravel: z.boolean(),
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),

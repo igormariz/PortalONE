@@ -25,6 +25,7 @@ import {
   crmStagesResponseSchema,
   eventListResponseSchema,
   eventResponseSchema,
+  generalSettingsSchema,
   logisticsActionResponseSchema,
   logisticsAvailableUnitsResponseSchema,
   logisticsCatalogModelsResponseSchema,
@@ -44,6 +45,8 @@ import {
   rolesResponseSchema,
   statesResponseSchema,
   successResponseSchema,
+  userJobFunctionResponseSchema,
+  userJobFunctionsResponseSchema,
   userListResponseSchema,
   userResponseSchema,
   venueResponseSchema,
@@ -123,6 +126,8 @@ import {
   type EventLogisticsWindowRequest,
   type EventStatusChangeRequest,
   type EventUpdateRequest,
+  type GeneralSettings,
+  type GeneralSettingsUpdateRequest,
   type LogisticsAllocationCreateRequest,
   type LogisticsAvailableUnitsQuery,
   type LogisticsAvailableUnitsResponse,
@@ -156,6 +161,10 @@ import {
   type RoleUpdateRequest,
   type StateItem,
   type UserCreateRequest,
+  type UserJobFunction,
+  type UserJobFunctionCreateRequest,
+  type UserJobFunctionsQuery,
+  type UserJobFunctionUpdateRequest,
   type UserUpdateRequest,
   type Venue,
   type VenueCreateRequest,
@@ -400,6 +409,72 @@ export async function updateVenueType(
 
 export async function deleteVenueType(id: string): Promise<void> {
   await apiRequest(`/api/private/settings/venue-types/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function getGeneralSettings(): Promise<GeneralSettings> {
+  return apiRequest('/api/private/settings/general', {
+    schema: generalSettingsSchema,
+  });
+}
+
+export async function updateGeneralSettings(
+  input: GeneralSettingsUpdateRequest,
+): Promise<GeneralSettings> {
+  return apiRequest('/api/private/settings/general', {
+    method: 'PATCH',
+    body: input,
+    schema: generalSettingsSchema,
+  });
+}
+
+export async function listUserJobFunctions(
+  query: UserJobFunctionsQuery = {},
+): Promise<UserJobFunction[]> {
+  const params = new URLSearchParams();
+  if (query.activeOnly) params.set('activeOnly', 'true');
+  if (query.family) params.set('family', query.family);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(
+    `/api/private/settings/user-job-functions${suffix}`,
+    { schema: userJobFunctionsResponseSchema },
+  );
+
+  return response.jobFunctions;
+}
+
+export async function createUserJobFunction(
+  input: UserJobFunctionCreateRequest,
+): Promise<UserJobFunction> {
+  const response = await apiRequest('/api/private/settings/user-job-functions', {
+    method: 'POST',
+    body: input,
+    schema: userJobFunctionResponseSchema,
+  });
+
+  return response.jobFunction;
+}
+
+export async function updateUserJobFunction(
+  id: string,
+  input: UserJobFunctionUpdateRequest,
+): Promise<UserJobFunction> {
+  const response = await apiRequest(
+    `/api/private/settings/user-job-functions/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: userJobFunctionResponseSchema,
+    },
+  );
+
+  return response.jobFunction;
+}
+
+export async function deleteUserJobFunction(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/user-job-functions/${id}`, {
     method: 'DELETE',
     schema: successResponseSchema,
   });
@@ -1453,6 +1528,17 @@ export async function getLogisticsEvent(
 ): Promise<LogisticsEventDetailResponse> {
   return apiRequest(`/api/private/logistics/events/${eventId}`, {
     schema: logisticsEventDetailResponseSchema,
+  });
+}
+
+export async function updateLogisticsEventTravel(
+  eventId: string,
+  isTravel: boolean,
+): Promise<void> {
+  await apiRequest(`/api/private/logistics/events/${eventId}/travel`, {
+    method: 'PATCH',
+    body: { isTravel },
+    schema: logisticsActionResponseSchema,
   });
 }
 

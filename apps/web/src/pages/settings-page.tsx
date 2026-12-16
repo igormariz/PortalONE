@@ -7,7 +7,9 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Settings2,
   Tag,
+  UserCog,
   Users,
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
@@ -15,12 +17,14 @@ import { useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
+import { GeneralSettingsPanel } from '@/components/settings/general-settings-panel';
 import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
 import {
   SettingFormModal,
   type SettingKind,
 } from '@/components/settings/setting-form-modal';
 import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
+import { UserJobFunctionsPanel } from '@/components/settings/user-job-functions-panel';
 import { WarehousesSettingsPanel } from '@/components/settings/warehouses-settings-panel';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -36,19 +40,36 @@ import {
   updateVenueType,
 } from '@/lib/resources';
 
-type DomainTabId = 'people' | 'locations' | 'warehouse' | 'crm';
+type DomainTabId =
+  | 'general'
+  | 'people'
+  | 'users'
+  | 'locations'
+  | 'warehouse'
+  | 'crm';
 type SettingItem = PersonCategory | VenueType;
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
   | { kind: 'venue-type'; item: VenueType };
 
 const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
+  general: 'general',
+  geral: 'general',
+  operation: 'general',
+  operacao: 'general',
+  operacoes: 'general',
   'person-categories': 'people',
   classifications: 'people',
   classificacoes: 'people',
-  users: 'people',
-  usuarios: 'people',
   people: 'people',
+  pessoas: 'people',
+  users: 'users',
+  usuarios: 'users',
+  usuario: 'users',
+  user: 'users',
+  'user-job-functions': 'users',
+  'funcoes-e-niveis': 'users',
+  funcoes: 'users',
   'venue-types': 'locations',
   'venue-types-locais': 'locations',
   'tipos-de-locais': 'locations',
@@ -64,7 +85,9 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
 };
 
 const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
+  general: 'operation',
   people: 'classifications',
+  users: 'job-functions',
   locations: 'venue-types',
   warehouse: 'warehouses',
   crm: 'stages',
@@ -84,7 +107,7 @@ function resolveSettingsLocation(value: string | null): {
   subTab: string;
 } {
   const key = normalizeTabKey(value);
-  const tab = LEGACY_TAB_ALIASES[key] ?? 'people';
+  const tab = LEGACY_TAB_ALIASES[key] ?? 'general';
 
   return { tab, subTab: DEFAULT_SUBTABS[tab] };
 }
@@ -428,7 +451,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="PARÂMETROS DO SISTEMA"
         title="Configurações de cadastros"
-        description="Gerencie parâmetros de pessoas, locais, armazém e opções do CRM."
+        description="Gerencie parâmetros gerais, pessoas, usuários, locais, armazém e opções do CRM."
       />
 
       {error ? (
@@ -458,9 +481,19 @@ export function SettingsPage() {
         onChange={selectTab}
         tabs={[
           {
+            id: 'general',
+            label: 'Geral',
+            icon: <Settings2 className="size-4" />,
+          },
+          {
             id: 'people',
             label: 'Pessoas',
             icon: <Users className="size-4" />,
+          },
+          {
+            id: 'users',
+            label: 'Usuários',
+            icon: <UserCog className="size-4" />,
           },
           {
             id: 'locations',
@@ -480,7 +513,11 @@ export function SettingsPage() {
         ]}
       />
 
-      {tab === 'crm' ? (
+      {tab === 'general' ? (
+        <GeneralSettingsPanel canManage={canManage} />
+      ) : tab === 'users' ? (
+        <UserJobFunctionsPanel canManage={canManage} />
+      ) : tab === 'crm' ? (
         <CrmSettingsPanel canManage={canManage} />
       ) : tab === 'warehouse' ? (
         <WarehousesSettingsPanel canManage={canManage} />

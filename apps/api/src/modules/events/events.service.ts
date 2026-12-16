@@ -443,6 +443,7 @@ export async function listEvents(
       eventEndAt: row.event.eventEndAt.toISOString(),
       logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
       logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+      isTravel: row.event.isTravel,
       clientDisplayName: getPersonDisplayName(row.client),
       clientPartyType,
       venueName: row.venue.name,
@@ -615,6 +616,7 @@ export async function getEventDetail(
     eventEndAt: row.event.eventEndAt.toISOString(),
     logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
     logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+    isTravel: row.event.isTravel,
     logisticsWindowUpdatedBy:
       row.event.logisticsWindowUpdatedBy && row.updaterName
         ? {
@@ -673,6 +675,7 @@ export async function getEventDetail(
     venue: {
       id: row.venue.id,
       name: row.venue.name,
+      isTravel: row.venue.isTravel,
       address: {
         zipCode: row.venue.addressZipCode,
         street: row.venue.addressStreet,
@@ -789,14 +792,26 @@ export async function updateEvent(
     );
   }
 
+  let selectedVenue: { id: string; isTravel: boolean } | null = null;
   if (input.venueId) {
     const [venue] = await db
-      .select({ id: venues.id })
+      .select({ id: venues.id, isTravel: venues.isTravel })
       .from(venues)
       .where(eq(venues.id, input.venueId))
       .limit(1);
     if (!venue) throw new HttpError(400, 'EVENT_VENUE_INVALID', 'Local inválido.');
+    selectedVenue = venue;
   }
+
+  const venueChanged = Boolean(
+    input.venueId && input.venueId !== access.event.venueId,
+  );
+  const nextIsTravel =
+    input.isTravel !== undefined
+      ? input.isTravel
+      : venueChanged && selectedVenue
+        ? selectedVenue.isTravel
+        : undefined;
 
   if (input.eventTypeId) {
     const [type] = await db
@@ -849,6 +864,12 @@ export async function updateEvent(
   if (input.name !== undefined && input.name !== access.event.name) changes.push('nome');
   if (input.eventStartAt || input.eventEndAt) changes.push('datas');
   if (input.venueId) changes.push('local');
+  if (
+    nextIsTravel !== undefined &&
+    nextIsTravel !== access.event.isTravel
+  ) {
+    changes.push('viagem');
+  }
   if (input.eventTypeId) changes.push('tipo');
   if (input.eventLineIds) changes.push('linhas do evento');
   if (input.ownerUserId) changes.push('produtor');
@@ -863,6 +884,7 @@ export async function updateEvent(
         eventStartAt,
         eventEndAt,
         ...(input.venueId ? { venueId: input.venueId } : {}),
+        ...(nextIsTravel !== undefined ? { isTravel: nextIsTravel } : {}),
         ...(input.eventTypeId ? { eventTypeId: input.eventTypeId } : {}),
         ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}),
         ...(input.operationalNotes !== undefined
@@ -1170,6 +1192,46 @@ export async function changeEventStatus(
           : next === 'FINALIZADO'
             ? 'Evento finalizado.'
             : null,
+      createdBy: actor.userId,
+    });
+  });
+
+  return getEventDetail(eventId, actor);
+}
+
+export async function updateEventTravel(
+  eventId: string,
+  isTravel: boolean,
+  actor: EventActor,
+): Promise<EventDetail> {
+  await db.transaction(async (tx) => {
+    const [event] = await tx
+      .select()
+      .from(events)
+      .where(eq(events.id, eventId))
+      .limit(1)
+      .for('update');
+
+    if (!event) {
+      throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+    }
+
+    await assertTerminalMutable(event);
+
+    if (event.isTravel === isTravel) {
+      return;
+    }
+
+    await tx
+      .update(events)
+      .set({ isTravel, updatedAt: new Date() })
+      .where(eq(events.id, eventId));
+
+    await tx.insert(eventActivities).values({
+      eventId,
+      kind: 'SYSTEM',
+      title: 'Evento atualizado',
+      body: 'Campos alterados: viagem.',
       createdBy: actor.userId,
     });
   });

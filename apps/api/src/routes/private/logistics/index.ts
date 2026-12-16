@@ -1,5 +1,6 @@
 import {
   eventLogisticsWindowRequestSchema,
+  eventTravelUpdateRequestSchema,
   idParamSchema,
   logisticsActionResponseSchema,
   logisticsCatalogModelsQuerySchema,
@@ -42,6 +43,7 @@ import {
   getLogisticsEventDetail,
   getLogisticsKpiSummary,
   listLogisticsEvents,
+  updateLogisticsEventTravelFlag,
 } from '../../../modules/logistics/logistics-events.service.js';
 import {
   returnLogisticsListToDraft,
@@ -147,6 +149,27 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       return logisticsCatalogModelsResponseSchema.parse({
         items: await listLogisticsCatalogModels(eventId, query),
       });
+    },
+  );
+
+  app.patch(
+    '/events/:eventId/travel',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(eventTravelUpdateRequestSchema, request.body);
+      await updateLogisticsEventTravelFlag(
+        eventId,
+        input.isTravel,
+        actorFrom(request),
+      );
+      await audit(request, 'logistics.event.travel.update', eventId, {
+        isTravel: input.isTravel,
+      });
+      return logisticsActionResponseSchema.parse({ success: true });
     },
   );
 

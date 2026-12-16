@@ -43,6 +43,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
@@ -148,6 +149,7 @@ export function EventDetailPage() {
     eventStartAt: '',
     eventEndAt: '',
     venueId: '',
+    isTravel: false,
     eventTypeId: '',
     eventLineIds: [] as string[],
     ownerUserId: '',
@@ -172,6 +174,7 @@ export function EventDetailPage() {
         eventStartAt: toDateTimeLocal(detail.eventStartAt),
         eventEndAt: toDateTimeLocal(detail.eventEndAt),
         venueId: detail.venue.id,
+        isTravel: detail.isTravel,
         eventTypeId: detail.eventType.id,
         eventLineIds: detail.eventLines.map((line) => line.id),
         ownerUserId: detail.owner.id,
@@ -282,6 +285,7 @@ export function EventDetailPage() {
         eventStartAt: start!,
         eventEndAt: end!,
         venueId: form.venueId,
+        isTravel: form.isTravel,
         eventTypeId: form.eventTypeId,
         eventLineIds: form.eventLineIds,
         collaboratorUserIds: form.collaboratorUserIds,
@@ -542,6 +546,7 @@ export function EventDetailPage() {
             <Badge variant={statusVariant(event.status)}>
               {EVENT_STATUS_LABELS[event.status]}
             </Badge>
+            {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
             {contract ? (
               <Badge
                 variant={
@@ -813,9 +818,19 @@ export function EventDetailPage() {
               <SearchableSelect
                 id="event-venue"
                 value={form.venueId || null}
-                onChange={(value) =>
-                  setForm((current) => ({ ...current, venueId: value ?? '' }))
-                }
+                onChange={(value) => {
+                  const nextVenueId = value ?? '';
+                  const selectedVenue = venues.find(
+                    (venue) => venue.id === nextVenueId,
+                  );
+                  setForm((current) => ({
+                    ...current,
+                    venueId: nextVenueId,
+                    ...(selectedVenue
+                      ? { isTravel: selectedVenue.isTravel }
+                      : {}),
+                  }));
+                }}
                 placeholder="Selecione o local"
                 searchPlaceholder="Buscar local..."
                 options={venues.map((venue) => ({
@@ -823,6 +838,29 @@ export function EventDetailPage() {
                   label: venue.name,
                 }))}
                 disabled={!canEdit}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-amber-50/40 p-3 sm:col-span-2">
+              <div>
+                <Label
+                  htmlFor="event-is-travel"
+                  className="text-sm font-medium"
+                >
+                  Evento é viagem
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Quando marcado, o evento é tratado como viagem. O valor é
+                  pré-preenchido pelo local ao trocar o endereço.
+                </p>
+              </div>
+              <Switch
+                id="event-is-travel"
+                checked={form.isTravel}
+                onCheckedChange={(checked) =>
+                  setForm((current) => ({ ...current, isTravel: checked }))
+                }
+                disabled={!canEdit}
+                aria-label="Evento é viagem"
               />
             </div>
             <div className="space-y-1.5">

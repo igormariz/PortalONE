@@ -9,6 +9,7 @@ import {
   eventCollaborators,
   eventEventLines,
   events,
+  venues,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { formatEventCode } from './event-lookup.service.js';
@@ -92,6 +93,12 @@ export async function createEventFromWonLead(
   );
   const ownerUserId = lead.ownerUserId ?? actorUserId;
 
+  const [venue] = await executor
+    .select({ isTravel: venues.isTravel })
+    .from(venues)
+    .where(eq(venues.id, lead.venueId))
+    .limit(1);
+
   const [created] = await executor
     .insert(events)
     .values({
@@ -102,6 +109,7 @@ export async function createEventFromWonLead(
       clientPersonId: lead.clientPersonId,
       agencyPersonId: lead.agencyPersonId,
       venueId: lead.venueId,
+      isTravel: venue?.isTravel ?? false,
       ownerUserId,
       eventStartAt,
       eventEndAt,

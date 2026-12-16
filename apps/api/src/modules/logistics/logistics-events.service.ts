@@ -29,6 +29,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   cities,
+  eventActivities,
   events,
   logisticsAllocations,
   logisticsBulkCheckouts,
@@ -49,6 +50,7 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 import {
+  assertEventLogisticsMutable,
   canManageLogistics,
   type LogisticsActor,
 } from './logistics-shared.service.js';
@@ -126,6 +128,7 @@ export function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
     }),
     venueName: row.venueName,
     venueCityUf: `${row.cityName}/${row.stateUf}`,
+    isTravel: row.event.isTravel,
     eventStartAt: row.event.eventStartAt.toISOString(),
     eventEndAt: row.event.eventEndAt.toISOString(),
     logisticsDepartureAt:
@@ -242,6 +245,44 @@ export async function listLogisticsEvents(
     page: query.page,
     pageSize: query.pageSize,
   };
+}
+
+export async function updateLogisticsEventTravelFlag(
+  eventId: string,
+  isTravel: boolean,
+  actor: LogisticsActor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [event] = await tx
+      .select()
+      .from(events)
+      .where(eq(events.id, eventId))
+      .limit(1)
+      .for('update');
+
+    if (!event) {
+      throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+    }
+
+    assertEventLogisticsMutable(event);
+
+    if (event.isTravel === isTravel) {
+      return;
+    }
+
+    await tx
+      .update(events)
+      .set({ isTravel, updatedAt: new Date() })
+      .where(eq(events.id, eventId));
+
+    await tx.insert(eventActivities).values({
+      eventId,
+      kind: 'SYSTEM',
+      title: 'Evento atualizado',
+      body: 'Campos alterados: viagem.',
+      createdBy: actor.userId,
+    });
+  });
 }
 
 export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {

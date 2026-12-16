@@ -116,6 +116,7 @@ export function ValidationAlertProvider({ children }: { children: ReactNode }) {
         ? createPortal(
             <div
               data-floating-alert="true"
+              data-floating-alert-tone={tone}
               className="pointer-events-none fixed top-4 left-1/2 z-[100] w-[calc(100vw-1.5rem)] max-w-lg -translate-x-1/2 px-0"
             >
               <div

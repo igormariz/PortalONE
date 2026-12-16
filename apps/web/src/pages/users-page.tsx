@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AdminUser, Person, PersonCategory, Role } from '@portalone/shared';
+import {
+  formatJobFunctionShortLabel,
+  type AdminUser,
+  type Person,
+  type PersonCategory,
+  type Role,
+  type UserJobFunction,
+} from '@portalone/shared';
 import {
   Loader2,
   Pencil,
@@ -46,6 +53,7 @@ import {
   getPerson,
   listPersonCategories,
   listRoles,
+  listUserJobFunctions,
   listUsers,
   updateUser,
 } from '@/lib/resources';
@@ -79,6 +87,7 @@ export function UsersPage() {
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [jobFunctions, setJobFunctions] = useState<UserJobFunction[]>([]);
   const [personCategories, setPersonCategories] = useState<PersonCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,11 +106,15 @@ export function UsersPage() {
     setError(null);
 
     try {
-      const userList = canReadUsers ? await listUsers() : [];
-      const roleList = canReadRoles ? await listRoles() : [];
-      const categoryList = canManagePeople ? await listPersonCategories() : [];
+      const [userList, roleList, jobFunctionList, categoryList] = await Promise.all([
+        canReadUsers ? listUsers() : Promise.resolve([]),
+        canReadRoles ? listRoles() : Promise.resolve([]),
+        canReadUsers ? listUserJobFunctions() : Promise.resolve([]),
+        canManagePeople ? listPersonCategories() : Promise.resolve([]),
+      ]);
       setUsers(userList);
       setRoles(roleList);
+      setJobFunctions(jobFunctionList);
       setPersonCategories(sortByPtBrName(categoryList));
     } catch (caughtError) {
       setError(getErrorMessage(caughtError));
@@ -364,6 +377,23 @@ export function UsersPage() {
                       )}
                     </div>
 
+                    {user.jobFunctions.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {user.jobFunctions.map((jobFunction) => (
+                          <Badge
+                            key={jobFunction.id}
+                            variant={jobFunction.isActive ? 'warning' : 'muted'}
+                            title={jobFunction.label}
+                          >
+                            {formatJobFunctionShortLabel(
+                              jobFunction.family,
+                              jobFunction.level,
+                            )}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+
                     <p className="mt-3 text-xs text-muted-foreground">
                       Último login: {formatDateTime(user.lastLoginAt)}
                     </p>
@@ -491,6 +521,22 @@ export function UsersPage() {
                           <span className="text-xs text-muted-foreground">Sem perfil</span>
                         )}
                       </div>
+                      {user.jobFunctions.length > 0 ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {user.jobFunctions.map((jobFunction) => (
+                            <Badge
+                              key={jobFunction.id}
+                              variant={jobFunction.isActive ? 'warning' : 'muted'}
+                              title={jobFunction.label}
+                            >
+                              {formatJobFunctionShortLabel(
+                                jobFunction.family,
+                                jobFunction.level,
+                              )}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
                     </TableCell>
 
                     <TableCell>
@@ -582,6 +628,7 @@ export function UsersPage() {
         onOpenChange={setDialogOpen}
         user={editingUser}
         roles={roles}
+        jobFunctions={jobFunctions}
         personCategories={personCategories}
         canAssignRoles={canReadRoles}
         canManagePeople={canManagePeople}

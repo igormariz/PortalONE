@@ -1,17 +1,29 @@
-import type {
-  PersonCategory,
-  PersonCategoryCreateRequest,
-  PersonCategoryUpdateRequest,
-  VenueType,
-  VenueTypeCreateRequest,
-  VenueTypeUpdateRequest,
+import {
+  JOB_FUNCTION_FAMILIES,
+  formatJobFunctionLabel,
+  type GeneralSettings,
+  type GeneralSettingsUpdateRequest,
+  type JobFunctionFamily,
+  type PersonCategory,
+  type PersonCategoryCreateRequest,
+  type PersonCategoryUpdateRequest,
+  type UserJobFunction,
+  type UserJobFunctionCreateRequest,
+  type UserJobFunctionUpdateRequest,
+  type UserJobFunctionsQuery,
+  type VenueType,
+  type VenueTypeCreateRequest,
+  type VenueTypeUpdateRequest,
 } from '@portalone/shared';
-import { count, eq } from 'drizzle-orm';
+import { and, asc, count, eq } from 'drizzle-orm';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   personCategories,
   personCategoryLinks,
+  systemSettings,
+  userJobFunctionAssignments,
+  userJobFunctions,
   venueTypes,
   venues,
 } from '../../db/schema/index.js';
@@ -46,6 +58,308 @@ function toVenueType(row: typeof venueTypes.$inferSelect): VenueType {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+const FAMILY_ORDER = new Map<JobFunctionFamily, number>(
+  JOB_FUNCTION_FAMILIES.map((family, index) => [family, index]),
+);
+
+export function compareUserJobFunctions(
+  left: Pick<UserJobFunction, 'family' | 'level'>,
+  right: Pick<UserJobFunction, 'family' | 'level'>,
+): number {
+  return (
+    (FAMILY_ORDER.get(left.family) ?? Number.MAX_SAFE_INTEGER) -
+      (FAMILY_ORDER.get(right.family) ?? Number.MAX_SAFE_INTEGER) ||
+    left.level - right.level
+  );
+}
+
+export function toUserJobFunction(
+  row: typeof userJobFunctions.$inferSelect,
+): UserJobFunction {
+  const family = row.family as JobFunctionFamily;
+
+  return {
+    id: row.id,
+    family,
+    level: row.level,
+    label: formatJobFunctionLabel(family, row.level),
+    fixedFeeCents: row.fixedFeeCents,
+    travelExtraCents: row.travelExtraCents,
+    fixedDatesPerMonth: row.fixedDatesPerMonth,
+    mission: row.mission,
+    technicalRequirements: row.technicalRequirements,
+    mainResponsibilities: row.mainResponsibilities,
+    behavioralCompetencies: row.behavioralCompetencies,
+    isActive: row.isActive,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function getGeneralSettings(): Promise<GeneralSettings> {
+  await db.insert(systemSettings).values({ id: 1 }).onConflictDoNothing();
+
+  const [row] = await db
+    .select({
+      coordinatorAllowCustomDatetime: systemSettings.coordinatorAllowCustomDatetime,
+    })
+    .from(systemSettings)
+    .where(eq(systemSettings.id, 1))
+    .limit(1);
+
+  return {
+    coordinatorAllowCustomDatetime: row?.coordinatorAllowCustomDatetime ?? true,
+  };
+}
+
+export async function updateGeneralSettings(
+  input: GeneralSettingsUpdateRequest,
+  actorUserId: string,
+): Promise<GeneralSettings> {
+  await db.transaction(async (tx) => {
+    await tx.insert(systemSettings).values({ id: 1 }).onConflictDoNothing();
+    await tx
+      .update(systemSettings)
+      .set({
+        coordinatorAllowCustomDatetime: input.coordinatorAllowCustomDatetime,
+        updatedAt: new Date(),
+        updatedByUserId: actorUserId,
+      })
+      .where(eq(systemSettings.id, 1));
+  });
+
+  return getGeneralSettings();
+}
+
+export async function listUserJobFunctions(
+  query: UserJobFunctionsQuery = {},
+): Promise<UserJobFunction[]> {
+  const conditions = [];
+
+  if (query.activeOnly) {
+    conditions.push(eq(userJobFunctions.isActive, true));
+  }
+
+  if (query.family) {
+    conditions.push(eq(userJobFunctions.family, query.family));
+  }
+
+  const rows = await db
+    .select()
+    .from(userJobFunctions)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(asc(userJobFunctions.level));
+
+  return rows.map(toUserJobFunction).sort(compareUserJobFunctions);
+}
+
+export async function createUserJobFunction(
+  input: UserJobFunctionCreateRequest,
+): Promise<UserJobFunction> {
+  try {
+    const [created] = await db
+      .insert(userJobFunctions)
+      .values({
+        family: input.family,
+        level: input.level,
+        fixedFeeCents: input.fixedFeeCents,
+        travelExtraCents: input.travelExtraCents,
+        fixedDatesPerMonth: input.fixedDatesPerMonth,
+        mission: input.mission,
+        technicalRequirements: input.technicalRequirements,
+        mainResponsibilities: input.mainResponsibilities,
+        behavioralCompetencies: input.behavioralCompetencies,
+        isActive: input.isActive,
+      })
+      .returning();
+
+    if (!created) {
+      throw new Error('Unable to create user job function');
+    }
+
+    return toUserJobFunction(created);
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(
+        409,
+        'JOB_FUNCTION_DUPLICATE',
+        'Já existe uma função cadastrada para esta família e nível.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+export async function updateUserJobFunction(
+  jobFunctionId: string,
+  input: UserJobFunctionUpdateRequest,
+): Promise<UserJobFunction> {
+  const [existing] = await db
+    .select()
+    .from(userJobFunctions)
+    .where(eq(userJobFunctions.id, jobFunctionId))
+    .limit(1);
+
+  if (!existing) {
+    throw new HttpError(
+      404,
+      'JOB_FUNCTION_NOT_FOUND',
+      'Função de usuário não encontrada.',
+    );
+  }
+
+  if (input.family !== undefined && input.family !== existing.family) {
+    const [usage] = await db
+      .select({ value: count() })
+      .from(userJobFunctionAssignments)
+      .where(eq(userJobFunctionAssignments.jobFunctionId, jobFunctionId));
+
+    if (Number(usage?.value ?? 0) > 0) {
+      throw new HttpError(
+        409,
+        'JOB_FUNCTION_FAMILY_LOCKED',
+        'Não é possível alterar a família de uma função que possui usuários vinculados.',
+      );
+    }
+  }
+
+  const updates: Partial<typeof userJobFunctions.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+
+  if (input.family !== undefined) updates.family = input.family;
+  if (input.level !== undefined) updates.level = input.level;
+  if (input.fixedFeeCents !== undefined) updates.fixedFeeCents = input.fixedFeeCents;
+  if (input.travelExtraCents !== undefined) {
+    updates.travelExtraCents = input.travelExtraCents;
+  }
+  if (input.fixedDatesPerMonth !== undefined) {
+    updates.fixedDatesPerMonth = input.fixedDatesPerMonth;
+  }
+  if (input.mission !== undefined) updates.mission = input.mission;
+  if (input.technicalRequirements !== undefined) {
+    updates.technicalRequirements = input.technicalRequirements;
+  }
+  if (input.mainResponsibilities !== undefined) {
+    updates.mainResponsibilities = input.mainResponsibilities;
+  }
+  if (input.behavioralCompetencies !== undefined) {
+    updates.behavioralCompetencies = input.behavioralCompetencies;
+  }
+  if (input.isActive !== undefined) updates.isActive = input.isActive;
+
+  try {
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(userJobFunctions)
+        .set(updates)
+        .where(eq(userJobFunctions.id, jobFunctionId))
+        .returning();
+
+      if (!row) {
+        throw new HttpError(
+          404,
+          'JOB_FUNCTION_NOT_FOUND',
+          'Função de usuário não encontrada.',
+        );
+      }
+
+      if (input.family !== undefined) {
+        await tx
+          .update(userJobFunctionAssignments)
+          .set({ family: input.family })
+          .where(eq(userJobFunctionAssignments.jobFunctionId, jobFunctionId));
+      }
+
+      return row;
+    });
+
+    return toUserJobFunction(updated);
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(
+        409,
+        'JOB_FUNCTION_DUPLICATE',
+        'Já existe uma função cadastrada para esta família e nível.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+export async function deleteUserJobFunction(
+  jobFunctionId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(userJobFunctions)
+    .where(eq(userJobFunctions.id, jobFunctionId))
+    .limit(1);
+
+  if (!target) {
+    throw new HttpError(
+      404,
+      'JOB_FUNCTION_NOT_FOUND',
+      'Função de usuário não encontrada.',
+    );
+  }
+
+  const [usage] = await db
+    .select({ value: count() })
+    .from(userJobFunctionAssignments)
+    .where(eq(userJobFunctionAssignments.jobFunctionId, jobFunctionId));
+
+  if (Number(usage?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir a função '${formatJobFunctionLabel(
+        target.family as JobFunctionFamily,
+        target.level,
+      )}' porque está vinculada a ${Number(usage?.value ?? 0)} usuário(s).`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(userJobFunctions)
+        .where(eq(userJobFunctions.id, jobFunctionId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'settings',
+        entityType: 'user_job_function',
+        entityId: target.id,
+        snapshot: {
+          id: target.id,
+          family: target.family,
+          level: target.level,
+          fixedFeeCents: target.fixedFeeCents,
+          travelExtraCents: target.travelExtraCents,
+        },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        'Não é possível excluir a função porque existem usuários vinculados.',
+      );
+    }
+
+    throw error;
+  }
 }
 
 type ReferenceOrderExecutor = Pick<typeof db, 'select' | 'update'>;

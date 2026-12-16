@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { roleSummarySchema } from './auth.js';
 import { emailSchema, passwordSchema } from './common.js';
 import { personPhoneSchema } from './people.js';
+import { userJobFunctionSchema } from './settings.js';
 
 export const userPersonSummarySchema = z.object({
   id: z.uuid(),
@@ -26,6 +27,7 @@ export const adminUserSchema = z.object({
   updatedAt: z.iso.datetime(),
   person: userPersonSummarySchema,
   roles: z.array(roleSummarySchema),
+  jobFunctions: z.array(userJobFunctionSchema),
 });
 
 export const userListResponseSchema = z.object({
@@ -44,6 +46,10 @@ export const userCreateRequestSchema = z.object({
     .array(z.uuid())
     .default([])
     .transform((ids) => [...new Set(ids)]),
+  jobFunctionIds: z
+    .array(z.uuid())
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
   isActive: z.boolean().default(true),
 });
 
@@ -55,6 +61,10 @@ export const userUpdateRequestSchema = z
       .array(z.uuid())
       .transform((ids) => [...new Set(ids)])
       .optional(),
+    jobFunctionIds: z
+      .array(z.uuid())
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
     isActive: z.boolean().optional(),
   })
   .refine(
@@ -62,6 +72,7 @@ export const userUpdateRequestSchema = z
       value.email !== undefined ||
       value.password !== undefined ||
       value.roleIds !== undefined ||
+      value.jobFunctionIds !== undefined ||
       value.isActive !== undefined,
     { message: 'Informe ao menos um campo para atualizar.' },
   );

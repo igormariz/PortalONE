@@ -70,6 +70,7 @@ export const venueRoutes: FastifyPluginAsync = async (app) => {
             venueTypeId: venue.venueTypeId,
             addressCityId: venue.addressCityId,
             isActive: venue.isActive,
+            isTravel: venue.isTravel,
           },
           ipAddress: metadata.ipAddress,
         },
@@ -99,6 +100,7 @@ export const venueRoutes: FastifyPluginAsync = async (app) => {
           metadata: {
             fields: Object.keys(input),
             isActive: input.isActive,
+            isTravel: input.isTravel,
           },
           ipAddress: metadata.ipAddress,
         },

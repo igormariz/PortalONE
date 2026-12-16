@@ -4,6 +4,7 @@ import {
   type PersonPhone,
   type RoleSummary,
   type UserCreateRequest,
+  type UserJobFunction,
   type UserUpdateRequest,
 } from '@portalone/shared';
 import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
@@ -16,6 +17,8 @@ import {
   events,
   people,
   roles,
+  userJobFunctionAssignments,
+  userJobFunctions,
   userRoles,
   users,
   userSessions,
@@ -24,6 +27,10 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
+import {
+  compareUserJobFunctions,
+  toUserJobFunction,
+} from '../settings/settings.service.js';
 
 const USER_COLUMNS = {
   id: users.id,
@@ -63,7 +70,11 @@ type UserRow = {
   personPhones: PersonPhone[];
 };
 
-function toAdminUser(row: UserRow, userRolesList: RoleSummary[]): AdminUser {
+function toAdminUser(
+  row: UserRow,
+  userRolesList: RoleSummary[],
+  jobFunctions: UserJobFunction[],
+): AdminUser {
   const displayName = getPersonDisplayName({
     isPf: row.personIsPf,
     isPj: row.personIsPj,
@@ -93,6 +104,7 @@ function toAdminUser(row: UserRow, userRolesList: RoleSummary[]): AdminUser {
       phones: row.personPhones,
     },
     roles: userRolesList,
+    jobFunctions,
   };
 }
 
@@ -122,6 +134,96 @@ async function getRolesByUserIds(userIds: string[]): Promise<Map<string, RoleSum
   }
 
   return result;
+}
+
+async function getJobFunctionsByUserIds(
+  userIds: string[],
+): Promise<Map<string, UserJobFunction[]>> {
+  const result = new Map<string, UserJobFunction[]>();
+
+  if (userIds.length === 0) {
+    return result;
+  }
+
+  const rows = await db
+    .select({
+      userId: userJobFunctionAssignments.userId,
+      jobFunction: userJobFunctions,
+    })
+    .from(userJobFunctionAssignments)
+    .innerJoin(
+      userJobFunctions,
+      eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
+    )
+    .where(inArray(userJobFunctionAssignments.userId, userIds));
+
+  for (const row of rows) {
+    const list = result.get(row.userId) ?? [];
+    list.push(toUserJobFunction(row.jobFunction));
+    result.set(row.userId, list);
+  }
+
+  for (const list of result.values()) {
+    list.sort(compareUserJobFunctions);
+  }
+
+  return result;
+}
+
+type JobFunctionSelection = {
+  id: string;
+  family: string;
+  isActive: boolean;
+};
+
+async function validateJobFunctionSelection(
+  jobFunctionIds: string[],
+  existingAssignedIds: ReadonlySet<string>,
+): Promise<JobFunctionSelection[]> {
+  if (jobFunctionIds.length === 0) {
+    return [];
+  }
+
+  const rows = await db
+    .select({
+      id: userJobFunctions.id,
+      family: userJobFunctions.family,
+      isActive: userJobFunctions.isActive,
+    })
+    .from(userJobFunctions)
+    .where(inArray(userJobFunctions.id, jobFunctionIds));
+
+  if (rows.length !== jobFunctionIds.length) {
+    throw new HttpError(
+      400,
+      'INVALID_JOB_FUNCTIONS',
+      'Uma ou mais funções informadas não existem.',
+    );
+  }
+
+  const seenFamilies = new Set<string>();
+  for (const row of rows) {
+    if (seenFamilies.has(row.family)) {
+      throw new HttpError(
+        400,
+        'USER_JOB_FUNCTION_FAMILY_CONFLICT',
+        'Um usuário não pode possuir dois níveis da mesma função simultaneamente.',
+      );
+    }
+    seenFamilies.add(row.family);
+  }
+
+  for (const row of rows) {
+    if (!row.isActive && !existingAssignedIds.has(row.id)) {
+      throw new HttpError(
+        400,
+        'USER_JOB_FUNCTION_INACTIVE',
+        'Funções inativas não podem ser atribuídas a um usuário.',
+      );
+    }
+  }
+
+  return rows;
 }
 
 async function assertRolesExist(roleIds: string[]): Promise<void> {
@@ -164,9 +266,19 @@ export async function listUsers(): Promise<AdminUser[]> {
     .orderBy(
       sql`coalesce(${people.tradeName}, ${people.name}, ${people.legalName}, '') asc`,
     );
-  const rolesByUser = await getRolesByUserIds(rows.map((row) => row.id));
+  const userIds = rows.map((row) => row.id);
+  const [rolesByUser, jobFunctionsByUser] = await Promise.all([
+    getRolesByUserIds(userIds),
+    getJobFunctionsByUserIds(userIds),
+  ]);
 
-  return rows.map((row) => toAdminUser(row, rolesByUser.get(row.id) ?? []));
+  return rows.map((row) =>
+    toAdminUser(
+      row,
+      rolesByUser.get(row.id) ?? [],
+      jobFunctionsByUser.get(row.id) ?? [],
+    ),
+  );
 }
 
 export async function getUserById(userId: string): Promise<AdminUser | null> {
@@ -181,8 +293,15 @@ export async function getUserById(userId: string): Promise<AdminUser | null> {
     return null;
   }
 
-  const rolesByUser = await getRolesByUserIds([row.id]);
-  return toAdminUser(row, rolesByUser.get(row.id) ?? []);
+  const [rolesByUser, jobFunctionsByUser] = await Promise.all([
+    getRolesByUserIds([row.id]),
+    getJobFunctionsByUserIds([row.id]),
+  ]);
+  return toAdminUser(
+    row,
+    rolesByUser.get(row.id) ?? [],
+    jobFunctionsByUser.get(row.id) ?? [],
+  );
 }
 
 export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
@@ -221,6 +340,10 @@ export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
   }
 
   await assertRolesExist(input.roleIds);
+  const selectedJobFunctions = await validateJobFunctionSelection(
+    input.jobFunctionIds,
+    new Set(),
+  );
 
   const passwordHash = await hashPassword(input.password);
   let createdId: string | undefined;
@@ -248,6 +371,16 @@ export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
           input.roleIds.map((roleId) => ({
             userId: created.id,
             roleId,
+          })),
+        );
+      }
+
+      if (selectedJobFunctions.length > 0) {
+        await tx.insert(userJobFunctionAssignments).values(
+          selectedJobFunctions.map((jobFunction) => ({
+            userId: created.id,
+            jobFunctionId: jobFunction.id,
+            family: jobFunction.family,
           })),
         );
       }
@@ -299,6 +432,14 @@ export async function updateUser(
   if (input.roleIds) {
     await assertRolesExist(input.roleIds);
   }
+
+  const selectedJobFunctions =
+    input.jobFunctionIds !== undefined
+      ? await validateJobFunctionSelection(
+          input.jobFunctionIds,
+          new Set(target.jobFunctions.map((jobFunction) => jobFunction.id)),
+        )
+      : null;
 
   const resultingRoleIds = input.roleIds ?? target.roles.map((role) => role.id);
   const targetWasActiveAdmin =
@@ -363,6 +504,22 @@ export async function updateUser(
             input.roleIds.map((roleId) => ({
               userId,
               roleId,
+            })),
+          );
+        }
+      }
+
+      if (selectedJobFunctions !== null) {
+        await tx
+          .delete(userJobFunctionAssignments)
+          .where(eq(userJobFunctionAssignments.userId, userId));
+
+        if (selectedJobFunctions.length > 0) {
+          await tx.insert(userJobFunctionAssignments).values(
+            selectedJobFunctions.map((jobFunction) => ({
+              userId,
+              jobFunctionId: jobFunction.id,
+              family: jobFunction.family,
             })),
           );
         }
@@ -468,6 +625,7 @@ export async function deleteUser(
           email: target.email,
           isActive: target.isActive,
           roles: target.roles.map((r) => r.slug),
+          jobFunctions: target.jobFunctions.map((jobFunction) => jobFunction.label),
         },
       });
     });
