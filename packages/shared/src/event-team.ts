@@ -1,0 +1,346 @@
+import { z } from 'zod';
+
+export const EVENT_TEAM_STAGE_TYPES = [
+  'MONTAGEM',
+  'EXECUCAO',
+  'DESMONTAGEM',
+] as const;
+
+export const EVENT_TEAM_STAGE_LABELS: Record<
+  (typeof EVENT_TEAM_STAGE_TYPES)[number],
+  string
+> = {
+  MONTAGEM: 'Montagem',
+  EXECUCAO: 'Execução do evento',
+  DESMONTAGEM: 'Desmontagem',
+};
+
+export const eventTeamStageTypeSchema = z.enum(EVENT_TEAM_STAGE_TYPES);
+
+export const eventTeamAttendanceStatusSchema = z.enum([
+  'PENDING',
+  'PRESENT',
+  'ABSENT',
+]);
+
+export const eventTeamAgendaWarningCodeSchema = z.enum([
+  'IN_TRAVEL',
+  'WORKED_PREVIOUS_DAY',
+  'SAME_DAY_OTHER_EVENT',
+]);
+
+export const EVENT_TEAM_AGENDA_WARNING_LABELS: Record<
+  z.infer<typeof eventTeamAgendaWarningCodeSchema>,
+  string
+> = {
+  IN_TRAVEL: 'Em viagem',
+  WORKED_PREVIOUS_DAY: 'Trabalhou ontem',
+  SAME_DAY_OTHER_EVENT: 'Outro evento no mesmo dia',
+};
+
+export const eventTeamAgendaWarningSchema = z.object({
+  code: eventTeamAgendaWarningCodeSchema,
+  label: z.string().min(1),
+  details: z.string(),
+});
+
+const isoDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD.')
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  }, 'Data inválida.');
+
+const timeSchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use o formato HH:MM.');
+
+const optionalNullableTimeSchema = z
+  .preprocess(
+    (value) => {
+      if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return trimmed === '' ? null : trimmed;
+      }
+      return value;
+    },
+    z.union([timeSchema, z.null()]),
+  )
+  .optional();
+
+const nullableMoneyCentsSchema = z
+  .number()
+  .int()
+  .min(0, 'O valor não pode ser negativo.')
+  .nullable();
+
+export const eventTeamProducerSchema = z.object({
+  id: z.uuid(),
+  userId: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+});
+
+export const eventTeamCoordinatorSchema = z.object({
+  userId: z.uuid(),
+  userName: z.string().min(1),
+  jobFunctionId: z.uuid().nullable(),
+  roleLabel: z.string(),
+  feeCents: z.number().int().nonnegative().nullable(),
+});
+
+export const eventTeamAssignmentSchema = z.object({
+  id: z.uuid(),
+  userId: z.uuid(),
+  userName: z.string().min(1),
+  jobFunctionId: z.uuid().nullable(),
+  roleLabel: z.string(),
+  feeCents: z.number().int().nonnegative().nullable(),
+  travelExtraCents: z.number().int().nonnegative().nullable(),
+  otherExtraCents: z.number().int().nonnegative().nullable(),
+  attendanceStatus: eventTeamAttendanceStatusSchema,
+  agendaWarnings: z.array(eventTeamAgendaWarningSchema),
+});
+
+export const eventTeamDaySchema = z.object({
+  id: z.uuid(),
+  stageType: eventTeamStageTypeSchema,
+  dayNumber: z.number().int().positive(),
+  workDate: isoDateSchema,
+  startTime: timeSchema.nullable(),
+  endTime: timeSchema.nullable(),
+  assignments: z.array(eventTeamAssignmentSchema),
+});
+
+export const eventTeamSummarySchema = z.object({
+  montagemDays: z.number().int().nonnegative(),
+  execucaoDays: z.number().int().nonnegative(),
+  desmontagemDays: z.number().int().nonnegative(),
+  teamMembersCount: z.number().int().nonnegative(),
+  uniqueMembersCount: z.number().int().nonnegative(),
+  hasTeam: z.boolean(),
+  coordinatorFeeCents: z.number().int().nonnegative(),
+  stageFeesCents: z.number().int().nonnegative(),
+  travelExtrasCents: z.number().int().nonnegative(),
+  otherExtrasCents: z.number().int().nonnegative(),
+  grandTotalCents: z.number().int().nonnegative(),
+});
+
+export const eventTeamResponseSchema = z.object({
+  producer: eventTeamProducerSchema,
+  isTravel: z.boolean(),
+  coordinator: eventTeamCoordinatorSchema.nullable(),
+  days: z.array(eventTeamDaySchema),
+  summary: eventTeamSummarySchema,
+});
+
+export const eventTeamEligibleFunctionSchema = z.object({
+  id: z.uuid(),
+  roleName: z.string().min(1),
+  roleSlug: z.string().min(1),
+  level: z.number().int().positive(),
+  label: z.string().min(1),
+  fixedFeeCents: z.number().int().nonnegative(),
+  travelExtraCents: z.number().int().nonnegative(),
+});
+
+export const eventTeamCandidateSchema = z.object({
+  userId: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+  eligibleFunctions: z.array(eventTeamEligibleFunctionSchema),
+  agendaWarnings: z.array(eventTeamAgendaWarningSchema),
+});
+
+export const eventTeamCandidatesResponseSchema = z.object({
+  candidates: z.array(eventTeamCandidateSchema),
+  items: z.array(eventTeamCandidateSchema),
+});
+
+export const eventTeamCandidatesQuerySchema = z.object({
+  eventId: z.uuid(),
+  workDate: z
+    .string()
+    .trim()
+    .transform((value) => (value ? value : undefined))
+    .refine(
+      (value) => value === undefined || isoDateSchema.safeParse(value).success,
+      'Data inválida.',
+    )
+    .optional(),
+  mode: z.enum(['STAGE', 'COORDINATOR']).default('STAGE'),
+  search: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((value) => (value ? value : undefined))
+    .optional(),
+});
+
+export const eventTeamCoordinatorUpdateRequestSchema = z.object({
+  coordinatorUserId: z.uuid().nullable(),
+  coordinatorJobFunctionId: z.uuid().nullable().optional(),
+  coordinatorFeeCents: z.number().int().min(0).nullable().optional(),
+});
+
+const dayCountFieldSchema = z.coerce
+  .number()
+  .int()
+  .min(0, 'Informe uma quantidade maior ou igual a 0.')
+  .max(99, 'Informe no máximo 99 dias por etapa.');
+
+export const eventTeamDayCountsRequestSchema = z
+  .object({
+    montagem: dayCountFieldSchema.optional(),
+    execucao: dayCountFieldSchema.optional(),
+    desmontagem: dayCountFieldSchema.optional(),
+    montagemDays: dayCountFieldSchema.optional(),
+    execucaoDays: dayCountFieldSchema.optional(),
+    desmontagemDays: dayCountFieldSchema.optional(),
+    MONTAGEM: dayCountFieldSchema.optional(),
+    EXECUCAO: dayCountFieldSchema.optional(),
+    DESMONTAGEM: dayCountFieldSchema.optional(),
+  })
+  .transform((value) => ({
+    montagem: value.montagem ?? value.montagemDays ?? value.MONTAGEM,
+    execucao: value.execucao ?? value.execucaoDays ?? value.EXECUCAO,
+    desmontagem: value.desmontagem ?? value.desmontagemDays ?? value.DESMONTAGEM,
+  }))
+  .refine(
+    (value) =>
+      value.montagem !== undefined ||
+      value.execucao !== undefined ||
+      value.desmontagem !== undefined,
+    { message: 'Informe ao menos uma etapa.' },
+  );
+
+export const eventTeamDayCreateRequestSchema = z.object({
+  stageType: eventTeamStageTypeSchema,
+  workDate: isoDateSchema,
+  startTime: optionalNullableTimeSchema,
+  endTime: optionalNullableTimeSchema,
+});
+
+export const eventTeamDayUpdateRequestSchema = z
+  .object({
+    workDate: isoDateSchema.optional(),
+    startTime: optionalNullableTimeSchema,
+    endTime: optionalNullableTimeSchema,
+  })
+  .refine(
+    (value) =>
+      value.workDate !== undefined ||
+      value.startTime !== undefined ||
+      value.endTime !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export const eventTeamAssignmentCreateRequestSchema = z.object({
+  userId: z.uuid(),
+  jobFunctionId: z.uuid().nullable().optional(),
+  feeCents: nullableMoneyCentsSchema.optional(),
+  travelExtraCents: nullableMoneyCentsSchema.optional(),
+  otherExtraCents: nullableMoneyCentsSchema.optional(),
+});
+
+export const eventTeamAssignmentUpdateRequestSchema = z
+  .object({
+    jobFunctionId: z.uuid().nullable().optional(),
+    feeCents: nullableMoneyCentsSchema.optional(),
+    travelExtraCents: nullableMoneyCentsSchema.optional(),
+    otherExtraCents: nullableMoneyCentsSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.jobFunctionId !== undefined ||
+      value.feeCents !== undefined ||
+      value.travelExtraCents !== undefined ||
+      value.otherExtraCents !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export const eventTeamMutationResponseSchema = z.object({
+  success: z.literal(true),
+  team: eventTeamResponseSchema,
+});
+
+export const eventTeamCoordinatorResponseSchema =
+  eventTeamMutationResponseSchema.extend({
+    coordinator: eventTeamCoordinatorSchema.nullable(),
+  });
+
+export const eventTeamDayResponseSchema = eventTeamMutationResponseSchema.extend(
+  {
+    day: eventTeamDaySchema,
+  },
+);
+
+export const eventTeamAssignmentResponseSchema =
+  eventTeamMutationResponseSchema.extend({
+    assignment: eventTeamAssignmentSchema,
+  });
+
+export const eventTeamLightSummarySchema = z.object({
+  hasTeam: z.boolean(),
+  coordinatorName: z.string().nullable(),
+  teamDaysCount: z.number().int().nonnegative(),
+  teamMembersCount: z.number().int().nonnegative(),
+});
+
+export type EventTeamStageType = z.infer<typeof eventTeamStageTypeSchema>;
+export type EventTeamAttendanceStatus = z.infer<
+  typeof eventTeamAttendanceStatusSchema
+>;
+export type EventTeamAgendaWarningCode = z.infer<
+  typeof eventTeamAgendaWarningCodeSchema
+>;
+export type EventTeamAgendaWarning = z.infer<typeof eventTeamAgendaWarningSchema>;
+export type EventTeamProducer = z.infer<typeof eventTeamProducerSchema>;
+export type EventTeamCoordinator = z.infer<typeof eventTeamCoordinatorSchema>;
+export type EventTeamAssignment = z.infer<typeof eventTeamAssignmentSchema>;
+export type EventTeamDay = z.infer<typeof eventTeamDaySchema>;
+export type EventTeamSummary = z.infer<typeof eventTeamSummarySchema>;
+export type EventTeamResponse = z.infer<typeof eventTeamResponseSchema>;
+export type EventTeamEligibleFunction = z.infer<
+  typeof eventTeamEligibleFunctionSchema
+>;
+export type EventTeamCandidate = z.infer<typeof eventTeamCandidateSchema>;
+export type EventTeamCandidatesResponse = z.infer<
+  typeof eventTeamCandidatesResponseSchema
+>;
+export type EventTeamCandidatesQuery = z.infer<
+  typeof eventTeamCandidatesQuerySchema
+>;
+export type EventTeamCoordinatorUpdateRequest = z.infer<
+  typeof eventTeamCoordinatorUpdateRequestSchema
+>;
+export type EventTeamDayCountsRequest = z.infer<typeof eventTeamDayCountsRequestSchema>;
+export type EventTeamDayCreateRequest = z.infer<
+  typeof eventTeamDayCreateRequestSchema
+>;
+export type EventTeamDayUpdateRequest = z.infer<
+  typeof eventTeamDayUpdateRequestSchema
+>;
+export type EventTeamAssignmentCreateRequest = z.infer<
+  typeof eventTeamAssignmentCreateRequestSchema
+>;
+export type EventTeamAssignmentUpdateRequest = z.infer<
+  typeof eventTeamAssignmentUpdateRequestSchema
+>;
+export type EventTeamMutationResponse = z.infer<
+  typeof eventTeamMutationResponseSchema
+>;
+export type EventTeamCoordinatorResponse = z.infer<
+  typeof eventTeamCoordinatorResponseSchema
+>;
+export type EventTeamDayResponse = z.infer<typeof eventTeamDayResponseSchema>;
+export type EventTeamAssignmentResponse = z.infer<
+  typeof eventTeamAssignmentResponseSchema
+>;
+export type EventTeamLightSummary = z.infer<typeof eventTeamLightSummarySchema>;

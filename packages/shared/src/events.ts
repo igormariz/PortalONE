@@ -101,6 +101,10 @@ export const eventListItemSchema = z.object({
     }),
   ),
   contractSummary: eventContractSummarySchema.nullable(),
+  hasTeam: z.boolean(),
+  coordinatorName: z.string().nullable(),
+  teamDaysCount: z.number().int().nonnegative(),
+  teamMembersCount: z.number().int().nonnegative(),
   canEdit: z.boolean(),
 });
 

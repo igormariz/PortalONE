@@ -56,6 +56,7 @@ import {
 } from './logistics-shared.service.js';
 import { loadModelAvailability } from './logistics-model-availability.service.js';
 import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
+import { getEventTeamLightSummaries } from './event-team.service.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
 const trackedAllocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
@@ -112,7 +113,15 @@ export function baseEventSummaryQuery() {
     .innerJoin(states, eq(states.id, venues.addressStateId));
 }
 
-export function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
+export function toEventSummary(
+  row: EventSummaryRow,
+  teamSummary?: {
+    hasTeam: boolean;
+    coordinatorName: string | null;
+    teamDaysCount: number;
+    teamMembersCount: number;
+  },
+): LogisticsEventSummary {
   return {
     id: row.event.id,
     eventNumber: row.event.eventNumber,
@@ -139,6 +148,10 @@ export function toEventSummary(row: EventSummaryRow): LogisticsEventSummary {
     logisticsListSentAt: row.event.logisticsListSentAt?.toISOString() ?? null,
     logisticsListUpdatedAt:
       row.event.logisticsListUpdatedAt?.toISOString() ?? null,
+    hasTeam: teamSummary?.hasTeam ?? false,
+    coordinatorName: teamSummary?.coordinatorName ?? null,
+    teamDaysCount: teamSummary?.teamDaysCount ?? 0,
+    teamMembersCount: teamSummary?.teamMembersCount ?? 0,
     counts: {
       demandedUnits: Number(row.demandedUnits),
       allocatedUnits: Number(row.allocatedUnits),
@@ -239,8 +252,15 @@ export async function listLogisticsEvents(
       .where(where),
   ]);
 
+  const teamSummaries = await getEventTeamLightSummaries(
+    rows.map((row) => (row as EventSummaryRow).event.id),
+  );
+
   return {
-    items: rows.map((row) => toEventSummary(row as EventSummaryRow)),
+    items: rows.map((row) => {
+      const typedRow = row as EventSummaryRow;
+      return toEventSummary(typedRow, teamSummaries.get(typedRow.event.id));
+    }),
     total: totalRow[0]?.value ?? 0,
     page: query.page,
     pageSize: query.pageSize,
@@ -788,7 +808,11 @@ async function buildLogisticsEventDetail(
     }
   }
 
-  const eventSummary = toEventSummary(summaryRow as EventSummaryRow);
+  const teamSummaries = await getEventTeamLightSummaries([eventId]);
+  const eventSummary = toEventSummary(
+    summaryRow as EventSummaryRow,
+    teamSummaries.get(eventId),
+  );
 
   return {
     event: eventSummary,

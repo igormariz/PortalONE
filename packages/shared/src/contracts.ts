@@ -40,7 +40,7 @@ export const contractPageSettingsSchema = z.object({
     .trim()
     .min(1)
     .max(120)
-    .regex(/^[a-zA-Z0-9\s,'"-]+$/, 'Informe uma família de fonte válida.')
+    .regex(/^[a-zA-Z0-9\s,'"-]+$/, 'Informe uma fonte válida.')
     .default('Arial'),
   defaultFontSizePt: z.number().min(8).max(36).default(11),
 });

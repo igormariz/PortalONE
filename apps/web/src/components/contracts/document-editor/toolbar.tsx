@@ -143,7 +143,7 @@ export function ContractEditorToolbar({
               editor.chain().focus().setFontFamily(value).run();
             }
           }}
-          aria-label="Família da fonte"
+          aria-label="Fonte"
           className="h-8 w-36 shrink-0 text-xs"
         >
           <option value="">Fonte</option>

@@ -427,6 +427,20 @@ export function EventsPage() {
                         {event.isTravel ? (
                           <Badge variant="warning">Viagem</Badge>
                         ) : null}
+                        {event.hasTeam ? (
+                          <Badge
+                            variant="success"
+                            title={
+                              event.coordinatorName
+                                ? `Coordenação: ${event.coordinatorName}`
+                                : undefined
+                            }
+                          >
+                            Equipe definida
+                          </Badge>
+                        ) : (
+                          <Badge variant="muted">Sem equipe</Badge>
+                        )}
                         <EventStatusBadge status={event.status} />
                       </div>
                     </div>
@@ -570,6 +584,20 @@ export function EventsPage() {
                           {event.isTravel ? (
                             <Badge variant="warning">Viagem</Badge>
                           ) : null}
+                          {event.hasTeam ? (
+                            <Badge
+                              variant="success"
+                              title={
+                                event.coordinatorName
+                                  ? `Coordenação: ${event.coordinatorName}`
+                                  : undefined
+                              }
+                            >
+                              Equipe definida
+                            </Badge>
+                          ) : (
+                            <Badge variant="muted">Sem equipe</Badge>
+                          )}
                         </div>
                         <ContractBadge contract={event.contractSummary} />
                       </div>

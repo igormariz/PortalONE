@@ -78,6 +78,7 @@ import {
   validateLogisticsWindowForAllocations,
 } from '../logistics/logistics-shared.service.js';
 import { assertLogisticsWindowStock } from '../logistics/logistics-model-availability.service.js';
+import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
 
 type UserSummary = { id: string; name: string; email: string };
 
@@ -419,14 +420,21 @@ export async function listEvents(
 
   const eventIds = rows.map((row) => row.event.id);
   const leadIds = rows.map((row) => row.event.leadId);
-  const [linesByEvent, collaboratorsByEvent, contractSummaries] = await Promise.all([
+  const [
+    linesByEvent,
+    collaboratorsByEvent,
+    contractSummaries,
+    teamSummaries,
+  ] = await Promise.all([
     loadEventLines(eventIds),
     loadEventCollaborators(eventIds),
     getActiveContractSummaries(leadIds, actor as CrmActor),
+    getEventTeamLightSummaries(eventIds),
   ]);
 
   const items: EventListItem[] = rows.map((row) => {
     const contract = contractSummaries.get(row.event.leadId);
+    const teamSummary = teamSummaries.get(row.event.id);
     const clientPartyType =
       (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
       (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
@@ -453,6 +461,10 @@ export async function listEvents(
       eventTypeName: row.eventTypeName,
       eventLines: linesByEvent.get(row.event.id) ?? [],
       contractSummary: toContractSummary(contract),
+      hasTeam: teamSummary?.hasTeam ?? false,
+      coordinatorName: teamSummary?.coordinatorName ?? null,
+      teamDaysCount: teamSummary?.teamDaysCount ?? 0,
+      teamMembersCount: teamSummary?.teamMembersCount ?? 0,
       canEdit: canEditEvent(
         actor,
         row.event,

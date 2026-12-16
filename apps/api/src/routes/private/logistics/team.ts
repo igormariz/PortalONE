@@ -1,0 +1,284 @@
+import {
+  eventTeamAssignmentCreateRequestSchema,
+  eventTeamAssignmentResponseSchema,
+  eventTeamAssignmentUpdateRequestSchema,
+  eventTeamCandidatesQuerySchema,
+  eventTeamCandidatesResponseSchema,
+  eventTeamCoordinatorResponseSchema,
+  eventTeamCoordinatorUpdateRequestSchema,
+  eventTeamDayCountsRequestSchema,
+  eventTeamDayCreateRequestSchema,
+  eventTeamDayResponseSchema,
+  eventTeamDayUpdateRequestSchema,
+  eventTeamMutationResponseSchema,
+  eventTeamResponseSchema,
+  idParamSchema,
+} from '@portalone/shared';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { recordAudit } from '../../../auth/audit.js';
+import {
+  getAuthContext,
+  requireAnyPermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
+import { getRequestMetadata } from '../../../lib/request-meta.js';
+import { parseInput } from '../../../lib/validation.js';
+import {
+  createEventTeamAssignment,
+  createEventTeamDay,
+  deleteEventTeamAssignment,
+  deleteEventTeamDay,
+  getEventTeam,
+  listEventTeamCandidates,
+  updateEventTeamAssignment,
+  updateEventTeamCoordinator,
+  updateEventTeamDay,
+  updateEventTeamDayCounts,
+} from '../../../modules/logistics/event-team.service.js';
+
+const readPermission = requireAnyPermission([
+  'logistics:read',
+  'logistics:manage',
+]);
+const managePermission = requirePermission('logistics:manage');
+
+async function audit(
+  request: FastifyRequest,
+  action: string,
+  resourceId: string,
+  metadata: Record<string, unknown> = {},
+) {
+  const auth = getAuthContext(request);
+  const requestMetadata = getRequestMetadata(request);
+  await recordAudit(
+    {
+      actorUserId: auth.user.id,
+      action,
+      resource: 'logistics',
+      resourceId,
+      metadata,
+      ipAddress: requestMetadata.ipAddress,
+    },
+    request.log,
+  );
+}
+
+function eventIdParam(request: FastifyRequest) {
+  return parseInput(
+    z.object({ eventId: idParamSchema.shape.id }),
+    request.params,
+  );
+}
+
+function eventDayParams(request: FastifyRequest) {
+  return parseInput(
+    z.object({
+      eventId: idParamSchema.shape.id,
+      dayId: idParamSchema.shape.id,
+    }),
+    request.params,
+  );
+}
+
+function eventAssignmentParams(request: FastifyRequest) {
+  return parseInput(
+    z.object({
+      eventId: idParamSchema.shape.id,
+      assignmentId: idParamSchema.shape.id,
+    }),
+    request.params,
+  );
+}
+
+export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/team/candidates', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(eventTeamCandidatesQuerySchema, request.query);
+    const candidates = await listEventTeamCandidates(query);
+    return eventTeamCandidatesResponseSchema.parse({
+      candidates,
+      items: candidates,
+    });
+  });
+
+  app.get(
+    '/events/:eventId/team',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = eventIdParam(request);
+      return eventTeamResponseSchema.parse(await getEventTeam(eventId));
+    },
+  );
+
+  app.patch(
+    '/events/:eventId/team/coordinator',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = eventIdParam(request);
+      const input = parseInput(
+        eventTeamCoordinatorUpdateRequestSchema,
+        request.body,
+      );
+      const team = await updateEventTeamCoordinator(eventId, input);
+      await audit(request, 'logistics.team.coordinator.update', eventId, {
+        coordinatorUserId: input.coordinatorUserId,
+        coordinatorJobFunctionId: input.coordinatorJobFunctionId ?? null,
+        coordinatorFeeCents: input.coordinatorFeeCents ?? null,
+      });
+      return eventTeamCoordinatorResponseSchema.parse({
+        success: true,
+        team,
+        coordinator: team.coordinator,
+      });
+    },
+  );
+
+  app.put(
+    '/events/:eventId/team/days/counts',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = eventIdParam(request);
+      const input = parseInput(eventTeamDayCountsRequestSchema, request.body);
+      const team = await updateEventTeamDayCounts(eventId, input);
+      await audit(request, 'logistics.team.days.counts.update', eventId, {
+        montagem: input.montagem ?? null,
+        execucao: input.execucao ?? null,
+        desmontagem: input.desmontagem ?? null,
+      });
+      return eventTeamMutationResponseSchema.parse({ success: true, team });
+    },
+  );
+
+  app.post(
+    '/events/:eventId/team/days',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const { eventId } = eventIdParam(request);
+      const input = parseInput(eventTeamDayCreateRequestSchema, request.body);
+      const { team, day } = await createEventTeamDay(eventId, input);
+      await audit(request, 'logistics.team.day.create', day.id, {
+        eventId,
+        stageType: day.stageType,
+        workDate: day.workDate,
+      });
+      return reply
+        .code(201)
+        .send(eventTeamDayResponseSchema.parse({ success: true, team, day }));
+    },
+  );
+
+  app.patch(
+    '/events/:eventId/team/days/:dayId',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId, dayId } = eventDayParams(request);
+      const input = parseInput(eventTeamDayUpdateRequestSchema, request.body);
+      const { team, day } = await updateEventTeamDay(eventId, dayId, input);
+      await audit(request, 'logistics.team.day.update', dayId, {
+        eventId,
+        fields: Object.keys(input),
+        workDate: day.workDate,
+        startTime: day.startTime,
+        endTime: day.endTime,
+      });
+      return eventTeamDayResponseSchema.parse({ success: true, team, day });
+    },
+  );
+
+  app.delete(
+    '/events/:eventId/team/days/:dayId',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId, dayId } = eventDayParams(request);
+      const team = await deleteEventTeamDay(eventId, dayId);
+      await audit(request, 'logistics.team.day.delete', dayId, { eventId });
+      return eventTeamMutationResponseSchema.parse({ success: true, team });
+    },
+  );
+
+  app.post(
+    '/events/:eventId/team/days/:dayId/assignments',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const { eventId, dayId } = eventDayParams(request);
+      const input = parseInput(
+        eventTeamAssignmentCreateRequestSchema,
+        request.body,
+      );
+      const { team, assignment } = await createEventTeamAssignment(
+        eventId,
+        dayId,
+        input,
+      );
+      await audit(
+        request,
+        'logistics.team.assignment.create',
+        assignment.id,
+        {
+          eventId,
+          dayId,
+          userId: assignment.userId,
+          jobFunctionId: assignment.jobFunctionId,
+        },
+      );
+      return reply
+        .code(201)
+        .send(
+          eventTeamAssignmentResponseSchema.parse({
+            success: true,
+            team,
+            assignment,
+          }),
+        );
+    },
+  );
+
+  app.patch(
+    '/events/:eventId/team/assignments/:assignmentId',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId, assignmentId } = eventAssignmentParams(request);
+      const input = parseInput(
+        eventTeamAssignmentUpdateRequestSchema,
+        request.body,
+      );
+      const { team, assignment } = await updateEventTeamAssignment(
+        eventId,
+        assignmentId,
+        input,
+      );
+      await audit(
+        request,
+        'logistics.team.assignment.update',
+        assignmentId,
+        {
+          eventId,
+          fields: Object.keys(input),
+          userId: assignment.userId,
+          jobFunctionId: assignment.jobFunctionId,
+        },
+      );
+      return eventTeamAssignmentResponseSchema.parse({
+        success: true,
+        team,
+        assignment,
+      });
+    },
+  );
+
+  app.delete(
+    '/events/:eventId/team/assignments/:assignmentId',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId, assignmentId } = eventAssignmentParams(request);
+      const team = await deleteEventTeamAssignment(eventId, assignmentId);
+      await audit(
+        request,
+        'logistics.team.assignment.delete',
+        assignmentId,
+        { eventId },
+      );
+      return eventTeamMutationResponseSchema.parse({ success: true, team });
+    },
+  );
+};

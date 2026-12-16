@@ -10,11 +10,13 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
 import { crmEventLines, crmEventTypes, crmLeads } from './crm.js';
 import { people } from './people.js';
+import { userJobFunctions } from './settings.js';
 import { venues } from './venues.js';
 
 export const eventsEventNumberSequence = pgSequence('events_event_number_seq', {
@@ -55,6 +57,14 @@ export const events = pgTable(
     ownerUserId: uuid('owner_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
+    coordinatorUserId: uuid('coordinator_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    coordinatorJobFunctionId: uuid('coordinator_job_function_id').references(
+      () => userJobFunctions.id,
+      { onDelete: 'set null' },
+    ),
+    coordinatorFeeCents: integer('coordinator_fee_cents'),
     eventStartAt: timestamp('event_start_at', { withTimezone: true }).notNull(),
     eventEndAt: timestamp('event_end_at', { withTimezone: true }).notNull(),
     logisticsDepartureAt: timestamp('logistics_departure_at', {
@@ -114,9 +124,14 @@ export const events = pgTable(
       'events_logistics_list_status_check',
       sql`${table.logisticsListStatus} in ('RASCUNHO', 'ENVIADA')`,
     ),
+    check(
+      'events_coordinator_fee_cents_check',
+      sql`${table.coordinatorFeeCents} is null or ${table.coordinatorFeeCents} >= 0`,
+    ),
     index('events_status_idx').on(table.status),
     index('events_logistics_list_status_idx').on(table.logisticsListStatus),
     index('events_owner_user_id_idx').on(table.ownerUserId),
+    index('events_coordinator_user_id_idx').on(table.coordinatorUserId),
     index('events_event_start_at_idx').on(table.eventStartAt),
     index('events_logistics_departure_at_idx').on(table.logisticsDepartureAt),
   ],
@@ -182,8 +197,112 @@ export const eventActivities = pgTable(
   ],
 );
 
+export const eventTeamDays = pgTable(
+  'event_team_days',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    stageType: text('stage_type').notNull(),
+    dayNumber: integer('day_number').notNull(),
+    workDate: text('work_date').notNull(),
+    startTime: text('start_time'),
+    endTime: text('end_time'),
+    addedByCoordinator: boolean('added_by_coordinator').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'event_team_days_stage_type_check',
+      sql`${table.stageType} in ('MONTAGEM', 'EXECUCAO', 'DESMONTAGEM')`,
+    ),
+    check('event_team_days_day_number_check', sql`${table.dayNumber} >= 1`),
+    check(
+      'event_team_days_work_date_check',
+      sql`${table.workDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
+    ),
+    check(
+      'event_team_days_start_time_check',
+      sql`${table.startTime} is null or ${table.startTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+    check(
+      'event_team_days_end_time_check',
+      sql`${table.endTime} is null or ${table.endTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+    uniqueIndex('event_team_days_event_stage_day_unique').on(
+      table.eventId,
+      table.stageType,
+      table.dayNumber,
+    ),
+    index('event_team_days_event_stage_date_idx').on(
+      table.eventId,
+      table.stageType,
+      table.workDate,
+    ),
+    index('event_team_days_work_date_idx').on(table.workDate),
+  ],
+);
+
+export const eventTeamAssignments = pgTable(
+  'event_team_assignments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    eventTeamDayId: uuid('event_team_day_id')
+      .notNull()
+      .references(() => eventTeamDays.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    jobFunctionId: uuid('job_function_id').references(
+      () => userJobFunctions.id,
+      { onDelete: 'set null' },
+    ),
+    roleLabelSnapshot: text('role_label_snapshot').notNull().default(''),
+    feeCents: integer('fee_cents'),
+    travelExtraCents: integer('travel_extra_cents'),
+    otherExtraCents: integer('other_extra_cents'),
+    attendanceStatus: text('attendance_status').notNull().default('PENDING'),
+    addedByCoordinator: boolean('added_by_coordinator').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      'event_team_assignments_attendance_status_check',
+      sql`${table.attendanceStatus} in ('PENDING', 'PRESENT', 'ABSENT')`,
+    ),
+    check(
+      'event_team_assignments_fee_cents_check',
+      sql`${table.feeCents} is null or ${table.feeCents} >= 0`,
+    ),
+    check(
+      'event_team_assignments_travel_extra_cents_check',
+      sql`${table.travelExtraCents} is null or ${table.travelExtraCents} >= 0`,
+    ),
+    check(
+      'event_team_assignments_other_extra_cents_check',
+      sql`${table.otherExtraCents} is null or ${table.otherExtraCents} >= 0`,
+    ),
+    uniqueIndex('event_team_assignments_day_user_unique').on(
+      table.eventTeamDayId,
+      table.userId,
+    ),
+    index('event_team_assignments_user_event_idx').on(table.userId, table.eventId),
+    index('event_team_assignments_event_id_idx').on(table.eventId),
+  ],
+);
+
 export type Event = typeof events.$inferSelect;
 export type NewEvent = typeof events.$inferInsert;
 export type EventCollaborator = typeof eventCollaborators.$inferSelect;
 export type EventEventLine = typeof eventEventLines.$inferSelect;
 export type EventActivity = typeof eventActivities.$inferSelect;
+export type EventTeamDay = typeof eventTeamDays.$inferSelect;
+export type NewEventTeamDay = typeof eventTeamDays.$inferInsert;
+export type EventTeamAssignment = typeof eventTeamAssignments.$inferSelect;
+export type NewEventTeamAssignment = typeof eventTeamAssignments.$inferInsert;

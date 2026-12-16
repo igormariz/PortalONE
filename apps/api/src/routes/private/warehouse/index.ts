@@ -532,7 +532,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Patrimônios
+  // Bens
   app.get('/assets', { preHandler: readPermission }, async (request) => {
     const query = parseInput(warehouseAssetListQuerySchema, request.query);
     return warehouseAssetsResponseSchema.parse(await listWarehouseAssets(query));

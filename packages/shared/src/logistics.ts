@@ -347,6 +347,10 @@ export const logisticsEventSummarySchema = z.object({
   logisticsListStatus: logisticsListStatusSchema,
   logisticsListSentAt: z.iso.datetime().nullable(),
   logisticsListUpdatedAt: z.iso.datetime().nullable(),
+  hasTeam: z.boolean(),
+  coordinatorName: z.string().nullable(),
+  teamDaysCount: z.number().int().nonnegative(),
+  teamMembersCount: z.number().int().nonnegative(),
   counts: logisticsEventCountsSchema,
 });
 

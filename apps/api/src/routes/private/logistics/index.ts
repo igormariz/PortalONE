@@ -63,6 +63,7 @@ import {
 } from '../../../modules/logistics/logistics-model-availability.service.js';
 import type { LogisticsActor } from '../../../modules/logistics/logistics-shared.service.js';
 import { updateLogisticsWindowForLogistics } from '../../../modules/events/events.service.js';
+import { eventTeamRoutes } from './team.js';
 
 const readPermission = requireAnyPermission(['logistics:read', 'logistics:manage']);
 const managePermission = requirePermission('logistics:manage');
@@ -100,6 +101,8 @@ async function audit(
 }
 
 export const logisticsRoutes: FastifyPluginAsync = async (app) => {
+  await app.register(eventTeamRoutes);
+
   app.get('/summary', { preHandler: readPermission }, async () => {
     return logisticsKpiSummaryResponseSchema.parse({
       summary: await getLogisticsKpiSummary(),

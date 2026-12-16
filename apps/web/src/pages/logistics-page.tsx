@@ -158,6 +158,20 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
               <LogisticsEventStatusBadge status={event.status} />
               <LogisticsListStatusBadge status={event.logisticsListStatus} />
               {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
+              {event.hasTeam ? (
+                <Badge
+                  variant="success"
+                  title={
+                    event.coordinatorName
+                      ? `Coordenação: ${event.coordinatorName}`
+                      : undefined
+                  }
+                >
+                  Equipe definida
+                </Badge>
+              ) : (
+                <Badge variant="muted">Sem equipe</Badge>
+              )}
               {revised ? (
                 <Badge variant="warning">Revisada após envio</Badge>
               ) : null}

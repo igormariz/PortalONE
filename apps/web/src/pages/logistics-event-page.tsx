@@ -32,6 +32,7 @@ import {
   Trash2,
   Truck,
   Undo2,
+  UsersRound,
   Wrench,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
@@ -41,6 +42,7 @@ import {
   LogisticsEventStatusBadge,
   LogisticsListStatusBadge,
 } from '@/components/logistics/logistics-common';
+import { EventTeamPanel } from '@/components/logistics/event-team-panel';
 import {
   LogisticsDemandDialog,
   LogisticsDemandEditDialog,
@@ -93,7 +95,7 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
-type TabId = 'list' | 'tracking' | 'romaneio';
+type TabId = 'list' | 'tracking' | 'romaneio' | 'team';
 type CatalogSubTab = 'kits' | 'cases' | 'equipamentos';
 
 function isTerminal(event: LogisticsEventSummary): boolean {
@@ -1434,6 +1436,11 @@ export function LogisticsEventPage() {
               label: '3. Romaneio',
               icon: <FileText className="size-4" />,
             },
+            {
+              id: 'team',
+              label: 'Equipe',
+              icon: <UsersRound className="size-4" />,
+            },
           ]}
         />
       </div>
@@ -1699,6 +1706,13 @@ export function LogisticsEventPage() {
             </div>
           )}
         </div>
+      ) : tab === 'team' ? (
+        <EventTeamPanel
+          eventId={event.id}
+          isTravel={event.isTravel}
+          canManage={canManage}
+          terminal={terminal}
+        />
       ) : (
         <RomaneioPackingSheet
           eventCode={event.eventCode}

@@ -169,6 +169,13 @@
       "when": 1797390838385,
       "tag": "0023_user_job_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797435576996,
+      "tag": "0024_event_team",
+      "breakpoints": true
     }
   ]
 }

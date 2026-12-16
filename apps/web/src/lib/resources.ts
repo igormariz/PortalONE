@@ -25,6 +25,12 @@ import {
   crmStagesResponseSchema,
   eventListResponseSchema,
   eventResponseSchema,
+  eventTeamAssignmentResponseSchema,
+  eventTeamCandidatesResponseSchema,
+  eventTeamCoordinatorResponseSchema,
+  eventTeamDayResponseSchema,
+  eventTeamMutationResponseSchema,
+  eventTeamResponseSchema,
   generalSettingsSchema,
   logisticsActionResponseSchema,
   logisticsAvailableUnitsResponseSchema,
@@ -127,6 +133,15 @@ import {
   type EventListResponse,
   type EventLogisticsWindowRequest,
   type EventStatusChangeRequest,
+  type EventTeamAssignmentCreateRequest,
+  type EventTeamAssignmentUpdateRequest,
+  type EventTeamCandidate,
+  type EventTeamCandidatesQuery,
+  type EventTeamCoordinatorUpdateRequest,
+  type EventTeamDayCountsRequest,
+  type EventTeamDayCreateRequest,
+  type EventTeamDayUpdateRequest,
+  type EventTeamResponse,
   type EventUpdateRequest,
   type GeneralSettings,
   type GeneralSettingsUpdateRequest,
@@ -1595,6 +1610,151 @@ export async function updateLogisticsEventTravel(
     body: { isTravel },
     schema: logisticsActionResponseSchema,
   });
+}
+
+export async function getEventTeam(
+  eventId: string,
+): Promise<EventTeamResponse> {
+  return apiRequest(`/api/private/logistics/events/${eventId}/team`, {
+    schema: eventTeamResponseSchema,
+  });
+}
+
+export async function getEventTeamCandidates(
+  query: EventTeamCandidatesQuery,
+): Promise<EventTeamCandidate[]> {
+  const params = new URLSearchParams({
+    eventId: query.eventId,
+    mode: query.mode,
+  });
+  if (query.workDate) params.set('workDate', query.workDate);
+  if (query.search) params.set('search', query.search);
+  const response = await apiRequest(
+    `/api/private/logistics/team/candidates?${params.toString()}`,
+    { schema: eventTeamCandidatesResponseSchema },
+  );
+  return response.candidates;
+}
+
+export async function updateEventTeamCoordinator(
+  eventId: string,
+  input: EventTeamCoordinatorUpdateRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/coordinator`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: eventTeamCoordinatorResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function updateEventTeamDayCounts(
+  eventId: string,
+  input: EventTeamDayCountsRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/days/counts`,
+    {
+      method: 'PUT',
+      body: input,
+      schema: eventTeamMutationResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function createEventTeamDay(
+  eventId: string,
+  input: EventTeamDayCreateRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/days`,
+    {
+      method: 'POST',
+      body: input,
+      schema: eventTeamDayResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function updateEventTeamDay(
+  eventId: string,
+  dayId: string,
+  input: EventTeamDayUpdateRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/days/${dayId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: eventTeamDayResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function deleteEventTeamDay(
+  eventId: string,
+  dayId: string,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/days/${dayId}`,
+    {
+      method: 'DELETE',
+      schema: eventTeamMutationResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function createEventTeamAssignment(
+  eventId: string,
+  dayId: string,
+  input: EventTeamAssignmentCreateRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/days/${dayId}/assignments`,
+    {
+      method: 'POST',
+      body: input,
+      schema: eventTeamAssignmentResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function updateEventTeamAssignment(
+  eventId: string,
+  assignmentId: string,
+  input: EventTeamAssignmentUpdateRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/assignments/${assignmentId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: eventTeamAssignmentResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function deleteEventTeamAssignment(
+  eventId: string,
+  assignmentId: string,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/assignments/${assignmentId}`,
+    {
+      method: 'DELETE',
+      schema: eventTeamMutationResponseSchema,
+    },
+  );
+  return response.team;
 }
 
 export async function getLogisticsAvailableUnits(
