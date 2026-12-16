@@ -40,6 +40,7 @@ type ReferenceCatalogListProps<T extends ReferenceCatalogItem> = {
   onToggle: (item: T, checked: boolean) => void;
   onDelete: (item: T) => void;
   showSystemBadge?: boolean;
+  systemBadgeTitle?: string;
   canToggle?: (item: T) => boolean;
   canEdit?: (item: T) => boolean;
   canDelete?: (item: T) => boolean;
@@ -65,6 +66,7 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
   onToggle,
   onDelete,
   showSystemBadge = false,
+  systemBadgeTitle = 'Classificação padrão do sistema',
   canToggle,
   canEdit,
   canDelete,
@@ -212,7 +214,7 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
                     <Badge
                       variant="outline"
                       data-reference-default-badge="true"
-                      title="Classificação padrão do sistema"
+                      title={systemBadgeTitle}
                       className="gap-1 border-zinc-200/80 bg-white px-2 py-0 text-[10px] font-semibold text-zinc-600"
                     >
                       <LockKeyhole className="size-3" />

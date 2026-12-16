@@ -87,7 +87,7 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
 const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
   general: 'operation',
   people: 'classifications',
-  users: 'job-functions',
+  users: 'job-roles',
   locations: 'venue-types',
   warehouse: 'warehouses',
   crm: 'stages',

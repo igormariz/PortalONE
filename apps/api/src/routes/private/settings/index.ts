@@ -12,6 +12,11 @@ import {
   userJobFunctionsQuerySchema,
   userJobFunctionsResponseSchema,
   userJobFunctionUpdateRequestSchema,
+  userJobRoleCreateRequestSchema,
+  userJobRoleResponseSchema,
+  userJobRolesQuerySchema,
+  userJobRolesResponseSchema,
+  userJobRoleUpdateRequestSchema,
   venueTypeCreateRequestSchema,
   venueTypeResponseSchema,
   venueTypesResponseSchema,
@@ -28,17 +33,21 @@ import {
 import {
   createPersonCategory,
   createUserJobFunction,
+  createUserJobRole,
   createVenueType,
   deletePersonCategory,
   deleteUserJobFunction,
+  deleteUserJobRole,
   deleteVenueType,
   getGeneralSettings,
   listPersonCategories,
   listUserJobFunctions,
+  listUserJobRoles,
   listVenueTypes,
   updateGeneralSettings,
   updatePersonCategory,
   updateUserJobFunction,
+  updateUserJobRole,
   updateVenueType,
 } from '../../../modules/settings/settings.service.js';
 import { parseInput } from '../../../lib/validation.js';
@@ -86,6 +95,100 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
   );
 
   app.get(
+    '/user-job-roles',
+    {
+      preHandler: requireAnyPermission([
+        'settings:read',
+        'settings:manage',
+        'users:read',
+      ]),
+    },
+    async (request) => {
+      const query = parseInput(userJobRolesQuerySchema, request.query);
+      return userJobRolesResponseSchema.parse({
+        jobRoles: await listUserJobRoles(query),
+      });
+    },
+  );
+
+  app.post(
+    '/user-job-roles',
+    { preHandler: requirePermission('settings:manage') },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const input = parseInput(userJobRoleCreateRequestSchema, request.body);
+      const jobRole = await createUserJobRole(input);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'user_job_role.create',
+          resource: 'settings',
+          resourceId: jobRole.id,
+          metadata: { slug: jobRole.slug, name: jobRole.name },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return reply
+        .code(201)
+        .send(userJobRoleResponseSchema.parse({ jobRole }));
+    },
+  );
+
+  app.patch(
+    '/user-job-roles/:id',
+    { preHandler: requirePermission('settings:manage') },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(userJobRoleUpdateRequestSchema, request.body);
+      const jobRole = await updateUserJobRole(id, input);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'user_job_role.update',
+          resource: 'settings',
+          resourceId: jobRole.id,
+          metadata: {
+            fields: Object.keys(input),
+            slug: jobRole.slug,
+            name: jobRole.name,
+            isActive: jobRole.isActive,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return userJobRoleResponseSchema.parse({ jobRole });
+    },
+  );
+
+  app.delete(
+    '/user-job-roles/:id',
+    {
+      preHandler: requireDeletePermission(['settings:read', 'settings:manage']),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+
+      await deleteUserJobRole(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+
+      return successResponseSchema.parse({ success: true });
+    },
+  );
+
+  app.get(
     '/user-job-functions',
     {
       preHandler: requireAnyPermission([
@@ -118,7 +221,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
           resource: 'settings',
           resourceId: jobFunction.id,
           metadata: {
-            family: jobFunction.family,
+            roleId: jobFunction.roleId,
+            roleName: jobFunction.roleName,
             level: jobFunction.level,
             label: jobFunction.label,
             isActive: jobFunction.isActive,
@@ -152,7 +256,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
           resourceId: jobFunction.id,
           metadata: {
             fields: Object.keys(input),
-            family: jobFunction.family,
+            roleId: jobFunction.roleId,
+            roleName: jobFunction.roleName,
             level: jobFunction.level,
             isActive: jobFunction.isActive,
           },

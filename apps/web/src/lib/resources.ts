@@ -47,6 +47,8 @@ import {
   successResponseSchema,
   userJobFunctionResponseSchema,
   userJobFunctionsResponseSchema,
+  userJobRoleResponseSchema,
+  userJobRolesResponseSchema,
   userListResponseSchema,
   userResponseSchema,
   venueResponseSchema,
@@ -165,6 +167,10 @@ import {
   type UserJobFunctionCreateRequest,
   type UserJobFunctionsQuery,
   type UserJobFunctionUpdateRequest,
+  type UserJobRole,
+  type UserJobRoleCreateRequest,
+  type UserJobRolesQuery,
+  type UserJobRoleUpdateRequest,
   type UserUpdateRequest,
   type Venue,
   type VenueCreateRequest,
@@ -430,12 +436,61 @@ export async function updateGeneralSettings(
   });
 }
 
+export async function listUserJobRoles(
+  query: UserJobRolesQuery = {},
+): Promise<UserJobRole[]> {
+  const params = new URLSearchParams();
+  if (query.activeOnly) params.set('activeOnly', 'true');
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(
+    `/api/private/settings/user-job-roles${suffix}`,
+    { schema: userJobRolesResponseSchema },
+  );
+
+  return response.jobRoles;
+}
+
+export async function createUserJobRole(
+  input: UserJobRoleCreateRequest,
+): Promise<UserJobRole> {
+  const response = await apiRequest('/api/private/settings/user-job-roles', {
+    method: 'POST',
+    body: input,
+    schema: userJobRoleResponseSchema,
+  });
+
+  return response.jobRole;
+}
+
+export async function updateUserJobRole(
+  id: string,
+  input: UserJobRoleUpdateRequest,
+): Promise<UserJobRole> {
+  const response = await apiRequest(
+    `/api/private/settings/user-job-roles/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: userJobRoleResponseSchema,
+    },
+  );
+
+  return response.jobRole;
+}
+
+export async function deleteUserJobRole(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/user-job-roles/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
 export async function listUserJobFunctions(
   query: UserJobFunctionsQuery = {},
 ): Promise<UserJobFunction[]> {
   const params = new URLSearchParams();
   if (query.activeOnly) params.set('activeOnly', 'true');
-  if (query.family) params.set('family', query.family);
+  if (query.roleId) params.set('roleId', query.roleId);
   const suffix = params.toString() ? `?${params.toString()}` : '';
   const response = await apiRequest(
     `/api/private/settings/user-job-functions${suffix}`,

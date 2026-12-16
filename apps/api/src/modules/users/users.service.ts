@@ -19,6 +19,7 @@ import {
   roles,
   userJobFunctionAssignments,
   userJobFunctions,
+  userJobRoles,
   userRoles,
   users,
   userSessions,
@@ -149,17 +150,22 @@ async function getJobFunctionsByUserIds(
     .select({
       userId: userJobFunctionAssignments.userId,
       jobFunction: userJobFunctions,
+      jobRole: userJobRoles,
     })
     .from(userJobFunctionAssignments)
     .innerJoin(
       userJobFunctions,
       eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
     )
+    .innerJoin(
+      userJobRoles,
+      eq(userJobRoles.id, userJobFunctions.roleId),
+    )
     .where(inArray(userJobFunctionAssignments.userId, userIds));
 
   for (const row of rows) {
     const list = result.get(row.userId) ?? [];
-    list.push(toUserJobFunction(row.jobFunction));
+    list.push(toUserJobFunction(row.jobFunction, row.jobRole));
     result.set(row.userId, list);
   }
 
@@ -172,8 +178,9 @@ async function getJobFunctionsByUserIds(
 
 type JobFunctionSelection = {
   id: string;
-  family: string;
+  roleId: string;
   isActive: boolean;
+  roleIsActive: boolean;
 };
 
 async function validateJobFunctionSelection(
@@ -187,10 +194,12 @@ async function validateJobFunctionSelection(
   const rows = await db
     .select({
       id: userJobFunctions.id,
-      family: userJobFunctions.family,
+      roleId: userJobFunctions.roleId,
       isActive: userJobFunctions.isActive,
+      roleIsActive: userJobRoles.isActive,
     })
     .from(userJobFunctions)
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
     .where(inArray(userJobFunctions.id, jobFunctionIds));
 
   if (rows.length !== jobFunctionIds.length) {
@@ -201,24 +210,27 @@ async function validateJobFunctionSelection(
     );
   }
 
-  const seenFamilies = new Set<string>();
+  const seenRoleIds = new Set<string>();
   for (const row of rows) {
-    if (seenFamilies.has(row.family)) {
+    if (seenRoleIds.has(row.roleId)) {
       throw new HttpError(
         400,
-        'USER_JOB_FUNCTION_FAMILY_CONFLICT',
-        'Um usuário não pode possuir dois níveis da mesma função simultaneamente.',
+        'USER_JOB_FUNCTION_ROLE_CONFLICT',
+        'Um usuário não pode possuir dois níveis do mesmo cargo simultaneamente.',
       );
     }
-    seenFamilies.add(row.family);
+    seenRoleIds.add(row.roleId);
   }
 
   for (const row of rows) {
-    if (!row.isActive && !existingAssignedIds.has(row.id)) {
+    if (
+      (!row.isActive || !row.roleIsActive) &&
+      !existingAssignedIds.has(row.id)
+    ) {
       throw new HttpError(
         400,
         'USER_JOB_FUNCTION_INACTIVE',
-        'Funções inativas não podem ser atribuídas a um usuário.',
+        'Funções ou cargos inativos não podem ser atribuídos a um usuário.',
       );
     }
   }
@@ -380,7 +392,7 @@ export async function createUser(input: UserCreateRequest): Promise<AdminUser> {
           selectedJobFunctions.map((jobFunction) => ({
             userId: created.id,
             jobFunctionId: jobFunction.id,
-            family: jobFunction.family,
+            roleId: jobFunction.roleId,
           })),
         );
       }
@@ -519,7 +531,7 @@ export async function updateUser(
             selectedJobFunctions.map((jobFunction) => ({
               userId,
               jobFunctionId: jobFunction.id,
-              family: jobFunction.family,
+              roleId: jobFunction.roleId,
             })),
           );
         }

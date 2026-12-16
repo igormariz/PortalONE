@@ -27,6 +27,7 @@ import {
   roles,
   states,
   systemSettings,
+  userJobRoles,
   userRoles,
   users,
   venueTypes,
@@ -62,6 +63,13 @@ const PERSON_CATEGORY_SEED = [
   { slug: 'assessoria', name: 'Assessoria', isSystem: true, sortOrder: 20 },
   { slug: 'fornecedor', name: 'Fornecedor', isSystem: false, sortOrder: 30 },
   { slug: 'colaborador', name: 'Colaborador', isSystem: true, sortOrder: 5 },
+] as const;
+
+const USER_JOB_ROLE_SEED = [
+  { slug: 'auxiliar', name: 'Auxiliar', sortOrder: 10 },
+  { slug: 'coordenador', name: 'Coordenador', sortOrder: 20 },
+  { slug: 'freelancer', name: 'Freelancer', sortOrder: 30 },
+  { slug: 'produtor', name: 'Produtor', sortOrder: 40 },
 ] as const;
 
 const VENUE_TYPE_SEED = [
@@ -262,6 +270,7 @@ export type SeedResult = {
   stateCount: number;
   cityCount: number;
   personCategoryCount: number;
+  userJobRoleCount: number;
   venueTypeCount: number;
   crmStageCount: number;
   crmLeadSourceCount: number;
@@ -355,6 +364,22 @@ export async function seedDatabase(): Promise<SeedResult> {
     }
 
     await tx.insert(systemSettings).values({ id: 1 }).onConflictDoNothing();
+
+    for (const role of USER_JOB_ROLE_SEED) {
+      await tx
+        .insert(userJobRoles)
+        .values({
+          slug: role.slug,
+          name: role.name,
+          sortOrder: role.sortOrder,
+          isSystem: true,
+          isActive: true,
+        })
+        .onConflictDoUpdate({
+          target: userJobRoles.slug,
+          set: { isSystem: true },
+        });
+    }
 
     for (const category of PERSON_CATEGORY_SEED) {
       await tx
@@ -602,6 +627,7 @@ export async function seedDatabase(): Promise<SeedResult> {
       stateCount: brazilLocations.states.length,
       cityCount: totalCities,
       personCategoryCount: PERSON_CATEGORY_SEED.length,
+      userJobRoleCount: USER_JOB_ROLE_SEED.length,
       venueTypeCount: VENUE_TYPE_SEED.length,
       crmStageCount: CRM_STAGE_SEED.length,
       crmLeadSourceCount: CRM_LEAD_SOURCE_SEED.length,

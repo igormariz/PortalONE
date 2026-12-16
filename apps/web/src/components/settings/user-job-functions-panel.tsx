@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
-  JOB_FUNCTION_FAMILIES,
-  JOB_FUNCTION_FAMILY_LABELS,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import {
   formatJobFunctionLabel,
-  type JobFunctionFamily,
   type UserJobFunction,
   type UserJobFunctionCreateRequest,
+  type UserJobRole,
 } from '@portalone/shared';
 import {
+  Briefcase,
   Loader2,
   Pencil,
   Plus,
@@ -16,11 +21,11 @@ import {
   UserCog,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
+import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
 import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
-import { useValidationAlert } from '@/components/ui/floating-alert';
 import {
   Dialog,
   DialogBody,
@@ -30,12 +35,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
+import {
+  formatCurrencyCents,
+  getErrorMessage,
+  sortByPtBrName,
+} from '@/lib/format';
 import {
   centsFromCurrencyInput,
   currencyInputFromCents,
@@ -43,14 +53,20 @@ import {
 } from '@/lib/masks';
 import {
   createUserJobFunction,
+  createUserJobRole,
   deleteUserJobFunction,
+  deleteUserJobRole,
   listUserJobFunctions,
+  listUserJobRoles,
   updateUserJobFunction,
+  updateUserJobRole,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
+type UsersSettingsTab = 'job-roles' | 'job-functions';
+
 type JobFunctionFormState = {
-  family: JobFunctionFamily;
+  roleId: string;
   level: string;
   fixedFee: string;
   travelExtra: string;
@@ -62,9 +78,9 @@ type JobFunctionFormState = {
   isActive: boolean;
 };
 
-function emptyJobFunctionForm(): JobFunctionFormState {
+function emptyJobFunctionForm(roleId = ''): JobFunctionFormState {
   return {
-    family: 'COORDENADOR',
+    roleId,
     level: '1',
     fixedFee: '',
     travelExtra: '',
@@ -79,13 +95,14 @@ function emptyJobFunctionForm(): JobFunctionFormState {
 
 function toJobFunctionForm(
   jobFunction: UserJobFunction | null,
+  defaultRoleId = '',
 ): JobFunctionFormState {
   if (!jobFunction) {
-    return emptyJobFunctionForm();
+    return emptyJobFunctionForm(defaultRoleId);
   }
 
   return {
-    family: jobFunction.family,
+    roleId: jobFunction.roleId,
     level: String(jobFunction.level),
     fixedFee: currencyInputFromCents(jobFunction.fixedFeeCents),
     travelExtra: currencyInputFromCents(jobFunction.travelExtraCents),
@@ -98,15 +115,124 @@ function toJobFunctionForm(
   };
 }
 
+function JobRoleFormDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (role: UserJobRole) => void;
+}) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    setName('');
+    setError(null);
+    setSubmitting(false);
+  }, [open]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) {
+      return;
+    }
+
+    const trimmed = name.trim();
+
+    if (trimmed.length < 2) {
+      setError('O nome do cargo deve ter pelo menos 2 caracteres.');
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const created = await createUserJobRole({ name: trimmed });
+      onCreated(created);
+      onOpenChange(false);
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Novo cargo</DialogTitle>
+          <DialogDescription>
+            Informe apenas o nome. O cadastro será criado ativo e organizado em
+            ordem alfabética.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
+        >
+          <DialogBody className="space-y-4">
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="job-role-name">Nome *</Label>
+              <Input
+                id="job-role-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Ex.: Técnico de LED"
+                maxLength={120}
+                required
+                autoFocus
+                disabled={submitting}
+              />
+            </div>
+          </DialogBody>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              {submitting ? 'Salvando...' : 'Salvar'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function JobFunctionFormDialog({
   open,
   onOpenChange,
   jobFunction,
+  roles,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   jobFunction: UserJobFunction | null;
+  roles: UserJobRole[];
   onSaved: (message: string) => void;
 }) {
   const { showValidationAlert } = useValidationAlert();
@@ -121,10 +247,11 @@ function JobFunctionFormDialog({
       return;
     }
 
-    setForm(toJobFunctionForm(jobFunction));
+    const defaultRoleId = roles.find((role) => role.isActive)?.id ?? '';
+    setForm(toJobFunctionForm(jobFunction, defaultRoleId));
     setError(null);
     setSubmitting(false);
-  }, [open, jobFunction]);
+  }, [open, jobFunction, roles]);
 
   function patch(patchValue: Partial<JobFunctionFormState>) {
     setForm((current) => ({ ...current, ...patchValue }));
@@ -142,6 +269,9 @@ function JobFunctionFormDialog({
     const travelExtraCents = centsFromCurrencyInput(form.travelExtra) ?? 0;
     const issues: string[] = [];
 
+    if (!form.roleId) {
+      issues.push('Selecione o cargo da função.');
+    }
     if (!Number.isInteger(level) || level < 1) {
       issues.push('Informe um nível maior ou igual a 1.');
     }
@@ -169,7 +299,7 @@ function JobFunctionFormDialog({
 
     try {
       const payload: UserJobFunctionCreateRequest = {
-        family: form.family,
+        roleId: form.roleId,
         level,
         fixedFeeCents,
         travelExtraCents,
@@ -197,6 +327,28 @@ function JobFunctionFormDialog({
     }
   }
 
+  const selectableRoles = roles.filter(
+    (role) => role.isActive || role.id === jobFunction?.roleId,
+  );
+  const roleOptions = selectableRoles.map((role) => ({
+    value: role.id,
+    label: `${role.name}${role.isActive ? '' : ' (inativo)'}`,
+    searchText: `${role.name} ${role.slug}`,
+  }));
+
+  if (
+    jobFunction &&
+    !roleOptions.some((option) => option.value === jobFunction.roleId)
+  ) {
+    roleOptions.push({
+      value: jobFunction.roleId,
+      label: `${jobFunction.roleName}${
+        jobFunction.roleIsActive ? '' : ' (inativo)'
+      }`,
+      searchText: `${jobFunction.roleName} ${jobFunction.roleSlug}`,
+    });
+  }
+
   const title = jobFunction ? 'Editar função' : 'Nova função';
 
   return (
@@ -205,12 +357,7 @@ function JobFunctionFormDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {jobFunction
-              ? `Atualize os dados de ${formatJobFunctionLabel(
-                  jobFunction.family,
-                  jobFunction.level,
-                )}.`
-              : 'Defina família, nível, valores e requisitos da função de usuário.'}
+            Defina cargo, nível, valores e requisitos da função de usuário.
           </DialogDescription>
         </DialogHeader>
 
@@ -229,21 +376,18 @@ function JobFunctionFormDialog({
             <section className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="job-function-family">Família *</Label>
-                  <Select
-                    id="job-function-family"
-                    value={form.family}
-                    onChange={(event) =>
-                      patch({ family: event.target.value as JobFunctionFamily })
-                    }
+                  <Label htmlFor="job-function-role">Cargo *</Label>
+                  <SearchableSelect
+                    id="job-function-role"
+                    value={form.roleId || null}
+                    onChange={(value) => patch({ roleId: value ?? '' })}
+                    options={roleOptions}
+                    placeholder="Selecione o cargo"
+                    searchPlaceholder="Buscar cargo..."
+                    emptyMessage="Nenhum cargo ativo disponível."
                     disabled={submitting}
-                  >
-                    {JOB_FUNCTION_FAMILIES.map((family) => (
-                      <option key={family} value={family}>
-                        {JOB_FUNCTION_FAMILY_LABELS[family]}
-                      </option>
-                    ))}
-                  </Select>
+                    aria-label="Cargo *"
+                  />
                 </div>
 
                 <div className="space-y-2">
@@ -433,22 +577,42 @@ export function UserJobFunctionsPanel({
 }) {
   const canDeleteRecords = useCanDeleteRecords();
   const { showValidationAlert } = useValidationAlert();
+  const [activeTab, setActiveTab] = useState<UsersSettingsTab>('job-roles');
+  const [roles, setRoles] = useState<UserJobRole[]>([]);
   const [jobFunctions, setJobFunctions] = useState<UserJobFunction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<UserJobFunction | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<UserJobFunction | null>(
+
+  const [roleDialogOpen, setRoleDialogOpen] = useState(false);
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [editingRoleName, setEditingRoleName] = useState('');
+  const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
+  const [togglingRoleId, setTogglingRoleId] = useState<string | null>(null);
+  const [roleDeleteTarget, setRoleDeleteTarget] = useState<UserJobRole | null>(
     null,
   );
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const roleInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [functionDialogOpen, setFunctionDialogOpen] = useState(false);
+  const [editingFunction, setEditingFunction] =
+    useState<UserJobFunction | null>(null);
+  const [deleteFunctionTarget, setDeleteFunctionTarget] =
+    useState<UserJobFunction | null>(null);
+  const [togglingFunctionId, setTogglingFunctionId] = useState<string | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
-      setJobFunctions(await listUserJobFunctions());
+      const [roleList, functionList] = await Promise.all([
+        listUserJobRoles(),
+        listUserJobFunctions(),
+      ]);
+      setRoles(sortByPtBrName(roleList));
+      setJobFunctions(functionList);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -460,19 +624,187 @@ export function UserJobFunctionsPanel({
     void load();
   }, [load]);
 
-  function openCreate() {
-    setEditing(null);
-    setDialogOpen(true);
+  useEffect(() => {
+    if (!editingRoleId) {
+      return;
+    }
+
+    const input = roleInputRef.current;
+    if (!input) {
+      return;
+    }
+
+    input.focus();
+    input.select();
+  }, [editingRoleId]);
+
+  useEffect(() => {
+    setEditingRoleId(null);
+    setEditingRoleName('');
+  }, [activeTab]);
+
+  async function refreshFunctions() {
+    try {
+      setJobFunctions(await listUserJobFunctions());
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    }
   }
 
-  function openEdit(jobFunction: UserJobFunction) {
-    setEditing(jobFunction);
-    setDialogOpen(true);
-  }
-
-  async function handleSaved(message: string) {
+  function handleRoleCreated(created: UserJobRole) {
+    setRoles((current) => sortByPtBrName([...current, created]));
     setError(null);
-    await load();
+    showValidationAlert({
+      tone: 'success',
+      title: 'Cargo criado',
+      messages: [`"${created.name}" foi adicionado.`],
+    });
+  }
+
+  function startEditingRole(role: UserJobRole) {
+    if (!canManage) {
+      return;
+    }
+
+    setEditingRoleId(role.id);
+    setEditingRoleName(role.name);
+  }
+
+  function cancelEditingRole() {
+    setEditingRoleId(null);
+    setEditingRoleName('');
+  }
+
+  async function saveRoleEditing(role: UserJobRole) {
+    if (!canManage || savingRoleId) {
+      return;
+    }
+
+    const trimmed = editingRoleName.trim();
+
+    if (trimmed.length < 2) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Nome inválido',
+        messages: ['O nome do cargo deve ter pelo menos 2 caracteres.'],
+      });
+      return;
+    }
+
+    if (trimmed === role.name) {
+      cancelEditingRole();
+      return;
+    }
+
+    setSavingRoleId(role.id);
+    setError(null);
+
+    try {
+      const updated = await updateUserJobRole(role.id, { name: trimmed });
+      setRoles((current) =>
+        sortByPtBrName(
+          current.map((item) => (item.id === updated.id ? updated : item)),
+        ),
+      );
+      setJobFunctions((current) =>
+        current.map((jobFunction) =>
+          jobFunction.roleId === updated.id
+            ? {
+                ...jobFunction,
+                roleName: updated.name,
+                roleSlug: updated.slug,
+                roleIsActive: updated.isActive,
+                roleIsSystem: updated.isSystem,
+                label: formatJobFunctionLabel(updated.name, jobFunction.level),
+              }
+            : jobFunction,
+        ),
+      );
+      cancelEditingRole();
+      showValidationAlert({
+        tone: 'success',
+        title: 'Cargo atualizado',
+        messages: [`O nome foi alterado para "${updated.name}".`],
+      });
+    } catch (caught) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível salvar o nome',
+        messages: [getErrorMessage(caught)],
+      });
+    } finally {
+      setSavingRoleId(null);
+    }
+  }
+
+  async function toggleRole(role: UserJobRole, checked: boolean) {
+    if (!canManage || togglingRoleId) {
+      return;
+    }
+
+    if (role.isSystem && !checked) {
+      return;
+    }
+
+    const previousRoles = roles;
+    const previousFunctions = jobFunctions;
+    setTogglingRoleId(role.id);
+    setError(null);
+    setRoles((current) =>
+      current.map((item) =>
+        item.id === role.id ? { ...item, isActive: checked } : item,
+      ),
+    );
+    setJobFunctions((current) =>
+      current.map((jobFunction) =>
+        jobFunction.roleId === role.id
+          ? { ...jobFunction, roleIsActive: checked }
+          : jobFunction,
+      ),
+    );
+
+    try {
+      const updated = await updateUserJobRole(role.id, { isActive: checked });
+      setRoles((current) =>
+        sortByPtBrName(
+          current.map((item) => (item.id === updated.id ? updated : item)),
+        ),
+      );
+      showValidationAlert({
+        tone: 'success',
+        title: 'Status atualizado',
+        messages: [
+          checked
+            ? `"${updated.name}" foi reativado.`
+            : `"${updated.name}" foi desativado.`,
+        ],
+      });
+    } catch (caught) {
+      setRoles(previousRoles);
+      setJobFunctions(previousFunctions);
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível atualizar o cargo',
+        messages: [getErrorMessage(caught)],
+      });
+    } finally {
+      setTogglingRoleId(null);
+    }
+  }
+
+  function openCreateFunction() {
+    setEditingFunction(null);
+    setFunctionDialogOpen(true);
+  }
+
+  function openEditFunction(jobFunction: UserJobFunction) {
+    setEditingFunction(jobFunction);
+    setFunctionDialogOpen(true);
+  }
+
+  async function handleFunctionSaved(message: string) {
+    setError(null);
+    await refreshFunctions();
     showValidationAlert({
       tone: 'success',
       title: 'Função de usuário salva',
@@ -480,16 +812,16 @@ export function UserJobFunctionsPanel({
     });
   }
 
-  async function handleToggle(
+  async function handleToggleFunction(
     jobFunction: UserJobFunction,
     checked: boolean,
   ) {
-    if (!canManage || togglingId) {
+    if (!canManage || togglingFunctionId) {
       return;
     }
 
     const previous = jobFunctions;
-    setTogglingId(jobFunction.id);
+    setTogglingFunctionId(jobFunction.id);
     setError(null);
     setJobFunctions((current) =>
       current.map((item) =>
@@ -522,35 +854,68 @@ export function UserJobFunctionsPanel({
         messages: [message],
       });
     } finally {
-      setTogglingId(null);
+      setTogglingFunctionId(null);
     }
   }
 
-  const groupedFamilies = JOB_FUNCTION_FAMILIES.map((family) => ({
-    family,
-    label: JOB_FUNCTION_FAMILY_LABELS[family],
-    items: jobFunctions
-      .filter((jobFunction) => jobFunction.family === family)
-      .sort((left, right) => left.level - right.level),
-  })).filter((group) => group.items.length > 0);
+  const groupedRoles = sortByPtBrName(
+    Array.from(
+      jobFunctions
+        .reduce((map, jobFunction) => {
+          const existing = map.get(jobFunction.roleId) ?? {
+            id: jobFunction.roleId,
+            name: jobFunction.roleName,
+            items: [] as UserJobFunction[],
+          };
+          existing.items.push(jobFunction);
+          map.set(jobFunction.roleId, existing);
+          return map;
+        }, new Map<string, { id: string; name: string; items: UserJobFunction[] }>())
+        .values(),
+    ).map((group) => ({
+      ...group,
+      items: [...group.items].sort((left, right) => left.level - right.level),
+    })),
+  );
+
+  const sortedRoles = sortByPtBrName(roles);
+  const isRolesTab = activeTab === 'job-roles';
 
   return (
     <SettingsDomainShell
       domainId="users"
       icon={UserCog}
       title="Usuários"
-      description="Configure funções, níveis e valores utilizados nos usuários da operação."
-      tabs={[{ id: 'job-functions', label: 'Funções e níveis' }]}
-      activeTab="job-functions"
-      onTabChange={() => undefined}
-      sectionTitle="Funções de usuários"
-      sectionDescription="Organize as funções por família e nível, com cachê fixo, adicional de viagem e requisitos."
+      description="Configure cargos, funções, níveis e valores utilizados nos usuários da operação."
+      tabs={[
+        { id: 'job-roles', label: 'Cargos' },
+        { id: 'job-functions', label: 'Funções e níveis' },
+      ]}
+      activeTab={activeTab}
+      onTabChange={(nextTab) => setActiveTab(nextTab as UsersSettingsTab)}
+      sectionTitle={isRolesTab ? 'Cargos' : 'Funções de usuários'}
+      sectionDescription={
+        isRolesTab
+          ? 'Cadastre os cargos utilizados nas funções e níveis de usuários.'
+          : 'Organize as funções por cargo e nível, com cachê fixo, adicional de viagem e requisitos.'
+      }
       action={
         canManage ? (
-          <Button type="button" onClick={openCreate} size="sm">
-            <Plus className="size-4" />
-            Nova função
-          </Button>
+          isRolesTab ? (
+            <Button
+              type="button"
+              onClick={() => setRoleDialogOpen(true)}
+              size="sm"
+            >
+              <Plus className="size-4" />
+              Novo cargo
+            </Button>
+          ) : (
+            <Button type="button" onClick={openCreateFunction} size="sm">
+              <Plus className="size-4" />
+              Nova função
+            </Button>
+          )
         ) : null
       }
       beforeTabs={
@@ -571,7 +936,43 @@ export function UserJobFunctionsPanel({
         ) : null
       }
     >
-      {loading && jobFunctions.length === 0 ? (
+      {isRolesTab ? (
+        loading && sortedRoles.length === 0 ? (
+          <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Carregando cargos...
+          </div>
+        ) : (
+          <ReferenceCatalogList
+            kind="user-job-roles"
+            icon={Briefcase}
+            items={sortedRoles}
+            emptyMessage="Nenhum cargo cadastrado."
+            canManage={canManage}
+            canDeleteRecords={canDeleteRecords}
+            showSystemBadge
+            systemBadgeTitle="Cargo padrão do sistema"
+            canToggle={(role) => !role.isSystem}
+            canDelete={(role) => !role.isSystem}
+            getToggleDisabledTitle={(role) =>
+              role.isSystem
+                ? 'Cargos padrão do sistema não podem ser desativados.'
+                : undefined
+            }
+            editingId={editingRoleId}
+            editingName={editingRoleName}
+            savingId={savingRoleId}
+            togglingId={togglingRoleId}
+            inputRef={roleInputRef}
+            onEditingNameChange={setEditingRoleName}
+            onStartEdit={startEditingRole}
+            onCancelEdit={cancelEditingRole}
+            onSaveEdit={(role) => void saveRoleEditing(role)}
+            onToggle={(role, checked) => void toggleRole(role, checked)}
+            onDelete={setRoleDeleteTarget}
+          />
+        )
+      ) : loading && jobFunctions.length === 0 ? (
         <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
           Carregando funções de usuários...
@@ -582,15 +983,16 @@ export function UserJobFunctionsPanel({
         </div>
       ) : (
         <div className="min-w-0 space-y-5" data-job-functions-list="true">
-          {groupedFamilies.map((group) => (
+          {groupedRoles.map((group) => (
             <section
-              key={group.family}
-              data-job-function-group={group.family}
+              key={group.id}
+              data-job-function-group={group.id}
+              data-job-function-role-name={group.name}
               className="min-w-0 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold tracking-tight text-zinc-900">
-                  {group.label}
+                  {group.name}
                 </h3>
                 <Badge variant="secondary">
                   {group.items.length} função
@@ -604,7 +1006,8 @@ export function UserJobFunctionsPanel({
                     key={jobFunction.id}
                     data-job-function-row="true"
                     data-job-function-id={jobFunction.id}
-                    data-job-function-family={jobFunction.family}
+                    data-job-function-role-id={jobFunction.roleId}
+                    data-job-function-role-name={jobFunction.roleName}
                     data-job-function-level={jobFunction.level}
                     className={cn(
                       'sv-surface sv-surface-interactive min-w-0 rounded-2xl p-4',
@@ -664,9 +1067,11 @@ export function UserJobFunctionsPanel({
                         <Switch
                           checked={jobFunction.isActive}
                           onCheckedChange={(checked) =>
-                            void handleToggle(jobFunction, checked)
+                            void handleToggleFunction(jobFunction, checked)
                           }
-                          disabled={!canManage || togglingId === jobFunction.id}
+                          disabled={
+                            !canManage || togglingFunctionId === jobFunction.id
+                          }
                           aria-label={`Alternar status de ${jobFunction.label}`}
                         />
                         {canManage ? (
@@ -674,7 +1079,7 @@ export function UserJobFunctionsPanel({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            onClick={() => openEdit(jobFunction)}
+                            onClick={() => openEditFunction(jobFunction)}
                             aria-label={`Editar ${jobFunction.label}`}
                             className="text-zinc-500 hover:text-zinc-900"
                           >
@@ -687,7 +1092,7 @@ export function UserJobFunctionsPanel({
                             variant="ghost"
                             size="icon-sm"
                             data-delete-record-button="true"
-                            onClick={() => setDeleteTarget(jobFunction)}
+                            onClick={() => setDeleteFunctionTarget(jobFunction)}
                             aria-label={`Excluir ${jobFunction.label}`}
                             className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
                           >
@@ -704,35 +1109,67 @@ export function UserJobFunctionsPanel({
         </div>
       )}
 
+      <JobRoleFormDialog
+        open={roleDialogOpen}
+        onOpenChange={setRoleDialogOpen}
+        onCreated={handleRoleCreated}
+      />
+
       <JobFunctionFormDialog
-        open={dialogOpen}
+        open={functionDialogOpen}
         onOpenChange={(open) => {
-          setDialogOpen(open);
-          if (!open) setEditing(null);
+          setFunctionDialogOpen(open);
+          if (!open) setEditingFunction(null);
         }}
-        jobFunction={editing}
-        onSaved={(message) => void handleSaved(message)}
+        jobFunction={editingFunction}
+        roles={sortedRoles}
+        onSaved={(message) => void handleFunctionSaved(message)}
       />
 
       <ConfirmDeleteDialog
-        open={Boolean(deleteTarget)}
+        open={Boolean(roleDeleteTarget)}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) setRoleDeleteTarget(null);
+        }}
+        entityLabel="cargo"
+        itemName={roleDeleteTarget?.name ?? ''}
+        itemCode={roleDeleteTarget?.slug}
+        onConfirm={async () => {
+          if (!roleDeleteTarget) return;
+          const target = roleDeleteTarget;
+          await deleteUserJobRole(target.id);
+          setRoles((current) =>
+            sortByPtBrName(current.filter((item) => item.id !== target.id)),
+          );
+          setRoleDeleteTarget(null);
+          setError(null);
+          showValidationAlert({
+            tone: 'success',
+            title: 'Cargo excluído',
+            messages: [`"${target.name}" foi excluído.`],
+          });
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteFunctionTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteFunctionTarget(null);
         }}
         entityLabel="função de usuário"
-        itemName={deleteTarget?.label ?? ''}
+        itemName={deleteFunctionTarget?.label ?? ''}
         itemDetails={
-          deleteTarget
-            ? `${formatCurrencyCents(deleteTarget.fixedFeeCents)} · adicional viagem ${formatCurrencyCents(deleteTarget.travelExtraCents)}`
+          deleteFunctionTarget
+            ? `${formatCurrencyCents(deleteFunctionTarget.fixedFeeCents)} · adicional viagem ${formatCurrencyCents(deleteFunctionTarget.travelExtraCents)}`
             : null
         }
         onConfirm={async () => {
-          if (!deleteTarget) return;
-          const label = deleteTarget.label;
-          await deleteUserJobFunction(deleteTarget.id);
-          setDeleteTarget(null);
+          if (!deleteFunctionTarget) return;
+          const label = deleteFunctionTarget.label;
+          await deleteUserJobFunction(deleteFunctionTarget.id);
+          setDeleteFunctionTarget(null);
           setError(null);
-          await load();
+          await refreshFunctions();
           showValidationAlert({
             tone: 'success',
             title: 'Função excluída',

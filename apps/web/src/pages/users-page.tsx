@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  formatJobFunctionShortLabel,
-  type AdminUser,
-  type Person,
-  type PersonCategory,
-  type Role,
-  type UserJobFunction,
+import type {
+  AdminUser,
+  Person,
+  PersonCategory,
+  Role,
+  UserJobFunction,
 } from '@portalone/shared';
 import {
   Loader2,
@@ -382,13 +381,14 @@ export function UsersPage() {
                         {user.jobFunctions.map((jobFunction) => (
                           <Badge
                             key={jobFunction.id}
-                            variant={jobFunction.isActive ? 'warning' : 'muted'}
+                            variant={
+                              jobFunction.isActive && jobFunction.roleIsActive
+                                ? 'warning'
+                                : 'muted'
+                            }
                             title={jobFunction.label}
                           >
-                            {formatJobFunctionShortLabel(
-                              jobFunction.family,
-                              jobFunction.level,
-                            )}
+                            {jobFunction.label}
                           </Badge>
                         ))}
                       </div>
@@ -526,13 +526,14 @@ export function UsersPage() {
                           {user.jobFunctions.map((jobFunction) => (
                             <Badge
                               key={jobFunction.id}
-                              variant={jobFunction.isActive ? 'warning' : 'muted'}
+                              variant={
+                                jobFunction.isActive && jobFunction.roleIsActive
+                                  ? 'warning'
+                                  : 'muted'
+                              }
                               title={jobFunction.label}
                             >
-                              {formatJobFunctionShortLabel(
-                                jobFunction.family,
-                                jobFunction.level,
-                              )}
+                              {jobFunction.label}
                             </Badge>
                           ))}
                         </div>

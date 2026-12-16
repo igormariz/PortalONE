@@ -34,11 +34,24 @@ export const systemSettings = pgTable(
   ],
 );
 
+export const userJobRoles = pgTable('user_job_roles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  isSystem: boolean('is_system').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const userJobFunctions = pgTable(
   'user_job_functions',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    family: text('family').notNull(),
+    roleId: uuid('role_id')
+      .notNull()
+      .references(() => userJobRoles.id, { onDelete: 'restrict' }),
     level: integer('level').notNull(),
     fixedFeeCents: integer('fixed_fee_cents').notNull().default(0),
     travelExtraCents: integer('travel_extra_cents').notNull().default(0),
@@ -56,10 +69,6 @@ export const userJobFunctions = pgTable(
       .defaultNow(),
   },
   (table) => [
-    check(
-      'user_job_functions_family_check',
-      sql`${table.family} in ('AUXILIAR', 'COORDENADOR', 'PRODUTOR', 'FREELANCER')`,
-    ),
     check('user_job_functions_level_check', sql`${table.level} >= 1`),
     check(
       'user_job_functions_fixed_fee_cents_check',
@@ -73,8 +82,8 @@ export const userJobFunctions = pgTable(
       'user_job_functions_fixed_dates_per_month_check',
       sql`${table.fixedDatesPerMonth} >= 0`,
     ),
-    uniqueIndex('user_job_functions_family_level_unique').on(
-      table.family,
+    uniqueIndex('user_job_functions_role_level_unique').on(
+      table.roleId,
       table.level,
     ),
   ],
@@ -90,23 +99,22 @@ export const userJobFunctionAssignments = pgTable(
     jobFunctionId: uuid('job_function_id')
       .notNull()
       .references(() => userJobFunctions.id, { onDelete: 'restrict' }),
-    family: text('family').notNull(),
+    roleId: uuid('role_id')
+      .notNull()
+      .references(() => userJobRoles.id, { onDelete: 'restrict' }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
-    check(
-      'user_job_function_assignments_family_check',
-      sql`${table.family} in ('AUXILIAR', 'COORDENADOR', 'PRODUTOR', 'FREELANCER')`,
-    ),
-    uniqueIndex('user_job_function_assignments_user_family_unique').on(
+    uniqueIndex('user_job_function_assignments_user_role_unique').on(
       table.userId,
-      table.family,
+      table.roleId,
     ),
     index('user_job_function_assignments_job_function_id_idx').on(
       table.jobFunctionId,
     ),
+    index('user_job_function_assignments_role_id_idx').on(table.roleId),
   ],
 );
 
@@ -132,6 +140,7 @@ export const venueTypes = pgTable('venue_types', {
 });
 
 export type SystemSettings = typeof systemSettings.$inferSelect;
+export type UserJobRole = typeof userJobRoles.$inferSelect;
 export type UserJobFunction = typeof userJobFunctions.$inferSelect;
 export type UserJobFunctionAssignment =
   typeof userJobFunctionAssignments.$inferSelect;

@@ -81,41 +81,61 @@ export const generalSettingsSchema = z.object({
 
 export const generalSettingsUpdateRequestSchema = generalSettingsSchema;
 
-export const JOB_FUNCTION_FAMILIES = [
-  'AUXILIAR',
-  'COORDENADOR',
-  'PRODUTOR',
-  'FREELANCER',
-] as const;
+export const userJobRoleSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  slug: z.string().min(1),
+  sortOrder: z.number().int(),
+  isSystem: z.boolean(),
+  isActive: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
 
-export const jobFunctionFamilySchema = z.enum(JOB_FUNCTION_FAMILIES);
+export const userJobRolesResponseSchema = z.object({
+  jobRoles: z.array(userJobRoleSchema),
+});
 
-export type JobFunctionFamily = z.infer<typeof jobFunctionFamilySchema>;
+export const userJobRoleResponseSchema = z.object({
+  jobRole: userJobRoleSchema,
+});
 
-export const JOB_FUNCTION_FAMILY_LABELS: Record<JobFunctionFamily, string> = {
-  AUXILIAR: 'Auxiliar',
-  COORDENADOR: 'Coordenador',
-  PRODUTOR: 'Produtor',
-  FREELANCER: 'Freelancer',
-};
+export const userJobRolesQuerySchema = z.object({
+  activeOnly: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+});
+
+export const userJobRoleCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome.').max(120),
+  isActive: z.boolean().optional(),
+});
+
+export const userJobRoleUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) => value.name !== undefined || value.isActive !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
 
 export function formatJobFunctionLabel(
-  family: JobFunctionFamily,
+  roleName: string,
   level: number,
 ): string {
-  return `${JOB_FUNCTION_FAMILY_LABELS[family]} · Nível ${level}`;
-}
-
-export function formatJobFunctionShortLabel(
-  family: JobFunctionFamily,
-  level: number,
-): string {
-  return `${JOB_FUNCTION_FAMILY_LABELS[family]} ${level}`;
+  return `${roleName} ${level}`;
 }
 
 export const userJobFunctionSchema = z.object({
   id: z.uuid(),
-  family: jobFunctionFamilySchema,
+  roleId: z.uuid(),
+  roleName: z.string().min(1),
+  roleSlug: z.string().min(1),
+  roleIsActive: z.boolean(),
+  roleIsSystem: z.boolean(),
   level: z.number().int().min(1),
   label: z.string().min(1),
   fixedFeeCents: z.number().int().nonnegative(),
@@ -143,7 +163,7 @@ export const userJobFunctionsQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((value) => value === 'true')
     .optional(),
-  family: jobFunctionFamilySchema.optional(),
+  roleId: z.uuid().optional(),
 });
 
 const jobFunctionText = (max: number) =>
@@ -158,7 +178,7 @@ const jobFunctionText = (max: number) =>
     });
 
 export const userJobFunctionCreateRequestSchema = z.object({
-  family: jobFunctionFamilySchema,
+  roleId: z.uuid(),
   level: z.number().int().min(1, 'Informe um nível maior ou igual a 1.'),
   fixedFeeCents: z
     .number()
@@ -184,7 +204,7 @@ export const userJobFunctionCreateRequestSchema = z.object({
 
 export const userJobFunctionUpdateRequestSchema = z
   .object({
-    family: jobFunctionFamilySchema.optional(),
+    roleId: z.uuid().optional(),
     level: z.number().int().min(1, 'Informe um nível maior ou igual a 1.').optional(),
     fixedFeeCents: z
       .number()
@@ -222,6 +242,16 @@ export type VenueTypeUpdateRequest = z.infer<typeof venueTypeUpdateRequestSchema
 export type GeneralSettings = z.infer<typeof generalSettingsSchema>;
 export type GeneralSettingsUpdateRequest = z.infer<
   typeof generalSettingsUpdateRequestSchema
+>;
+export type UserJobRole = z.infer<typeof userJobRoleSchema>;
+export type UserJobRolesResponse = z.infer<typeof userJobRolesResponseSchema>;
+export type UserJobRoleResponse = z.infer<typeof userJobRoleResponseSchema>;
+export type UserJobRolesQuery = z.infer<typeof userJobRolesQuerySchema>;
+export type UserJobRoleCreateRequest = z.infer<
+  typeof userJobRoleCreateRequestSchema
+>;
+export type UserJobRoleUpdateRequest = z.infer<
+  typeof userJobRoleUpdateRequestSchema
 >;
 export type UserJobFunction = z.infer<typeof userJobFunctionSchema>;
 export type UserJobFunctionsResponse = z.infer<typeof userJobFunctionsResponseSchema>;

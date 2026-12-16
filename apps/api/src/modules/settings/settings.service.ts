@@ -1,9 +1,7 @@
 import {
-  JOB_FUNCTION_FAMILIES,
   formatJobFunctionLabel,
   type GeneralSettings,
   type GeneralSettingsUpdateRequest,
-  type JobFunctionFamily,
   type PersonCategory,
   type PersonCategoryCreateRequest,
   type PersonCategoryUpdateRequest,
@@ -11,6 +9,10 @@ import {
   type UserJobFunctionCreateRequest,
   type UserJobFunctionUpdateRequest,
   type UserJobFunctionsQuery,
+  type UserJobRole,
+  type UserJobRoleCreateRequest,
+  type UserJobRolesQuery,
+  type UserJobRoleUpdateRequest,
   type VenueType,
   type VenueTypeCreateRequest,
   type VenueTypeUpdateRequest,
@@ -24,6 +26,7 @@ import {
   systemSettings,
   userJobFunctionAssignments,
   userJobFunctions,
+  userJobRoles,
   venueTypes,
   venues,
 } from '../../db/schema/index.js';
@@ -60,31 +63,48 @@ function toVenueType(row: typeof venueTypes.$inferSelect): VenueType {
   };
 }
 
-const FAMILY_ORDER = new Map<JobFunctionFamily, number>(
-  JOB_FUNCTION_FAMILIES.map((family, index) => [family, index]),
-);
+function toUserJobRole(row: typeof userJobRoles.$inferSelect): UserJobRole {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    sortOrder: row.sortOrder,
+    isSystem: row.isSystem,
+    isActive: row.isActive,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
 
 export function compareUserJobFunctions(
-  left: Pick<UserJobFunction, 'family' | 'level'>,
-  right: Pick<UserJobFunction, 'family' | 'level'>,
+  left: Pick<UserJobFunction, 'roleName' | 'level'>,
+  right: Pick<UserJobFunction, 'roleName' | 'level'>,
 ): number {
-  return (
-    (FAMILY_ORDER.get(left.family) ?? Number.MAX_SAFE_INTEGER) -
-      (FAMILY_ORDER.get(right.family) ?? Number.MAX_SAFE_INTEGER) ||
-    left.level - right.level
+  const byRoleName = compareCatalogReferenceNamesPtBr(
+    { name: left.roleName },
+    { name: right.roleName },
   );
+
+  if (byRoleName !== 0) {
+    return byRoleName;
+  }
+
+  return left.level - right.level;
 }
 
 export function toUserJobFunction(
   row: typeof userJobFunctions.$inferSelect,
+  role: typeof userJobRoles.$inferSelect,
 ): UserJobFunction {
-  const family = row.family as JobFunctionFamily;
-
   return {
     id: row.id,
-    family,
+    roleId: role.id,
+    roleName: role.name,
+    roleSlug: role.slug,
+    roleIsActive: role.isActive,
+    roleIsSystem: role.isSystem,
     level: row.level,
-    label: formatJobFunctionLabel(family, row.level),
+    label: formatJobFunctionLabel(role.name, row.level),
     fixedFeeCents: row.fixedFeeCents,
     travelExtraCents: row.travelExtraCents,
     fixedDatesPerMonth: row.fixedDatesPerMonth,
@@ -133,6 +153,34 @@ export async function updateGeneralSettings(
   return getGeneralSettings();
 }
 
+async function assertJobRoleUsableForFunction(
+  roleId: string,
+): Promise<typeof userJobRoles.$inferSelect> {
+  const [role] = await db
+    .select()
+    .from(userJobRoles)
+    .where(eq(userJobRoles.id, roleId))
+    .limit(1);
+
+  if (!role) {
+    throw new HttpError(
+      400,
+      'INVALID_JOB_ROLE',
+      'Cargo informado não existe.',
+    );
+  }
+
+  if (!role.isActive) {
+    throw new HttpError(
+      400,
+      'JOB_ROLE_INACTIVE',
+      'Não é possível criar funções para um cargo inativo.',
+    );
+  }
+
+  return role;
+}
+
 export async function listUserJobFunctions(
   query: UserJobFunctionsQuery = {},
 ): Promise<UserJobFunction[]> {
@@ -142,27 +190,35 @@ export async function listUserJobFunctions(
     conditions.push(eq(userJobFunctions.isActive, true));
   }
 
-  if (query.family) {
-    conditions.push(eq(userJobFunctions.family, query.family));
+  if (query.roleId) {
+    conditions.push(eq(userJobFunctions.roleId, query.roleId));
   }
 
   const rows = await db
-    .select()
+    .select({
+      jobFunction: userJobFunctions,
+      role: userJobRoles,
+    })
     .from(userJobFunctions)
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(userJobFunctions.level));
 
-  return rows.map(toUserJobFunction).sort(compareUserJobFunctions);
+  return rows
+    .map((row) => toUserJobFunction(row.jobFunction, row.role))
+    .sort(compareUserJobFunctions);
 }
 
 export async function createUserJobFunction(
   input: UserJobFunctionCreateRequest,
 ): Promise<UserJobFunction> {
+  const role = await assertJobRoleUsableForFunction(input.roleId);
+
   try {
     const [created] = await db
       .insert(userJobFunctions)
       .values({
-        family: input.family,
+        roleId: input.roleId,
         level: input.level,
         fixedFeeCents: input.fixedFeeCents,
         travelExtraCents: input.travelExtraCents,
@@ -179,13 +235,13 @@ export async function createUserJobFunction(
       throw new Error('Unable to create user job function');
     }
 
-    return toUserJobFunction(created);
+    return toUserJobFunction(created, role);
   } catch (error) {
     if (getPostgresErrorCode(error) === '23505') {
       throw new HttpError(
         409,
         'JOB_FUNCTION_DUPLICATE',
-        'Já existe uma função cadastrada para esta família e nível.',
+        'Já existe uma função cadastrada para este cargo e nível.',
       );
     }
 
@@ -211,7 +267,21 @@ export async function updateUserJobFunction(
     );
   }
 
-  if (input.family !== undefined && input.family !== existing.family) {
+  const [existingRole] = await db
+    .select()
+    .from(userJobRoles)
+    .where(eq(userJobRoles.id, existing.roleId))
+    .limit(1);
+
+  if (!existingRole) {
+    throw new Error('Job role for existing job function was not found');
+  }
+
+  let targetRole = existingRole;
+  const roleChanged =
+    input.roleId !== undefined && input.roleId !== existing.roleId;
+
+  if (roleChanged) {
     const [usage] = await db
       .select({ value: count() })
       .from(userJobFunctionAssignments)
@@ -220,17 +290,22 @@ export async function updateUserJobFunction(
     if (Number(usage?.value ?? 0) > 0) {
       throw new HttpError(
         409,
-        'JOB_FUNCTION_FAMILY_LOCKED',
-        'Não é possível alterar a família de uma função que possui usuários vinculados.',
+        'JOB_FUNCTION_ROLE_LOCKED',
+        'Não é possível alterar o cargo de uma função que possui usuários vinculados.',
       );
     }
+
+    if (!input.roleId) {
+      throw new Error('Role id is required when changing job function role');
+    }
+    targetRole = await assertJobRoleUsableForFunction(input.roleId);
   }
 
   const updates: Partial<typeof userJobFunctions.$inferInsert> = {
     updatedAt: new Date(),
   };
 
-  if (input.family !== undefined) updates.family = input.family;
+  if (roleChanged) updates.roleId = targetRole.id;
   if (input.level !== undefined) updates.level = input.level;
   if (input.fixedFeeCents !== undefined) updates.fixedFeeCents = input.fixedFeeCents;
   if (input.travelExtraCents !== undefined) {
@@ -267,17 +342,17 @@ export async function updateUserJobFunction(
         );
       }
 
-      if (input.family !== undefined) {
+      if (roleChanged) {
         await tx
           .update(userJobFunctionAssignments)
-          .set({ family: input.family })
+          .set({ roleId: targetRole.id })
           .where(eq(userJobFunctionAssignments.jobFunctionId, jobFunctionId));
       }
 
       return row;
     });
 
-    return toUserJobFunction(updated);
+    return toUserJobFunction(updated, targetRole);
   } catch (error) {
     if (error instanceof HttpError) {
       throw error;
@@ -287,7 +362,7 @@ export async function updateUserJobFunction(
       throw new HttpError(
         409,
         'JOB_FUNCTION_DUPLICATE',
-        'Já existe uma função cadastrada para esta família e nível.',
+        'Já existe uma função cadastrada para este cargo e nível.',
       );
     }
 
@@ -299,19 +374,25 @@ export async function deleteUserJobFunction(
   jobFunctionId: string,
   auditContext: DeleteAuditContext,
 ): Promise<void> {
-  const [target] = await db
-    .select()
+  const [row] = await db
+    .select({
+      target: userJobFunctions,
+      role: userJobRoles,
+    })
     .from(userJobFunctions)
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
     .where(eq(userJobFunctions.id, jobFunctionId))
     .limit(1);
 
-  if (!target) {
+  if (!row) {
     throw new HttpError(
       404,
       'JOB_FUNCTION_NOT_FOUND',
       'Função de usuário não encontrada.',
     );
   }
+
+  const target = row.target;
 
   const [usage] = await db
     .select({ value: count() })
@@ -323,7 +404,7 @@ export async function deleteUserJobFunction(
       409,
       'DELETE_CONFLICT',
       `Não é possível excluir a função '${formatJobFunctionLabel(
-        target.family as JobFunctionFamily,
+        row.role.name,
         target.level,
       )}' porque está vinculada a ${Number(usage?.value ?? 0)} usuário(s).`,
     );
@@ -342,7 +423,8 @@ export async function deleteUserJobFunction(
         entityId: target.id,
         snapshot: {
           id: target.id,
-          family: target.family,
+          roleId: target.roleId,
+          roleName: row.role.name,
           level: target.level,
           fixedFeeCents: target.fixedFeeCents,
           travelExtraCents: target.travelExtraCents,
@@ -355,6 +437,242 @@ export async function deleteUserJobFunction(
         409,
         'DELETE_CONFLICT',
         'Não é possível excluir a função porque existem usuários vinculados.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+async function resequenceUserJobRoleSortOrders(
+  executor: ReferenceOrderExecutor,
+): Promise<void> {
+  const rows = await executor
+    .select({ id: userJobRoles.id, name: userJobRoles.name })
+    .from(userJobRoles);
+  const sorted = [...rows].sort(compareCatalogReferenceNamesPtBr);
+
+  for (let index = 0; index < sorted.length; index += 1) {
+    const row = sorted[index];
+    if (!row) continue;
+
+    await executor
+      .update(userJobRoles)
+      .set({ sortOrder: (index + 1) * 10 })
+      .where(eq(userJobRoles.id, row.id));
+  }
+}
+
+export async function listUserJobRoles(
+  query: UserJobRolesQuery = {},
+): Promise<UserJobRole[]> {
+  const rows = query.activeOnly
+    ? await db
+        .select()
+        .from(userJobRoles)
+        .where(eq(userJobRoles.isActive, true))
+    : await db.select().from(userJobRoles);
+
+  return rows.map(toUserJobRole).sort(compareCatalogReferenceNamesPtBr);
+}
+
+export async function createUserJobRole(
+  input: UserJobRoleCreateRequest,
+): Promise<UserJobRole> {
+  try {
+    return await db.transaction(async (tx) => {
+      const existing = await tx
+        .select({
+          slug: userJobRoles.slug,
+          sortOrder: userJobRoles.sortOrder,
+        })
+        .from(userJobRoles);
+      const usedSlugs = new Set(existing.map((row) => row.slug));
+      const slug = uniqueCatalogReferenceSlug(
+        catalogReferenceSlugBase(input.name, 'cargo'),
+        usedSlugs,
+      );
+      const nextSortOrder =
+        existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
+
+      const [created] = await tx
+        .insert(userJobRoles)
+        .values({
+          slug,
+          name: input.name,
+          isSystem: false,
+          isActive: input.isActive ?? true,
+          sortOrder: nextSortOrder,
+        })
+        .returning();
+
+      if (!created) {
+        throw new Error('Unable to create user job role');
+      }
+
+      await resequenceUserJobRoleSortOrders(tx);
+
+      const [finalRow] = await tx
+        .select()
+        .from(userJobRoles)
+        .where(eq(userJobRoles.id, created.id))
+        .limit(1);
+
+      return toUserJobRole(finalRow ?? created);
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(
+        409,
+        'JOB_ROLE_SLUG_IN_USE',
+        'Já existe um cargo com este identificador.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+export async function updateUserJobRole(
+  roleId: string,
+  input: UserJobRoleUpdateRequest,
+): Promise<UserJobRole> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(userJobRoles)
+        .where(eq(userJobRoles.id, roleId))
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpError(404, 'JOB_ROLE_NOT_FOUND', 'Cargo não encontrado.');
+      }
+
+      if (existing.isSystem && input.isActive === false) {
+        throw new HttpError(
+          409,
+          'SYSTEM_ROLE',
+          'Cargos padrão do sistema não podem ser desativados.',
+        );
+      }
+
+      const updates: Partial<typeof userJobRoles.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      const nameChanged =
+        input.name !== undefined && input.name !== existing.name;
+
+      if (input.name !== undefined) {
+        updates.name = input.name;
+      }
+
+      if (input.isActive !== undefined) {
+        updates.isActive = input.isActive;
+      }
+
+      if (nameChanged && input.name !== undefined && !existing.isSystem) {
+        const rows = await tx
+          .select({ id: userJobRoles.id, slug: userJobRoles.slug })
+          .from(userJobRoles);
+        const usedSlugs = new Set(
+          rows.filter((row) => row.id !== roleId).map((row) => row.slug),
+        );
+        updates.slug = uniqueCatalogReferenceSlug(
+          catalogReferenceSlugBase(input.name, 'cargo'),
+          usedSlugs,
+        );
+      }
+
+      await tx
+        .update(userJobRoles)
+        .set(updates)
+        .where(eq(userJobRoles.id, roleId));
+
+      await resequenceUserJobRoleSortOrders(tx);
+
+      const [updated] = await tx
+        .select()
+        .from(userJobRoles)
+        .where(eq(userJobRoles.id, roleId))
+        .limit(1);
+
+      if (!updated) {
+        throw new HttpError(404, 'JOB_ROLE_NOT_FOUND', 'Cargo não encontrado.');
+      }
+
+      return toUserJobRole(updated);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(
+        409,
+        'JOB_ROLE_SLUG_IN_USE',
+        'Já existe um cargo com este identificador.',
+      );
+    }
+
+    throw error;
+  }
+}
+
+export async function deleteUserJobRole(
+  roleId: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [role] = await db
+    .select()
+    .from(userJobRoles)
+    .where(eq(userJobRoles.id, roleId))
+    .limit(1);
+
+  if (!role) {
+    throw new HttpError(404, 'JOB_ROLE_NOT_FOUND', 'Cargo não encontrado.');
+  }
+
+  if (role.isSystem) {
+    throw new HttpError(
+      409,
+      'SYSTEM_ROLE',
+      'Cargos padrão do sistema não podem ser excluídos.',
+    );
+  }
+
+  const [usage] = await db
+    .select({ value: count() })
+    .from(userJobFunctions)
+    .where(eq(userJobFunctions.roleId, roleId));
+
+  if (Number(usage?.value ?? 0) > 0) {
+    throw new HttpError(
+      409,
+      'DELETE_CONFLICT',
+      `Não é possível excluir o cargo '${role.name}' porque existem ${Number(usage?.value ?? 0)} função(ões) de nível vinculada(s).`,
+    );
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(userJobRoles).where(eq(userJobRoles.id, roleId));
+      await recordDeleteAuditTx(tx, {
+        actorUserId: auditContext.actorUserId,
+        ipAddress: auditContext.ipAddress,
+        module: 'settings',
+        entityType: 'user_job_role',
+        entityId: role.id,
+        snapshot: { id: role.id, slug: role.slug, name: role.name },
+      });
+    });
+  } catch (error) {
+    if (getPostgresErrorCode(error) === '23503') {
+      throw new HttpError(
+        409,
+        'DELETE_CONFLICT',
+        `Não é possível excluir o cargo '${role.name}' porque existem funções de nível vinculadas.`,
       );
     }
 

@@ -1,13 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  JOB_FUNCTION_FAMILIES,
-  JOB_FUNCTION_FAMILY_LABELS,
-  type AdminUser,
-  type JobFunctionFamily,
-  type Person,
-  type PersonCategory,
-  type Role,
-  type UserJobFunction,
+import type {
+  AdminUser,
+  Person,
+  PersonCategory,
+  Role,
+  UserJobFunction,
 } from '@portalone/shared';
 import { Loader2, Pencil, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
@@ -16,6 +13,7 @@ import { collectFormIssues } from '@/lib/form-validation';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { ProfileBadges } from '@/components/people/profile-badge';
 import { PersonPicker, type PersonPickerValue } from '@/components/users/person-picker';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -29,7 +27,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
 import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
@@ -56,29 +53,22 @@ function personDocument(person: PersonPickerValue): string {
   return 'Documento não informado';
 }
 
-type JobFunctionSelection = Record<JobFunctionFamily, string>;
+type JobFunctionGroup = {
+  roleId: string;
+  roleName: string;
+  items: UserJobFunction[];
+};
 
-function emptyJobFunctionSelection(): JobFunctionSelection {
-  return {
-    AUXILIAR: '',
-    COORDENADOR: '',
-    PRODUTOR: '',
-    FREELANCER: '',
-  };
+function compareRoleNamesPtBr(left: string, right: string): number {
+  const primary = left.localeCompare(right, 'pt-BR', { sensitivity: 'base' });
+  if (primary !== 0) {
+    return primary;
+  }
+  return left.localeCompare(right, 'pt-BR');
 }
 
-function jobFunctionSelectionFromUser(
-  user: AdminUser | null,
-): JobFunctionSelection {
-  const selection = emptyJobFunctionSelection();
-
-  for (const jobFunction of user?.jobFunctions ?? []) {
-    if (jobFunction.family in selection) {
-      selection[jobFunction.family] = jobFunction.id;
-    }
-  }
-
-  return selection;
+function selectedJobFunctionIdsFromUser(user: AdminUser | null): string[] {
+  return user?.jobFunctions.map((jobFunction) => jobFunction.id) ?? [];
 }
 
 export function UserFormDialog({
@@ -101,8 +91,9 @@ export function UserFormDialog({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [roleIds, setRoleIds] = useState<string[]>([]);
-  const [jobFunctionSelection, setJobFunctionSelection] =
-    useState<JobFunctionSelection>(() => jobFunctionSelectionFromUser(user));
+  const [selectedJobFunctionIds, setSelectedJobFunctionIds] = useState<string[]>(
+    () => selectedJobFunctionIdsFromUser(user),
+  );
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -126,7 +117,7 @@ export function UserFormDialog({
     setEmail(user?.email ?? '');
     setPassword('');
     setRoleIds(user?.roles.map((role) => role.id) ?? []);
-    setJobFunctionSelection(jobFunctionSelectionFromUser(user));
+    setSelectedJobFunctionIds(selectedJobFunctionIdsFromUser(user));
     setIsActive(user?.isActive ?? true);
     setError(null);
     setSubmitting(false);
@@ -141,29 +132,69 @@ export function UserFormDialog({
     );
   }
 
-  function setFamilyJobFunction(family: JobFunctionFamily, value: string | null) {
-    setJobFunctionSelection((current) => ({
-      ...current,
-      [family]: value ?? '',
-    }));
-  }
+  const knownJobFunctions = (() => {
+    const byId = new Map<string, UserJobFunction>();
 
-  function optionsForFamily(family: JobFunctionFamily) {
-    const selectedId = jobFunctionSelection[family];
-    const base = jobFunctions.filter(
-      (jobFunction) => jobFunction.family === family,
-    );
-    const selectedFromUser = user?.jobFunctions.find(
-      (jobFunction) => jobFunction.family === family && jobFunction.id === selectedId,
-    );
-
-    if (selectedFromUser && !base.some((item) => item.id === selectedFromUser.id)) {
-      base.push(selectedFromUser);
+    for (const jobFunction of jobFunctions) {
+      byId.set(jobFunction.id, jobFunction);
     }
 
-    return base
-      .filter((jobFunction) => jobFunction.isActive || jobFunction.id === selectedId)
-      .sort((left, right) => left.level - right.level);
+    for (const jobFunction of user?.jobFunctions ?? []) {
+      byId.set(jobFunction.id, jobFunction);
+    }
+
+    return Array.from(byId.values());
+  })();
+
+  const linkedJobFunctionIds = new Set(
+    user?.jobFunctions.map((jobFunction) => jobFunction.id) ?? [],
+  );
+
+  const jobFunctionGroups: JobFunctionGroup[] = (() => {
+    const groups = new Map<string, JobFunctionGroup>();
+
+    for (const jobFunction of knownJobFunctions) {
+      if (
+        !((jobFunction.isActive && jobFunction.roleIsActive) ||
+          linkedJobFunctionIds.has(jobFunction.id))
+      ) {
+        continue;
+      }
+
+      const group = groups.get(jobFunction.roleId) ?? {
+        roleId: jobFunction.roleId,
+        roleName: jobFunction.roleName,
+        items: [],
+      };
+      group.items.push(jobFunction);
+      groups.set(jobFunction.roleId, group);
+    }
+
+    return Array.from(groups.values())
+      .sort((left, right) => compareRoleNamesPtBr(left.roleName, right.roleName))
+      .map((group) => ({
+        ...group,
+        items: [...group.items].sort((left, right) => left.level - right.level),
+      }));
+  })();
+
+  function toggleJobFunction(jobFunction: UserJobFunction, checked: boolean) {
+    setSelectedJobFunctionIds((current) => {
+      if (!checked) {
+        return current.filter((id) => id !== jobFunction.id);
+      }
+
+      const sameRoleIds = new Set(
+        knownJobFunctions
+          .filter((item) => item.roleId === jobFunction.roleId)
+          .map((item) => item.id),
+      );
+
+      return [
+        ...current.filter((id) => !sameRoleIds.has(id)),
+        jobFunction.id,
+      ];
+    });
   }
 
   function selectPerson(person: PersonPickerValue | null) {
@@ -240,16 +271,12 @@ export function UserFormDialog({
     setError(null);
     setSubmitting(true);
 
-    const jobFunctionIds = JOB_FUNCTION_FAMILIES.map(
-      (family) => jobFunctionSelection[family],
-    ).filter(Boolean);
-
     try {
       if (user) {
         await updateUser(user.id, {
           email,
           isActive,
-          jobFunctionIds,
+          jobFunctionIds: selectedJobFunctionIds,
           ...(canAssignRoles ? { roleIds } : {}),
           ...(password ? { password } : {}),
         });
@@ -260,7 +287,7 @@ export function UserFormDialog({
           email,
           password,
           roleIds: canAssignRoles ? roleIds : [],
-          jobFunctionIds,
+          jobFunctionIds: selectedJobFunctionIds,
           isActive,
         });
         onSaved('Usuário criado com sucesso.');
@@ -464,63 +491,100 @@ export function UserFormDialog({
                   <div>
                     <h3 className="text-sm font-semibold">Funções do usuário</h3>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Selecione no máximo um nível por família. Funções inativas já
-                      vinculadas são preservadas, mas não podem ser atribuídas a novos
-                      usuários.
+                      Marque as funções do usuário (no máximo um nível por cargo).
+                      Funções inativas já vinculadas são preservadas, mas não podem
+                      ser atribuídas a novos usuários.
                     </p>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {JOB_FUNCTION_FAMILIES.map((family) => {
-                      const familyLabel = JOB_FUNCTION_FAMILY_LABELS[family];
-                      const selectedId = jobFunctionSelection[family];
-                      const options = optionsForFamily(family);
-                      const selectedFunction = options.find(
-                        (jobFunction) => jobFunction.id === selectedId,
-                      );
+                  {jobFunctionGroups.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-4 text-xs leading-5 text-muted-foreground">
+                      Nenhuma função cadastrada ainda. Cadastre em Configurações →
+                      Usuários → Funções e níveis.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {jobFunctionGroups.map((group) => (
+                        <div
+                          key={group.roleId}
+                          data-user-job-function-group={group.roleId}
+                          data-role-name={group.roleName}
+                          className="space-y-2"
+                        >
+                          <h4 className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
+                            {group.roleName}
+                          </h4>
+                          <div className="divide-y divide-zinc-200/70 overflow-hidden rounded-2xl border border-zinc-200/80 bg-[#faf9f6]">
+                            {group.items.map((jobFunction) => {
+                              const checked = selectedJobFunctionIds.includes(
+                                jobFunction.id,
+                              );
 
-                      return (
-                        <div key={family} className="min-w-0 space-y-2">
-                          <Label htmlFor={`user-job-function-${family}`}>
-                            {familyLabel}
-                          </Label>
-                          <SearchableSelect
-                            id={`user-job-function-${family}`}
-                            value={selectedId || null}
-                            onChange={(value) =>
-                              setFamilyJobFunction(family, value)
-                            }
-                            placeholder="Não atribuído"
-                            searchPlaceholder={`Buscar função ${familyLabel.toLowerCase()}...`}
-                            emptyMessage="Nenhuma função ativa disponível."
-                            allowClear
-                            clearAriaLabel={`Remover função ${familyLabel}`}
-                            options={options.map((jobFunction) => ({
-                              value: jobFunction.id,
-                              label: `${jobFunction.label}${
-                                jobFunction.isActive ? '' : ' (inativa)'
-                              }`,
-                              searchText: `${jobFunction.label} ${familyLabel}`,
-                            }))}
-                            disabled={submitting}
-                            aria-label={`Função ${familyLabel}`}
-                          />
-                          {selectedFunction ? (
-                            <p className="text-[11px] leading-4 text-muted-foreground">
-                              Cachê fixo{' '}
-                              {formatCurrencyCents(
-                                selectedFunction.fixedFeeCents,
-                              )}{' '}
-                              · Viagem{' '}
-                              {formatCurrencyCents(
-                                selectedFunction.travelExtraCents,
-                              )}
-                            </p>
-                          ) : null}
+                              return (
+                                <label
+                                  key={jobFunction.id}
+                                  htmlFor={`user-job-function-${jobFunction.id}`}
+                                  data-user-job-function-option="true"
+                                  data-job-function-id={jobFunction.id}
+                                  data-job-role-id={jobFunction.roleId}
+                                  data-job-function-level={jobFunction.level}
+                                  className="flex min-h-14 cursor-pointer items-start gap-3 px-3.5 py-3 transition-colors hover:bg-white/70"
+                                >
+                                  <Checkbox
+                                    id={`user-job-function-${jobFunction.id}`}
+                                    checked={checked}
+                                    onCheckedChange={(value) =>
+                                      toggleJobFunction(
+                                        jobFunction,
+                                        value === true,
+                                      )
+                                    }
+                                    disabled={submitting}
+                                    className="mt-0.5"
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-sm font-medium text-zinc-900">
+                                        {jobFunction.roleName} · Nível{' '}
+                                        {jobFunction.level}
+                                      </span>
+                                      {!jobFunction.isActive ? (
+                                        <Badge
+                                          variant="muted"
+                                          className="px-2 py-0 text-[10px]"
+                                        >
+                                          Inativa
+                                        </Badge>
+                                      ) : null}
+                                      {jobFunction.isActive &&
+                                      !jobFunction.roleIsActive ? (
+                                        <Badge
+                                          variant="muted"
+                                          className="px-2 py-0 text-[10px]"
+                                        >
+                                          Cargo inativo
+                                        </Badge>
+                                      ) : null}
+                                    </span>
+                                    <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                                      Cachê fixo{' '}
+                                      {formatCurrencyCents(
+                                        jobFunction.fixedFeeCents,
+                                      )}{' '}
+                                      · Adicional viagem{' '}
+                                      {formatCurrencyCents(
+                                        jobFunction.travelExtraCents,
+                                      )}
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
 
                 {canAssignRoles ? (
