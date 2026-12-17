@@ -43,6 +43,7 @@ import {
   WAREHOUSE_DISPATCH_STATUS_LABELS,
   WarehouseDispatchStatusBadge,
 } from '@/components/logistics/logistics-common';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -756,6 +757,10 @@ export function WarehousePage() {
                             />
                             <LogisticsEventStatusBadge
                               status={item.eventStatus}
+                            />
+                            <EventStatusBadges
+                              summary={item.statusSummary}
+                              compact
                             />
                           </div>
 

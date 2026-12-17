@@ -21,6 +21,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -148,6 +149,7 @@ export function EventsPage() {
         scope,
         ownerUserId: ownerUserId || undefined,
         status,
+        equipmentStatus: 'ALL',
         contractStatus,
         logisticsWindow,
         dateFrom: dateFrom
@@ -447,6 +449,11 @@ export function EventsPage() {
                     <p className="mt-1.5 line-clamp-2 text-sm font-bold text-zinc-900">
                       {event.name}
                     </p>
+                    <EventStatusBadges
+                      summary={event.statusSummary}
+                      compact
+                      className="mt-1.5"
+                    />
                   </div>
                 </div>
 
@@ -599,6 +606,10 @@ export function EventsPage() {
                             <Badge variant="muted">Sem equipe</Badge>
                           )}
                         </div>
+                        <EventStatusBadges
+                          summary={event.statusSummary}
+                          compact
+                        />
                         <ContractBadge contract={event.contractSummary} />
                       </div>
                     </TableCell>

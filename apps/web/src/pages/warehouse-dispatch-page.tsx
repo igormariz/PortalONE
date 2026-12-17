@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  EquipmentList,
   LogisticsAllocation,
   LogisticsAllocationBase,
   LogisticsDemand,
@@ -34,6 +35,9 @@ import {
   LogisticsEventStatusBadge,
   WarehouseDispatchStatusBadge,
 } from '@/components/logistics/logistics-common';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
+import { EventEquipmentListPrintView } from '@/components/events/event-equipment-list-print-view';
+import { WarehouseEquipmentListsOperations } from '@/components/warehouse/equipment-lists-operations';
 import {
   LogisticsAllocationDialog,
   LogisticsCheckinDialog,
@@ -65,6 +69,7 @@ import {
   checkoutLogisticsAllocation,
   deleteLogisticsAllocation,
   getWarehouseDispatchEvent,
+  updateWarehouseEquipmentListItem,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -336,6 +341,7 @@ export function WarehouseDispatchPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [bulkMode, setBulkMode] = useState<'CHECKOUT' | 'CHECKIN'>('CHECKOUT');
+  const [printList, setPrintList] = useState<EquipmentList | null>(null);
 
   const [allocationDemand, setAllocationDemand] =
     useState<LogisticsDemand | null>(null);
@@ -498,6 +504,25 @@ export function WarehouseDispatchPage() {
     void load();
   }
 
+  async function handleUpdateEquipmentListItem(
+    listId: string,
+    itemId: string,
+    input: { isChecked?: boolean; processedQuantity?: number },
+  ) {
+    await runAction(
+      `equipment-item:${itemId}`,
+      async () => {
+        await updateWarehouseEquipmentListItem(listId, itemId, input);
+      },
+      undefined,
+    );
+  }
+
+  function handlePrintList(list: EquipmentList) {
+    setPrintList(list);
+    window.setTimeout(() => window.print(), 150);
+  }
+
   if (loading && !detail) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -545,6 +570,7 @@ export function WarehouseDispatchPage() {
           <>
             <WarehouseDispatchStatusBadge status={event.dispatchStatus} />
             <LogisticsEventStatusBadge status={event.eventStatus} />
+            <EventStatusBadges summary={event.statusSummary} compact />
             {detail.listRevisedAfterSend ? (
               <Badge variant="warning">Lista revisada pela Logística</Badge>
             ) : null}
@@ -753,6 +779,15 @@ export function WarehouseDispatchPage() {
         />
       ) : (
         <div className="space-y-5">
+          <WarehouseEquipmentListsOperations
+            lists={detail.equipmentLists ?? []}
+            canManage={canManage}
+            terminal={terminal}
+            busy={busy}
+            onUpdateItem={handleUpdateEquipmentListItem}
+            onPrint={handlePrintList}
+          />
+
           {!windowDefined ? (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
               A janela logística (saída e retorno) ainda não foi definida pela
@@ -1017,6 +1052,21 @@ export function WarehouseDispatchPage() {
           handleSaved(message);
         }}
       />
+
+      {printList ? (
+        <EventEquipmentListPrintView
+          eventCode={event.eventCode}
+          eventName={event.eventName}
+          clientName={event.clientDisplayName}
+          venueName={event.venueName}
+          venueCityUf={event.venueCityUf}
+          eventStartAt={event.eventStartAt}
+          eventEndAt={event.eventEndAt}
+          departureAt={event.logisticsDepartureAt}
+          returnAt={event.logisticsReturnAt}
+          list={printList}
+        />
+      ) : null}
     </div>
   );
 }

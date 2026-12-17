@@ -54,6 +54,8 @@ import {
   warehouseScanOptionsResponseSchema,
   warehouseScanRequestSchema,
   warehouseScanResponseSchema,
+  warehouseEquipmentListItemUpdateRequestSchema,
+  warehouseEquipmentListItemUpdateResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -143,6 +145,7 @@ import {
   listWarehouseScanOptions,
   scanWarehouseEvent,
 } from '../../../modules/warehouse/warehouse-scan.service.js';
+import { updateWarehouseEquipmentListItem } from '../../../modules/logistics/event-equipment-lists.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
@@ -1032,6 +1035,44 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         },
       );
       return warehouseScanResponseSchema.parse(response);
+    },
+  );
+
+  // Listas versionadas de equipamentos (separação / conferência)
+  app.patch(
+    '/equipment-lists/:listId/items/:itemId',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        z.object({
+          listId: idParamSchema.shape.id,
+          itemId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseEquipmentListItemUpdateRequestSchema,
+        request.body,
+      );
+      const response = await updateWarehouseEquipmentListItem(
+        params.listId,
+        params.itemId,
+        input,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.equipment_list.item.update',
+        'event_equipment_list_items',
+        params.itemId,
+        {
+          listId: params.listId,
+          isChecked: input.isChecked ?? null,
+          processedQuantity: input.processedQuantity ?? null,
+          listStatus: response.list.status,
+        },
+      );
+      return warehouseEquipmentListItemUpdateResponseSchema.parse(response);
     },
   );
 

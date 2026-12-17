@@ -1,0 +1,281 @@
+import { z } from 'zod';
+import { eventStatusSummarySchema } from './equipment-status.js';
+
+export const equipmentListStatusSchema = z.enum([
+  'EDITING',
+  'SENT',
+  'IN_SEPARATION',
+  'COMPLETED',
+]);
+export type EquipmentListStatus = z.infer<typeof equipmentListStatusSchema>;
+
+export const EQUIPMENT_LIST_STATUS_LABELS: Record<
+  EquipmentListStatus,
+  string
+> = {
+  EDITING: 'Em edição',
+  SENT: 'Enviada ao Armazém',
+  IN_SEPARATION: 'Em separação',
+  COMPLETED: 'Concluída',
+};
+
+export const equipmentListActionTypeSchema = z.enum(['ADDED', 'REMOVED']);
+export type EquipmentListActionType = z.infer<
+  typeof equipmentListActionTypeSchema
+>;
+
+export const EQUIPMENT_LIST_ACTION_LABELS: Record<
+  EquipmentListActionType,
+  string
+> = {
+  ADDED: 'Adicionado',
+  REMOVED: 'Retirado',
+};
+
+export const equipmentListTargetTypeSchema = z.enum([
+  'ITEM_MODEL',
+  'CASE_MODEL',
+]);
+export type EquipmentListTargetType = z.infer<
+  typeof equipmentListTargetTypeSchema
+>;
+
+export const equipmentListUserRefSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+});
+export type EquipmentListUserRef = z.infer<typeof equipmentListUserRefSchema>;
+
+export const equipmentListItemSchema = z.object({
+  id: z.uuid(),
+  listId: z.uuid(),
+  targetType: equipmentListTargetTypeSchema,
+  equipmentId: z.uuid().nullable(),
+  caseModelId: z.uuid().nullable(),
+  equipmentName: z.string().min(1),
+  actionType: equipmentListActionTypeSchema,
+  quantity: z.number().int().positive(),
+  processedQuantity: z.number().int().nonnegative(),
+  isChecked: z.boolean(),
+  processedAt: z.iso.datetime().nullable(),
+  processedBy: equipmentListUserRefSchema.nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type EquipmentListItem = z.infer<typeof equipmentListItemSchema>;
+
+export const equipmentListSchema = z.object({
+  id: z.uuid(),
+  eventId: z.uuid(),
+  listNumber: z.number().int().positive(),
+  listLabel: z.string().min(1),
+  status: equipmentListStatusSchema,
+  isDelta: z.boolean(),
+  addedTotalQty: z.number().int().nonnegative(),
+  removedTotalQty: z.number().int().nonnegative(),
+  totalQty: z.number().int().nonnegative(),
+  processedQty: z.number().int().nonnegative(),
+  summaryText: z.string().min(1),
+  progressText: z.string().min(1),
+  sentAt: z.iso.datetime().nullable(),
+  sentBy: equipmentListUserRefSchema.nullable(),
+  editingStartedAt: z.iso.datetime().nullable(),
+  editingStartedBy: equipmentListUserRefSchema.nullable(),
+  separationStartedAt: z.iso.datetime().nullable(),
+  separationStartedBy: equipmentListUserRefSchema.nullable(),
+  separationCompletedAt: z.iso.datetime().nullable(),
+  separationCompletedBy: equipmentListUserRefSchema.nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  items: z.array(equipmentListItemSchema),
+});
+export type EquipmentList = z.infer<typeof equipmentListSchema>;
+
+export const equipmentDeltaItemSchema = z.object({
+  targetType: equipmentListTargetTypeSchema,
+  equipmentId: z.uuid().nullable(),
+  caseModelId: z.uuid().nullable(),
+  equipmentName: z.string().min(1),
+  quantity: z.number().int().positive(),
+});
+export type EquipmentDeltaItem = z.infer<typeof equipmentDeltaItemSchema>;
+
+export const pendingEquipmentDeltaSchema = z.object({
+  hasChanges: z.boolean(),
+  nextListNumber: z.number().int().positive(),
+  addedItems: z.array(equipmentDeltaItemSchema),
+  removedItems: z.array(equipmentDeltaItemSchema),
+  addedTotalQty: z.number().int().nonnegative(),
+  removedTotalQty: z.number().int().nonnegative(),
+});
+export type PendingEquipmentDelta = z.infer<
+  typeof pendingEquipmentDeltaSchema
+>;
+
+export const equipmentListsResponseSchema = z.object({
+  lists: z.array(equipmentListSchema),
+  pendingDelta: pendingEquipmentDeltaSchema,
+  statusSummary: eventStatusSummarySchema,
+});
+export type EquipmentListsResponse = z.infer<
+  typeof equipmentListsResponseSchema
+>;
+
+export const equipmentListActionResponseSchema = z.object({
+  success: z.literal(true),
+  list: equipmentListSchema,
+  pendingDelta: pendingEquipmentDeltaSchema,
+  statusSummary: eventStatusSummarySchema,
+});
+export type EquipmentListActionResponse = z.infer<
+  typeof equipmentListActionResponseSchema
+>;
+
+export const warehouseEquipmentListItemUpdateRequestSchema = z
+  .object({
+    isChecked: z.boolean().optional(),
+    processedQuantity: z.coerce.number().int().min(0).max(9999).optional(),
+  })
+  .refine(
+    (value) =>
+      value.isChecked !== undefined || value.processedQuantity !== undefined,
+    {
+      message: 'Informe isChecked ou processedQuantity.',
+    },
+  );
+export type WarehouseEquipmentListItemUpdateRequest = z.infer<
+  typeof warehouseEquipmentListItemUpdateRequestSchema
+>;
+
+export const warehouseEquipmentListItemUpdateResponseSchema = z.object({
+  success: z.literal(true),
+  item: equipmentListItemSchema,
+  list: equipmentListSchema,
+  statusSummary: eventStatusSummarySchema,
+});
+export type WarehouseEquipmentListItemUpdateResponse = z.infer<
+  typeof warehouseEquipmentListItemUpdateResponseSchema
+>;
+
+export const eventStatusLogCategorySchema = z.enum([
+  'EQUIPMENT_LIST',
+  'WAREHOUSE',
+  'FIELD_STATUS',
+  'SYSTEM',
+]);
+export type EventStatusLogCategory = z.infer<
+  typeof eventStatusLogCategorySchema
+>;
+
+export const EVENT_STATUS_LOG_CATEGORY_LABELS: Record<
+  EventStatusLogCategory,
+  string
+> = {
+  EQUIPMENT_LIST: 'Lista de equipamentos',
+  WAREHOUSE: 'Armazém',
+  FIELD_STATUS: 'Status de campo',
+  SYSTEM: 'Sistema',
+};
+
+export const eventStatusLogSchema = z.object({
+  id: z.uuid(),
+  eventId: z.uuid(),
+  category: eventStatusLogCategorySchema,
+  statusCode: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().nullable(),
+  listId: z.uuid().nullable(),
+  listNumber: z.number().int().positive().nullable(),
+  listLabel: z.string().nullable(),
+  teamDayId: z.uuid().nullable(),
+  occurredAt: z.iso.datetime(),
+  recordedAt: z.iso.datetime(),
+  isManualDatetime: z.boolean(),
+  recordedBy: equipmentListUserRefSchema.nullable(),
+});
+export type EventStatusLog = z.infer<typeof eventStatusLogSchema>;
+
+export const eventStatusLogsResponseSchema = z.object({
+  items: z.array(eventStatusLogSchema),
+  logs: z.array(eventStatusLogSchema),
+  total: z.number().int().nonnegative(),
+});
+export type EventStatusLogsResponse = z.infer<
+  typeof eventStatusLogsResponseSchema
+>;
+
+export function pluralizePt(
+  quantity: number,
+  singular: string,
+  plural: string,
+): string {
+  return `${quantity} ${quantity === 1 ? singular : plural}`;
+}
+
+export function formatEquipmentListLabel(listNumber: number): string {
+  return `Lista ${String(Math.max(1, listNumber)).padStart(2, '0')}`;
+}
+
+export function formatEquipmentListSummary(input: {
+  listNumber: number;
+  status: EquipmentListStatus;
+  isDelta: boolean;
+  addedTotalQty: number;
+  removedTotalQty: number;
+}): string {
+  const label = formatEquipmentListLabel(input.listNumber);
+
+  if (input.isDelta) {
+    const hasRemoved = input.removedTotalQty > 0;
+    const hasAdded = input.addedTotalQty > 0;
+    if (hasRemoved && hasAdded) {
+      return `${label} — ${pluralizePt(
+        input.removedTotalQty,
+        'equipamento removido',
+        'equipamentos removidos',
+      )} e ${pluralizePt(
+        input.addedTotalQty,
+        'adicionado',
+        'adicionados',
+      )}`;
+    }
+    if (hasRemoved) {
+      return `${label} — ${pluralizePt(
+        input.removedTotalQty,
+        'equipamento removido',
+        'equipamentos removidos',
+      )}`;
+    }
+    if (hasAdded) {
+      return `${label} — ${pluralizePt(
+        input.addedTotalQty,
+        'equipamento adicionado',
+        'equipamentos adicionados',
+      )}`;
+    }
+    return `${label} — sem alterações`;
+  }
+
+  if (input.status === 'COMPLETED') {
+    return `${label} — ${pluralizePt(
+      input.addedTotalQty,
+      'equipamento separado',
+      'equipamentos separados',
+    )}`;
+  }
+
+  return `${label} — ${pluralizePt(
+    input.addedTotalQty,
+    'equipamento',
+    'equipamentos',
+  )}`;
+}
+
+export function formatEquipmentListProgress(input: {
+  isDelta: boolean;
+  processedQty: number;
+  totalQty: number;
+}): string {
+  return `${input.processedQty}/${input.totalQty} ${
+    input.isDelta ? 'processados' : 'separados'
+  }`;
+}

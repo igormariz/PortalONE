@@ -3,6 +3,7 @@ export * from './auth.js';
 export * from './contracts.js';
 export * from './crm.js';
 export * from './events.js';
+export * from './event-equipment.js';
 export * from './locations.js';
 export * from './logistics.js';
 export * from './people.js';

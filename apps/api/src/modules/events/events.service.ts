@@ -1,6 +1,9 @@
 import {
+  buildEventStatusSummary,
   formatLeadCode,
+  getFieldStatusLabel,
   getPersonDisplayName,
+  type EquipmentStatus,
   type EventActivity,
   type EventContractSummary,
   type EventDetail,
@@ -10,6 +13,7 @@ import {
   type EventStatus,
   type EventStatusChangeRequest,
   type EventUpdateRequest,
+  type FieldStatus,
   type LogisticsTargetType,
 } from '@portalone/shared';
 import {
@@ -42,7 +46,10 @@ import {
   crmLeads,
   eventActivities,
   eventCollaborators,
+  eventEquipmentListItems,
+  eventEquipmentLists,
   eventEventLines,
+  eventStatusLogs,
   events,
   logisticsAllocations,
   logisticsBulkCheckouts,
@@ -79,6 +86,10 @@ import {
 } from '../logistics/logistics-shared.service.js';
 import { assertLogisticsWindowStock } from '../logistics/logistics-model-availability.service.js';
 import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
+import {
+  addEventStatusLog,
+  recomputeEventEquipmentStatus,
+} from '../logistics/event-equipment-lists.service.js';
 
 type UserSummary = { id: string; name: string; email: string };
 
@@ -285,6 +296,10 @@ function buildConditions(
     conditions.push(eq(events.status, query.status));
   }
 
+  if (query.equipmentStatus !== 'ALL') {
+    conditions.push(eq(events.equipmentStatus, query.equipmentStatus));
+  }
+
   if (query.contractStatus === 'PENDING') {
     conditions.push(isNull(contracts.id));
   } else if (query.contractStatus === 'DRAFT') {
@@ -438,6 +453,8 @@ export async function listEvents(
     const clientPartyType =
       (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
       (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
+    const equipmentStatus = row.event.equipmentStatus as EquipmentStatus;
+    const fieldStatus = (row.event.fieldStatus ?? null) as FieldStatus | null;
 
     return {
       id: row.event.id,
@@ -447,6 +464,17 @@ export async function listEvents(
       leadCode: formatLeadCode(row.leadNumber),
       name: row.event.name,
       status: row.event.status as EventStatus,
+      equipmentStatus,
+      fieldStatus,
+      statusSummary: buildEventStatusSummary({
+        equipmentStatus,
+        fieldStatus,
+        hasTeam: teamSummary?.hasTeam ?? false,
+        contractSigned: contract?.status === 'ASSINADO',
+        hasLogisticsWindow: Boolean(
+          row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
+        ),
+      }),
       eventStartAt: row.event.eventStartAt.toISOString(),
       eventEndAt: row.event.eventEndAt.toISOString(),
       logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
@@ -602,20 +630,30 @@ export async function getEventDetail(
     throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
   }
 
-  const [linesByEvent, collaboratorsByEvent, activities, documents, approvedBudget, contracts] =
-    await Promise.all([
-      loadEventLines([eventId]),
-      loadEventCollaborators([eventId]),
-      loadEventActivities(eventId),
-      loadProjectDocuments(event.leadId),
-      loadApprovedBudgetValue(event.leadId),
-      getActiveContractSummaries([event.leadId], actor as CrmActor),
-    ]);
+  const [
+    linesByEvent,
+    collaboratorsByEvent,
+    activities,
+    documents,
+    approvedBudget,
+    contracts,
+    teamSummaries,
+  ] = await Promise.all([
+    loadEventLines([eventId]),
+    loadEventCollaborators([eventId]),
+    loadEventActivities(eventId),
+    loadProjectDocuments(event.leadId),
+    loadApprovedBudgetValue(event.leadId),
+    getActiveContractSummaries([event.leadId], actor as CrmActor),
+    getEventTeamLightSummaries([eventId]),
+  ]);
 
   const contract = contracts.get(event.leadId);
   const clientPartyType =
     (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
     (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
+  const equipmentStatus = row.event.equipmentStatus as EquipmentStatus;
+  const fieldStatus = (row.event.fieldStatus ?? null) as FieldStatus | null;
 
   const detail: EventDetail = {
     id: row.event.id,
@@ -624,6 +662,17 @@ export async function getEventDetail(
     leadId: row.event.leadId,
     name: row.event.name,
     status: row.event.status as EventStatus,
+    equipmentStatus,
+    fieldStatus,
+    statusSummary: buildEventStatusSummary({
+      equipmentStatus,
+      fieldStatus,
+      hasTeam: teamSummaries.get(eventId)?.hasTeam ?? false,
+      contractSigned: contract?.status === 'ASSINADO',
+      hasLogisticsWindow: Boolean(
+        row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
+      ),
+    }),
     eventStartAt: row.event.eventStartAt.toISOString(),
     eventEndAt: row.event.eventEndAt.toISOString(),
     logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
@@ -887,6 +936,10 @@ export async function updateEvent(
   if (input.ownerUserId) changes.push('produtor');
   if (input.collaboratorUserIds) changes.push('colaboradores');
   if (input.operationalNotes !== undefined) changes.push('observações operacionais');
+  const fieldStatusChanged =
+    input.fieldStatus !== undefined &&
+    input.fieldStatus !== (access.event.fieldStatus ?? null);
+  if (fieldStatusChanged) changes.push('status de campo');
 
   await db.transaction(async (tx) => {
     await tx
@@ -901,6 +954,9 @@ export async function updateEvent(
         ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}),
         ...(input.operationalNotes !== undefined
           ? { operationalNotes: input.operationalNotes }
+          : {}),
+        ...(input.fieldStatus !== undefined
+          ? { fieldStatus: input.fieldStatus }
           : {}),
         updatedAt: new Date(),
       })
@@ -933,6 +989,23 @@ export async function updateEvent(
         title: 'Evento atualizado',
         body: `Campos alterados: ${changes.join(', ')}.`,
         createdBy: actor.userId,
+      });
+    }
+
+    if (fieldStatusChanged) {
+      const now = new Date();
+      const fieldStatus = input.fieldStatus ?? null;
+      await addEventStatusLog(tx, {
+        eventId,
+        category: 'FIELD_STATUS',
+        statusCode: fieldStatus ?? 'FIELD_STATUS_CLEARED',
+        title: fieldStatus
+          ? `Status de campo: ${getFieldStatusLabel(fieldStatus)}`
+          : 'Status de campo removido',
+        description: 'Status operacional de campo atualizado.',
+        occurredAt: now,
+        recordedAt: now,
+        recordedByUserId: actor.userId,
       });
     }
   });
@@ -1087,6 +1160,11 @@ async function applyLogisticsWindow(
             ? `Saída ${formatWindowDate(departure)} → Retorno ${formatWindowDate(ret)}.`
             : null,
         createdBy: actor.userId,
+      });
+
+      await recomputeEventEquipmentStatus(tx, eventId, {
+        actorUserId: actor.userId,
+        log: true,
       });
     });
   } catch (error) {
@@ -1313,6 +1391,26 @@ export async function deleteEvent(
       }
 
       // Remove child allocations before parent allocations to satisfy self-FK
+      await tx
+        .delete(eventStatusLogs)
+        .where(eq(eventStatusLogs.eventId, eventId));
+      const listRows = await tx
+        .select({ id: eventEquipmentLists.id })
+        .from(eventEquipmentLists)
+        .where(eq(eventEquipmentLists.eventId, eventId));
+      if (listRows.length > 0) {
+        await tx
+          .delete(eventEquipmentListItems)
+          .where(
+            inArray(
+              eventEquipmentListItems.listId,
+              listRows.map((row) => row.id),
+            ),
+          );
+        await tx
+          .delete(eventEquipmentLists)
+          .where(eq(eventEquipmentLists.eventId, eventId));
+      }
       await tx
         .update(logisticsAllocations)
         .set({ parentAllocationId: null })

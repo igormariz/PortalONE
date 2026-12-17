@@ -1,0 +1,1273 @@
+import {
+  buildEventStatusSummary,
+  formatEquipmentListLabel,
+  formatEquipmentListProgress,
+  formatEquipmentListSummary,
+  getEquipmentStatusLabel,
+  getPersonDisplayName,
+  type EquipmentDeltaItem,
+  type EquipmentList,
+  type EquipmentListActionType,
+  type EquipmentListStatus,
+  type EquipmentListTargetType,
+  type EquipmentListUserRef,
+  type EquipmentListItem,
+  type EquipmentListsResponse,
+  type EquipmentStatus,
+  type EventStatusLog,
+  type EventStatusLogsResponse,
+  type EventStatusSummary,
+  type FieldStatus,
+  type PendingEquipmentDelta,
+  type WarehouseEquipmentListItemUpdateRequest,
+  type WarehouseEquipmentListItemUpdateResponse,
+} from '@portalone/shared';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  ne,
+} from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import {
+  contracts,
+  eventEquipmentListItems,
+  eventEquipmentLists,
+  eventStatusLogs,
+  events,
+  logisticsDemands,
+  people,
+  users,
+  warehouseCaseModels,
+  warehouseItemModels,
+} from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
+import { getEventTeamLightSummaries } from './event-team.service.js';
+import {
+  assertLogisticsWindow,
+  lockEventForLogistics,
+  type LogisticsActor,
+} from './logistics-shared.service.js';
+import type { WarehouseDb } from '../warehouse/warehouse-shared.service.js';
+
+type DbExecutor = WarehouseDb;
+
+type PlannedEntry = EquipmentDeltaItem;
+
+type CommittedEntry = EquipmentDeltaItem;
+
+async function loadUserDisplayNames(
+  executor: DbExecutor,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return new Map();
+
+  const rows = await executor
+    .select({
+      id: users.id,
+      name: people.name,
+      tradeName: people.tradeName,
+      legalName: people.legalName,
+      isPf: people.isPf,
+      isPj: people.isPj,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .where(inArray(users.id, uniqueIds));
+
+  return new Map(
+    rows.map((row) => [row.id, getPersonDisplayName(row)]),
+  );
+}
+
+function userRef(
+  userId: string | null,
+  names: Map<string, string>,
+): EquipmentListUserRef | null {
+  if (!userId) return null;
+  return { id: userId, name: names.get(userId) ?? 'Usuário' };
+}
+
+export async function addEventStatusLog(
+  executor: DbExecutor,
+  input: {
+    eventId: string;
+    category: 'EQUIPMENT_LIST' | 'WAREHOUSE' | 'FIELD_STATUS' | 'SYSTEM';
+    statusCode: string;
+    title: string;
+    description?: string | null;
+    listId?: string | null;
+    teamDayId?: string | null;
+    occurredAt?: Date;
+    recordedAt?: Date;
+    isManualDatetime?: boolean;
+    recordedByUserId?: string | null;
+  },
+): Promise<void> {
+  const now = new Date();
+  await executor.insert(eventStatusLogs).values({
+    eventId: input.eventId,
+    category: input.category,
+    statusCode: input.statusCode,
+    title: input.title,
+    description: input.description ?? null,
+    listId: input.listId ?? null,
+    teamDayId: input.teamDayId ?? null,
+    occurredAt: input.occurredAt ?? now,
+    recordedAt: input.recordedAt ?? input.occurredAt ?? now,
+    isManualDatetime: input.isManualDatetime ?? false,
+    recordedByUserId: input.recordedByUserId ?? null,
+  });
+}
+
+export async function loadPlannedEquipmentMap(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<Map<string, PlannedEntry>> {
+  const rows = await executor
+    .select({
+      targetType: logisticsDemands.targetType,
+      itemModelId: logisticsDemands.itemModelId,
+      caseModelId: logisticsDemands.caseModelId,
+      quantity: logisticsDemands.quantity,
+      itemModelName: warehouseItemModels.name,
+      caseModelName: warehouseCaseModels.name,
+    })
+    .from(logisticsDemands)
+    .leftJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, logisticsDemands.itemModelId),
+    )
+    .leftJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, logisticsDemands.caseModelId),
+    )
+    .where(eq(logisticsDemands.eventId, eventId));
+
+  const map = new Map<string, PlannedEntry>();
+  for (const row of rows) {
+    const isCase = row.targetType === 'CASE_MODEL';
+    const modelId = isCase ? row.caseModelId : row.itemModelId;
+    if (!modelId) continue;
+    const key = `${row.targetType}:${modelId}`;
+    const name =
+      (isCase ? row.caseModelName : row.itemModelName) ?? 'Equipamento';
+    const existing = map.get(key);
+    if (existing) {
+      existing.quantity += row.quantity;
+    } else {
+      map.set(key, {
+        targetType: row.targetType as EquipmentListTargetType,
+        equipmentId: isCase ? null : modelId,
+        caseModelId: isCase ? modelId : null,
+        equipmentName: name,
+        quantity: row.quantity,
+      });
+    }
+  }
+  return map;
+}
+
+export async function loadCommittedEquipmentMap(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<Map<string, CommittedEntry>> {
+  const rows = await executor
+    .select({
+      targetType: eventEquipmentListItems.targetType,
+      equipmentId: eventEquipmentListItems.equipmentId,
+      caseModelId: eventEquipmentListItems.caseModelId,
+      equipmentName: eventEquipmentListItems.equipmentName,
+      actionType: eventEquipmentListItems.actionType,
+      quantity: eventEquipmentListItems.quantity,
+    })
+    .from(eventEquipmentListItems)
+    .innerJoin(
+      eventEquipmentLists,
+      eq(eventEquipmentLists.id, eventEquipmentListItems.listId),
+    )
+    .where(
+      and(
+        eq(eventEquipmentLists.eventId, eventId),
+        ne(eventEquipmentLists.status, 'EDITING'),
+      ),
+    );
+
+  const map = new Map<string, CommittedEntry>();
+  for (const row of rows) {
+    const modelId =
+      row.targetType === 'CASE_MODEL' ? row.caseModelId : row.equipmentId;
+    if (!modelId) continue;
+    const key = `${row.targetType}:${modelId}`;
+    const delta = row.actionType === 'REMOVED' ? -row.quantity : row.quantity;
+    const existing = map.get(key);
+    if (existing) {
+      existing.quantity += delta;
+    } else {
+      map.set(key, {
+        targetType: row.targetType as EquipmentListTargetType,
+        equipmentId: row.targetType === 'CASE_MODEL' ? null : row.equipmentId,
+        caseModelId: row.targetType === 'CASE_MODEL' ? row.caseModelId : null,
+        equipmentName: row.equipmentName,
+        quantity: delta,
+      });
+    }
+  }
+  for (const [key, entry] of map.entries()) {
+    if (entry.quantity === 0) map.delete(key);
+  }
+  return map;
+}
+
+function sortDeltaItems(items: EquipmentDeltaItem[]): EquipmentDeltaItem[] {
+  return [...items].sort((left, right) =>
+    left.equipmentName.localeCompare(right.equipmentName, 'pt-BR', {
+      sensitivity: 'base',
+    }),
+  );
+}
+
+export function buildPendingEquipmentDelta(
+  planned: Map<string, PlannedEntry>,
+  committed: Map<string, CommittedEntry>,
+  nextListNumber: number,
+): PendingEquipmentDelta {
+  const keys = new Set([...planned.keys(), ...committed.keys()]);
+  const addedItems: EquipmentDeltaItem[] = [];
+  const removedItems: EquipmentDeltaItem[] = [];
+
+  for (const key of keys) {
+    const plannedQty = planned.get(key)?.quantity ?? 0;
+    const committedQty = committed.get(key)?.quantity ?? 0;
+    const diff = plannedQty - committedQty;
+    if (diff === 0) continue;
+    const info = planned.get(key) ?? committed.get(key);
+    if (!info) continue;
+    const deltaItem: EquipmentDeltaItem = {
+      targetType: info.targetType,
+      equipmentId: info.equipmentId,
+      caseModelId: info.caseModelId,
+      equipmentName: info.equipmentName,
+      quantity: Math.abs(diff),
+    };
+    if (diff > 0) addedItems.push(deltaItem);
+    else removedItems.push(deltaItem);
+  }
+
+  const sortedAdded = sortDeltaItems(addedItems);
+  const sortedRemoved = sortDeltaItems(removedItems);
+  const addedTotalQty = sortedAdded.reduce((sum, item) => sum + item.quantity, 0);
+  const removedTotalQty = sortedRemoved.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+
+  return {
+    hasChanges: sortedAdded.length > 0 || sortedRemoved.length > 0,
+    nextListNumber: Math.max(1, nextListNumber),
+    addedItems: sortedAdded,
+    removedItems: sortedRemoved,
+    addedTotalQty,
+    removedTotalQty,
+  };
+}
+
+export async function computePendingEquipmentDelta(
+  executor: DbExecutor,
+  eventId: string,
+  nextListNumber: number,
+): Promise<PendingEquipmentDelta> {
+  const [planned, committed] = await Promise.all([
+    loadPlannedEquipmentMap(executor, eventId),
+    loadCommittedEquipmentMap(executor, eventId),
+  ]);
+  return buildPendingEquipmentDelta(planned, committed, nextListNumber);
+}
+
+export async function assertEventEquipmentDemandsMutable(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<void> {
+  const lists = await executor
+    .select({
+      id: eventEquipmentLists.id,
+      listNumber: eventEquipmentLists.listNumber,
+      status: eventEquipmentLists.status,
+      separationStartedAt: eventEquipmentLists.separationStartedAt,
+    })
+    .from(eventEquipmentLists)
+    .where(eq(eventEquipmentLists.eventId, eventId));
+
+  if (lists.some((list) => list.status === 'EDITING')) return;
+
+  const blocking = lists.find(
+    (list) => list.status === 'SENT' && list.separationStartedAt === null,
+  );
+  if (blocking) {
+    const label = formatEquipmentListLabel(blocking.listNumber);
+    throw new HttpError(
+      409,
+      'LOGISTICS_LIST_LOCKED_BY_SENT',
+      `A ${label} foi enviada ao Armazém e aguarda o início da separação. Use "Editar lista" para reabrir antes de alterar as Demandas Planejadas.`,
+      { listId: blocking.id, listNumber: blocking.listNumber },
+    );
+  }
+}
+
+export async function recomputeEventEquipmentStatus(
+  executor: DbExecutor,
+  eventId: string,
+  options: {
+    actorUserId?: string | null;
+    log?: boolean;
+    occurredAt?: Date;
+  } = {},
+): Promise<EquipmentStatus> {
+  const [event] = await executor
+    .select()
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+
+  if (!event) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const lists = await executor
+    .select({
+      status: eventEquipmentLists.status,
+    })
+    .from(eventEquipmentLists)
+    .where(eq(eventEquipmentLists.eventId, eventId));
+
+  let next: EquipmentStatus;
+  if (lists.some((list) => list.status === 'IN_SEPARATION')) {
+    next = 'IN_SEPARATION';
+  } else if (lists.some((list) => list.status === 'EDITING')) {
+    next = 'PLANNING';
+  } else if (lists.some((list) => list.status === 'SENT')) {
+    next = 'SENT_TO_WAREHOUSE';
+  } else if (
+    lists.length > 0 &&
+    lists.every((list) => list.status === 'COMPLETED')
+  ) {
+    const pending = await computePendingEquipmentDelta(executor, eventId, 1);
+    next = pending.hasChanges ? 'PLANNING' : 'SEPARATED';
+  } else {
+    const [demand] = await executor
+      .select({ id: logisticsDemands.id })
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.eventId, eventId))
+      .limit(1);
+    const hasWindow = Boolean(
+      event.logisticsDepartureAt && event.logisticsReturnAt,
+    );
+    next = hasWindow && Boolean(demand) ? 'PLANNING' : 'AWAITING_DEFINITION';
+  }
+
+  const previous = event.equipmentStatus as EquipmentStatus;
+  if (previous !== next) {
+    await executor
+      .update(events)
+      .set({ equipmentStatus: next })
+      .where(eq(events.id, eventId));
+
+    if (options.log) {
+      const now = options.occurredAt ?? new Date();
+      await addEventStatusLog(executor, {
+        eventId,
+        category: 'SYSTEM',
+        statusCode: next,
+        title: `Status dos equipamentos: ${getEquipmentStatusLabel(next)}`,
+        description: `Status anterior: ${getEquipmentStatusLabel(previous)}.`,
+        occurredAt: now,
+        recordedAt: now,
+        recordedByUserId: options.actorUserId ?? null,
+      });
+    }
+  }
+
+  return next;
+}
+
+async function loadEquipmentListsForEvent(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<EquipmentList[]> {
+  const listRows = await executor
+    .select()
+    .from(eventEquipmentLists)
+    .where(eq(eventEquipmentLists.eventId, eventId))
+    .orderBy(asc(eventEquipmentLists.listNumber));
+
+  if (listRows.length === 0) return [];
+
+  const listIds = listRows.map((row) => row.id);
+  const itemRows = await executor
+    .select()
+    .from(eventEquipmentListItems)
+    .where(inArray(eventEquipmentListItems.listId, listIds))
+    .orderBy(
+      asc(eventEquipmentListItems.actionType),
+      asc(eventEquipmentListItems.equipmentName),
+      asc(eventEquipmentListItems.id),
+    );
+
+  const userIds = [
+    ...listRows.flatMap((row) => [
+      row.sentBy,
+      row.editingStartedBy,
+      row.separationStartedBy,
+      row.separationCompletedBy,
+    ]),
+    ...itemRows.map((row) => row.processedByUserId),
+  ].filter((id): id is string => Boolean(id));
+  const names = await loadUserDisplayNames(executor, userIds);
+
+  const itemsByList = new Map<string, EquipmentListItem[]>();
+  for (const row of itemRows) {
+    const list = itemsByList.get(row.listId) ?? [];
+    list.push({
+      id: row.id,
+      listId: row.listId,
+      targetType: row.targetType as EquipmentListTargetType,
+      equipmentId: row.equipmentId,
+      caseModelId: row.caseModelId,
+      equipmentName: row.equipmentName,
+      actionType: row.actionType as EquipmentListActionType,
+      quantity: row.quantity,
+      processedQuantity: row.processedQuantity,
+      isChecked: row.isChecked,
+      processedAt: row.processedAt?.toISOString() ?? null,
+      processedBy: userRef(row.processedByUserId, names),
+      createdAt: row.createdAt.toISOString(),
+    });
+    itemsByList.set(row.listId, list);
+  }
+
+  return listRows.map((row) => {
+    const items = itemsByList.get(row.id) ?? [];
+    const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
+    const processedQty = items.reduce(
+      (sum, item) => sum + Math.min(item.processedQuantity, item.quantity),
+      0,
+    );
+    const status = row.status as EquipmentListStatus;
+    const summaryText = formatEquipmentListSummary({
+      listNumber: row.listNumber,
+      status,
+      isDelta: row.isDelta,
+      addedTotalQty: row.addedTotalQty,
+      removedTotalQty: row.removedTotalQty,
+    });
+
+    return {
+      id: row.id,
+      eventId: row.eventId,
+      listNumber: row.listNumber,
+      listLabel: formatEquipmentListLabel(row.listNumber),
+      status,
+      isDelta: row.isDelta,
+      addedTotalQty: row.addedTotalQty,
+      removedTotalQty: row.removedTotalQty,
+      totalQty,
+      processedQty,
+      summaryText,
+      progressText: formatEquipmentListProgress({
+        isDelta: row.isDelta,
+        processedQty,
+        totalQty,
+      }),
+      sentAt: row.sentAt?.toISOString() ?? null,
+      sentBy: userRef(row.sentBy, names),
+      editingStartedAt: row.editingStartedAt?.toISOString() ?? null,
+      editingStartedBy: userRef(row.editingStartedBy, names),
+      separationStartedAt: row.separationStartedAt?.toISOString() ?? null,
+      separationStartedBy: userRef(row.separationStartedBy, names),
+      separationCompletedAt: row.separationCompletedAt?.toISOString() ?? null,
+      separationCompletedBy: userRef(row.separationCompletedBy, names),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      items,
+    };
+  });
+}
+
+export async function getEventEquipmentListsData(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<{
+  lists: EquipmentList[];
+  pendingDelta: PendingEquipmentDelta;
+}> {
+  const lists = await loadEquipmentListsForEvent(executor, eventId);
+  const maxListNumber = lists.reduce(
+    (max, list) => Math.max(max, list.listNumber),
+    0,
+  );
+  const pendingDelta = await computePendingEquipmentDelta(
+    executor,
+    eventId,
+    maxListNumber + 1,
+  );
+  return { lists, pendingDelta };
+}
+
+export async function getWarehouseEventEquipmentLists(
+  eventId: string,
+): Promise<{
+  lists: EquipmentList[];
+  pendingDelta: PendingEquipmentDelta;
+}> {
+  return getEventEquipmentListsData(db, eventId);
+}
+
+async function buildEventStatusSummaryForEvent(
+  executor: DbExecutor,
+  eventId: string,
+): Promise<EventStatusSummary> {
+  const [event] = await executor
+    .select()
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+  if (!event) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const [contract] = await executor
+    .select({ status: contracts.status })
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.leadId, event.leadId),
+        ne(contracts.status, 'CANCELADO'),
+      ),
+    )
+    .limit(1);
+  const teamSummaries = await getEventTeamLightSummaries([eventId]);
+
+  return buildEventStatusSummary({
+    equipmentStatus: event.equipmentStatus as EquipmentStatus,
+    fieldStatus: (event.fieldStatus ?? null) as FieldStatus | null,
+    hasTeam: teamSummaries.get(eventId)?.hasTeam ?? false,
+    contractSigned: contract?.status === 'ASSINADO',
+    hasLogisticsWindow: Boolean(
+      event.logisticsDepartureAt && event.logisticsReturnAt,
+    ),
+  });
+}
+
+export async function getEventEquipmentLists(
+  eventId: string,
+): Promise<EquipmentListsResponse> {
+  const [event] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+  if (!event) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const [{ lists, pendingDelta }, statusSummary] = await Promise.all([
+    getEventEquipmentListsData(db, eventId),
+    buildEventStatusSummaryForEvent(db, eventId),
+  ]);
+
+  return { lists, pendingDelta, statusSummary };
+}
+
+async function insertListItems(
+  executor: DbExecutor,
+  listId: string,
+  addedItems: EquipmentDeltaItem[],
+  removedItems: EquipmentDeltaItem[],
+): Promise<void> {
+  const values = [
+    ...addedItems.map((item) => ({
+      listId,
+      targetType: item.targetType,
+      equipmentId: item.equipmentId,
+      caseModelId: item.caseModelId,
+      equipmentName: item.equipmentName,
+      actionType: 'ADDED' as const,
+      quantity: item.quantity,
+    })),
+    ...removedItems.map((item) => ({
+      listId,
+      targetType: item.targetType,
+      equipmentId: item.equipmentId,
+      caseModelId: item.caseModelId,
+      equipmentName: item.equipmentName,
+      actionType: 'REMOVED' as const,
+      quantity: item.quantity,
+    })),
+  ];
+  if (values.length > 0) {
+    await executor.insert(eventEquipmentListItems).values(values);
+  }
+}
+
+async function sendListInTransaction(
+  tx: DbExecutor,
+  eventRow: typeof events.$inferSelect,
+  now: Date,
+  actor: LogisticsActor,
+): Promise<string> {
+  const lists = await tx
+    .select()
+    .from(eventEquipmentLists)
+    .where(eq(eventEquipmentLists.eventId, eventRow.id))
+    .orderBy(asc(eventEquipmentLists.listNumber));
+
+  const editingList = lists.find((list) => list.status === 'EDITING');
+  let targetListId: string;
+  let logTitle: string;
+  let logDescription: string | null;
+
+  if (editingList) {
+    const pending = await computePendingEquipmentDelta(
+      tx,
+      eventRow.id,
+      editingList.listNumber,
+    );
+    if (!pending.hasChanges) {
+      throw new HttpError(
+        409,
+        'EQUIPMENT_LIST_NO_CHANGES',
+        'Não há alterações nas Demandas Planejadas para reenviar esta lista.',
+      );
+    }
+
+    await tx
+      .delete(eventEquipmentListItems)
+      .where(eq(eventEquipmentListItems.listId, editingList.id));
+    await insertListItems(
+      tx,
+      editingList.id,
+      pending.addedItems,
+      pending.removedItems,
+    );
+    await tx
+      .update(eventEquipmentLists)
+      .set({
+        status: 'SENT',
+        isDelta: editingList.isDelta,
+        addedTotalQty: pending.addedTotalQty,
+        removedTotalQty: pending.removedTotalQty,
+        sentAt: now,
+        sentBy: actor.userId,
+        updatedAt: now,
+      })
+      .where(eq(eventEquipmentLists.id, editingList.id));
+
+    targetListId = editingList.id;
+    const label = formatEquipmentListLabel(editingList.listNumber);
+    logTitle = `${label} reenviada ao Armazém`;
+    logDescription = formatEquipmentListSummary({
+      listNumber: editingList.listNumber,
+      status: 'SENT',
+      isDelta: editingList.isDelta,
+      addedTotalQty: pending.addedTotalQty,
+      removedTotalQty: pending.removedTotalQty,
+    });
+  } else {
+    const blockingSent = lists.find(
+      (list) => list.status === 'SENT' && list.separationStartedAt === null,
+    );
+    if (blockingSent) {
+      const label = formatEquipmentListLabel(blockingSent.listNumber);
+      throw new HttpError(
+        409,
+        'EQUIPMENT_LIST_ALREADY_SENT',
+        `A ${label} já foi enviada e aguarda o início da separação no Armazém. Use "Editar lista" para reabrir antes de enviar novamente.`,
+        { listId: blockingSent.id, listNumber: blockingSent.listNumber },
+      );
+    }
+
+    const planned = await loadPlannedEquipmentMap(tx, eventRow.id);
+    const maxListNumber = lists.reduce(
+      (max, list) => Math.max(max, list.listNumber),
+      0,
+    );
+
+    if (lists.length === 0) {
+      if (planned.size === 0) {
+        throw new HttpError(
+          400,
+          'LOGISTICS_EMPTY_LIST',
+          'Adicione ao menos um modelo ou kit à lista antes de enviar ao Armazém.',
+        );
+      }
+      const addedItems = sortDeltaItems([...planned.values()]);
+      const addedTotal = addedItems.reduce((sum, item) => sum + item.quantity, 0);
+      const [created] = await tx
+        .insert(eventEquipmentLists)
+        .values({
+          eventId: eventRow.id,
+          listNumber: 1,
+          status: 'SENT',
+          isDelta: false,
+          addedTotalQty: addedTotal,
+          removedTotalQty: 0,
+          sentAt: now,
+          sentBy: actor.userId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: eventEquipmentLists.id });
+      if (!created) {
+        throw new HttpError(
+          500,
+          'EQUIPMENT_LIST_CREATE_FAILED',
+          'Não foi possível criar a lista de equipamentos.',
+        );
+      }
+      await insertListItems(tx, created.id, addedItems, []);
+      targetListId = created.id;
+      logTitle = 'Lista 01 enviada ao Armazém';
+      logDescription = formatEquipmentListSummary({
+        listNumber: 1,
+        status: 'SENT',
+        isDelta: false,
+        addedTotalQty: addedTotal,
+        removedTotalQty: 0,
+      });
+    } else {
+      const pending = await computePendingEquipmentDelta(
+        tx,
+        eventRow.id,
+        maxListNumber + 1,
+      );
+      if (!pending.hasChanges) {
+        throw new HttpError(
+          409,
+          'EQUIPMENT_LIST_NO_CHANGES',
+          'Não há alterações nas Demandas Planejadas para gerar uma nova lista delta.',
+        );
+      }
+      const nextNumber = maxListNumber + 1;
+      const [created] = await tx
+        .insert(eventEquipmentLists)
+        .values({
+          eventId: eventRow.id,
+          listNumber: nextNumber,
+          status: 'SENT',
+          isDelta: true,
+          addedTotalQty: pending.addedTotalQty,
+          removedTotalQty: pending.removedTotalQty,
+          sentAt: now,
+          sentBy: actor.userId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: eventEquipmentLists.id });
+      if (!created) {
+        throw new HttpError(
+          500,
+          'EQUIPMENT_LIST_CREATE_FAILED',
+          'Não foi possível criar a lista delta de equipamentos.',
+        );
+      }
+      await insertListItems(
+        tx,
+        created.id,
+        pending.addedItems,
+        pending.removedItems,
+      );
+      targetListId = created.id;
+      logTitle = `${formatEquipmentListLabel(nextNumber)} enviada ao Armazém`;
+      logDescription = formatEquipmentListSummary({
+        listNumber: nextNumber,
+        status: 'SENT',
+        isDelta: true,
+        addedTotalQty: pending.addedTotalQty,
+        removedTotalQty: pending.removedTotalQty,
+      });
+    }
+  }
+
+  await tx
+    .update(events)
+    .set({
+      logisticsListStatus: 'ENVIADA',
+      logisticsListSentAt: eventRow.logisticsListSentAt ?? now,
+      logisticsListSentBy: actor.userId,
+      logisticsListUpdatedAt: null,
+      updatedAt: now,
+    })
+    .where(eq(events.id, eventRow.id));
+
+  await addEventStatusLog(tx, {
+    eventId: eventRow.id,
+    category: 'EQUIPMENT_LIST',
+    statusCode: 'LIST_SENT',
+    title: logTitle,
+    description: logDescription,
+    listId: targetListId,
+    occurredAt: now,
+    recordedAt: now,
+    recordedByUserId: actor.userId,
+  });
+
+  await recomputeEventEquipmentStatus(tx, eventRow.id, {
+    actorUserId: actor.userId,
+    log: true,
+    occurredAt: now,
+  });
+
+  return targetListId;
+}
+
+export async function sendEventEquipmentList(
+  eventId: string,
+  actor: LogisticsActor,
+) {
+  const listId = await db.transaction(async (tx) => {
+    const event = await lockEventForLogistics(tx, eventId);
+    assertLogisticsWindow(event);
+    const now = new Date();
+    return sendListInTransaction(tx, event, now, actor);
+  });
+
+  const data = await getEventEquipmentLists(eventId);
+  const list = data.lists.find((item) => item.id === listId);
+  if (!list) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_NOT_FOUND',
+      'Lista de equipamentos não encontrada.',
+    );
+  }
+  return {
+    success: true as const,
+    list,
+    pendingDelta: data.pendingDelta,
+    statusSummary: data.statusSummary,
+  };
+}
+
+export async function reopenEventEquipmentList(
+  eventId: string,
+  listId: string,
+  actor: LogisticsActor,
+) {
+  await db.transaction(async (tx) => {
+    await lockEventForLogistics(tx, eventId);
+
+    const [list] = await tx
+      .select()
+      .from(eventEquipmentLists)
+      .where(
+        and(
+          eq(eventEquipmentLists.id, listId),
+          eq(eventEquipmentLists.eventId, eventId),
+        ),
+      )
+      .limit(1)
+      .for('update');
+
+    if (!list) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_NOT_FOUND',
+        'Lista de equipamentos não encontrada.',
+      );
+    }
+
+    const label = formatEquipmentListLabel(list.listNumber);
+
+    if (list.status === 'EDITING') {
+      throw new HttpError(
+        409,
+        'EQUIPMENT_LIST_ALREADY_EDITING',
+        `A ${label} já está em edição pela Logística.`,
+        { listId: list.id, listNumber: list.listNumber },
+      );
+    }
+
+    if (list.status !== 'SENT' || list.separationStartedAt !== null) {
+      throw new HttpError(
+        409,
+        'LIST_ALREADY_STARTED',
+        `A separação da ${label} já foi iniciada pelo Armazém. Para alterar quantidades, edite as Demandas Planejadas e envie uma nova lista delta.`,
+        { listId: list.id, listNumber: list.listNumber },
+      );
+    }
+
+    const now = new Date();
+    await tx
+      .update(eventEquipmentLists)
+      .set({
+        status: 'EDITING',
+        editingStartedAt: now,
+        editingStartedBy: actor.userId,
+        updatedAt: now,
+      })
+      .where(eq(eventEquipmentLists.id, list.id));
+
+    await addEventStatusLog(tx, {
+      eventId,
+      category: 'EQUIPMENT_LIST',
+      statusCode: 'LIST_REOPENED',
+      title: `${label} reaberta para edição`,
+      description:
+        'Altere as Demandas Planejadas e reenvie a lista para consolidar as mudanças.',
+      listId: list.id,
+      occurredAt: now,
+      recordedAt: now,
+      recordedByUserId: actor.userId,
+    });
+
+    await recomputeEventEquipmentStatus(tx, eventId, {
+      actorUserId: actor.userId,
+      log: true,
+      occurredAt: now,
+    });
+  });
+
+  const data = await getEventEquipmentLists(eventId);
+  const list = data.lists.find((item) => item.id === listId);
+  if (!list) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_NOT_FOUND',
+      'Lista de equipamentos não encontrada.',
+    );
+  }
+  return {
+    success: true as const,
+    list,
+    pendingDelta: data.pendingDelta,
+    statusSummary: data.statusSummary,
+  };
+}
+
+export async function updateWarehouseEquipmentListItem(
+  listId: string,
+  itemId: string,
+  input: WarehouseEquipmentListItemUpdateRequest,
+  actor: LogisticsActor,
+): Promise<WarehouseEquipmentListItemUpdateResponse> {
+  const result = await db.transaction(async (tx) => {
+    const [listRef] = await tx
+      .select({
+        eventId: eventEquipmentLists.eventId,
+      })
+      .from(eventEquipmentLists)
+      .where(eq(eventEquipmentLists.id, listId))
+      .limit(1);
+
+    if (!listRef) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_NOT_FOUND',
+        'Lista de equipamentos não encontrada.',
+      );
+    }
+
+    const event = await lockEventForLogistics(tx, listRef.eventId);
+
+    const [list] = await tx
+      .select()
+      .from(eventEquipmentLists)
+      .where(
+        and(
+          eq(eventEquipmentLists.id, listId),
+          eq(eventEquipmentLists.eventId, event.id),
+        ),
+      )
+      .limit(1)
+      .for('update');
+
+    if (!list) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_NOT_FOUND',
+        'Lista de equipamentos não encontrada.',
+      );
+    }
+
+    const label = formatEquipmentListLabel(list.listNumber);
+
+    if (list.status === 'EDITING') {
+      throw new HttpError(
+        409,
+        'LIST_BEING_EDITED',
+        `A ${label} está em edição pela Logística e não pode ser processada pelo Armazém até ser reenviada.`,
+        { listId: list.id, listNumber: list.listNumber },
+      );
+    }
+
+    const [item] = await tx
+      .select()
+      .from(eventEquipmentListItems)
+      .where(
+        and(
+          eq(eventEquipmentListItems.id, itemId),
+          eq(eventEquipmentListItems.listId, list.id),
+        ),
+      )
+      .limit(1)
+      .for('update');
+
+    if (!item) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_ITEM_NOT_FOUND',
+        'Item da lista de equipamentos não encontrado.',
+      );
+    }
+
+    if (
+      input.processedQuantity !== undefined &&
+      input.processedQuantity > item.quantity
+    ) {
+      throw new HttpError(
+        400,
+        'PROCESSED_QUANTITY_EXCEEDS_ITEM',
+        `A quantidade processada (${input.processedQuantity}) não pode exceder a quantidade da lista (${item.quantity}).`,
+        { quantity: item.quantity, processedQuantity: input.processedQuantity },
+      );
+    }
+
+    let nextProcessed = item.processedQuantity;
+    let nextChecked = item.isChecked;
+    if (input.isChecked !== undefined) {
+      if (input.isChecked) {
+        nextProcessed = item.quantity;
+        nextChecked = true;
+      } else {
+        nextChecked = false;
+        nextProcessed = input.processedQuantity ?? 0;
+      }
+    } else if (input.processedQuantity !== undefined) {
+      nextProcessed = input.processedQuantity;
+      nextChecked = nextProcessed >= item.quantity;
+    }
+
+    const now = new Date();
+    await tx
+      .update(eventEquipmentListItems)
+      .set({
+        processedQuantity: nextProcessed,
+        isChecked: nextChecked,
+        processedAt: nextProcessed > 0 ? now : null,
+        processedByUserId: nextProcessed > 0 ? actor.userId : null,
+      })
+      .where(eq(eventEquipmentListItems.id, item.id));
+
+    let currentStatus = list.status as EquipmentListStatus;
+    let startedAt = list.separationStartedAt;
+    let startedBy = list.separationStartedBy;
+    let completedAt = list.separationCompletedAt;
+    let completedBy = list.separationCompletedBy;
+    let statusChanged = false;
+
+    if (currentStatus === 'SENT' && nextProcessed > 0) {
+      currentStatus = 'IN_SEPARATION';
+      startedAt = now;
+      startedBy = actor.userId;
+      completedAt = null;
+      completedBy = null;
+      statusChanged = true;
+
+      await addEventStatusLog(tx, {
+        eventId: event.id,
+        category: 'WAREHOUSE',
+        statusCode: 'SEPARATION_STARTED',
+        title: `Separação da ${label} iniciada`,
+        description: `${item.equipmentName}: ${nextProcessed}/${item.quantity} processado(s).`,
+        listId: list.id,
+        occurredAt: now,
+        recordedAt: now,
+        recordedByUserId: actor.userId,
+      });
+    }
+
+    if (currentStatus === 'COMPLETED' && nextProcessed < item.quantity) {
+      currentStatus = 'IN_SEPARATION';
+      completedAt = null;
+      completedBy = null;
+      statusChanged = true;
+
+      await addEventStatusLog(tx, {
+        eventId: event.id,
+        category: 'WAREHOUSE',
+        statusCode: 'SEPARATION_REOPENED',
+        title: `Separação da ${label} reaberta`,
+        description: `${item.equipmentName} voltou a ficar pendente (${nextProcessed}/${item.quantity}).`,
+        listId: list.id,
+        occurredAt: now,
+        recordedAt: now,
+        recordedByUserId: actor.userId,
+      });
+    }
+
+    const allItems = await tx
+      .select()
+      .from(eventEquipmentListItems)
+      .where(eq(eventEquipmentListItems.listId, list.id));
+
+    const allComplete =
+      allItems.length > 0 &&
+      allItems.every((row) => {
+        const processed =
+          row.id === item.id ? nextProcessed : row.processedQuantity;
+        const checked = row.id === item.id ? nextChecked : row.isChecked;
+        return processed >= row.quantity && checked;
+      });
+
+    if (allComplete && currentStatus !== 'COMPLETED') {
+      currentStatus = 'COMPLETED';
+      if (!startedAt) {
+        startedAt = now;
+        startedBy = actor.userId;
+      }
+      completedAt = now;
+      completedBy = actor.userId;
+      statusChanged = true;
+
+      const summaryText = formatEquipmentListSummary({
+        listNumber: list.listNumber,
+        status: 'COMPLETED',
+        isDelta: list.isDelta,
+        addedTotalQty: list.addedTotalQty,
+        removedTotalQty: list.removedTotalQty,
+      });
+
+      await addEventStatusLog(tx, {
+        eventId: event.id,
+        category: 'WAREHOUSE',
+        statusCode: 'SEPARATION_COMPLETED',
+        title: summaryText,
+        description: 'Separação concluída no Armazém.',
+        listId: list.id,
+        occurredAt: now,
+        recordedAt: now,
+        recordedByUserId: actor.userId,
+      });
+
+      if (!startedBy) startedBy = actor.userId;
+    }
+
+    await tx
+      .update(eventEquipmentLists)
+      .set({
+        ...(statusChanged
+          ? {
+              status: currentStatus,
+              separationStartedAt: startedAt,
+              separationStartedBy: startedBy,
+              separationCompletedAt: completedAt,
+              separationCompletedBy: completedBy,
+            }
+          : {}),
+        updatedAt: now,
+      })
+      .where(eq(eventEquipmentLists.id, list.id));
+
+    await recomputeEventEquipmentStatus(tx, event.id, {
+      actorUserId: actor.userId,
+      log: true,
+      occurredAt: now,
+    });
+
+    return { eventId: event.id, listId: list.id, itemId: item.id };
+  });
+
+  const data = await getEventEquipmentLists(result.eventId);
+  const list = data.lists.find((entry) => entry.id === result.listId);
+  const item = list?.items.find((entry) => entry.id === result.itemId);
+  if (!list || !item) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_ITEM_NOT_FOUND',
+      'Item da lista de equipamentos não encontrado.',
+    );
+  }
+
+  return {
+    success: true as const,
+    item,
+    list,
+    statusSummary: data.statusSummary,
+  };
+}
+
+export async function listEventStatusLogs(
+  eventId: string,
+): Promise<EventStatusLogsResponse> {
+  const [event] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(eq(events.id, eventId))
+    .limit(1);
+  if (!event) {
+    throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
+  }
+
+  const rows = await db
+    .select({
+      log: eventStatusLogs,
+      listNumber: eventEquipmentLists.listNumber,
+      recordedByName: people.name,
+      recordedByTradeName: people.tradeName,
+      recordedByLegalName: people.legalName,
+      recordedByIsPf: people.isPf,
+      recordedByIsPj: people.isPj,
+    })
+    .from(eventStatusLogs)
+    .leftJoin(
+      eventEquipmentLists,
+      eq(eventEquipmentLists.id, eventStatusLogs.listId),
+    )
+    .leftJoin(users, eq(users.id, eventStatusLogs.recordedByUserId))
+    .leftJoin(people, eq(people.id, users.personId))
+    .where(eq(eventStatusLogs.eventId, eventId))
+    .orderBy(
+      desc(eventStatusLogs.occurredAt),
+      desc(eventStatusLogs.recordedAt),
+    );
+
+  const items: EventStatusLog[] = rows.map((row) => ({
+    id: row.log.id,
+    eventId: row.log.eventId,
+    category: row.log.category as EventStatusLog['category'],
+    statusCode: row.log.statusCode,
+    title: row.log.title,
+    description: row.log.description,
+    listId: row.log.listId,
+    listNumber: row.listNumber ?? null,
+    listLabel: row.listNumber
+      ? formatEquipmentListLabel(row.listNumber)
+      : null,
+    teamDayId: row.log.teamDayId,
+    occurredAt: row.log.occurredAt.toISOString(),
+    recordedAt: row.log.recordedAt.toISOString(),
+    isManualDatetime: row.log.isManualDatetime,
+    recordedBy:
+      row.log.recordedByUserId && row.recordedByName !== null
+        ? {
+            id: row.log.recordedByUserId,
+            name: getPersonDisplayName({
+              isPf: row.recordedByIsPf ?? false,
+              isPj: row.recordedByIsPj ?? false,
+              name: row.recordedByName,
+              tradeName: row.recordedByTradeName,
+              legalName: row.recordedByLegalName,
+            }),
+          }
+        : row.log.recordedByUserId
+          ? { id: row.log.recordedByUserId, name: 'Usuário' }
+          : null,
+  }));
+
+  return { items, logs: items, total: items.length };
+}
+
+

@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import {
+  equipmentListSchema,
+  pendingEquipmentDeltaSchema,
+} from './equipment-lists.js';
+import {
+  equipmentStatusFilterSchema,
+  equipmentStatusSchema,
+  eventStatusSummarySchema,
+  fieldStatusSchema,
+} from './equipment-status.js';
+import {
   eventLogisticsWindowFilterSchema,
   eventStatusFilterSchema,
   eventStatusSchema,
@@ -80,6 +90,7 @@ const optionalText = (max: number) =>
 export const logisticsEventListQuerySchema = z.object({
   q: optionalQueryText,
   status: eventStatusFilterSchema.default('ALL'),
+  equipmentStatus: equipmentStatusFilterSchema.default('ALL'),
   listStatus: logisticsListStatusFilterSchema.default('ALL'),
   logisticsWindow: eventLogisticsWindowFilterSchema.default('ALL'),
   allocationProgress: logisticsAllocationProgressFilterSchema.default('ALL'),
@@ -336,6 +347,9 @@ export const logisticsEventSummarySchema = z.object({
   eventCode: z.string().min(1),
   name: z.string().min(1),
   status: eventStatusSchema,
+  equipmentStatus: equipmentStatusSchema,
+  fieldStatus: fieldStatusSchema.nullable(),
+  statusSummary: eventStatusSummarySchema,
   clientDisplayName: z.string().min(1),
   venueName: z.string().min(1),
   venueCityUf: z.string().nullable(),
@@ -526,6 +540,9 @@ export const warehouseDispatchEventSummarySchema = z.object({
   venueName: z.string().min(1),
   venueCityUf: z.string().nullable(),
   eventStatus: eventStatusSchema,
+  equipmentStatus: equipmentStatusSchema,
+  fieldStatus: fieldStatusSchema.nullable(),
+  statusSummary: eventStatusSummarySchema,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
@@ -552,6 +569,8 @@ export const warehouseDispatchEventDetailResponseSchema = z.object({
   event: warehouseDispatchEventSummarySchema,
   demands: z.array(logisticsDemandSchema),
   allocations: z.array(logisticsAllocationSchema),
+  equipmentLists: z.array(equipmentListSchema).default([]),
+  pendingDelta: pendingEquipmentDeltaSchema.optional(),
   canManage: z.boolean(),
   listRevisedAfterSend: z.boolean(),
 });

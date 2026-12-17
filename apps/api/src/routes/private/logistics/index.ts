@@ -1,4 +1,6 @@
 import {
+  equipmentListActionResponseSchema,
+  equipmentListsResponseSchema,
   eventLogisticsWindowRequestSchema,
   eventTravelUpdateRequestSchema,
   eventTravelUpdateResponseSchema,
@@ -50,6 +52,11 @@ import {
   returnLogisticsListToDraft,
   sendLogisticsListToWarehouse,
 } from '../../../modules/logistics/logistics-handoff.service.js';
+import {
+  getEventEquipmentLists,
+  reopenEventEquipmentList,
+  sendEventEquipmentList,
+} from '../../../modules/logistics/event-equipment-lists.service.js';
 import {
   createLogisticsKit,
   deleteLogisticsKit,
@@ -215,6 +222,65 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       await sendLogisticsListToWarehouse(eventId, actorFrom(request));
       await audit(request, 'logistics.list.send_to_warehouse', eventId);
       return logisticsActionResponseSchema.parse({ success: true });
+    },
+  );
+
+  // Listas versionadas de equipamentos
+  app.get(
+    '/events/:eventId/equipment-lists',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      return equipmentListsResponseSchema.parse(
+        await getEventEquipmentLists(eventId),
+      );
+    },
+  );
+
+  app.post(
+    '/events/:eventId/equipment-lists/send',
+    { preHandler: managePermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const result = await sendEventEquipmentList(eventId, actorFrom(request));
+      await audit(request, 'logistics.equipment_list.send', result.list.id, {
+        eventId,
+        listNumber: result.list.listNumber,
+        isDelta: result.list.isDelta,
+      });
+      return equipmentListActionResponseSchema.parse(result);
+    },
+  );
+
+  app.post(
+    '/events/:eventId/equipment-lists/:listId/reopen',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        z.object({
+          eventId: idParamSchema.shape.id,
+          listId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      const result = await reopenEventEquipmentList(
+        params.eventId,
+        params.listId,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'logistics.equipment_list.reopen',
+        params.listId,
+        { eventId: params.eventId, listNumber: result.list.listNumber },
+      );
+      return equipmentListActionResponseSchema.parse(result);
     },
   );
 

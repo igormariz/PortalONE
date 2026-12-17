@@ -459,3 +459,192 @@ body {
   border-radius: 1rem;
   will-change: box-shadow;
 }
+/* ---------------------------------------------------------------------------
+ * Print view for versioned equipment lists (Entrega 3)
+ * ------------------------------------------------------------------------- */
+.sv-print-view {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body.sv-has-print-view #root {
+    display: none !important;
+  }
+
+  body.sv-has-print-view .sv-print-view {
+    display: block !important;
+    color: #18181b;
+    background: #ffffff;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+
+  body.sv-has-print-view .sv-print-view * {
+    box-sizing: border-box;
+  }
+
+  .sv-print-header {
+    border-bottom: 2px solid #18181b;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+
+  .sv-print-header-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: flex-start;
+  }
+
+  .sv-print-eyebrow {
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #b45309;
+    margin: 0 0 4px;
+  }
+
+  .sv-print-title {
+    font-size: 17px;
+    font-weight: 800;
+    margin: 0 0 4px;
+  }
+
+  .sv-print-subtitle {
+    margin: 1px 0;
+    font-size: 10px;
+    color: #3f3f46;
+  }
+
+  .sv-print-list-box {
+    border: 1.5px solid #18181b;
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-width: 190px;
+    text-align: right;
+  }
+
+  .sv-print-list-label {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .sv-print-list-status {
+    margin: 2px 0;
+    font-size: 9px;
+    font-weight: 700;
+    color: #b45309;
+  }
+
+  .sv-print-list-summary {
+    margin: 2px 0 0;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .sv-print-list-progress {
+    margin: 1px 0 0;
+    font-size: 9px;
+    color: #52525b;
+  }
+
+  .sv-print-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 12px;
+    margin-top: 10px;
+  }
+
+  .sv-print-meta-grid > div {
+    border: 1px solid #d4d4d8;
+    border-radius: 6px;
+    padding: 4px 6px;
+  }
+
+  .sv-print-meta-grid span {
+    display: block;
+    font-size: 7.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #71717a;
+  }
+
+  .sv-print-meta-grid strong {
+    display: block;
+    font-size: 9px;
+    font-weight: 600;
+    color: #18181b;
+  }
+
+  .sv-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+  }
+
+  .sv-print-table th {
+    background: #f4f4f5;
+    text-align: left;
+    font-size: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 5px 6px;
+    border: 1px solid #d4d4d8;
+  }
+
+  .sv-print-table td {
+    padding: 5px 6px;
+    border: 1px solid #d4d4d8;
+    font-size: 9px;
+    vertical-align: top;
+  }
+
+  .sv-print-table tr {
+    page-break-inside: avoid;
+  }
+
+  .sv-print-muted {
+    color: #71717a;
+    font-size: 8px;
+  }
+
+  .sv-print-footer {
+    margin-top: 14px;
+    border-top: 1px solid #d4d4d8;
+    padding-top: 8px;
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    page-break-inside: avoid;
+  }
+
+  .sv-print-footer p {
+    margin: 1px 0;
+    font-size: 8.5px;
+  }
+
+  .sv-print-signatures {
+    display: flex;
+    gap: 18px;
+    align-items: flex-end;
+  }
+
+  .sv-print-signatures > div {
+    width: 130px;
+    border-top: 1px solid #18181b;
+    padding-top: 3px;
+    font-size: 8px;
+    text-align: center;
+    color: #52525b;
+  }
+}

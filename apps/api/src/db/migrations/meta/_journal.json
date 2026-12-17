@@ -183,6 +183,13 @@
       "when": 1797469275191,
       "tag": "0025_event_team_assignment_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797534594489,
+      "tag": "0026_equipment_lists_and_status",
+      "breakpoints": true
     }
   ]
 }

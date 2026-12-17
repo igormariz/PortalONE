@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  EquipmentList,
+  EquipmentListsResponse,
   LogisticsAllocation,
   LogisticsAllocationBase,
   LogisticsCatalogModel,
@@ -8,6 +10,7 @@ import type {
   LogisticsEventSummary,
   LogisticsKit,
 } from '@portalone/shared';
+import { formatEquipmentListLabel } from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -23,15 +26,14 @@ import {
   FileText,
   Layers,
   Loader2,
+  Lock,
   Minus,
   PackageCheck,
   Plus,
   RefreshCw,
   Search,
-  Send,
   Trash2,
   Truck,
-  Undo2,
   UsersRound,
   Wrench,
 } from 'lucide-react';
@@ -40,8 +42,11 @@ import { useAuth } from '@/auth/auth-context';
 import {
   LogisticsAllocationStatusBadge,
   LogisticsEventStatusBadge,
-  LogisticsListStatusBadge,
 } from '@/components/logistics/logistics-common';
+import { EquipmentListsPanel } from '@/components/logistics/equipment-lists-panel';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
+import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
+import { EventEquipmentListPrintView } from '@/components/events/event-equipment-list-print-view';
 import {
   LogisticsDemandDialog,
   LogisticsDemandEditDialog,
@@ -83,12 +88,13 @@ import {
   createLogisticsDemand,
   deleteLogisticsDemand,
   deleteLogisticsKitGroup,
+  getEventEquipmentLists,
   getLogisticsEvent,
   listLogisticsCatalogModels,
   listLogisticsKits,
   listWarehouseCategories,
-  returnLogisticsListToDraft,
-  sendLogisticsListToWarehouse,
+  reopenEventEquipmentList,
+  sendEventEquipmentList,
   updateLogisticsDemand,
   updateLogisticsEventTravel,
 } from '@/lib/resources';
@@ -291,6 +297,7 @@ function LogisticsCatalogBuilder({
   eventId,
   refreshKey,
   busy,
+  locked = false,
   onOpenDemandModal,
   onOpenKitModal,
   onQuickAddModel,
@@ -299,6 +306,7 @@ function LogisticsCatalogBuilder({
   eventId: string;
   refreshKey: number;
   busy: string | null;
+  locked?: boolean;
   onOpenDemandModal: () => void;
   onOpenKitModal: () => void;
   onQuickAddModel: (
@@ -382,7 +390,7 @@ function LogisticsCatalogBuilder({
             size="sm"
             className="rounded-xl"
             onClick={onOpenDemandModal}
-            disabled={Boolean(busy)}
+            disabled={Boolean(busy) || locked}
           >
             <Plus className="size-3.5" />
             Com Observação
@@ -393,7 +401,7 @@ function LogisticsCatalogBuilder({
             size="sm"
             className="rounded-xl"
             onClick={onOpenKitModal}
-            disabled={Boolean(busy)}
+            disabled={Boolean(busy) || locked}
           >
             <Layers className="size-3.5" />
             Aplicar Kit de equipamentos
@@ -437,6 +445,17 @@ function LogisticsCatalogBuilder({
           );
         })}
       </div>
+
+      {locked ? (
+        <div className="flex items-start gap-2 rounded-2xl border border-sky-200/90 bg-sky-50/70 p-3 text-xs text-sky-950">
+          <Lock className="mt-0.5 size-4 shrink-0 text-sky-600" />
+          <p>
+            O catálogo está bloqueado enquanto a lista aguarda o início da
+            separação no Armazém. Use <strong>Editar lista</strong> para
+            reabrir a lista antes de alterar as Demandas Planejadas.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="relative min-w-0">
@@ -594,7 +613,7 @@ function LogisticsCatalogBuilder({
                       type="button"
                       size="sm"
                       className="rounded-xl"
-                      disabled={Boolean(busy) || kit.items.length === 0}
+                      disabled={Boolean(busy) || locked || kit.items.length === 0}
                       onClick={() => void onQuickApplyKit(kit, qty)}
                     >
                       {busy === actionKey ? (
@@ -700,7 +719,7 @@ function LogisticsCatalogBuilder({
                     type="button"
                     size="sm"
                     className="rounded-xl"
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || locked}
                     onClick={() => void onQuickAddModel(model, qty)}
                   >
                     {busy === actionKey ? (
@@ -730,6 +749,12 @@ export function LogisticsEventPage() {
   const [detail, setDetail] = useState<LogisticsEventDetailResponse | null>(
     null,
   );
+  const [listsData, setListsData] = useState<EquipmentListsResponse | null>(
+    null,
+  );
+  const [listsLoading, setListsLoading] = useState(true);
+  const [printList, setPrintList] = useState<EquipmentList | null>(null);
+  const [timelineRefreshKey, setTimelineRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -749,15 +774,22 @@ export function LogisticsEventPage() {
   const load = useCallback(async () => {
     if (!eventId) return;
     setLoading(true);
+    setListsLoading(true);
     setError(null);
     try {
-      const response = await getLogisticsEvent(eventId);
+      const [response, listsResponse] = await Promise.all([
+        getLogisticsEvent(eventId),
+        getEventEquipmentLists(eventId),
+      ]);
       setDetail(response);
+      setListsData(listsResponse);
       setCatalogRefreshKey((current) => current + 1);
+      setTimelineRefreshKey((current) => current + 1);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
       setLoading(false);
+      setListsLoading(false);
     }
   }, [eventId]);
 
@@ -813,7 +845,15 @@ export function LogisticsEventPage() {
   );
   const terminal = detail ? isTerminal(detail.event) : false;
   const canManage = detail?.canManage ?? false;
-  const listSent = detail?.event.logisticsListStatus === 'ENVIADA';
+  const lists = listsData?.lists ?? [];
+  const editingList =
+    lists.find((list) => list.status === 'EDITING') ?? null;
+  const blockingSentList =
+    lists.find(
+      (list) => list.status === 'SENT' && list.separationStartedAt === null,
+    ) ?? null;
+  const demandsLocked =
+    !terminal && !editingList && Boolean(blockingSentList);
 
   const activeAllocations = (detail?.allocations ?? []).filter(
     (allocation) =>
@@ -824,12 +864,6 @@ export function LogisticsEventPage() {
   );
   const bulkDemands = (detail?.demands ?? []).filter(
     (demand) => !demand.trackByAsset,
-  );
-  const hasBulkInField = bulkDemands.some(
-    (demand) =>
-      (demand.bulkCheckout?.checkedOutQuantity ?? 0) >
-      (demand.bulkCheckout?.checkedInQuantity ?? 0) +
-        (demand.bulkCheckout?.damagedOrMissingQuantity ?? 0),
   );
 
   const { kitGroups, looseDemands, totalShortage } = useMemo(() => {
@@ -958,34 +992,39 @@ export function LogisticsEventPage() {
 
   async function handleSendList() {
     if (!eventId) return;
-    if (
-      !window.confirm(
-        'Enviar a lista de equipamentos ao Armazém? O Armazém poderá iniciar a separação física.',
-      )
-    ) {
+    const pending = listsData?.pendingDelta;
+    const label = editingList?.listLabel ??
+      formatEquipmentListLabel(pending?.nextListNumber ?? 1);
+    const message = editingList
+      ? `Reenviar ${label} ao Armazém com as alterações das Demandas Planejadas?`
+      : `Enviar ${label} ao Armazém? O Armazém poderá iniciar a separação física dos itens.`;
+    if (!window.confirm(message)) {
       return;
     }
     await runAction(
-      'send-list',
-      () => sendLogisticsListToWarehouse(eventId),
-      'Lista enviada ao Armazém.',
+      'send-equipment-list',
+      async () => {
+        await sendEventEquipmentList(eventId);
+      },
+      `${label} enviada ao Armazém.`,
     );
   }
 
-  async function handleReturnToDraft() {
+  async function handleReopenList(listId: string) {
     if (!eventId) return;
-    if (
-      !window.confirm(
-        'Voltar a lista para rascunho? O Armazém deixará de ver esta lista até novo envio.',
-      )
-    ) {
-      return;
-    }
+    const list = listsData?.lists.find((entry) => entry.id === listId);
     await runAction(
-      'return-to-draft',
-      () => returnLogisticsListToDraft(eventId),
-      'Lista devolvida para rascunho.',
+      `reopen:${listId}`,
+      async () => {
+        await reopenEventEquipmentList(eventId, listId);
+      },
+      `${list?.listLabel ?? 'Lista'} reaberta para edição.`,
     );
+  }
+
+  function handlePrintList(list: EquipmentList) {
+    setPrintList(list);
+    window.setTimeout(() => window.print(), 150);
   }
 
   function handleSaved(message: string) {
@@ -1081,7 +1120,9 @@ export function LogisticsEventPage() {
               <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
                 <button
                   type="button"
-                  disabled={Boolean(busy) || demand.quantity <= minAllowed}
+                  disabled={
+                    Boolean(busy) || demandsLocked || demand.quantity <= minAllowed
+                  }
                   onClick={() => void handleStepDemandQuantity(demand, -1)}
                   className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
                   aria-label={`Diminuir demanda de ${
@@ -1095,7 +1136,7 @@ export function LogisticsEventPage() {
                 </span>
                 <button
                   type="button"
-                  disabled={Boolean(busy) || demand.quantity >= 999}
+                  disabled={Boolean(busy) || demandsLocked || demand.quantity >= 999}
                   onClick={() => void handleStepDemandQuantity(demand, 1)}
                   className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
                   aria-label={`Aumentar demanda de ${
@@ -1111,7 +1152,7 @@ export function LogisticsEventPage() {
                 variant="ghost"
                 size="icon-sm"
                 onClick={() => setEditDemand(demand)}
-                disabled={Boolean(busy)}
+                disabled={Boolean(busy) || demandsLocked}
                 aria-label={`Editar demanda ${
                   demand.itemModelName ?? demand.caseModelName
                 }`}
@@ -1125,11 +1166,13 @@ export function LogisticsEventPage() {
                 size="icon-sm"
                 className="text-rose-700 hover:text-rose-800"
                 onClick={() => void handleDeleteDemand(demand)}
-                disabled={Boolean(busy) || separated > 0}
+                disabled={Boolean(busy) || demandsLocked || separated > 0}
                 title={
                   separated > 0
                     ? 'O Armazém já separou unidades desta demanda.'
-                    : 'Remover demanda'
+                    : demandsLocked
+                      ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
+                      : 'Remover demanda'
                 }
                 aria-label={`Remover demanda ${
                   demand.itemModelName ?? demand.caseModelName
@@ -1196,11 +1239,8 @@ export function LogisticsEventPage() {
         badges={
           <>
             <LogisticsEventStatusBadge status={event.status} />
-            <LogisticsListStatusBadge status={event.logisticsListStatus} />
+            <EventStatusBadges summary={event.statusSummary} compact />
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
-            {detail.listRevisedAfterSend ? (
-              <Badge variant="warning">Revisada após envio</Badge>
-            ) : null}
           </>
         }
         actions={
@@ -1277,119 +1317,21 @@ export function LogisticsEventPage() {
         }
       />
 
-      {/* Handoff Bar: Logística -> Armazém */}
-      <section
-        className={cn(
-          'sv-no-print flex flex-col gap-3 rounded-3xl border p-4 sm:flex-row sm:items-center sm:justify-between',
-          listSent
-            ? 'border-emerald-200/90 bg-emerald-50/60'
-            : 'sv-warm-amber-glow',
-        )}
-      >
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-700">
-              {listSent
-                ? 'LISTA ENVIADA PARA EXPEDIÇÃO DO ARMAZÉM'
-                : 'LISTA EM RASCUNHO NA LOGÍSTICA'}
-            </span>
-          </div>
-          <p className="text-xs leading-5 text-zinc-600">
-            {listSent
-              ? `Enviada${
-                  event.logisticsListSentAt
-                    ? ` em ${formatDateTime(event.logisticsListSentAt)}`
-                    : ''
-                }. O Armazém executa a separação física dos equipamentos e cases, o check-out e o check-in.`
-              : !windowDefined
-                ? 'Defina a janela logística (saída e retorno) e adicione os itens para liberar o envio ao Armazém.'
-                : 'Revise os Kits de equipamentos, Cases e Equipamentos da reserva e envie a lista para a fila de Expedição do Armazém.'}
-          </p>
-        </div>
-
-        {canManage && !terminal ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {!windowDefined ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-xl bg-white"
-                onClick={() => setWindowDialog(true)}
-              >
-                <CalendarClock className="size-4 text-amber-600" />
-                Definir Janela
-              </Button>
-            ) : null}
-
-            {listSent ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-xl bg-white"
-                onClick={() => void handleReturnToDraft()}
-                disabled={
-                  Boolean(busy) ||
-                  activeAllocations.length > 0 ||
-                  hasBulkInField
-                }
-                title={
-                  activeAllocations.length > 0 || hasBulkInField
-                    ? 'O Armazém já iniciou a separação ou saída. Conclua o retorno antes de voltar para rascunho.'
-                    : undefined
-                }
-              >
-                {busy === 'return-to-draft' ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Undo2 className="size-4" />
-                )}
-                Voltar para Rascunho
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                className="rounded-xl"
-                onClick={() => void handleSendList()}
-                disabled={
-                  Boolean(busy) ||
-                  !windowDefined ||
-                  detail.demands.length === 0
-                }
-                title={
-                  !windowDefined
-                    ? 'Defina a janela logística antes de enviar.'
-                    : detail.demands.length === 0
-                      ? 'Adicione ao menos uma demanda antes de enviar.'
-                      : undefined
-                }
-              >
-                {busy === 'send-list' ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <Send className="size-4" />
-                )}
-                Enviar ao Armazém
-              </Button>
-            )}
-          </div>
-        ) : null}
-      </section>
-
-      {detail.listRevisedAfterSend ? (
-        <div className="sv-no-print flex gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 p-4 text-sm text-amber-950">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
-          <div>
-            <p className="font-semibold">Lista revisada após o envio</p>
-            <p className="mt-0.5 text-xs leading-5">
-              A Logística alterou quantidades ou itens após o envio. O Armazém é
-              sinalizado automaticamente na tela de Expedição.
-            </p>
-          </div>
-        </div>
-      ) : null}
+      <div className="sv-no-print">
+        <EquipmentListsPanel
+          data={listsData}
+          loading={listsLoading}
+          canManage={canManage}
+          terminal={terminal}
+          windowDefined={windowDefined}
+          demandsCount={detail.demands.length}
+          busy={busy}
+          onSend={handleSendList}
+          onReopen={handleReopenList}
+          onPrint={handlePrintList}
+          onRefresh={() => void load()}
+        />
+      </div>
 
       {error ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
@@ -1464,6 +1406,7 @@ export function LogisticsEventPage() {
                 eventId={event.id}
                 refreshKey={catalogRefreshKey}
                 busy={busy}
+                locked={demandsLocked}
                 onOpenDemandModal={() => setDemandDialog(true)}
                 onOpenKitModal={() => setKitDialog(true)}
                 onQuickAddModel={handleQuickAddModel}
@@ -1490,6 +1433,48 @@ export function LogisticsEventPage() {
                   Total: {event.counts.demandedUnits} un.
                 </span>
               </div>
+
+              {demandsLocked && blockingSentList ? (
+                <div
+                  data-demands-locked="true"
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-sky-200/90 bg-sky-50/70 p-3 text-xs text-sky-950"
+                >
+                  <p className="flex min-w-0 flex-1 items-start gap-2">
+                    <Lock className="mt-0.5 size-4 shrink-0 text-sky-600" />
+                    <span>
+                      As Demandas Planejadas estão bloqueadas enquanto a{' '}
+                      <strong>{blockingSentList.listLabel}</strong> aguarda o
+                      início da separação no Armazém. Use{' '}
+                      <strong>Editar lista</strong> para reabrir ou aguarde o
+                      início para gerar uma lista delta.
+                    </span>
+                  </p>
+                  {canManage && !terminal ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full border-amber-300 bg-white text-amber-950 hover:bg-amber-50"
+                      onClick={() => void handleReopenList(blockingSentList.id)}
+                      disabled={Boolean(busy)}
+                    >
+                      <Edit3 className="size-3.5" />
+                      Editar lista
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {editingList ? (
+                <div className="flex items-start gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 p-3 text-xs text-amber-950">
+                  <Edit3 className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <p>
+                    A <strong>{editingList.listLabel}</strong> está em edição.
+                    Altere as Demandas Planejadas livremente e reenvie a lista
+                    pelo painel de listas versionadas acima.
+                  </p>
+                </div>
+              ) : null}
 
               {totalShortage > 0 ? (
                 <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
@@ -1565,13 +1550,16 @@ export function LogisticsEventPage() {
                                 }
                                 disabled={
                                   Boolean(busy) ||
+                                  demandsLocked ||
                                   groupHasAllocations ||
                                   activeAllocations.length > 0
                                 }
                                 title={
-                                  groupHasAllocations
-                                    ? 'O Armazém já separou unidades deste kit de equipamentos.'
-                                    : undefined
+                                  demandsLocked
+                                    ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
+                                    : groupHasAllocations
+                                      ? 'O Armazém já separou unidades deste kit de equipamentos.'
+                                      : undefined
                                 }
                               >
                                 <Trash2 className="size-3.5" />
@@ -1762,6 +1750,26 @@ export function LogisticsEventPage() {
           handleSaved(message);
         }}
       />
+
+      <EventTimelinePanel
+        eventId={event.id}
+        refreshKey={timelineRefreshKey}
+      />
+
+      {printList ? (
+        <EventEquipmentListPrintView
+          eventCode={event.eventCode}
+          eventName={event.name}
+          clientName={event.clientDisplayName}
+          venueName={event.venueName}
+          venueCityUf={event.venueCityUf}
+          eventStartAt={event.eventStartAt}
+          eventEndAt={event.eventEndAt}
+          departureAt={event.logisticsDepartureAt}
+          returnAt={event.logisticsReturnAt}
+          list={printList}
+        />
+      ) : null}
 
       {notice ? (
         <div

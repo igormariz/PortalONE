@@ -1,5 +1,8 @@
 import {
+  buildEventStatusSummary,
   getPersonDisplayName,
+  type EquipmentStatus,
+  type FieldStatus,
   type LogisticsAllocation,
   type LogisticsAllocationBase,
   type LogisticsAllocationCaseAccessory,
@@ -22,6 +25,7 @@ import {
   ilike,
   inArray,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -30,6 +34,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   cities,
+  contracts,
   eventActivities,
   events,
   logisticsAllocations,
@@ -74,6 +79,7 @@ const inFieldSql = sql`(exists (select 1 from "logistics_allocations" "la" where
 
 export type EventSummaryRow = {
   event: typeof events.$inferSelect;
+  contractStatus: string | null;
   clientName: string | null;
   clientTradeName: string | null;
   clientLegalName: string | null;
@@ -93,6 +99,7 @@ export function baseEventSummaryQuery() {
   return db
     .select({
       event: events,
+      contractStatus: contracts.status,
       clientName: people.name,
       clientTradeName: people.tradeName,
       clientLegalName: people.legalName,
@@ -111,7 +118,14 @@ export function baseEventSummaryQuery() {
     .innerJoin(people, eq(people.id, events.clientPersonId))
     .innerJoin(venues, eq(venues.id, events.venueId))
     .innerJoin(cities, eq(cities.id, venues.addressCityId))
-    .innerJoin(states, eq(states.id, venues.addressStateId));
+    .innerJoin(states, eq(states.id, venues.addressStateId))
+    .leftJoin(
+      contracts,
+      and(
+        eq(contracts.leadId, events.leadId),
+        ne(contracts.status, 'CANCELADO'),
+      ),
+    );
 }
 
 export function toEventSummary(
@@ -129,6 +143,18 @@ export function toEventSummary(
     eventCode: formatEventCode(row.event.eventNumber),
     name: row.event.name,
     status: row.event.status as LogisticsEventSummary['status'],
+    equipmentStatus:
+      row.event.equipmentStatus as LogisticsEventSummary['equipmentStatus'],
+    fieldStatus: (row.event.fieldStatus ?? null) as FieldStatus | null,
+    statusSummary: buildEventStatusSummary({
+      equipmentStatus: row.event.equipmentStatus as EquipmentStatus,
+      fieldStatus: (row.event.fieldStatus ?? null) as FieldStatus | null,
+      hasTeam: teamSummary?.hasTeam ?? false,
+      contractSigned: row.contractStatus === 'ASSINADO',
+      hasLogisticsWindow: Boolean(
+        row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
+      ),
+    }),
     clientDisplayName: getPersonDisplayName({
       isPf: row.clientIsPf,
       isPj: row.clientIsPj,
@@ -208,6 +234,10 @@ export async function listLogisticsEvents(
 
   if (query.status !== 'ALL') {
     conditions.push(eq(events.status, query.status));
+  }
+
+  if (query.equipmentStatus !== 'ALL') {
+    conditions.push(eq(events.equipmentStatus, query.equipmentStatus));
   }
 
   if (query.listStatus !== 'ALL') {

@@ -23,6 +23,8 @@ import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CONTRACT_STATUS_LABELS } from '@/components/contracts/contract-status-badge';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
+import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
 import { LogisticsListStatusBadge } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -546,6 +548,7 @@ export function EventDetailPage() {
             <Badge variant={statusVariant(event.status)}>
               {EVENT_STATUS_LABELS[event.status]}
             </Badge>
+            <EventStatusBadges summary={event.statusSummary} compact />
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
             {contract ? (
               <Badge
@@ -1196,6 +1199,11 @@ export function EventDetailPage() {
         </Card>
 
       </div>
+
+      <EventTimelinePanel
+        eventId={event.id}
+        refreshKey={`${event.updatedAt}-${event.status}-${event.fieldStatus ?? ''}-${event.activities.length}`}
+      />
 
       <Dialog
         open={Boolean(statusTarget)}

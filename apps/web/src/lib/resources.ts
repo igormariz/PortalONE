@@ -23,8 +23,11 @@ import {
   crmOptionsResponseSchema,
   crmStageResponseSchema,
   crmStagesResponseSchema,
+  equipmentListActionResponseSchema,
+  equipmentListsResponseSchema,
   eventListResponseSchema,
   eventResponseSchema,
+  eventStatusLogsResponseSchema,
   eventTravelUpdateResponseSchema,
   eventTeamAssignmentResponseSchema,
   eventTeamBoardResponseSchema,
@@ -86,6 +89,7 @@ import {
   warehouseBulkCheckoutResponseSchema,
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListResponseSchema,
+  warehouseEquipmentListItemUpdateResponseSchema,
   warehouseScanOptionsResponseSchema,
   warehouseScanResponseSchema,
   warehouseSummaryResponseSchema,
@@ -131,12 +135,15 @@ import {
   type CrmStageCreateRequest,
   type CrmStageReorderRequest,
   type CrmStageUpdateRequest,
+  type EquipmentListActionResponse,
+  type EquipmentListsResponse,
   type EventActivityCreateRequest,
   type EventDetail,
   type EventListQuery,
   type EventListResponse,
   type EventLogisticsWindowRequest,
   type EventStatusChangeRequest,
+  type EventStatusLogsResponse,
   type EventTeamAssignmentCreateRequest,
   type EventTeamAssignmentUpdateRequest,
   type EventTeamBoardEvent,
@@ -243,6 +250,8 @@ import {
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
   type WarehouseDispatchEventListResponse,
+  type WarehouseEquipmentListItemUpdateRequest,
+  type WarehouseEquipmentListItemUpdateResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
@@ -1588,6 +1597,9 @@ export async function listLogisticsEvents(
   const params = new URLSearchParams();
   if (query.q) params.set('q', query.q);
   if (query.status) params.set('status', query.status);
+  if (query.equipmentStatus) {
+    params.set('equipmentStatus', query.equipmentStatus);
+  }
   if (query.listStatus) params.set('listStatus', query.listStatus);
   if (query.logisticsWindow) params.set('logisticsWindow', query.logisticsWindow);
   if (query.allocationProgress) {
@@ -1920,6 +1932,57 @@ export async function returnLogisticsListToDraft(
     `/api/private/logistics/events/${eventId}/return-to-draft`,
     { method: 'POST', schema: logisticsActionResponseSchema },
   );
+}
+
+export async function getEventEquipmentLists(
+  eventId: string,
+): Promise<EquipmentListsResponse> {
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/equipment-lists`,
+    { schema: equipmentListsResponseSchema },
+  );
+}
+
+export async function sendEventEquipmentList(
+  eventId: string,
+): Promise<EquipmentListActionResponse> {
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/equipment-lists/send`,
+    { method: 'POST', schema: equipmentListActionResponseSchema },
+  );
+}
+
+export async function reopenEventEquipmentList(
+  eventId: string,
+  listId: string,
+): Promise<EquipmentListActionResponse> {
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/equipment-lists/${listId}/reopen`,
+    { method: 'POST', schema: equipmentListActionResponseSchema },
+  );
+}
+
+export async function updateWarehouseEquipmentListItem(
+  listId: string,
+  itemId: string,
+  input: WarehouseEquipmentListItemUpdateRequest,
+): Promise<WarehouseEquipmentListItemUpdateResponse> {
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/items/${itemId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: warehouseEquipmentListItemUpdateResponseSchema,
+    },
+  );
+}
+
+export async function getEventStatusLogs(
+  eventId: string,
+): Promise<EventStatusLogsResponse> {
+  return apiRequest(`/api/private/events/${eventId}/status-logs`, {
+    schema: eventStatusLogsResponseSchema,
+  });
 }
 
 export async function listLogisticsKits(

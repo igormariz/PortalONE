@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  EquipmentStatusFilter,
   LogisticsEventListQuery,
   LogisticsEventListResponse,
   LogisticsEventSummary,
   LogisticsKit,
   LogisticsKpiSummary,
+} from '@portalone/shared';
+import {
+  EQUIPMENT_STATUS_LABELS,
+  EQUIPMENT_STATUSES,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -37,9 +42,9 @@ import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
 import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
 import {
   LogisticsEventStatusBadge,
-  LogisticsListStatusBadge,
   LogisticsProgress,
 } from '@/components/logistics/logistics-common';
+import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -160,7 +165,7 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
                 {event.eventCode}
               </span>
               <LogisticsEventStatusBadge status={event.status} />
-              <LogisticsListStatusBadge status={event.logisticsListStatus} />
+              <EventStatusBadges summary={event.statusSummary} compact />
               {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
               {event.hasTeam ? (
                 <Badge
@@ -606,8 +611,8 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const debouncedSearch = useDebouncedValue(search);
   const [status, setStatus] =
     useState<LogisticsEventListQuery['status']>('ALL');
-  const [listStatus, setListStatus] =
-    useState<LogisticsEventListQuery['listStatus']>('ALL');
+  const [equipmentStatus, setEquipmentStatus] =
+    useState<EquipmentStatusFilter>('ALL');
   const [logisticsWindow, setLogisticsWindow] =
     useState<LogisticsEventListQuery['logisticsWindow']>('ALL');
   const [allocationProgress, setAllocationProgress] =
@@ -626,7 +631,8 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
         listLogisticsEvents({
           q: debouncedSearch.trim() || undefined,
           status,
-          listStatus,
+          equipmentStatus,
+          listStatus: 'ALL',
           logisticsWindow,
           allocationProgress,
           dateFrom: dateFrom
@@ -650,7 +656,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   }, [
     debouncedSearch,
     status,
-    listStatus,
+    equipmentStatus,
     logisticsWindow,
     allocationProgress,
     dateFrom,
@@ -669,7 +675,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const hasFilters =
     Boolean(search.trim()) ||
     status !== 'ALL' ||
-    listStatus !== 'ALL' ||
+    equipmentStatus !== 'ALL' ||
     logisticsWindow !== 'ALL' ||
     allocationProgress !== 'ALL' ||
     Boolean(dateFrom) ||
@@ -678,7 +684,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   function resetFilters() {
     setSearch('');
     setStatus('ALL');
-    setListStatus('ALL');
+    setEquipmentStatus('ALL');
     setLogisticsWindow('ALL');
     setAllocationProgress('ALL');
     setDateFrom('');
@@ -831,29 +837,24 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
 
         <div className="flex flex-wrap items-center gap-1.5">
           <FilterPill
-            active={listStatus === 'ALL'}
-            label="Todas as listas"
+            active={equipmentStatus === 'ALL'}
+            label="Todos os status"
             onClick={() => {
-              setListStatus('ALL');
+              setEquipmentStatus('ALL');
               setPage(1);
             }}
           />
-          <FilterPill
-            active={listStatus === 'RASCUNHO'}
-            label="Em Rascunho"
-            onClick={() => {
-              setListStatus('RASCUNHO');
-              setPage(1);
-            }}
-          />
-          <FilterPill
-            active={listStatus === 'ENVIADA'}
-            label="Enviadas ao Armazém"
-            onClick={() => {
-              setListStatus('ENVIADA');
-              setPage(1);
-            }}
-          />
+          {EQUIPMENT_STATUSES.map((value) => (
+            <FilterPill
+              key={value}
+              active={equipmentStatus === value}
+              label={EQUIPMENT_STATUS_LABELS[value]}
+              onClick={() => {
+                setEquipmentStatus(value);
+                setPage(1);
+              }}
+            />
+          ))}
           <span className="mx-1 hidden h-4 w-px bg-zinc-300 sm:inline-block" />
           <FilterPill
             active={logisticsWindow === 'PENDING'}

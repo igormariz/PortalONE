@@ -8,7 +8,6 @@ import type {
 import { and, count, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
-  events,
   logisticsAllocations,
   logisticsBulkCheckouts,
   logisticsDemands,
@@ -27,27 +26,10 @@ import {
   type LogisticsDb,
 } from './logistics-shared.service.js';
 import { assertLogisticsWindowStock } from './logistics-model-availability.service.js';
-
-async function markListRevisedIfSent(
-  executor: LogisticsDb,
-  event: { id: string; logisticsListStatus: string },
-  actor: LogisticsActor,
-): Promise<void> {
-  if (event.logisticsListStatus !== 'ENVIADA') return;
-
-  const now = new Date();
-  await executor
-    .update(events)
-    .set({ logisticsListUpdatedAt: now, updatedAt: now })
-    .where(eq(events.id, event.id));
-
-  await addLogisticsActivity(executor, {
-    eventId: event.id,
-    title: 'Lista de equipamentos revisada pela Logística após envio ao Armazém.',
-    body: 'O Armazém deve conferir a versão mais recente da lista de reserva.',
-    actorUserId: actor.userId,
-  });
-}
+import {
+  assertEventEquipmentDemandsMutable,
+  recomputeEventEquipmentStatus,
+} from './event-equipment-lists.service.js';
 
 async function loadDemandOrThrow(
   executor: LogisticsDb,
@@ -97,6 +79,7 @@ export async function createLogisticsDemand(
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     const window = assertLogisticsWindow(event);
+    await assertEventEquipmentDemandsMutable(tx, eventId);
 
     if (input.targetType === 'ITEM_MODEL') {
       const itemModel = await getItemModelOrThrow(tx, input.itemModelId!);
@@ -209,7 +192,10 @@ export async function createLogisticsDemand(
           : `${input.quantity} unidade(s) de modelo de case planejadas.`,
       actorUserId: actor.userId,
     });
-    await markListRevisedIfSent(tx, event, actor);
+    await recomputeEventEquipmentStatus(tx, eventId, {
+      actorUserId: actor.userId,
+      log: true,
+    });
 
     return demandId;
   });
@@ -223,6 +209,7 @@ export async function updateLogisticsDemand(
   await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
     const event = await lockEventForLogistics(tx, demand.eventId);
+    await assertEventEquipmentDemandsMutable(tx, demand.eventId);
 
     if (input.quantity !== undefined) {
       const [bulkCheckout] = await tx
@@ -289,7 +276,10 @@ export async function updateLogisticsDemand(
       body: `Quantidade planejada: ${input.quantity ?? demand.quantity}.`,
       actorUserId: actor.userId,
     });
-    await markListRevisedIfSent(tx, event, actor);
+    await recomputeEventEquipmentStatus(tx, demand.eventId, {
+      actorUserId: actor.userId,
+      log: true,
+    });
   });
 }
 
@@ -299,7 +289,8 @@ export async function deleteLogisticsDemand(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
-    const event = await lockEventForLogistics(tx, demand.eventId);
+    await lockEventForLogistics(tx, demand.eventId);
+    await assertEventEquipmentDemandsMutable(tx, demand.eventId);
 
     const [bulkCheckout] = await tx
       .select()
@@ -357,7 +348,10 @@ export async function deleteLogisticsDemand(
       title: 'Demanda de equipamento removida',
       actorUserId: actor.userId,
     });
-    await markListRevisedIfSent(tx, event, actor);
+    await recomputeEventEquipmentStatus(tx, demand.eventId, {
+      actorUserId: actor.userId,
+      log: true,
+    });
   });
 }
 
@@ -369,6 +363,7 @@ export async function applyLogisticsKit(
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     const window = assertLogisticsWindow(event);
+    await assertEventEquipmentDemandsMutable(tx, eventId);
 
     const [bundle] = await tx
       .select()
@@ -476,7 +471,10 @@ export async function applyLogisticsKit(
       body: `${input.multiplier}x o kit gerou ${inserted.length} linha(s) de demanda independentes.`,
       actorUserId: actor.userId,
     });
-    await markListRevisedIfSent(tx, event, actor);
+    await recomputeEventEquipmentStatus(tx, eventId, {
+      actorUserId: actor.userId,
+      log: true,
+    });
 
     return {
       kitGroupId: bundleGroupId,
@@ -491,7 +489,8 @@ export async function deleteLogisticsKitGroup(
   actor: LogisticsActor,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const event = await lockEventForLogistics(tx, eventId);
+    await lockEventForLogistics(tx, eventId);
+    await assertEventEquipmentDemandsMutable(tx, eventId);
 
     const demands = await tx
       .select({ id: logisticsDemands.id })
@@ -583,6 +582,9 @@ export async function deleteLogisticsKitGroup(
       body: `${demandIds.length} linha(s) de demanda removidas.`,
       actorUserId: actor.userId,
     });
-    await markListRevisedIfSent(tx, event, actor);
+    await recomputeEventEquipmentStatus(tx, eventId, {
+      actorUserId: actor.userId,
+      log: true,
+    });
   });
 }

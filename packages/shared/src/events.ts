@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { contractStatusSchema } from './contracts.js';
 import { crmUserSummarySchema } from './crm.js';
+import {
+  equipmentStatusFilterSchema,
+  equipmentStatusSchema,
+  eventStatusSummarySchema,
+  fieldStatusSchema,
+} from './equipment-status.js';
 
 export const eventStatusSchema = z.enum([
   'PLANEJAMENTO',
@@ -56,6 +62,7 @@ export const eventListQuerySchema = z.object({
   scope: eventScopeSchema.default('ALL'),
   ownerUserId: z.uuid().optional(),
   status: eventStatusFilterSchema.default('ALL'),
+  equipmentStatus: equipmentStatusFilterSchema.default('ALL'),
   contractStatus: eventContractStatusFilterSchema.default('ALL'),
   logisticsWindow: eventLogisticsWindowFilterSchema.default('ALL'),
   dateFrom: optionalDateTime,
@@ -82,6 +89,9 @@ export const eventListItemSchema = z.object({
   leadCode: z.string().min(1),
   name: z.string().min(1),
   status: eventStatusSchema,
+  equipmentStatus: equipmentStatusSchema,
+  fieldStatus: fieldStatusSchema.nullable(),
+  statusSummary: eventStatusSummarySchema,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
@@ -159,6 +169,9 @@ export const eventDetailSchema = z.object({
   leadId: z.uuid(),
   name: z.string().min(1),
   status: eventStatusSchema,
+  equipmentStatus: equipmentStatusSchema,
+  fieldStatus: fieldStatusSchema.nullable(),
+  statusSummary: eventStatusSummarySchema,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
@@ -254,6 +267,7 @@ export const eventUpdateRequestSchema = z
         return trimmed ? trimmed : null;
       })
       .optional(),
+    fieldStatus: fieldStatusSchema.nullable().optional(),
   })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
     message: 'Informe ao menos um campo para atualizar.',

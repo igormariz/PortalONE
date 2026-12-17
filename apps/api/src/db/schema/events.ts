@@ -40,6 +40,10 @@ export const events = pgTable(
       .unique()
       .references(() => crmLeads.id, { onDelete: 'restrict' }),
     status: text('status').notNull().default('PLANEJAMENTO'),
+    equipmentStatus: text('equipment_status')
+      .notNull()
+      .default('AWAITING_DEFINITION'),
+    fieldStatus: text('field_status'),
     name: text('name').notNull(),
     eventTypeId: uuid('event_type_id')
       .notNull()
@@ -113,6 +117,14 @@ export const events = pgTable(
       sql`${table.status} in ('PLANEJAMENTO', 'CONFIRMADO', 'EM_EXECUCAO', 'FINALIZADO', 'CANCELADO')`,
     ),
     check(
+      'events_equipment_status_check',
+      sql`${table.equipmentStatus} in ('AWAITING_DEFINITION', 'PLANNING', 'SENT_TO_WAREHOUSE', 'IN_SEPARATION', 'SEPARATED')`,
+    ),
+    check(
+      'events_field_status_check',
+      sql`${table.fieldStatus} is null or ${table.fieldStatus} in ('NOT_STARTED', 'ASSEMBLY_PENDING', 'ASSEMBLY_STARTED', 'ASSEMBLY', 'ASSEMBLY_FINISHED', 'EVENT_PENDING', 'EXECUTION_PENDING', 'EXECUTION_STARTED', 'IN_PROGRESS', 'EXECUTION', 'EXECUTION_FINISHED', 'DISMANTLING_PENDING', 'DISMANTLING_STARTED', 'DISMANTLING', 'DISMANTLING_FINISHED', 'FINISHED')`,
+    ),
+    check(
       'events_event_period_check',
       sql`${table.eventEndAt} > ${table.eventStartAt}`,
     ),
@@ -129,6 +141,7 @@ export const events = pgTable(
       sql`${table.coordinatorFeeCents} is null or ${table.coordinatorFeeCents} >= 0`,
     ),
     index('events_status_idx').on(table.status),
+    index('events_equipment_status_idx').on(table.equipmentStatus),
     index('events_logistics_list_status_idx').on(table.logisticsListStatus),
     index('events_owner_user_id_idx').on(table.ownerUserId),
     index('events_coordinator_user_id_idx').on(table.coordinatorUserId),

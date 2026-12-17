@@ -24,6 +24,8 @@ import {
   toEventSummary,
   type EventSummaryRow,
 } from '../logistics/logistics-events.service.js';
+import { getWarehouseEventEquipmentLists } from '../logistics/event-equipment-lists.service.js';
+import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
 
 function parseEventNumberFromSearch(value: string): number | null {
   const digits = value.replace(/\D/g, '');
@@ -66,6 +68,9 @@ export function toWarehouseDispatchSummary(
     venueName: summary.venueName,
     venueCityUf: summary.venueCityUf,
     eventStatus: summary.status,
+    equipmentStatus: summary.equipmentStatus,
+    fieldStatus: summary.fieldStatus,
+    statusSummary: summary.statusSummary,
     eventStartAt: summary.eventStartAt,
     eventEndAt: summary.eventEndAt,
     logisticsDepartureAt: summary.logisticsDepartureAt,
@@ -124,9 +129,16 @@ export async function listWarehouseDispatchEvents(
     .where(and(...conditions))
     .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
 
-  const summaries = rows.map((row) =>
-    toWarehouseDispatchSummary(toEventSummary(row as EventSummaryRow)),
+  const teamSummaries = await getEventTeamLightSummaries(
+    rows.map((row) => (row as EventSummaryRow).event.id),
   );
+
+  const summaries = rows.map((row) => {
+    const typedRow = row as EventSummaryRow;
+    return toWarehouseDispatchSummary(
+      toEventSummary(typedRow, teamSummaries.get(typedRow.event.id)),
+    );
+  });
 
   const kpis = emptyKpis();
   for (const item of summaries) {
@@ -163,11 +175,16 @@ export async function getWarehouseDispatchEventDetail(
   eventId: string,
   canManage: boolean,
 ): Promise<WarehouseDispatchEventDetailResponse> {
-  const detail = await loadDispatchDetail(eventId, canManage);
+  const [detail, listsData] = await Promise.all([
+    loadDispatchDetail(eventId, canManage),
+    getWarehouseEventEquipmentLists(eventId),
+  ]);
   return {
     event: toWarehouseDispatchSummary(detail.event),
     demands: detail.demands,
     allocations: detail.allocations,
+    equipmentLists: listsData.lists,
+    pendingDelta: listsData.pendingDelta,
     canManage: detail.canManage,
     listRevisedAfterSend: detail.listRevisedAfterSend,
   };

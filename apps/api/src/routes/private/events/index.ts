@@ -7,12 +7,14 @@ import {
   eventLogisticsWindowRequestSchema,
   eventResponseSchema,
   eventStatusChangeRequestSchema,
+  eventStatusLogsResponseSchema,
   eventTravelUpdateRequestSchema,
   eventUpdateRequestSchema,
   idParamSchema,
   successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
@@ -37,6 +39,7 @@ import {
   updateEventTravel,
   updateLogisticsWindow,
 } from '../../../modules/events/events.service.js';
+import { listEventStatusLogs } from '../../../modules/logistics/event-equipment-lists.service.js';
 
 function actorFrom(request: FastifyRequest): EventActor {
   const auth = getAuthContext(request);
@@ -64,6 +67,29 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       event: await getEventDetail(id, actorFrom(request)),
     });
   });
+
+  const statusLogsReadPermission = requireAnyPermission([
+    'events:read',
+    'events:manage',
+    'logistics:read',
+    'logistics:manage',
+    'equipment:read',
+    'equipment:manage',
+  ]);
+
+  app.get(
+    '/:eventId/status-logs',
+    { preHandler: statusLogsReadPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      return eventStatusLogsResponseSchema.parse(
+        await listEventStatusLogs(eventId),
+      );
+    },
+  );
 
   app.patch('/:id', { preHandler: readPermission }, async (request) => {
     const auth = getAuthContext(request);
