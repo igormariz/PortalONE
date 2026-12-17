@@ -320,6 +320,15 @@ const optionalBoardBooleanQuerySchema = (defaultValue: boolean) =>
       return value === 'true' || value === '1';
     });
 
+const eventLineIdsQuerySchema = z.preprocess((value) => {
+  if (value === undefined || value === null) return [];
+  const rawValues = Array.isArray(value) ? value : [value];
+  return rawValues
+    .flatMap((entry) => String(entry).split(','))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}, z.array(z.uuid()).transform((ids) => [...new Set(ids)]));
+
 export const eventTeamBoardQuerySchema = z.object({
   search: z
     .string()
@@ -331,6 +340,7 @@ export const eventTeamBoardQuerySchema = z.object({
   dateTo: optionalBoardDateQuerySchema,
   includePast: optionalBoardBooleanQuerySchema(false),
   eventId: z.uuid().optional(),
+  eventLineIds: eventLineIdsQuerySchema,
 });
 
 export const eventTeamBoardVenueSchema = z.object({
@@ -365,6 +375,8 @@ export const eventTeamBoardEventSchema = z.object({
   eventDate: z.iso.datetime(),
   name: z.string().min(1),
   eventTypeName: z.string().min(1),
+  eventLineId: z.uuid().nullable(),
+  eventLineName: z.string().min(1).nullable(),
   venue: eventTeamBoardVenueSchema.nullable(),
   producer: eventTeamBoardProducerSchema.nullable(),
   isTravel: z.boolean(),
@@ -379,6 +391,15 @@ export const eventTeamBoardResponseSchema = z.object({
   events: z.array(eventTeamBoardEventSchema),
   items: z.array(eventTeamBoardEventSchema),
   total: z.number().int().nonnegative(),
+});
+
+export const eventTeamEventLineOptionSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+});
+
+export const eventTeamEventLinesResponseSchema = z.object({
+  eventLines: z.array(eventTeamEventLineOptionSchema),
 });
 
 export const eventTeamPickerQuerySchema = z.object({
@@ -478,6 +499,12 @@ export type EventTeamBoardDay = z.infer<typeof eventTeamBoardDaySchema>;
 export type EventTeamBoardEvent = z.infer<typeof eventTeamBoardEventSchema>;
 export type EventTeamBoardResponse = z.infer<
   typeof eventTeamBoardResponseSchema
+>;
+export type EventTeamEventLineOption = z.infer<
+  typeof eventTeamEventLineOptionSchema
+>;
+export type EventTeamEventLinesResponse = z.infer<
+  typeof eventTeamEventLinesResponseSchema
 >;
 export type EventTeamPickerQuery = z.infer<typeof eventTeamPickerQuerySchema>;
 export type EventTeamPickerStageStatus = z.infer<

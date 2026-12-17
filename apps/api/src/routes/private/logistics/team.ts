@@ -12,6 +12,7 @@ import {
   eventTeamDayCreateRequestSchema,
   eventTeamDayResponseSchema,
   eventTeamDayUpdateRequestSchema,
+  eventTeamEventLinesResponseSchema,
   eventTeamMutationResponseSchema,
   eventTeamPickerQuerySchema,
   eventTeamPickerResponseSchema,
@@ -37,6 +38,7 @@ import {
   getEventTeamBoard,
   getEventTeamPicker,
   listEventTeamCandidates,
+  listEventTeamEventLines,
   updateEventTeamAssignment,
   updateEventTeamCoordinator,
   updateEventTeamDay,
@@ -98,6 +100,12 @@ function eventAssignmentParams(request: FastifyRequest) {
 }
 
 export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/event-lines', { preHandler: readPermission }, async () => {
+    return eventTeamEventLinesResponseSchema.parse({
+      eventLines: await listEventTeamEventLines(),
+    });
+  });
+
   app.get('/team-board', { preHandler: readPermission }, async (request) => {
     const query = parseInput(eventTeamBoardQuerySchema, request.query);
     return eventTeamBoardResponseSchema.parse(await getEventTeamBoard(query));

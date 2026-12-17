@@ -31,6 +31,7 @@ import {
   eventTeamCandidatesResponseSchema,
   eventTeamCoordinatorResponseSchema,
   eventTeamDayResponseSchema,
+  eventTeamEventLinesResponseSchema,
   eventTeamMutationResponseSchema,
   eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
@@ -146,6 +147,7 @@ import {
   type EventTeamDayCountsRequest,
   type EventTeamDayCreateRequest,
   type EventTeamDayUpdateRequest,
+  type EventTeamEventLineOption,
   type EventTeamPickerQuery,
   type EventTeamPickerResponse,
   type EventTeamResponse,
@@ -1632,12 +1634,24 @@ export async function getEventTeamBoard(
     params.set('includePast', query.includePast ? 'true' : 'false');
   }
   if (query.eventId) params.set('eventId', query.eventId);
+  if (query.eventLineIds && query.eventLineIds.length > 0) {
+    params.set('eventLineIds', query.eventLineIds.join(','));
+  }
   const suffix = params.toString();
   const response = await apiRequest(
     `/api/private/logistics/team-board${suffix ? `?${suffix}` : ''}`,
     { schema: eventTeamBoardResponseSchema },
   );
   return response.events;
+}
+
+export async function getLogisticsEventLines(): Promise<
+  EventTeamEventLineOption[]
+> {
+  const response = await apiRequest('/api/private/logistics/event-lines', {
+    schema: eventTeamEventLinesResponseSchema,
+  });
+  return response.eventLines;
 }
 
 export async function getEventTeamPicker(

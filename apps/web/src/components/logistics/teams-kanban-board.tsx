@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import {
   EVENT_TEAM_STAGE_LABELS,
   EVENT_TEAM_STAGE_TYPES,
@@ -12,6 +19,7 @@ import {
   type EventTeamDayCreateRequest,
   type EventTeamDayUpdateRequest,
   type EventTeamEligibleFunction,
+  type EventTeamEventLineOption,
   type EventTeamPickerCandidate,
   type EventTeamPickerResponse,
   type EventTeamPickerStageStatus,
@@ -32,6 +40,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Tag,
   Trash2,
   UserRound,
   UsersRound,
@@ -61,6 +70,7 @@ import {
   formatCurrencyCents,
   getErrorMessage,
   initials,
+  sortByPtBrName,
 } from '@/lib/format';
 import { centsFromCurrencyInput, digitsOnly } from '@/lib/masks';
 import {
@@ -71,6 +81,7 @@ import {
   getEventTeamBoard,
   getEventTeamCandidates,
   getEventTeamPicker,
+  getLogisticsEventLines,
   updateEventTeamAssignment,
   updateEventTeamCoordinator,
   updateEventTeamDay,
@@ -93,6 +104,89 @@ const WARNING_TAG_CLASS: Record<string, string> = {
   SAME_DAY_EXECUTION_OR_DISMANTLING: 'border-rose-200 bg-rose-50 text-rose-700',
   SAME_DAY_OTHER_EVENT: 'border-rose-200 bg-rose-50 text-rose-700',
 };
+
+const PAN_THRESHOLD = 6;
+const PAN_CLICK_BLOCK_MS = 220;
+const PAN_IGNORE_SELECTOR = [
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'a',
+  'label',
+  '[role="button"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="textbox"]',
+  '[role="combobox"]',
+  '[role="option"]',
+  '[role="menu"]',
+  '[role="dialog"]',
+  '[contenteditable="true"]',
+  '[data-no-pan="true"]',
+  '[data-date-picker-portal="true"]',
+  '[data-searchable-select-portal="true"]',
+].join(', ');
+
+type StageTheme = {
+  frame: string;
+  header: string;
+  body: string;
+  icon: string;
+  count: string;
+  footer: string;
+};
+
+const STAGE_THEME: Record<EventTeamStageType, StageTheme> = {
+  MONTAGEM: {
+    frame: 'border-amber-300/90 border-l-4 border-l-amber-500',
+    header: 'bg-amber-100/75 border-b border-amber-200/80',
+    body: 'bg-amber-50/40',
+    icon: 'border-amber-200/80 bg-amber-100/80 text-amber-800',
+    count: 'border-amber-200/80 bg-white/75 text-amber-900',
+    footer: 'border-amber-200/70 bg-amber-100/35 text-amber-900/75',
+  },
+  EXECUCAO: {
+    frame: 'border-blue-300/90 border-l-4 border-l-blue-500',
+    header: 'bg-blue-100/75 border-b border-blue-200/80',
+    body: 'bg-blue-50/40',
+    icon: 'border-blue-200/80 bg-blue-100/80 text-blue-800',
+    count: 'border-blue-200/80 bg-white/75 text-blue-900',
+    footer: 'border-blue-200/70 bg-blue-100/35 text-blue-900/75',
+  },
+  DESMONTAGEM: {
+    frame: 'border-violet-300/90 border-l-4 border-l-violet-500',
+    header: 'bg-violet-100/75 border-b border-violet-200/80',
+    body: 'bg-violet-50/40',
+    icon: 'border-violet-200/80 bg-violet-100/80 text-violet-800',
+    count: 'border-violet-200/80 bg-white/75 text-violet-900',
+    footer: 'border-violet-200/70 bg-violet-100/35 text-violet-900/75',
+  },
+};
+
+function findVerticalScrollElement(boardElement: HTMLElement): HTMLElement {
+  let current = boardElement.parentElement;
+  while (
+    current &&
+    current !== document.body &&
+    current !== document.documentElement
+  ) {
+    const style = window.getComputedStyle(current);
+    if (
+      (style.overflowY === 'auto' ||
+        style.overflowY === 'scroll' ||
+        style.overflowY === 'overlay') &&
+      current.scrollHeight > current.clientHeight + 1
+    ) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  const scrollingElement = document.scrollingElement;
+  return scrollingElement instanceof HTMLElement
+    ? scrollingElement
+    : document.documentElement;
+}
 
 function normalizeText(value: string): string {
   return value
@@ -1115,7 +1209,7 @@ function AssignmentCard({
       data-team-person-card={assignment.id}
       data-assignment-id={assignment.id}
       data-user-id={assignment.userId}
-      className="min-w-0 rounded-2xl border border-zinc-200/90 bg-white p-2.5 shadow-2xs"
+      className="min-w-0 rounded-2xl border border-black/[0.08] bg-white p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
     >
       <div className="flex min-w-0 items-start gap-2">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[10px] font-bold text-amber-900">
@@ -1343,10 +1437,22 @@ function StageDayCard({
     }
   }
 
+  const theme = STAGE_THEME[day.stageType];
+  const peopleCountLabel = `${day.assignments.length} ${
+    day.assignments.length === 1 ? 'pessoa' : 'pessoas'
+  }`;
+  const stageSubtotalCents = day.assignments.reduce(
+    (sum, assignment) =>
+      sum +
+      (assignment.feeCents ?? 0) +
+      (assignment.travelExtraCents ?? 0) +
+      (assignment.otherExtraCents ?? 0),
+    0,
+  );
   const timeLabel = day.startTime
-    ? ` • ${day.startTime}${day.endTime ? ` – ${day.endTime}` : ''}`
+    ? `${day.startTime}${day.endTime ? ` – ${day.endTime}` : ''}`
     : day.endTime
-      ? ` • até ${day.endTime}`
+      ? `até ${day.endTime}`
       : '';
 
   return (
@@ -1354,19 +1460,48 @@ function StageDayCard({
       data-team-day-card={day.id}
       data-stage-type={day.stageType}
       data-work-date={day.workDate}
-      className="min-w-0 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
+      className={cn(
+        'min-w-0 overflow-hidden rounded-2xl border bg-white shadow-xs',
+        theme.frame,
+      )}
     >
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-700">
-            <CalendarDays className="size-3.5" />
+      <header
+        data-team-stage-header={day.stageType}
+        className={cn(
+          'flex min-w-0 flex-wrap items-start justify-between gap-2 px-3 py-2.5',
+          theme.header,
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <span
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-xl border',
+              theme.icon,
+            )}
+          >
+            <CalendarDays className="size-4" />
           </span>
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-zinc-900">{stageLabel}</p>
-            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-zinc-500">
-              <Clock className="size-3 shrink-0" />
-              {dateLabel}
-              {timeLabel}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <p className="text-sm font-bold break-words text-zinc-900">
+                {stageLabel}
+              </p>
+              <span
+                data-team-stage-people-count="true"
+                className={cn(
+                  'sv-stencil inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold',
+                  theme.count,
+                )}
+              >
+                {peopleCountLabel}
+              </span>
+            </div>
+            <p className="flex flex-wrap items-center gap-1 text-xs font-semibold text-zinc-700">
+              <Clock className="size-3.5 shrink-0" />
+              <span>{dateLabel}</span>
+              {timeLabel ? (
+                <span className="font-bold text-zinc-900">· {timeLabel}</span>
+              ) : null}
             </p>
           </div>
         </div>
@@ -1378,7 +1513,7 @@ function StageDayCard({
               disabled={saving || deleting || editing}
               aria-label={`Editar ${stageLabel} de ${dateLabel}`}
               title="Editar data/horário da etapa"
-              className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40"
+              className="flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/80 hover:text-zinc-900 disabled:opacity-40"
             >
               <Edit3 className="size-3.5" />
             </button>
@@ -1388,7 +1523,7 @@ function StageDayCard({
               disabled={saving || deleting}
               aria-label={`Excluir ${stageLabel} de ${dateLabel}`}
               title="Excluir etapa"
-              className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+              className="flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/80 hover:text-rose-700 disabled:opacity-40"
             >
               {deleting ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -1398,12 +1533,16 @@ function StageDayCard({
             </button>
           </div>
         ) : null}
-      </div>
+      </header>
 
+      <div
+        data-team-stage-body={day.stageType}
+        className={cn('space-y-2.5 p-3', theme.body)}
+      >
       {editing ? (
         <div
           data-team-day-edit-form={day.id}
-          className="mt-2.5 space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/35 p-2.5"
+          className="space-y-2 rounded-xl border border-black/[0.06] bg-white/90 p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
         >
           <div className="space-y-1">
             <Label
@@ -1503,11 +1642,11 @@ function StageDayCard({
       ) : null}
 
       {day.assignments.length === 0 ? (
-        <p className="mt-2.5 rounded-xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-3 text-center text-[11px] text-zinc-500">
+        <p className="rounded-xl border border-dashed border-black/[0.08] bg-white/75 px-3 py-3 text-center text-[11px] text-zinc-500">
           Nenhuma pessoa vinculada nesta etapa.
         </p>
       ) : (
-        <div className="mt-2.5 space-y-2">
+        <div className="space-y-2.5">
           {day.assignments.map((assignment) => (
             <AssignmentCard
               key={assignment.id}
@@ -1521,6 +1660,25 @@ function StageDayCard({
           ))}
         </div>
       )}
+      </div>
+
+      <footer
+        data-team-stage-footer={day.stageType}
+        className={cn(
+          'flex min-w-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[10px]',
+          theme.footer,
+        )}
+      >
+        <span className="font-mono font-semibold tracking-wider uppercase">
+          Fim da etapa
+        </span>
+        <span className="font-medium">
+          {peopleCountLabel}
+          {day.assignments.length > 0
+            ? ` · Subtotal ${formatCurrencyCents(stageSubtotalCents)}`
+            : ''}
+        </span>
+      </footer>
     </article>
   );
 }
@@ -1636,7 +1794,10 @@ function EventTeamColumn({
             : 'border-emerald-200/80',
       )}
     >
-      <header className="space-y-2.5 border-b border-zinc-200/80 bg-gradient-to-br from-amber-50/60 via-white to-white p-4">
+      <header
+        data-team-event-header="true"
+        className="space-y-2.5 border-b border-zinc-200/80 bg-gradient-to-br from-amber-50/60 via-white to-white p-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
             {event.code}
@@ -1649,6 +1810,19 @@ function EventTeamColumn({
         <h3 className="text-base leading-snug font-bold break-words text-zinc-900">
           {event.name}
         </h3>
+
+        {event.eventLineName ? (
+          <div className="min-w-0">
+            <span
+              data-event-line-pill="true"
+              title="Linha do evento"
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-200/80 bg-white/85 px-2 py-0.5 text-[10px] leading-4 font-semibold text-amber-900 shadow-2xs"
+            >
+              <Tag className="size-3 shrink-0 text-amber-600" />
+              <span className="truncate">{event.eventLineName}</span>
+            </span>
+          </div>
+        ) : null}
 
         <div className="space-y-1 text-xs text-zinc-600">
           <p className="flex min-w-0 items-start gap-1.5">
@@ -1856,6 +2030,7 @@ function EventTeamColumn({
                 type="button"
                 size="sm"
                 data-add-stage-submit={selectedStage}
+                aria-label={`Adicionar etapa: Adicionar ${EVENT_TEAM_STAGE_LABELS[selectedStage]}`}
                 className="w-full rounded-xl"
                 disabled={!canEdit || creatingDay}
                 onClick={() => void handleAddStage()}
@@ -1865,7 +2040,6 @@ function EventTeamColumn({
                 ) : (
                   <Plus className="size-3.5" />
                 )}
-                <span className="sr-only">Adicionar etapa: </span>
                 Adicionar {EVENT_TEAM_STAGE_LABELS[selectedStage]}
               </Button>
             </div>
@@ -1898,7 +2072,7 @@ function EventTeamColumn({
             Nenhuma etapa criada neste evento.
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-4">
             {event.days.map((day) => (
               <StageDayCard
                 key={day.id}
@@ -1960,6 +2134,15 @@ export function TeamsKanbanBoard({
   const debouncedSearch = useDebouncedValue(search);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
   const [includePast, setIncludePast] = useState(false);
+  const [eventLines, setEventLines] = useState<EventTeamEventLineOption[]>([]);
+  const [eventLinesLoading, setEventLinesLoading] = useState(true);
+  const [eventLinesError, setEventLinesError] = useState<string | null>(null);
+  const [eventLineFilterOpen, setEventLineFilterOpen] = useState(false);
+  const [eventLineSearch, setEventLineSearch] = useState('');
+  const [selectedEventLineIds, setSelectedEventLineIds] = useState<string[]>(
+    [],
+  );
+  const eventLinePopoverRef = useRef<HTMLDivElement | null>(null);
   const [coordinatorDialogEventId, setCoordinatorDialogEventId] = useState<
     string | null
   >(null);
@@ -1972,7 +2155,40 @@ export function TeamsKanbanBoard({
   } | null>(null);
   const [travelSaving, setTravelSaving] = useState(false);
   const [travelError, setTravelError] = useState<string | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const [boardScrollWidth, setBoardScrollWidth] = useState(0);
+  const [boardClientWidth, setBoardClientWidth] = useState(0);
+  const kanbanBoardRef = useRef<HTMLDivElement | null>(null);
+  const kanbanContentRef = useRef<HTMLDivElement | null>(null);
+  const kanbanTopScrollRef = useRef<HTMLDivElement | null>(null);
+  const panStateRef = useRef<{
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    verticalScroller: HTMLElement;
+    active: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const panListenersRef = useRef<{
+    move: (event: MouseEvent) => void;
+    end: () => void;
+  } | null>(null);
+  const previousBodyUserSelectRef = useRef('');
   const boardRequestIdRef = useRef(0);
+
+  const loadEventLines = useCallback(async () => {
+    setEventLinesLoading(true);
+    setEventLinesError(null);
+    try {
+      const lines = await getLogisticsEventLines();
+      setEventLines(sortByPtBrName(lines));
+    } catch (caught) {
+      setEventLinesError(getErrorMessage(caught));
+    } finally {
+      setEventLinesLoading(false);
+    }
+  }, []);
 
   const loadBoard = useCallback(
     async (silent = false) => {
@@ -1987,6 +2203,8 @@ export function TeamsKanbanBoard({
           search: debouncedSearch.trim() || undefined,
           includePast,
           eventId: focusEventId || undefined,
+          eventLineIds:
+            selectedEventLineIds.length > 0 ? selectedEventLineIds : undefined,
         });
         if (requestId !== boardRequestIdRef.current) return;
         setBoardEvents(events);
@@ -2004,7 +2222,7 @@ export function TeamsKanbanBoard({
         }
       }
     },
-    [debouncedSearch, includePast, focusEventId],
+    [debouncedSearch, includePast, focusEventId, selectedEventLineIds],
   );
 
   useEffect(() => {
@@ -2012,10 +2230,68 @@ export function TeamsKanbanBoard({
   }, [loadBoard]);
 
   useEffect(() => {
+    void loadEventLines();
+  }, [loadEventLines]);
+
+  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!eventLineFilterOpen) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (eventLinePopoverRef.current?.contains(event.target as Node)) return;
+      setEventLineFilterOpen(false);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setEventLineFilterOpen(false);
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [eventLineFilterOpen]);
+
+  function toggleEventLine(eventLineId: string) {
+    setSelectedEventLineIds((current) =>
+      current.includes(eventLineId)
+        ? current.filter((id) => id !== eventLineId)
+        : [...current, eventLineId],
+    );
+  }
+
+  function clearEventLineFilter() {
+    setSelectedEventLineIds([]);
+    setEventLineFilterOpen(false);
+    setEventLineSearch('');
+  }
+
+  const filteredEventLines = useMemo(() => {
+    const normalized = normalizeText(eventLineSearch);
+    if (!normalized) return eventLines;
+    return eventLines.filter((line) =>
+      normalizeText(line.name).includes(normalized),
+    );
+  }, [eventLines, eventLineSearch]);
+
+  const selectedEventLineName =
+    selectedEventLineIds.length === 1
+      ? (eventLines.find((line) => line.id === selectedEventLineIds[0])?.name ??
+        'Linha selecionada')
+      : null;
+  const eventLineFilterLabel =
+    selectedEventLineIds.length === 0
+      ? 'Linha do evento: Todas'
+      : selectedEventLineIds.length === 1
+        ? `Linha: ${selectedEventLineName}`
+        : `Linhas do evento (${selectedEventLineIds.length})`;
 
   async function executeMutation(
     action: () => Promise<unknown>,
@@ -2039,6 +2315,123 @@ export function TeamsKanbanBoard({
     }
   }
 
+  function removePanListeners() {
+    const listeners = panListenersRef.current;
+    if (!listeners) return;
+    window.removeEventListener('mousemove', listeners.move);
+    window.removeEventListener('mouseup', listeners.end);
+    window.removeEventListener('blur', listeners.end);
+    panListenersRef.current = null;
+  }
+
+  function finishPan(blockClick: boolean) {
+    const state = panStateRef.current;
+    panStateRef.current = null;
+    removePanListeners();
+    if (document.body.style.userSelect === 'none') {
+      document.body.style.userSelect = previousBodyUserSelectRef.current;
+    }
+    setIsPanning(false);
+
+    if (blockClick && state?.active) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, PAN_CLICK_BLOCK_MS);
+    }
+  }
+
+  function syncBoardToTop() {
+    const boardElement = kanbanBoardRef.current;
+    const topScrollbar = kanbanTopScrollRef.current;
+    if (!boardElement || !topScrollbar) return;
+    if (Math.abs(topScrollbar.scrollLeft - boardElement.scrollLeft) > 1) {
+      topScrollbar.scrollLeft = boardElement.scrollLeft;
+    }
+  }
+
+  function handleTopScroll() {
+    const boardElement = kanbanBoardRef.current;
+    const topScrollbar = kanbanTopScrollRef.current;
+    if (!boardElement || !topScrollbar) return;
+    if (Math.abs(boardElement.scrollLeft - topScrollbar.scrollLeft) > 1) {
+      boardElement.scrollLeft = topScrollbar.scrollLeft;
+    }
+  }
+
+  function handleBoardScroll() {
+    syncBoardToTop();
+  }
+
+  function handleBoardMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest(PAN_IGNORE_SELECTOR)) return;
+
+    const boardElement = kanbanBoardRef.current;
+    if (!boardElement) return;
+
+    const verticalScroller = findVerticalScrollElement(boardElement);
+    panStateRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: boardElement.scrollLeft,
+      startScrollTop: verticalScroller.scrollTop,
+      verticalScroller,
+      active: false,
+    };
+
+    function handleMove(moveEvent: MouseEvent) {
+      const state = panStateRef.current;
+      const boardNode = kanbanBoardRef.current;
+      if (!state || !boardNode) return;
+
+      const deltaX = moveEvent.clientX - state.startX;
+      const deltaY = moveEvent.clientY - state.startY;
+
+      if (!state.active) {
+        if (
+          Math.abs(deltaX) <= PAN_THRESHOLD &&
+          Math.abs(deltaY) <= PAN_THRESHOLD
+        ) {
+          return;
+        }
+        state.active = true;
+        previousBodyUserSelectRef.current = document.body.style.userSelect;
+        document.body.style.userSelect = 'none';
+        setIsPanning(true);
+      }
+
+      moveEvent.preventDefault();
+      boardNode.scrollLeft = state.startScrollLeft - deltaX;
+      state.verticalScroller.scrollTop = state.startScrollTop - deltaY;
+      syncBoardToTop();
+    }
+
+    function handleEnd() {
+      finishPan(true);
+    }
+
+    panListenersRef.current = { move: handleMove, end: handleEnd };
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('blur', handleEnd);
+  }
+
+  function handleBoardClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!suppressClickRef.current) return;
+
+    suppressClickRef.current = false;
+    const target = event.target;
+    if (target instanceof Element && target.closest(PAN_IGNORE_SELECTOR)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   const visibleEvents = useMemo(() => {
     const events = boardEvents ?? [];
     if (quickFilter === 'NO_TEAM') {
@@ -2049,6 +2442,51 @@ export function TeamsKanbanBoard({
     }
     return events;
   }, [boardEvents, quickFilter]);
+
+  useEffect(() => {
+    function updateBoardWidth() {
+      const boardElement = kanbanBoardRef.current;
+      if (!boardElement) return;
+
+      setBoardScrollWidth(boardElement.scrollWidth);
+      setBoardClientWidth(boardElement.clientWidth);
+
+      const topScrollbar = kanbanTopScrollRef.current;
+      if (
+        topScrollbar &&
+        Math.abs(topScrollbar.scrollLeft - boardElement.scrollLeft) > 1
+      ) {
+        topScrollbar.scrollLeft = boardElement.scrollLeft;
+      }
+    }
+
+    updateBoardWidth();
+
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(updateBoardWidth);
+    const boardElement = kanbanBoardRef.current;
+    const contentElement = kanbanContentRef.current;
+
+    if (observer && boardElement) observer.observe(boardElement);
+    if (observer && contentElement) observer.observe(contentElement);
+
+    window.addEventListener('resize', updateBoardWidth);
+    const raf = window.requestAnimationFrame(updateBoardWidth);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+      window.removeEventListener('resize', updateBoardWidth);
+    };
+  }, [visibleEvents, loading, error]);
+
+  useEffect(() => {
+    return () => finishPan(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const hasHorizontalOverflow = boardScrollWidth > boardClientWidth + 1;
 
   const coordinatorDialogEvent =
     boardEvents?.find((event) => event.eventId === coordinatorDialogEventId) ??
@@ -2284,6 +2722,127 @@ export function TeamsKanbanBoard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div ref={eventLinePopoverRef} className="relative min-w-0">
+              <button
+                type="button"
+                data-event-line-filter-trigger="true"
+                aria-haspopup="dialog"
+                aria-expanded={eventLineFilterOpen}
+                onClick={() => {
+                  if (!eventLineFilterOpen) setEventLineSearch('');
+                  setEventLineFilterOpen((current) => !current);
+                }}
+                className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-zinc-200/90 bg-white px-3 text-left text-xs font-semibold text-zinc-700 shadow-2xs transition-colors hover:border-amber-300 hover:text-zinc-900 md:min-h-9"
+              >
+                <Tag className="size-3.5 shrink-0 text-amber-600" />
+                <span className="max-w-48 truncate">{eventLineFilterLabel}</span>
+                <ChevronDown
+                  className={cn(
+                    'size-3.5 shrink-0 text-zinc-400 transition-transform',
+                    eventLineFilterOpen && 'rotate-180',
+                  )}
+                />
+              </button>
+
+              {eventLineFilterOpen ? (
+                <div
+                  data-event-line-filter-popover="true"
+                  role="dialog"
+                  aria-label="Filtrar por Linha do evento"
+                  className="absolute top-full left-0 z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-zinc-200/90 bg-white shadow-2xl sm:right-0 sm:left-auto"
+                >
+                  <div className="border-b border-zinc-100 bg-[#faf9f6] px-3 py-2.5">
+                    <p className="sv-eyebrow">LINHA DO EVENTO</p>
+                    <p className="mt-0.5 text-xs font-semibold text-zinc-900">
+                      Selecione uma ou mais linhas
+                    </p>
+                  </div>
+                  <div className="border-b border-zinc-100 p-2.5">
+                    <div className="relative min-w-0">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                      <Input
+                        value={eventLineSearch}
+                        onChange={(eventInput) =>
+                          setEventLineSearch(eventInput.target.value)
+                        }
+                        placeholder="Buscar linha do evento..."
+                        aria-label="Buscar linha do evento"
+                        className="h-9 bg-white pl-8 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {eventLinesLoading ? (
+                    <div className="flex items-center justify-center gap-2 px-3 py-5 text-xs text-zinc-500">
+                      <Loader2 className="size-4 animate-spin text-amber-600" />
+                      Carregando linhas do evento...
+                    </div>
+                  ) : eventLinesError ? (
+                    <div className="flex flex-col gap-2 px-3 py-3 text-xs text-rose-700">
+                      <span>{eventLinesError}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="self-start rounded-xl"
+                        onClick={() => void loadEventLines()}
+                      >
+                        Tentar novamente
+                      </Button>
+                    </div>
+                  ) : filteredEventLines.length === 0 ? (
+                    <p className="px-3 py-5 text-center text-xs text-zinc-500">
+                      Nenhuma Linha do evento encontrada.
+                    </p>
+                  ) : (
+                    <div className="max-h-60 space-y-1 overflow-y-auto overscroll-contain p-1.5">
+                      {filteredEventLines.map((line) => {
+                        const selected = selectedEventLineIds.includes(line.id);
+                        return (
+                          <label
+                            key={line.id}
+                            data-event-line-option={line.id}
+                            className={cn(
+                              'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-xs transition-colors',
+                              selected
+                                ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                : 'border-transparent text-zinc-700 hover:bg-[#faf9f6]',
+                            )}
+                          >
+                            <Checkbox
+                              checked={selected}
+                              onCheckedChange={() => toggleEventLine(line.id)}
+                              aria-label={line.name}
+                            />
+                            <span className="min-w-0 flex-1 font-medium break-words">
+                              {line.name}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 border-t border-zinc-100 bg-[#faf9f6] px-3 py-2">
+                    <span className="text-[10px] font-medium text-zinc-500">
+                      {selectedEventLineIds.length} selecionada(s)
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-event-line-clear="true"
+                      className="rounded-lg text-xs"
+                      onClick={clearEventLineFilter}
+                      disabled={selectedEventLineIds.length === 0}
+                    >
+                      Limpar
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             <div
               role="group"
               aria-label="Filtro rápido de eventos"
@@ -2420,8 +2979,9 @@ export function TeamsKanbanBoard({
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
             <p>
-              {visibleEvents.length} evento(s) em colunas. Role o quadro
-              horizontalmente para navegar entre os eventos.
+              {visibleEvents.length} evento(s) em colunas. Arraste o quadro em
+              qualquer direção ou use a barra de rolagem acima para navegar
+              entre os eventos.
             </p>
             <span className="sv-stencil shrink-0 text-[10px] font-semibold text-zinc-500">
               {visibleEvents.length} coluna(s)
@@ -2430,15 +2990,45 @@ export function TeamsKanbanBoard({
 
           <div
             data-teams-kanban-board="true"
-            className="min-w-0 max-w-full overflow-hidden"
+            className="min-w-0 max-w-full space-y-2 overflow-hidden"
           >
             <div
+              ref={kanbanTopScrollRef}
+              role="group"
+              aria-label="Barra de rolagem horizontal do quadro de equipes"
+              data-teams-kanban-top-scroll="true"
+              tabIndex={hasHorizontalOverflow ? 0 : -1}
+              onScroll={handleTopScroll}
+              aria-hidden={!hasHorizontalOverflow}
+              className={cn(
+                'sv-kanban-scrollbar overflow-x-auto rounded-full border border-zinc-200/80 bg-white/70 transition-opacity',
+                hasHorizontalOverflow ? 'block opacity-100' : 'hidden',
+              )}
+            >
+              <div
+                className="h-1"
+                style={{ width: Math.max(boardScrollWidth, 1) }}
+              />
+            </div>
+
+            <div
+              ref={kanbanBoardRef}
               data-teams-kanban-scroll="true"
               role="region"
               aria-label="Quadro de equipes por evento"
-              className="w-full min-w-0 overflow-x-auto overscroll-x-contain pb-4"
+              onScroll={handleBoardScroll}
+              onMouseDown={handleBoardMouseDown}
+              onClickCapture={handleBoardClickCapture}
+              onDragStart={(event) => event.preventDefault()}
+              className={cn(
+                'w-full min-w-0 overflow-x-auto overscroll-x-contain pb-4',
+                isPanning ? 'cursor-grabbing select-none' : 'cursor-grab',
+              )}
             >
-              <div className="flex w-max min-w-max items-start gap-4">
+              <div
+                ref={kanbanContentRef}
+                className="flex w-max min-w-max items-start gap-4"
+              >
                 {visibleEvents.map((event) => (
                   <EventTeamColumn
                     key={event.eventId}

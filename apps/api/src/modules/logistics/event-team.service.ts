@@ -19,6 +19,7 @@ import {
   type EventTeamDayCreateRequest,
   type EventTeamDayUpdateRequest,
   type EventTeamEligibleFunction,
+  type EventTeamEventLineOption,
   type EventTeamLightSummary,
   type EventTeamPickerCandidate,
   type EventTeamPickerQuery,
@@ -46,7 +47,9 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   cities,
+  crmEventLines,
   crmEventTypes,
+  eventEventLines,
   eventTeamAssignments,
   eventTeamDays,
   events,
@@ -1574,6 +1577,18 @@ export async function getEventTeamBoard(
     conditions.push(or(...searchConditions)!);
   }
 
+  if (query.eventLineIds.length > 0) {
+    conditions.push(
+      inArray(
+        events.id,
+        db
+          .select({ eventId: eventEventLines.eventId })
+          .from(eventEventLines)
+          .where(inArray(eventEventLines.eventLineId, query.eventLineIds)),
+      ),
+    );
+  }
+
   const rows = await db
     .select({
       event: events,
@@ -1633,7 +1648,7 @@ export async function getEventTeamBoard(
 
   const eventIds = [...new Set(rows.map((row) => row.event.id))];
 
-  const [dayRows, assignmentRows] = await Promise.all([
+  const [dayRows, assignmentRows, eventLineRows] = await Promise.all([
     db
       .select()
       .from(eventTeamDays)
@@ -1658,7 +1673,27 @@ export async function getEventTeamBoard(
       .innerJoin(users, eq(users.id, eventTeamAssignments.userId))
       .innerJoin(people, eq(people.id, users.personId))
       .where(inArray(eventTeamAssignments.eventId, eventIds)),
+    db
+      .select({
+        eventId: eventEventLines.eventId,
+        id: crmEventLines.id,
+        name: crmEventLines.name,
+      })
+      .from(eventEventLines)
+      .innerJoin(crmEventLines, eq(crmEventLines.id, eventEventLines.eventLineId))
+      .where(inArray(eventEventLines.eventId, eventIds))
+      .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name)),
   ]);
+
+  const primaryEventLineByEventId = new Map<string, EventTeamEventLineOption>();
+  for (const row of eventLineRows) {
+    if (!primaryEventLineByEventId.has(row.eventId)) {
+      primaryEventLineByEventId.set(row.eventId, {
+        id: row.id,
+        name: row.name,
+      });
+    }
+  }
 
   const assignedUserIds = [
     ...new Set(assignmentRows.map((row) => row.assignment.userId)),
@@ -1806,6 +1841,7 @@ export async function getEventTeamBoard(
   const boardEvents: EventTeamBoardEvent[] = rows.map((row) => {
     const days = daysByEventId.get(row.event.id) ?? [];
     const assignments = days.flatMap((day) => day.assignments);
+    const primaryEventLine = primaryEventLineByEventId.get(row.event.id) ?? null;
     const summary = summarizeEventTeam({
       coordinatorUserId: row.event.coordinatorUserId,
       coordinatorFeeCents: row.event.coordinatorFeeCents,
@@ -1876,6 +1912,8 @@ export async function getEventTeamBoard(
       eventDate: row.event.eventStartAt.toISOString(),
       name: row.event.name,
       eventTypeName: row.eventTypeName ?? 'Evento',
+      eventLineId: primaryEventLine?.id ?? null,
+      eventLineName: primaryEventLine?.name ?? null,
       venue,
       producer,
       isTravel: row.event.isTravel,
@@ -1888,6 +1926,22 @@ export async function getEventTeamBoard(
   });
 
   return { events: boardEvents, items: boardEvents, total: boardEvents.length };
+}
+
+export async function listEventTeamEventLines(): Promise<
+  EventTeamEventLineOption[]
+> {
+  const rows = await db
+    .select({
+      id: crmEventLines.id,
+      name: crmEventLines.name,
+    })
+    .from(crmEventLines)
+    .where(eq(crmEventLines.isActive, true));
+
+  return rows.sort((left, right) =>
+    compareCatalogReferenceNamesPtBr(left, right),
+  );
 }
 
 export async function getEventTeamPicker(
