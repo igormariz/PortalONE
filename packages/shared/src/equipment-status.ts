@@ -13,10 +13,10 @@ export type EquipmentStatus = z.infer<typeof equipmentStatusSchema>;
 
 export const EQUIPMENT_STATUS_LABELS: Record<EquipmentStatus, string> = {
   AWAITING_DEFINITION: 'Aguardando definição',
-  PLANNING: 'Planejamento',
-  SENT_TO_WAREHOUSE: 'Enviada ao Armazém',
+  PLANNING: 'Planejando equipamentos',
+  SENT_TO_WAREHOUSE: 'Lista eqp. env. ao armazém',
   IN_SEPARATION: 'Em separação',
-  SEPARATED: 'Separado',
+  SEPARATED: 'Equipamento separado',
 };
 
 export const equipmentStatusFilterSchema = z.enum([

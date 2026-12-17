@@ -555,6 +555,8 @@ export const warehouseDispatchEventSummarySchema = z.object({
   returnedUnits: z.number().int().nonnegative(),
   damagedUnits: z.number().int().nonnegative(),
   dispatchStatus: warehouseDispatchStatusSchema,
+  isLockedForLogisticsEdit: z.boolean(),
+  editingListNumber: z.number().int().positive().nullable(),
 });
 
 export const warehouseDispatchEventListResponseSchema = z.object({
@@ -571,6 +573,8 @@ export const warehouseDispatchEventDetailResponseSchema = z.object({
   allocations: z.array(logisticsAllocationSchema),
   equipmentLists: z.array(equipmentListSchema).default([]),
   pendingDelta: pendingEquipmentDeltaSchema.optional(),
+  isLockedForLogisticsEdit: z.boolean(),
+  editingListNumber: z.number().int().positive().nullable(),
   canManage: z.boolean(),
   listRevisedAfterSend: z.boolean(),
 });

@@ -46,6 +46,7 @@ import {
   checkoutAllocationInTransaction,
   createLogisticsAllocationInTransaction,
 } from '../logistics/logistics-allocations.service.js';
+import { assertWarehouseCanSeparateEvent } from '../logistics/event-equipment-lists.service.js';
 import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 
 type AllocationRow = typeof logisticsAllocations.$inferSelect;
@@ -339,14 +340,9 @@ async function scanCheckout(
   actor: LogisticsActor,
 ): Promise<WarehouseScanResponse> {
   const event = await lockEventForLogistics(tx, eventId);
-
-  if (event.logisticsListStatus !== 'ENVIADA') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_LIST_NOT_SENT',
-      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-    );
-  }
+  await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
+    allowAfterCompleted: true,
+  });
 
   const entity = await resolveScanEntity(tx, input);
 
@@ -429,15 +425,10 @@ async function scanCheckin(
   input: WarehouseScanRequest,
   actor: LogisticsActor,
 ): Promise<WarehouseScanResponse> {
-  const event = await lockEventForLogistics(tx, eventId);
-
-  if (event.logisticsListStatus !== 'ENVIADA') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_LIST_NOT_SENT',
-      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-    );
-  }
+  await lockEventForLogistics(tx, eventId);
+  await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
+    allowAfterCompleted: true,
+  });
 
   const entity = await resolveScanEntity(tx, input);
 
@@ -1106,14 +1097,9 @@ export async function listWarehouseScanOptions(
 ): Promise<WarehouseScanOptionsResponse> {
   return db.transaction(async (tx) => {
     const event = await loadEventForLogistics(tx, eventId);
-
-    if (event.logisticsListStatus !== 'ENVIADA') {
-      throw new HttpError(
-        409,
-        'LOGISTICS_LIST_NOT_SENT',
-        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-      );
-    }
+    await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
+      allowAfterCompleted: true,
+    });
 
     const items =
       query.mode === 'CHECKOUT'

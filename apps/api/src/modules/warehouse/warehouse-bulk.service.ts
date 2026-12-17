@@ -18,6 +18,10 @@ import {
   type LogisticsActor,
   type LogisticsDb,
 } from '../logistics/logistics-shared.service.js';
+import {
+  applyPhysicalEquipmentListChange,
+  assertWarehouseCanSeparateEvent,
+} from '../logistics/event-equipment-lists.service.js';
 
 type BulkRow = typeof logisticsBulkCheckouts.$inferSelect;
 
@@ -97,17 +101,31 @@ export async function bulkCheckoutDemand(
   actor: LogisticsActor,
 ): Promise<WarehouseBulkCheckoutResponse> {
   return db.transaction(async (tx) => {
-    const initial = await loadBulkDemand(tx, demandId);
-    const event = await lockEventForLogistics(tx, initial.demand.eventId);
-
-    if (event.logisticsListStatus !== 'ENVIADA') {
+    const [initialDemand] = await tx
+      .select()
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.id, demandId))
+      .limit(1);
+    if (!initialDemand) {
       throw new HttpError(
-        409,
-        'LOGISTICS_LIST_NOT_SENT',
-        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+        404,
+        'LOGISTICS_DEMAND_NOT_FOUND',
+        'Demanda de logística não encontrada.',
       );
     }
+    const event = await lockEventForLogistics(tx, initialDemand.eventId);
 
+    await assertWarehouseCanSeparateEvent(tx, event.id, undefined, {
+      ...(initialDemand.itemModelId
+        ? {
+            target: {
+              targetType: 'ITEM_MODEL' as const,
+              modelId: initialDemand.itemModelId,
+            },
+          }
+        : {}),
+      projectedQuantity: input.checkedOutQuantity,
+    });
 
     const { demand, itemModel } = await loadBulkDemand(tx, demandId, true);
     const current = await loadCurrentBulk(tx, demandId, true);
@@ -182,6 +200,20 @@ export async function bulkCheckoutDemand(
       actorUserId: actor.userId,
     });
 
+    const previousCheckedOut = current?.checkedOutQuantity ?? 0;
+    const checkoutDelta = saved.checkedOutQuantity - previousCheckedOut;
+    if (checkoutDelta !== 0 && demand.itemModelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId: event.id,
+        targetType: 'ITEM_MODEL',
+        modelId: demand.itemModelId,
+        operation: checkoutDelta > 0 ? 'SEPARATE' : 'UNSEPARATE',
+        quantity: Math.abs(checkoutDelta),
+        actorUserId: actor.userId,
+        now,
+      });
+    }
+
     return { success: true, bulkCheckout: toBulkCheckout(saved) };
   });
 }
@@ -192,18 +224,33 @@ export async function bulkCheckinDemand(
   actor: LogisticsActor,
 ): Promise<WarehouseBulkCheckoutResponse> {
   return db.transaction(async (tx) => {
-    const initial = await loadBulkDemand(tx, demandId);
-    const event = await lockEventForLogistics(tx, initial.demand.eventId);
-
-    if (event.logisticsListStatus !== 'ENVIADA') {
+    const [initialDemand] = await tx
+      .select()
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.id, demandId))
+      .limit(1);
+    if (!initialDemand) {
       throw new HttpError(
-        409,
-        'LOGISTICS_LIST_NOT_SENT',
-        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+        404,
+        'LOGISTICS_DEMAND_NOT_FOUND',
+        'Demanda de logística não encontrada.',
       );
     }
+    const event = await lockEventForLogistics(tx, initialDemand.eventId);
 
-    const { itemModel } = await loadBulkDemand(tx, demandId, true);
+    await assertWarehouseCanSeparateEvent(tx, event.id, undefined, {
+      ...(initialDemand.itemModelId
+        ? {
+            target: {
+              targetType: 'ITEM_MODEL' as const,
+              modelId: initialDemand.itemModelId,
+            },
+          }
+        : {}),
+      allowAfterCompleted: true,
+    });
+
+    const { demand, itemModel } = await loadBulkDemand(tx, demandId, true);
     const current = await loadCurrentBulk(tx, demandId, true);
 
     if (!current || current.checkedOutQuantity === 0) {
@@ -262,6 +309,23 @@ export async function bulkCheckinDemand(
         : `O retorno de ${itemModel.name} foi zerado.`,
       actorUserId: actor.userId,
     });
+
+    const previousReturned =
+      current.checkedInQuantity + current.damagedOrMissingQuantity;
+    const nextReturned =
+      updated.checkedInQuantity + updated.damagedOrMissingQuantity;
+    const returnDelta = nextReturned - previousReturned;
+    if (returnDelta !== 0 && demand.itemModelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId: event.id,
+        targetType: 'ITEM_MODEL',
+        modelId: demand.itemModelId,
+        operation: returnDelta > 0 ? 'RETURN' : 'UNRETURN',
+        quantity: Math.abs(returnDelta),
+        actorUserId: actor.userId,
+        now,
+      });
+    }
 
     return { success: true, bulkCheckout: toBulkCheckout(updated) };
   });

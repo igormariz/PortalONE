@@ -24,11 +24,17 @@ export function BulkQuantityPanel({
   demands,
   mode,
   canManage,
+  locked = false,
+  lockedDemandIds = [],
+  lockMessage,
   onSaved,
 }: {
   demands: LogisticsDemand[];
   mode: Mode;
   canManage: boolean;
+  locked?: boolean;
+  lockedDemandIds?: string[];
+  lockMessage?: string;
   onSaved: (message: string) => void;
 }) {
   const validation = useFormValidation();
@@ -42,6 +48,10 @@ export function BulkQuantityPanel({
   const [error, setError] = useState<string | null>(null);
 
   const bulkDemands = demands.filter((demand) => !demand.trackByAsset);
+
+  function isDemandLocked(demand: LogisticsDemand): boolean {
+    return locked || lockedDemandIds.includes(demand.id);
+  }
 
   useEffect(() => {
     const nextCheckout: Record<string, string> = {};
@@ -75,6 +85,7 @@ export function BulkQuantityPanel({
     form: HTMLFormElement,
     demand: LogisticsDemand,
   ) {
+    if (isDemandLocked(demand)) return;
     const value = Number(checkoutValues[demand.id] ?? 0);
     const returned =
       (demand.bulkCheckout?.checkedInQuantity ?? 0) +
@@ -125,6 +136,7 @@ export function BulkQuantityPanel({
     form: HTMLFormElement,
     demand: LogisticsDemand,
   ) {
+    if (isDemandLocked(demand)) return;
     const values = checkinValues[demand.id] ?? {
       checkedIn: '0',
       damaged: '0',
@@ -184,6 +196,7 @@ export function BulkQuantityPanel({
   }
 
   function handleQuickCheckout(demand: LogisticsDemand, form: HTMLFormElement) {
+    if (isDemandLocked(demand)) return;
     setCheckoutValues((current) => ({
       ...current,
       [demand.id]: String(demand.quantity),
@@ -215,6 +228,7 @@ export function BulkQuantityPanel({
   }
 
   function handleQuickCheckin(demand: LogisticsDemand, form: HTMLFormElement) {
+    if (isDemandLocked(demand)) return;
     const checkedOut = demand.bulkCheckout?.checkedOutQuantity ?? 0;
     setCheckinValues((current) => ({
       ...current,
@@ -265,6 +279,8 @@ export function BulkQuantityPanel({
         const isCheckedOut = checkedOut > 0;
         const isReturned = checkedOut > 0 && returned + damaged >= checkedOut;
         const rowBusy = busy?.startsWith(demand.id);
+        const demandLocked = isDemandLocked(demand);
+        const lockTitle = demandLocked ? lockMessage : undefined;
         const values = checkinValues[demand.id] ?? {
           checkedIn: String(returned),
           damaged: String(damaged),
@@ -275,6 +291,7 @@ export function BulkQuantityPanel({
           <div
             key={demand.id}
             data-bulk-demand-id={demand.id}
+            data-bulk-demand-locked={demandLocked ? 'true' : 'false'}
             className={cn(
               'min-w-0 rounded-xl border border-border/70 bg-card p-3',
               mode === 'CHECKIN' && isReturned && 'border-emerald-200',
@@ -342,6 +359,8 @@ export function BulkQuantityPanel({
                       step="1"
                       inputMode="numeric"
                       value={checkoutValues[demand.id] ?? '0'}
+                      disabled={demandLocked}
+                      title={lockTitle}
                       onChange={(event) =>
                         setCheckoutValues((current) => ({
                           ...current,
@@ -355,7 +374,10 @@ export function BulkQuantityPanel({
                     variant="outline"
                     size="sm"
                     className="min-h-11"
-                    disabled={rowBusy || checkedOut >= demand.quantity}
+                    disabled={
+                      rowBusy || demandLocked || checkedOut >= demand.quantity
+                    }
+                    title={lockTitle}
                     onClick={() =>
                       handleQuickCheckout(demand, eventTargetForm(demand.id))
                     }
@@ -363,7 +385,13 @@ export function BulkQuantityPanel({
                     <PackagePlus className="size-4" />
                     Marcar saída total ({demand.quantity}/{demand.quantity})
                   </Button>
-                  <Button type="submit" size="sm" className="min-h-11" disabled={rowBusy}>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={rowBusy || demandLocked}
+                    title={lockTitle}
+                  >
                     {rowBusy ? (
                       <Loader2 className="size-4 animate-spin" />
                     ) : (
@@ -400,6 +428,8 @@ export function BulkQuantityPanel({
                             step="1"
                             inputMode="numeric"
                             value={values.checkedIn}
+                            disabled={demandLocked}
+                            title={lockTitle}
                             onChange={(event) =>
                               setCheckinValues((current) => ({
                                 ...current,
@@ -423,6 +453,8 @@ export function BulkQuantityPanel({
                             step="1"
                             inputMode="numeric"
                             value={values.damaged}
+                            disabled={demandLocked}
+                            title={lockTitle}
                             onChange={(event) =>
                               setCheckinValues((current) => ({
                                 ...current,
@@ -444,6 +476,8 @@ export function BulkQuantityPanel({
                             id={`bulk-notes-${demand.id}`}
                             rows={2}
                             value={values.notes}
+                            disabled={demandLocked}
+                            title={lockTitle}
                             onChange={(event) =>
                               setCheckinValues((current) => ({
                                 ...current,
@@ -464,7 +498,8 @@ export function BulkQuantityPanel({
                           variant="outline"
                           size="sm"
                           className="min-h-11"
-                          disabled={rowBusy || isReturned}
+                          disabled={rowBusy || demandLocked || isReturned}
+                          title={lockTitle}
                           onClick={() =>
                             handleQuickCheckin(
                               demand,
@@ -479,7 +514,8 @@ export function BulkQuantityPanel({
                           type="submit"
                           size="sm"
                           className="min-h-11"
-                          disabled={rowBusy}
+                          disabled={rowBusy || demandLocked}
+                          title={lockTitle}
                         >
                           {rowBusy ? (
                             <Loader2 className="size-4 animate-spin" />

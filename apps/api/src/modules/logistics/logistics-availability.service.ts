@@ -32,6 +32,7 @@ import {
   assertLogisticsWindow,
   loadEventForLogistics,
 } from './logistics-shared.service.js';
+import { assertWarehouseCanSeparateEvent } from './event-equipment-lists.service.js';
 import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 
 function overlapCondition(departure: Date, ret: Date) {
@@ -43,13 +44,7 @@ export async function listLogisticsAvailableUnits(
   query: LogisticsAvailableUnitsQuery,
 ): Promise<LogisticsAvailableUnit[]> {
   const event = await loadEventForLogistics(db, eventId);
-  if (event.logisticsListStatus !== 'ENVIADA') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_LIST_NOT_SENT',
-      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-    );
-  }
+  await assertWarehouseCanSeparateEvent(db, eventId);
   const window = assertLogisticsWindow(event);
 
   const [demand] = await db

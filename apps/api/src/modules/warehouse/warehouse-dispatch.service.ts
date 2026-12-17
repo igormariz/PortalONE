@@ -11,20 +11,32 @@ import {
   and,
   asc,
   eq,
+  exists,
   gte,
   ilike,
   lte,
   or,
+  sql,
   type SQL,
 } from 'drizzle-orm';
-import { cities, events, people, venues } from '../../db/schema/index.js';
+import { db } from '../../db/client.js';
+import {
+  cities,
+  eventEquipmentLists,
+  events,
+  people,
+  venues,
+} from '../../db/schema/index.js';
 import {
   baseEventSummaryQuery,
   getWarehouseDispatchEventDetail as loadDispatchDetail,
   toEventSummary,
   type EventSummaryRow,
 } from '../logistics/logistics-events.service.js';
-import { getWarehouseEventEquipmentLists } from '../logistics/event-equipment-lists.service.js';
+import {
+  getWarehouseEventEquipmentLists,
+  loadEquipmentListLockStates,
+} from '../logistics/event-equipment-lists.service.js';
 import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
 
 function parseEventNumberFromSearch(value: string): number | null {
@@ -59,6 +71,10 @@ export function resolveDispatchStatus(
 
 export function toWarehouseDispatchSummary(
   summary: LogisticsEventSummary,
+  lockState?: {
+    isLockedForLogisticsEdit: boolean;
+    editingListNumber: number | null;
+  },
 ): WarehouseDispatchEventSummary {
   return {
     eventId: summary.id,
@@ -83,6 +99,8 @@ export function toWarehouseDispatchSummary(
     returnedUnits: summary.counts.returnedUnits,
     damagedUnits: summary.counts.damagedUnits,
     dispatchStatus: resolveDispatchStatus(summary),
+    isLockedForLogisticsEdit: lockState?.isLockedForLogisticsEdit ?? false,
+    editingListNumber: lockState?.editingListNumber ?? null,
   };
 }
 
@@ -98,7 +116,17 @@ function emptyKpis(): WarehouseDispatchKpi {
 export async function listWarehouseDispatchEvents(
   query: WarehouseDispatchEventListQuery,
 ): Promise<WarehouseDispatchEventListResponse> {
-  const conditions: SQL[] = [eq(events.logisticsListStatus, 'ENVIADA')];
+  const conditions: SQL[] = [
+    or(
+      eq(events.logisticsListStatus, 'ENVIADA'),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(eventEquipmentLists)
+          .where(eq(eventEquipmentLists.eventId, events.id)),
+      ),
+    )!,
+  ];
 
   if (query.q) {
     const pattern = `%${query.q}%`;
@@ -132,11 +160,15 @@ export async function listWarehouseDispatchEvents(
   const teamSummaries = await getEventTeamLightSummaries(
     rows.map((row) => (row as EventSummaryRow).event.id),
   );
+  const lockStates = await loadEquipmentListLockStates(
+    rows.map((row) => (row as EventSummaryRow).event.id),
+  );
 
   const summaries = rows.map((row) => {
     const typedRow = row as EventSummaryRow;
     return toWarehouseDispatchSummary(
       toEventSummary(typedRow, teamSummaries.get(typedRow.event.id)),
+      lockStates.get(typedRow.event.id),
     );
   });
 
@@ -179,12 +211,20 @@ export async function getWarehouseDispatchEventDetail(
     loadDispatchDetail(eventId, canManage),
     getWarehouseEventEquipmentLists(eventId),
   ]);
+  const editingList =
+    listsData.lists.find((list) => list.status === 'EDITING') ?? null;
+  const lockState = {
+    isLockedForLogisticsEdit: Boolean(editingList),
+    editingListNumber: editingList?.listNumber ?? null,
+  };
   return {
-    event: toWarehouseDispatchSummary(detail.event),
+    event: toWarehouseDispatchSummary(detail.event, lockState),
     demands: detail.demands,
     allocations: detail.allocations,
     equipmentLists: listsData.lists,
     pendingDelta: listsData.pendingDelta,
+    isLockedForLogisticsEdit: lockState.isLockedForLogisticsEdit,
+    editingListNumber: lockState.editingListNumber,
     canManage: detail.canManage,
     listRevisedAfterSend: detail.listRevisedAfterSend,
   };

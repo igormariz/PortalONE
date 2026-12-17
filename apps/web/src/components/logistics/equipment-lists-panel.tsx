@@ -74,6 +74,7 @@ function DeltaItemsList({
 }) {
   return (
     <div
+      data-delta-tone={tone}
       className={cn(
         'min-w-0 rounded-2xl border p-3',
         tone === 'added'
@@ -157,7 +158,11 @@ function ListCard({
     list.totalQty > 0
       ? Math.min(100, Math.round((list.processedQty / list.totalQty) * 100))
       : 0;
-  const canReopen = canManage && !terminal && list.status === 'SENT';
+  const canReopen =
+    canManage &&
+    !terminal &&
+    list.status === 'SENT' &&
+    list.separationStartedAt === null;
 
   return (
     <article
@@ -497,7 +502,7 @@ export function EquipmentListsPanel({
               ) : (
                 <Send className="size-3.5" />
               )}
-              Reenviar {editingList.listLabel}
+              Reenviar {editingList.listLabel} ao armazém
             </Button>
           ) : null}
 
@@ -547,7 +552,7 @@ export function EquipmentListsPanel({
               ) : (
                 <Send className="size-3.5" />
               )}
-              Enviar Lista 01
+              Enviar Lista 01 ao armazém
             </Button>
           ) : null}
 
@@ -570,7 +575,7 @@ export function EquipmentListsPanel({
               ) : (
                 <Send className="size-3.5" />
               )}
-              Enviar {nextListLabel} (delta)
+              Enviar {nextListLabel} ao armazém
             </Button>
           ) : null}
         </div>
@@ -593,8 +598,8 @@ export function EquipmentListsPanel({
             <span>
               A <strong>{editingList.listLabel}</strong> está em edição. Altere
               as Demandas Planejadas e clique em{' '}
-              <strong>Reenviar {editingList.listLabel}</strong> para consolidar
-              as mudanças.
+              <strong>Reenviar {editingList.listLabel} ao armazém</strong> para
+              consolidar as mudanças.
             </span>
           </p>
         </div>
@@ -647,16 +652,16 @@ export function EquipmentListsPanel({
           </div>
           <div className="grid gap-2.5 md:grid-cols-2">
             <DeltaItemsList
-              title="Adicionados (separar)"
-              items={pendingDelta.addedItems}
-              tone="added"
-              emptyLabel="Nenhum equipamento adicionado."
-            />
-            <DeltaItemsList
-              title="Retirados (devolver)"
+              title="Equipamentos retirados"
               items={pendingDelta.removedItems}
               tone="removed"
               emptyLabel="Nenhum equipamento retirado."
+            />
+            <DeltaItemsList
+              title="Equipamentos adicionados"
+              items={pendingDelta.addedItems}
+              tone="added"
+              emptyLabel="Nenhum equipamento adicionado."
             />
           </div>
         </div>

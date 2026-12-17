@@ -36,6 +36,7 @@ import {
   cities,
   contracts,
   eventActivities,
+  eventEquipmentLists,
   events,
   logisticsAllocations,
   logisticsBulkCheckouts,
@@ -463,11 +464,18 @@ async function buildLogisticsEventDetail(
     requireSent &&
     (summaryRow as EventSummaryRow).event.logisticsListStatus !== 'ENVIADA'
   ) {
-    throw new HttpError(
-      409,
-      'LOGISTICS_LIST_NOT_SENT',
-      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-    );
+    const [equipmentList] = await db
+      .select({ id: eventEquipmentLists.id })
+      .from(eventEquipmentLists)
+      .where(eq(eventEquipmentLists.eventId, eventId))
+      .limit(1);
+    if (!equipmentList) {
+      throw new HttpError(
+        409,
+        'LOGISTICS_LIST_NOT_SENT',
+        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
+      );
+    }
   }
 
   const itemCategory = alias(warehouseCategories, 'item_category');

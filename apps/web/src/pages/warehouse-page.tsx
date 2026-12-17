@@ -737,6 +737,9 @@ export function WarehousePage() {
                 return (
                   <article
                     key={item.eventId}
+                    data-warehouse-edit-locked={
+                      item.isLockedForLogisticsEdit ? 'true' : 'false'
+                    }
                     className="sv-surface-interactive rounded-3xl p-4 sm:p-5"
                   >
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -762,6 +765,21 @@ export function WarehousePage() {
                               summary={item.statusSummary}
                               compact
                             />
+                            {item.isLockedForLogisticsEdit ? (
+                              <Badge
+                                variant="warning"
+                                data-warehouse-edit-badge="true"
+                                title={
+                                  item.editingListNumber
+                                    ? `Lista ${String(
+                                        item.editingListNumber,
+                                      ).padStart(2, '0')} em edição na Logística`
+                                    : 'Lista em edição na Logística'
+                                }
+                              >
+                                Em edição na Logística
+                              </Badge>
+                            ) : null}
                           </div>
 
                           <h3 className="truncate text-base font-bold text-zinc-900 sm:text-lg">

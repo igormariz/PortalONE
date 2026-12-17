@@ -17,6 +17,7 @@ import {
   FileText,
   Layers,
   Loader2,
+  Lock,
   PackageCheck,
   Plug,
   Plus,
@@ -84,6 +85,8 @@ function AllocationUnitCard({
   canManage,
   terminal,
   busy,
+  locked = false,
+  lockTitle,
   onDeallocate,
   onCheckout,
   onCheckin,
@@ -93,6 +96,8 @@ function AllocationUnitCard({
   canManage: boolean;
   terminal: boolean;
   busy: string | null;
+  locked?: boolean;
+  lockTitle?: string;
   onDeallocate: (allocation: LogisticsAllocation) => void;
   onCheckout: (allocation: LogisticsAllocation) => void;
   onCheckin: (allocation: LogisticsAllocation) => void;
@@ -115,7 +120,8 @@ function AllocationUnitCard({
               size="sm"
               className="rounded-full"
               onClick={() => onCheckout(allocation)}
-              disabled={Boolean(busy)}
+              disabled={Boolean(busy) || locked}
+              title={locked ? lockTitle : undefined}
             >
               {rootBusy ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -130,7 +136,8 @@ function AllocationUnitCard({
               size="sm"
               className="rounded-full text-zinc-600"
               onClick={() => onDeallocate(allocation)}
-              disabled={Boolean(busy)}
+              disabled={Boolean(busy) || locked}
+              title={locked ? lockTitle : undefined}
             >
               <Undo2 className="size-3.5" />
               Desalocar
@@ -144,7 +151,8 @@ function AllocationUnitCard({
               size="sm"
               className="rounded-full bg-emerald-600 text-white hover:bg-emerald-700"
               onClick={() => onCheckin(allocation)}
-              disabled={Boolean(busy)}
+              disabled={Boolean(busy) || locked}
+              title={locked ? lockTitle : undefined}
             >
               {rootBusy ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -159,7 +167,8 @@ function AllocationUnitCard({
               size="sm"
               className="rounded-full border-rose-200 text-rose-700 hover:bg-rose-50"
               onClick={() => onDamage(allocation)}
-              disabled={Boolean(busy)}
+              disabled={Boolean(busy) || locked}
+              title={locked ? lockTitle : undefined}
             >
               <Wrench className="size-3.5" />
               Avaria
@@ -279,6 +288,8 @@ function AllocationUnitCard({
                           size="sm"
                           className="h-7 px-2 text-[11px] text-rose-700 hover:bg-rose-50"
                           onClick={() => onDamage(allocation, child)}
+                          disabled={Boolean(busy) || locked}
+                          title={locked ? lockTitle : undefined}
                         >
                           <Wrench className="size-3" />
                           Avaria
@@ -375,6 +386,38 @@ export function WarehouseDispatchPage() {
   const windowDefined = Boolean(
     event?.logisticsDepartureAt && event?.logisticsReturnAt,
   );
+  const equipmentLists = detail?.equipmentLists ?? [];
+  const editingList =
+    equipmentLists.find((list) => list.status === 'EDITING') ?? null;
+  const hasActiveSeparationList = equipmentLists.some(
+    (list) => list.status === 'SENT' || list.status === 'IN_SEPARATION',
+  );
+  const eventSeparationLocked =
+    Boolean(editingList) && !hasActiveSeparationList;
+  const editingLockMessage = editingList
+    ? `${editingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`
+    : undefined;
+  const lockedTargetKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const add = (
+      targetType: string,
+      equipmentId: string | null,
+      caseModelId: string | null,
+    ) => {
+      const id = targetType === 'CASE_MODEL' ? caseModelId : equipmentId;
+      if (id) keys.add(`${targetType}:${id}`);
+    };
+    for (const item of editingList?.items ?? []) {
+      add(item.targetType, item.equipmentId, item.caseModelId);
+    }
+    for (const item of detail?.pendingDelta?.addedItems ?? []) {
+      add(item.targetType, item.equipmentId, item.caseModelId);
+    }
+    for (const item of detail?.pendingDelta?.removedItems ?? []) {
+      add(item.targetType, item.equipmentId, item.caseModelId);
+    }
+    return keys;
+  }, [editingList, detail?.pendingDelta]);
 
   const trackedDemands = useMemo(
     () => (detail?.demands ?? []).filter((demand) => demand.trackByAsset),
@@ -553,7 +596,10 @@ export function WarehouseDispatchPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-5 pb-8">
+    <div
+      className="min-w-0 space-y-5 pb-8"
+      data-warehouse-separation-locked={eventSeparationLocked ? 'true' : 'false'}
+    >
       <EventCallSheetHeader
         backTo="/armazem?tab=expedicao"
         backLabel="Fila de Expedição"
@@ -591,12 +637,25 @@ export function WarehouseDispatchPage() {
               />
               Atualizar
             </Button>
-            <Button asChild size="sm" className="rounded-full">
-              <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
+            {editingList ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                disabled
+                title={editingLockMessage}
+              >
                 <ScanLine className="size-4" />
                 Abrir Conferência (QR / Leitor)
-              </Link>
-            </Button>
+              </Button>
+            ) : (
+              <Button asChild size="sm" className="rounded-full">
+                <Link to={`/armazem/expedicao/${event.eventId}/conferencia`}>
+                  <ScanLine className="size-4" />
+                  Abrir Conferência (QR / Leitor)
+                </Link>
+              </Button>
+            )}
             {canViewEvents ? (
               <Button
                 asChild
@@ -613,6 +672,47 @@ export function WarehouseDispatchPage() {
           </>
         }
       />
+
+      {eventSeparationLocked && editingList ? (
+        <div
+          data-warehouse-edit-lock-banner="true"
+          className="flex items-start gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs"
+        >
+          <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <div className="min-w-0">
+            <p className="font-bold">
+              {`${editingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`}
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-amber-900/90">
+              Edição aberta por{' '}
+              <strong>{editingList.editingStartedBy?.name ?? 'Logística'}</strong>
+              {editingList.editingStartedAt
+                ? ` em ${formatDateTime(editingList.editingStartedAt)}`
+                : ''}
+              . A separação física, alocação de unidades, leitura por
+              código/QR, conferência por quantidade e expedição ficam
+              bloqueadas até o reenvio da lista.
+            </p>
+          </div>
+        </div>
+      ) : editingList ? (
+        <div
+          data-warehouse-edit-lock-info="true"
+          className="flex items-start gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs"
+        >
+          <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <div className="min-w-0">
+            <p className="font-bold">
+              {`${editingList.listLabel} em edição pela Logística — aguardando reenvio`}
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-amber-900/90">
+              Os itens da {editingList.listLabel} estão bloqueados no Armazém
+              até o reenvio. A lista ativa anterior continua disponível para
+              separação.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {detail.listRevisedAfterSend ? (
         <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-4 text-sm text-amber-950">
@@ -719,7 +819,16 @@ export function WarehouseDispatchPage() {
                 variant="outline"
                 size="sm"
                 className="rounded-full border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100"
-                disabled={Boolean(busy)}
+                disabled={
+                  Boolean(busy) || eventSeparationLocked || Boolean(editingList)
+                }
+                title={
+                  eventSeparationLocked
+                    ? editingLockMessage
+                    : editingList
+                      ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
+                      : undefined
+                }
                 onClick={() => void handleAutoAllocate()}
               >
                 {busy === 'auto-all' ? (
@@ -736,7 +845,12 @@ export function WarehouseDispatchPage() {
               size="sm"
               className="rounded-full"
               onClick={() => void handleCheckoutAll()}
-              disabled={allocatedRoots.length === 0 || Boolean(busy)}
+              disabled={
+                allocatedRoots.length === 0 ||
+                Boolean(busy) ||
+                eventSeparationLocked
+              }
+              title={eventSeparationLocked ? editingLockMessage : undefined}
             >
               {busy === 'checkout-all' ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -752,7 +866,12 @@ export function WarehouseDispatchPage() {
               size="sm"
               className="rounded-full"
               onClick={() => void handleCheckinAll()}
-              disabled={checkedOutRoots.length === 0 || Boolean(busy)}
+              disabled={
+                checkedOutRoots.length === 0 ||
+                Boolean(busy) ||
+                eventSeparationLocked
+              }
+              title={eventSeparationLocked ? editingLockMessage : undefined}
             >
               {busy === 'checkin-all' ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -784,6 +903,8 @@ export function WarehouseDispatchPage() {
             canManage={canManage}
             terminal={terminal}
             busy={busy}
+            eventLocked={eventSeparationLocked}
+            lockMessage={editingLockMessage}
             onUpdateItem={handleUpdateEquipmentListItem}
             onPrint={handlePrintList}
           />
@@ -844,6 +965,18 @@ export function WarehouseDispatchPage() {
                         (demand.allocatedCount / demand.quantity) * 100,
                       ),
                     );
+                    const demandTargetKey = `${demand.targetType}:${
+                      demand.itemModelId ?? demand.caseModelId ?? ''
+                    }`;
+                    const demandLockedByEdit =
+                      eventSeparationLocked ||
+                      (editingList !== null &&
+                        lockedTargetKeys.has(demandTargetKey));
+                    const demandLockTitle = eventSeparationLocked
+                      ? editingLockMessage
+                      : editingList && demandLockedByEdit
+                        ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
+                        : undefined;
                     const canAllocate =
                       canManage &&
                       !terminal &&
@@ -854,6 +987,9 @@ export function WarehouseDispatchPage() {
                       <div
                         key={demand.id}
                         data-demand-id={demand.id}
+                        data-demand-locked={
+                          demandLockedByEdit ? 'true' : 'false'
+                        }
                         className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 sm:p-4"
                       >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -915,14 +1051,22 @@ export function WarehouseDispatchPage() {
                               {demand.allocatedCount}/{demand.quantity}{' '}
                               separado(s) ({pct}%)
                             </span>
-                            {canAllocate ? (
+                            {canManage &&
+                            !terminal &&
+                            windowDefined &&
+                            (canAllocate || demandLockedByEdit) ? (
                               <>
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
                                   className="rounded-full"
-                                  disabled={Boolean(busy)}
+                                  disabled={
+                                    Boolean(busy) ||
+                                    demandLockedByEdit ||
+                                    demand.allocatedCount >= demand.quantity
+                                  }
+                                  title={demandLockTitle}
                                   onClick={() =>
                                     void handleAutoAllocate(demand.id)
                                   }
@@ -938,6 +1082,12 @@ export function WarehouseDispatchPage() {
                                   type="button"
                                   size="sm"
                                   className="rounded-full"
+                                  disabled={
+                                    Boolean(busy) ||
+                                    demandLockedByEdit ||
+                                    demand.allocatedCount >= demand.quantity
+                                  }
+                                  title={demandLockTitle}
                                   onClick={() => setAllocationDemand(demand)}
                                 >
                                   <Plus className="size-3.5" />
@@ -957,6 +1107,8 @@ export function WarehouseDispatchPage() {
                                 canManage={canManage}
                                 terminal={terminal}
                                 busy={busy}
+                                locked={demandLockedByEdit}
+                                lockTitle={demandLockTitle}
                                 onDeallocate={(item) =>
                                   void handleDeallocate(item)
                                 }
@@ -1008,6 +1160,24 @@ export function WarehouseDispatchPage() {
               demands={detail.demands}
               mode={bulkMode}
               canManage={canManage}
+              locked={eventSeparationLocked}
+              lockedDemandIds={detail.demands
+                .filter((demand) => {
+                  if (eventSeparationLocked) return true;
+                  if (!editingList) return false;
+                  return lockedTargetKeys.has(
+                    `${demand.targetType}:${
+                      demand.itemModelId ?? demand.caseModelId ?? ''
+                    }`,
+                  );
+                })
+                .map((demand) => demand.id)}
+              lockMessage={
+                editingLockMessage ??
+                (editingList
+                  ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
+                  : undefined)
+              }
               onSaved={handleSaved}
             />
           </section>

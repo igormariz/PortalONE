@@ -33,10 +33,43 @@ import {
   throwOverbookingError,
   type LogisticsActor,
 } from './logistics-shared.service.js';
+import {
+  applyPhysicalEquipmentListChange,
+  assertWarehouseCanSeparateEvent,
+  getWarehouseModelListLimits,
+  LIST_BEING_EDITED_MESSAGE,
+} from './event-equipment-lists.service.js';
 
 type LogisticsTx = WarehouseDb;
 
 type AllocationRow = typeof logisticsAllocations.$inferSelect;
+
+type AllocationTarget = {
+  targetType: 'ITEM_MODEL' | 'CASE_MODEL';
+  modelId: string | null;
+};
+
+async function resolveAllocationTarget(
+  executor: LogisticsTx,
+  allocation: AllocationRow,
+): Promise<AllocationTarget> {
+  const [demand] = await executor
+    .select({
+      targetType: logisticsDemands.targetType,
+      itemModelId: logisticsDemands.itemModelId,
+      caseModelId: logisticsDemands.caseModelId,
+    })
+    .from(logisticsDemands)
+    .where(eq(logisticsDemands.id, allocation.demandId))
+    .limit(1);
+  const targetType =
+    allocation.entityType === 'CASE' ? 'CASE_MODEL' : 'ITEM_MODEL';
+  const modelId =
+    targetType === 'CASE_MODEL'
+      ? (demand?.caseModelId ?? null)
+      : (demand?.itemModelId ?? null);
+  return { targetType, modelId };
+}
 
 async function loadAllocationOrThrow(
   executor: LogisticsTx,
@@ -185,13 +218,18 @@ export async function createLogisticsAllocationInTransaction(
   }
 
   const event = await lockEventForLogistics(tx, initialDemand.eventId);
-  if (event.logisticsListStatus !== 'ENVIADA') {
-    throw new HttpError(
-      409,
-      'LOGISTICS_LIST_NOT_SENT',
-      'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-    );
-  }
+  const targetType =
+    initialDemand.targetType === 'CASE_MODEL' ? 'CASE_MODEL' : 'ITEM_MODEL';
+  const targetModelId =
+    targetType === 'CASE_MODEL'
+      ? initialDemand.caseModelId
+      : initialDemand.itemModelId;
+  await assertWarehouseCanSeparateEvent(tx, event.id, undefined, {
+    ...(targetModelId
+      ? { target: { targetType, modelId: targetModelId } }
+      : {}),
+    additionalQuantity: 1,
+  });
   const window = assertLogisticsWindow(event);
   const demand = await loadDemandForUpdate(tx, demandId);
 
@@ -306,6 +344,17 @@ export async function createLogisticsAllocationInTransaction(
       body: `${asset.assetCode} reservado para o evento.`,
       actorUserId: actor.userId,
     });
+
+    if (demand.itemModelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId: event.id,
+        targetType: 'ITEM_MODEL',
+        modelId: demand.itemModelId,
+        operation: 'SEPARATE',
+        quantity: 1,
+        actorUserId: actor.userId,
+      });
+    }
 
     return created.id;
   }
@@ -469,6 +518,17 @@ export async function createLogisticsAllocationInTransaction(
     actorUserId: actor.userId,
   });
 
+  if (demand.caseModelId) {
+    await applyPhysicalEquipmentListChange(tx, {
+      eventId: event.id,
+      targetType: 'CASE_MODEL',
+      modelId: demand.caseModelId,
+      operation: 'SEPARATE',
+      quantity: 1,
+      actorUserId: actor.userId,
+    });
+  }
+
   return parent.id;
 }
 
@@ -514,7 +574,13 @@ export async function deleteLogisticsAllocation(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
+    const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
+    await assertWarehouseCanSeparateEvent(tx, initial.eventId, undefined, {
+      ...(target.modelId
+        ? { target: { targetType: target.targetType, modelId: target.modelId } }
+        : {}),
+    });
     const allocation = await loadAllocationForUpdate(tx, allocationId);
 
     await assertRootAllocation(allocation);
@@ -587,6 +653,17 @@ export async function deleteLogisticsAllocation(
       body: 'Unidade devolvida ao estoque disponível.',
       actorUserId: actor.userId,
     });
+
+    if (target.modelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId: allocation.eventId,
+        targetType: target.targetType,
+        modelId: target.modelId,
+        operation: 'RETURN',
+        quantity: 1,
+        actorUserId: actor.userId,
+      });
+    }
   });
 }
 
@@ -682,14 +759,9 @@ export async function checkoutLogisticsAllocation(
   await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const event = await lockEventForLogistics(tx, initial.eventId);
-
-    if (event.logisticsListStatus !== 'ENVIADA') {
-      throw new HttpError(
-        409,
-        'LOGISTICS_LIST_NOT_SENT',
-        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-      );
-    }
+    await assertWarehouseCanSeparateEvent(tx, event.id, undefined, {
+      allowAfterCompleted: true,
+    });
 
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
@@ -703,14 +775,9 @@ export async function checkoutLogisticsEvent(
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
-
-    if (event.logisticsListStatus !== 'ENVIADA') {
-      throw new HttpError(
-        409,
-        'LOGISTICS_LIST_NOT_SENT',
-        'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-      );
-    }
+    await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
+      allowAfterCompleted: true,
+    });
 
     const allocations = await tx
       .select()
@@ -954,6 +1021,9 @@ export async function checkinAllocationInTransaction(
   }
 
   const now = new Date();
+  const syncTarget = allocation.parentAllocationId
+    ? null
+    : await resolveAllocationTarget(tx, allocation);
 
   if (allocation.entityType === 'CASE') {
     const result = await checkinCaseChildren(
@@ -1002,6 +1072,17 @@ export async function checkinAllocationInTransaction(
           : 'Case e equipamentos retornaram ao armazém.',
       actorUserId: actor.userId,
     });
+    if (syncTarget?.modelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId,
+        targetType: syncTarget.targetType,
+        modelId: syncTarget.modelId,
+        operation: 'RETURN',
+        quantity: 1,
+        actorUserId: actor.userId,
+        now,
+      });
+    }
     return;
   }
 
@@ -1032,6 +1113,18 @@ export async function checkinAllocationInTransaction(
     body: 'Equipamento devolvido ao armazém.',
     actorUserId: actor.userId,
   });
+
+  if (syncTarget?.modelId) {
+    await applyPhysicalEquipmentListChange(tx, {
+      eventId,
+      targetType: syncTarget.targetType,
+      modelId: syncTarget.modelId,
+      operation: 'RETURN',
+      quantity: 1,
+      actorUserId: actor.userId,
+      now,
+    });
+  }
 }
 
 export async function checkinLogisticsAllocation(
@@ -1041,7 +1134,14 @@ export async function checkinLogisticsAllocation(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
+    const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
+    await assertWarehouseCanSeparateEvent(tx, initial.eventId, undefined, {
+      ...(target.modelId
+        ? { target: { targetType: target.targetType, modelId: target.modelId } }
+        : {}),
+      allowAfterCompleted: true,
+    });
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
     await checkinAllocationInTransaction(tx, allocation.eventId, allocation, input, actor);
@@ -1054,6 +1154,9 @@ export async function checkinLogisticsEvent(
 ): Promise<number> {
   return db.transaction(async (tx) => {
     await lockEventForLogistics(tx, eventId);
+    await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
+      allowAfterCompleted: true,
+    });
     const allocations = await tx
       .select()
       .from(logisticsAllocations)
@@ -1087,7 +1190,14 @@ export async function registerLogisticsDamage(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
+    const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
+    await assertWarehouseCanSeparateEvent(tx, initial.eventId, undefined, {
+      ...(target.modelId
+        ? { target: { targetType: target.targetType, modelId: target.modelId } }
+        : {}),
+      allowAfterCompleted: true,
+    });
     const allocation = await loadAllocationForUpdate(tx, allocationId);
 
     if (allocation.status === 'ALOCADO') {
@@ -1225,6 +1335,18 @@ export async function registerLogisticsDamage(
       body: damageNotes,
       actorUserId: actor.userId,
     });
+
+    if (!allocation.parentAllocationId && target.modelId) {
+      await applyPhysicalEquipmentListChange(tx, {
+        eventId: allocation.eventId,
+        targetType: target.targetType,
+        modelId: target.modelId,
+        operation: 'RETURN',
+        quantity: 1,
+        actorUserId: actor.userId,
+        now,
+      });
+    }
   });
 }
 
@@ -1236,13 +1358,8 @@ export async function autoAllocateWarehouseDispatchEvent(
   try {
     return await db.transaction(async (tx) => {
       const event = await lockEventForLogistics(tx, eventId);
-      if (event.logisticsListStatus !== 'ENVIADA') {
-        throw new HttpError(
-          409,
-          'LOGISTICS_LIST_NOT_SENT',
-          'A lista de equipamentos ainda não foi enviada pela Logística ao Armazém.',
-        );
-      }
+      await assertWarehouseCanSeparateEvent(tx, eventId);
+
       const window = assertLogisticsWindow(event);
 
       const demands = await tx
@@ -1274,8 +1391,43 @@ export async function autoAllocateWarehouseDispatchEvent(
           continue;
         }
 
+        const targetType =
+          demand.targetType === 'CASE_MODEL' ? 'CASE_MODEL' : 'ITEM_MODEL';
+        const targetModelId =
+          targetType === 'CASE_MODEL'
+            ? demand.caseModelId
+            : demand.itemModelId;
+        if (!targetModelId) continue;
+
+        const limits = await getWarehouseModelListLimits(
+          tx,
+          eventId,
+          targetType,
+          targetModelId,
+        );
+        if (limits.isLockedByEditingList) {
+          if (input.demandId) {
+            throw new HttpError(
+              409,
+              'LIST_BEING_EDITED',
+              LIST_BEING_EDITED_MESSAGE,
+              {
+                listId: limits.editingListId,
+                listNumber: limits.editingListNumber,
+              },
+            );
+          }
+          continue;
+        }
+
         const currentAllocated = await countDemandAllocations(tx, demand.id);
-        const remaining = demand.quantity - currentAllocated;
+        let remaining = demand.quantity - currentAllocated;
+        if (limits.hasEquipmentLists) {
+          remaining = Math.min(
+            remaining,
+            Math.max(0, limits.committedQuantity - limits.activePhysicalQuantity),
+          );
+        }
         if (remaining <= 0) continue;
 
         if (demand.targetType === 'ITEM_MODEL' && demand.itemModelId) {

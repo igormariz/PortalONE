@@ -35,12 +35,16 @@ function WarehouseChecklistItemRow({
   list,
   disabled,
   busy,
+  renderActions,
+  lockMessage,
   onUpdateItem,
 }: {
   item: EquipmentListItem;
   list: EquipmentList;
   disabled: boolean;
   busy: boolean;
+  renderActions: boolean;
+  lockMessage?: string;
   onUpdateItem: (
     listId: string,
     itemId: string,
@@ -54,6 +58,8 @@ function WarehouseChecklistItemRow({
   }, [item.processedQuantity]);
 
   const itemBusy = busy;
+  const isDisabled = disabled || itemBusy;
+  const disabledTitle = disabled ? lockMessage : undefined;
   const actionKey = `${item.id}`;
   const percent =
     item.quantity > 0
@@ -61,6 +67,10 @@ function WarehouseChecklistItemRow({
       : 0;
 
   function commitDraft() {
+    if (isDisabled) {
+      setDraft(String(item.processedQuantity));
+      return;
+    }
     const parsed = Math.max(
       0,
       Math.min(item.quantity, Number.parseInt(draft, 10) || 0),
@@ -150,7 +160,8 @@ function WarehouseChecklistItemRow({
             <Checkbox
               id={`warehouse-item-check-${item.id}`}
               checked={item.isChecked}
-              disabled={disabled || itemBusy}
+              disabled={isDisabled}
+              title={disabledTitle}
               onCheckedChange={(checked) =>
                 void onUpdateItem(list.id, item.id, {
                   isChecked: checked === true,
@@ -175,7 +186,8 @@ function WarehouseChecklistItemRow({
                 }
               }}
               inputMode="numeric"
-              disabled={disabled || itemBusy}
+              disabled={isDisabled}
+              title={disabledTitle}
               className="h-9 w-14 border-0 bg-transparent px-1.5 text-center text-xs font-bold shadow-none focus-visible:ring-0"
               aria-label={`Quantidade processada de ${item.equipmentName}`}
               data-processed-input={actionKey}
@@ -185,17 +197,21 @@ function WarehouseChecklistItemRow({
             </span>
           </div>
 
-          {!disabled ? (
+          {renderActions ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="min-h-10 rounded-xl bg-white"
-              disabled={itemBusy || item.isChecked}
+              disabled={isDisabled || item.isChecked}
+              title={
+                disabled && lockMessage
+                  ? lockMessage
+                  : 'Marcar 100% processado e conferido'
+              }
               onClick={() =>
                 void onUpdateItem(list.id, item.id, { isChecked: true })
               }
-              title="Marcar 100% processado e conferido"
             >
               {item.isChecked ? (
                 <CheckCircle2 className="size-3.5 text-emerald-600" />
@@ -216,6 +232,8 @@ export function WarehouseEquipmentListsOperations({
   canManage,
   terminal,
   busy,
+  eventLocked = false,
+  lockMessage,
   onUpdateItem,
   onPrint,
 }: {
@@ -223,6 +241,8 @@ export function WarehouseEquipmentListsOperations({
   canManage: boolean;
   terminal: boolean;
   busy: string | null;
+  eventLocked?: boolean;
+  lockMessage?: string;
   onUpdateItem: (
     listId: string,
     itemId: string,
@@ -270,6 +290,7 @@ export function WarehouseEquipmentListsOperations({
   return (
     <section
       data-warehouse-equipment-lists="true"
+      data-warehouse-event-locked={eventLocked ? 'true' : 'false'}
       className="sv-surface min-w-0 space-y-3.5 rounded-3xl p-4 sm:p-5"
     >
       <div className="min-w-0 space-y-1">
@@ -307,7 +328,14 @@ export function WarehouseEquipmentListsOperations({
                 )
               : 0;
           const lockedEditing = list.status === 'EDITING';
-          const controlsDisabled = !canManage || terminal || lockedEditing;
+          const rowLockMessage = lockedEditing
+            ? 'Em edição pela Logística — aguardando reenvio'
+            : eventLocked
+              ? lockMessage
+              : undefined;
+          const controlsDisabled =
+            !canManage || terminal || lockedEditing || eventLocked;
+          const renderActions = canManage && !terminal;
           const listBusy = Boolean(busy);
 
           return (
@@ -429,8 +457,10 @@ export function WarehouseEquipmentListsOperations({
                     >
                       <Lock className="mt-0.5 size-4 shrink-0 text-amber-600" />
                       <p>
-                        <strong>Lista em edição pela Logística.</strong> O
-                        Armazém não pode processar os itens enquanto a lista
+                        <strong>
+                          Em edição pela Logística — aguardando reenvio
+                        </strong>
+                        . O Armazém não pode processar os itens enquanto a lista
                         estiver em edição; aguarde o reenvio da versão
                         consolidada.
                       </p>
@@ -439,10 +469,11 @@ export function WarehouseEquipmentListsOperations({
 
                   {removedItems.length > 0 ? (
                     <div className="space-y-2">
-                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-900">
+                      <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-rose-900">
                         <ArrowDownToLine className="size-3.5" />
-                        Retirados (devolver) — {removedItems.length} linha(s) ·{' '}
-                        {list.removedTotalQty} unidade(s)
+                        Equipamentos retirados (devolver) —{' '}
+                        {removedItems.length} linha(s) · {list.removedTotalQty}{' '}
+                        unidade(s)
                       </p>
                       <ul className="space-y-2">
                         {removedItems.map((item) => (
@@ -452,6 +483,8 @@ export function WarehouseEquipmentListsOperations({
                             list={list}
                             disabled={controlsDisabled || listBusy}
                             busy={listBusy}
+                            renderActions={renderActions}
+                            lockMessage={rowLockMessage}
                             onUpdateItem={onUpdateItem}
                           />
                         ))}
@@ -461,10 +494,11 @@ export function WarehouseEquipmentListsOperations({
 
                   {addedItems.length > 0 ? (
                     <div className="space-y-2">
-                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-900">
+                      <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-emerald-900">
                         <ArrowUpFromLine className="size-3.5" />
-                        Adicionados (separar) — {addedItems.length} linha(s) ·{' '}
-                        {list.addedTotalQty} unidade(s)
+                        Equipamentos adicionados (separar) —{' '}
+                        {addedItems.length} linha(s) · {list.addedTotalQty}{' '}
+                        unidade(s)
                       </p>
                       <ul className="space-y-2">
                         {addedItems.map((item) => (
@@ -474,6 +508,8 @@ export function WarehouseEquipmentListsOperations({
                             list={list}
                             disabled={controlsDisabled || listBusy}
                             busy={listBusy}
+                            renderActions={renderActions}
+                            lockMessage={rowLockMessage}
                             onUpdateItem={onUpdateItem}
                           />
                         ))}

@@ -17,6 +17,7 @@ import {
   ChevronUp,
   Keyboard,
   Loader2,
+  Lock,
   RefreshCw,
   ScanLine,
   Volume2,
@@ -156,12 +157,16 @@ function cameraErrorMessage(error: unknown): string {
 function ScanAllocationCard({
   allocation,
   canManage,
+  locked = false,
+  lockTitle,
   expanded,
   onToggle,
   onDamage,
 }: {
   allocation: LogisticsAllocation;
   canManage: boolean;
+  locked?: boolean;
+  lockTitle?: string;
   expanded: boolean;
   onToggle: () => void;
   onDamage: (allocation: LogisticsAllocation) => void;
@@ -203,6 +208,8 @@ function ScanAllocationCard({
               size="sm"
               className="min-h-8 px-2 text-red-700"
               onClick={() => onDamage(allocation)}
+              disabled={locked}
+              title={locked ? lockTitle : undefined}
             >
               <Wrench className="size-3.5" />
               Avaria
@@ -325,6 +332,14 @@ export function WarehouseCheckoutScannerPage() {
     async () => undefined,
   );
 
+  const scannerEquipmentLists = detail?.equipmentLists ?? [];
+  const scannerEditingList =
+    scannerEquipmentLists.find((list) => list.status === 'EDITING') ?? null;
+  const scannerLocked = Boolean(scannerEditingList);
+  const scannerLockMessage = scannerEditingList
+    ? `${scannerEditingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`
+    : undefined;
+
   const load = useCallback(async () => {
     if (!eventId) return;
     setLoading(true);
@@ -401,7 +416,7 @@ export function WarehouseCheckoutScannerPage() {
 
   const scan = useCallback(
     async (input: WarehouseScanRequest) => {
-      if (!eventId || !canManage) return;
+      if (!eventId || !canManage || scannerLocked) return;
       setScanning(true);
       setError(null);
       try {
@@ -430,7 +445,7 @@ export function WarehouseCheckoutScannerPage() {
         window.setTimeout(() => manualInputRef.current?.focus(), 0);
       }
     },
-    [eventId, load, canManage],
+    [eventId, load, canManage, scannerLocked],
   );
 
   useEffect(() => {
@@ -438,7 +453,7 @@ export function WarehouseCheckoutScannerPage() {
   }, [scan]);
 
   useEffect(() => {
-    if (!continuous) return;
+    if (!continuous || scannerLocked) return;
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTypingTarget(event.target)) return;
       const now = Date.now();
@@ -464,7 +479,7 @@ export function WarehouseCheckoutScannerPage() {
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [continuous, mode]);
+  }, [continuous, mode, scannerLocked]);
 
   async function disposeScanner() {
     const scanner = scannerRef.current;
@@ -679,6 +694,7 @@ export function WarehouseCheckoutScannerPage() {
   }, [cameraOpen, selectedCameraId, cameraRetry]);
 
   function openCamera() {
+    if (scannerLocked) return;
     setCameraError(null);
     setCameraOpen(true);
     setCameraRetry((current) => current + 1);
@@ -694,6 +710,7 @@ export function WarehouseCheckoutScannerPage() {
   }
 
   function retryCamera() {
+    if (scannerLocked) return;
     setCameraError(null);
     setCameraStarting(true);
     setCameraRetry((current) => current + 1);
@@ -710,7 +727,7 @@ export function WarehouseCheckoutScannerPage() {
 
   function submitManual(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage) return;
+    if (!canManage || scannerLocked) return;
     const value = manualCode.trim();
     if (!value) {
       validation.showIssues(
@@ -728,7 +745,7 @@ export function WarehouseCheckoutScannerPage() {
   }
 
   function selectScanOption(option: WarehouseScanOption) {
-    if (!canManage) return;
+    if (!canManage || scannerLocked) return;
     setSelectedUnitId(option.id);
     setSelectedUnit(option);
     void scan({
@@ -837,7 +854,8 @@ export function WarehouseCheckoutScannerPage() {
               type="button"
               variant={cameraOpen ? 'outline' : 'default'}
               size="sm"
-              disabled={!canManage}
+              disabled={!canManage || scannerLocked}
+              title={scannerLocked ? scannerLockMessage : undefined}
               onClick={() => (cameraOpen ? closeCamera() : openCamera())}
             >
               {cameraOpen ? (
@@ -888,7 +906,10 @@ export function WarehouseCheckoutScannerPage() {
             <button
               key={item.id}
               type="button"
+              disabled={scannerLocked}
+              title={scannerLocked ? scannerLockMessage : undefined}
               onClick={() => {
+                if (scannerLocked) return;
                 setMode(item.id);
                 setLastReading(null);
                 setSelectedUnit(null);
@@ -897,6 +918,7 @@ export function WarehouseCheckoutScannerPage() {
               aria-pressed={mode === item.id}
               className={cn(
                 'min-h-11 rounded-lg px-3 text-xs font-medium sm:text-sm',
+                scannerLocked && 'cursor-not-allowed opacity-60',
                 mode === item.id
                   ? item.id === 'CHECKIN'
                     ? 'bg-emerald-600 text-white'
@@ -909,6 +931,25 @@ export function WarehouseCheckoutScannerPage() {
           ))}
         </div>
       </Card>
+
+      {scannerLocked && scannerEditingList ? (
+        <div
+          data-scanner-lock-banner="true"
+          className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs"
+        >
+          <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <div className="min-w-0">
+            <p className="font-bold">
+              {`${scannerEditingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`}
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-amber-900/90">
+              Leitura por câmera/QR, leitor USB, digitação, seleção na lista e
+              conferência por quantidade estão desabilitadas até o reenvio da
+              lista.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -1033,12 +1074,14 @@ export function WarehouseCheckoutScannerPage() {
                   placeholder="LED-0001 ou LED-C001"
                   autoComplete="off"
                   className="font-mono"
-                  disabled={!canManage}
+                  disabled={!canManage || scannerLocked}
+                  title={scannerLocked ? scannerLockMessage : undefined}
                 />
                 <Button
                   type="submit"
                   className="min-h-11 shrink-0"
-                  disabled={!canManage || scanning}
+                  disabled={!canManage || scanning || scannerLocked}
+                  title={scannerLocked ? scannerLockMessage : undefined}
                 >
                   {scanning ? (
                     <Loader2 className="size-4 animate-spin" />
@@ -1052,7 +1095,8 @@ export function WarehouseCheckoutScannerPage() {
                 <Checkbox
                   id="warehouse-scan-continuous"
                   checked={continuous}
-                  disabled={!canManage}
+                  disabled={!canManage || scannerLocked}
+                  title={scannerLocked ? scannerLockMessage : undefined}
                   onCheckedChange={(checked) => setContinuous(checked === true)}
                 />
                 <Label htmlFor="warehouse-scan-continuous">
@@ -1145,7 +1189,7 @@ export function WarehouseCheckoutScannerPage() {
                     );
                   }}
                   emptyMessage="Nenhum item compatível com a lista deste evento."
-                  disabled={!canManage}
+                  disabled={!canManage || scannerLocked}
                   aria-label="Selecionar equipamento ou case para conferência"
                 />
               </div>
@@ -1217,6 +1261,8 @@ export function WarehouseCheckoutScannerPage() {
                     size="sm"
                     className="mt-3 min-h-10 border-red-200 bg-white/70 text-red-700"
                     onClick={() => setDamageAllocation(lastAllocation)}
+                    disabled={scannerLocked}
+                    title={scannerLocked ? scannerLockMessage : undefined}
                   >
                     <Wrench className="size-4" />
                     Registrar avaria
@@ -1272,6 +1318,8 @@ export function WarehouseCheckoutScannerPage() {
                                 key={allocation.id}
                                 allocation={allocation}
                                 canManage={canManage}
+                                locked={scannerLocked}
+                                lockTitle={scannerLockMessage}
                                 expanded={expandedCaseId === allocation.id}
                                 onToggle={() =>
                                   setExpandedCaseId((current) =>
@@ -1304,6 +1352,8 @@ export function WarehouseCheckoutScannerPage() {
                 demands={detail.demands}
                 mode={mode}
                 canManage={canManage}
+                locked={scannerLocked}
+                lockMessage={scannerLockMessage}
                 onSaved={(message) => {
                   setNotice(message);
                   void load();
