@@ -25,11 +25,14 @@ import {
   crmStagesResponseSchema,
   eventListResponseSchema,
   eventResponseSchema,
+  eventTravelUpdateResponseSchema,
   eventTeamAssignmentResponseSchema,
+  eventTeamBoardResponseSchema,
   eventTeamCandidatesResponseSchema,
   eventTeamCoordinatorResponseSchema,
   eventTeamDayResponseSchema,
   eventTeamMutationResponseSchema,
+  eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
   generalSettingsSchema,
   logisticsActionResponseSchema,
@@ -135,13 +138,18 @@ import {
   type EventStatusChangeRequest,
   type EventTeamAssignmentCreateRequest,
   type EventTeamAssignmentUpdateRequest,
+  type EventTeamBoardEvent,
+  type EventTeamBoardQuery,
   type EventTeamCandidate,
   type EventTeamCandidatesQuery,
   type EventTeamCoordinatorUpdateRequest,
   type EventTeamDayCountsRequest,
   type EventTeamDayCreateRequest,
   type EventTeamDayUpdateRequest,
+  type EventTeamPickerQuery,
+  type EventTeamPickerResponse,
   type EventTeamResponse,
+  type EventTravelUpdateResponse,
   type EventUpdateRequest,
   type GeneralSettings,
   type GeneralSettingsUpdateRequest,
@@ -1604,12 +1612,45 @@ export async function getLogisticsEvent(
 export async function updateLogisticsEventTravel(
   eventId: string,
   isTravel: boolean,
-): Promise<void> {
-  await apiRequest(`/api/private/logistics/events/${eventId}/travel`, {
+  syncVenue = false,
+): Promise<EventTravelUpdateResponse> {
+  return apiRequest(`/api/private/logistics/events/${eventId}/travel`, {
     method: 'PATCH',
-    body: { isTravel },
-    schema: logisticsActionResponseSchema,
+    body: { isTravel, syncVenue },
+    schema: eventTravelUpdateResponseSchema,
   });
+}
+
+export async function getEventTeamBoard(
+  query: Partial<EventTeamBoardQuery> = {},
+): Promise<EventTeamBoardEvent[]> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  if (query.includePast !== undefined) {
+    params.set('includePast', query.includePast ? 'true' : 'false');
+  }
+  if (query.eventId) params.set('eventId', query.eventId);
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/logistics/team-board${suffix ? `?${suffix}` : ''}`,
+    { schema: eventTeamBoardResponseSchema },
+  );
+  return response.events;
+}
+
+export async function getEventTeamPicker(
+  eventId: string,
+  query: Partial<EventTeamPickerQuery> = {},
+): Promise<EventTeamPickerResponse> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  const suffix = params.toString();
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/team/picker${suffix ? `?${suffix}` : ''}`,
+    { schema: eventTeamPickerResponseSchema },
+  );
 }
 
 export async function getEventTeam(

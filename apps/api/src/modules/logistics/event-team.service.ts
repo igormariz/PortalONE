@@ -1,13 +1,15 @@
 import {
-  EVENT_TEAM_AGENDA_WARNING_LABELS,
-  EVENT_TEAM_STAGE_LABELS,
   formatJobFunctionLabel,
   getPersonDisplayName,
   type EventTeamAgendaWarning,
-  type EventTeamAgendaWarningCode,
   type EventTeamAssignment,
   type EventTeamAssignmentCreateRequest,
   type EventTeamAssignmentUpdateRequest,
+  type EventTeamBoardAssignment,
+  type EventTeamBoardDay,
+  type EventTeamBoardEvent,
+  type EventTeamBoardQuery,
+  type EventTeamBoardResponse,
   type EventTeamCandidate,
   type EventTeamCandidatesQuery,
   type EventTeamCoordinator,
@@ -18,28 +20,50 @@ import {
   type EventTeamDayUpdateRequest,
   type EventTeamEligibleFunction,
   type EventTeamLightSummary,
+  type EventTeamPickerCandidate,
+  type EventTeamPickerQuery,
+  type EventTeamPickerResponse,
+  type EventTeamPickerStageStatus,
   type EventTeamResponse,
   type EventTeamStageType,
   type EventTeamSummary,
 } from '@portalone/shared';
-import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
+  cities,
+  crmEventTypes,
   eventTeamAssignments,
   eventTeamDays,
   events,
   people,
+  states,
   userJobFunctionAssignments,
   userJobFunctions,
   userJobRoles,
   users,
+  venues,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 import { assertEventLogisticsMutable } from './logistics-shared.service.js';
+import { computeAgendaWarningsForTargets } from './event-team-agenda.service.js';
 
 type EventTeamDb = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -319,288 +343,6 @@ async function renumberEventStageDays(
   }
 }
 
-type AgendaAssignmentRow = {
-  userId: string;
-  eventId: string;
-  eventNumber: number;
-  eventName: string;
-  eventIsTravel: boolean;
-  eventStatus: string;
-  eventStartAt: Date;
-  workDate: string;
-  stageType: string;
-};
-
-type AgendaCoordinatorRow = {
-  userId: string;
-  eventId: string;
-  eventNumber: number;
-  eventName: string;
-  eventIsTravel: boolean;
-  eventStatus: string;
-  eventStartAt: Date;
-};
-
-type AgendaEventInfo = {
-  id: string;
-  eventNumber: number;
-  name: string;
-  isTravel: boolean;
-  status: string;
-  eventStartAt: Date;
-  range: { minDate: string; maxDate: string };
-};
-
-function eventAgendaLabel(event: { eventNumber: number; name: string }): string {
-  return `${formatEventCode(event.eventNumber)} · ${event.name}`;
-}
-
-async function computeAgendaWarningsForTargets(
-  targets: Array<{ userId: string; workDate: string }>,
-  currentEventId: string,
-): Promise<Map<string, EventTeamAgendaWarning[]>> {
-  const result = new Map<string, EventTeamAgendaWarning[]>();
-  const uniqueUserIds = [...new Set(targets.map((target) => target.userId))];
-
-  if (uniqueUserIds.length === 0) {
-    return result;
-  }
-
-  const assignmentRows: AgendaAssignmentRow[] = await db
-    .select({
-      userId: eventTeamAssignments.userId,
-      eventId: events.id,
-      eventNumber: events.eventNumber,
-      eventName: events.name,
-      eventIsTravel: events.isTravel,
-      eventStatus: events.status,
-      eventStartAt: events.eventStartAt,
-      workDate: eventTeamDays.workDate,
-      stageType: eventTeamDays.stageType,
-    })
-    .from(eventTeamAssignments)
-    .innerJoin(
-      eventTeamDays,
-      eq(eventTeamDays.id, eventTeamAssignments.eventTeamDayId),
-    )
-    .innerJoin(events, eq(events.id, eventTeamAssignments.eventId))
-    .where(
-      and(
-        inArray(eventTeamAssignments.userId, uniqueUserIds),
-        ne(events.status, 'CANCELADO'),
-      ),
-    );
-
-  const coordinatorRows: AgendaCoordinatorRow[] = await db
-    .select({
-      userId: sql<string>`${events.coordinatorUserId}`,
-      eventId: events.id,
-      eventNumber: events.eventNumber,
-      eventName: events.name,
-      eventIsTravel: events.isTravel,
-      eventStatus: events.status,
-      eventStartAt: events.eventStartAt,
-    })
-    .from(events)
-    .where(
-      and(
-        inArray(events.coordinatorUserId, uniqueUserIds),
-        ne(events.status, 'CANCELADO'),
-      ),
-    );
-
-  const involvedEventIds = [
-    ...new Set([
-      ...assignmentRows.map((row) => row.eventId),
-      ...coordinatorRows.map((row) => row.eventId),
-    ]),
-  ];
-
-  const rangeRows =
-    involvedEventIds.length > 0
-      ? await db
-          .select({
-            eventId: eventTeamDays.eventId,
-            minDate: sql<string>`min(${eventTeamDays.workDate})`,
-            maxDate: sql<string>`max(${eventTeamDays.workDate})`,
-          })
-          .from(eventTeamDays)
-          .where(inArray(eventTeamDays.eventId, involvedEventIds))
-          .groupBy(eventTeamDays.eventId)
-      : [];
-
-  const rangeByEventId = new Map(
-    rangeRows.map((row) => [
-      row.eventId,
-      { minDate: row.minDate, maxDate: row.maxDate },
-    ]),
-  );
-
-  const eventInfoById = new Map<string, AgendaEventInfo>();
-  function registerEvent(row: {
-    eventId: string;
-    eventNumber: number;
-    eventName: string;
-    eventIsTravel: boolean;
-    eventStatus: string;
-    eventStartAt: Date;
-  }) {
-    if (eventInfoById.has(row.eventId)) return;
-    const range = rangeByEventId.get(row.eventId) ?? {
-      minDate: formatDateSaoPaulo(row.eventStartAt),
-      maxDate: formatDateSaoPaulo(row.eventStartAt),
-    };
-    eventInfoById.set(row.eventId, {
-      id: row.eventId,
-      eventNumber: row.eventNumber,
-      name: row.eventName,
-      isTravel: row.eventIsTravel,
-      status: row.eventStatus,
-      eventStartAt: row.eventStartAt,
-      range,
-    });
-  }
-
-  for (const row of assignmentRows) registerEvent(row);
-  for (const row of coordinatorRows) registerEvent(row);
-
-  const assignedEventIdsByUser = new Map<string, Set<string>>();
-  for (const row of assignmentRows) {
-    const set = assignedEventIdsByUser.get(row.userId) ?? new Set<string>();
-    set.add(row.eventId);
-    assignedEventIdsByUser.set(row.userId, set);
-  }
-
-  const coordinatorEventIdsByUser = new Map<string, Set<string>>();
-  for (const row of coordinatorRows) {
-    const set = coordinatorEventIdsByUser.get(row.userId) ?? new Set<string>();
-    set.add(row.eventId);
-    coordinatorEventIdsByUser.set(row.userId, set);
-  }
-
-  for (const target of targets) {
-    const warnings: EventTeamAgendaWarning[] = [];
-    const seen = new Set<string>();
-
-    const pushWarning = (
-      code: EventTeamAgendaWarningCode,
-      details: string,
-    ) => {
-      const key = `${code}|${details}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      warnings.push({
-        code,
-        label: EVENT_TEAM_AGENDA_WARNING_LABELS[code],
-        details,
-      });
-    };
-
-    const eventIncludesDate = (eventInfo: AgendaEventInfo): boolean =>
-      eventInfo.range.minDate <= target.workDate &&
-      target.workDate <= eventInfo.range.maxDate;
-
-    const userEventIds = new Set([
-      ...(assignedEventIdsByUser.get(target.userId) ?? []),
-      ...(coordinatorEventIdsByUser.get(target.userId) ?? []),
-    ]);
-
-    const sortedEventInfos = [...userEventIds]
-      .map((eventId) => eventInfoById.get(eventId))
-      .filter((info): info is AgendaEventInfo => Boolean(info))
-      .sort(
-        (left, right) =>
-          left.eventNumber - right.eventNumber ||
-          left.id.localeCompare(right.id),
-      );
-
-    // 1) IN_TRAVEL — outro evento de viagem cuja janela de etapas inclui a data.
-    for (const info of sortedEventInfos) {
-      if (info.id === currentEventId) continue;
-      if (!info.isTravel || info.status === 'CANCELADO') continue;
-      if (!eventIncludesDate(info)) continue;
-      pushWarning(
-        'IN_TRAVEL',
-        `Viagem no evento ${eventAgendaLabel(info)}`,
-      );
-    }
-
-    // 2) WORKED_PREVIOUS_DAY — etapa de execução/desmontagem no dia anterior.
-    const previousDate = addDaysIsoDate(target.workDate, -1);
-    const previousDayRows = assignmentRows
-      .filter(
-        (row) =>
-          row.userId === target.userId &&
-          row.workDate === previousDate &&
-          (row.stageType === 'EXECUCAO' || row.stageType === 'DESMONTAGEM'),
-      )
-      .sort(
-        (left, right) =>
-          left.eventNumber - right.eventNumber ||
-          stageOrder(left.stageType) - stageOrder(right.stageType) ||
-          left.workDate.localeCompare(right.workDate),
-      );
-
-    for (const row of previousDayRows) {
-      const stageType = row.stageType as EventTeamStageType;
-      const stageLabel =
-        EVENT_TEAM_STAGE_LABELS[stageType] ?? row.stageType;
-      pushWarning(
-        'WORKED_PREVIOUS_DAY',
-        `Trabalhou em ${stageLabel} (${row.stageType}) no evento ${eventAgendaLabel({
-          eventNumber: row.eventNumber,
-          name: row.eventName,
-        })}`,
-      );
-    }
-
-    // 3) SAME_DAY_OTHER_EVENT — outro evento no mesmo dia.
-    const sameDayRows = assignmentRows
-      .filter(
-        (row) =>
-          row.userId === target.userId &&
-          row.workDate === target.workDate &&
-          row.eventId !== currentEventId,
-      )
-      .sort(
-        (left, right) =>
-          left.eventNumber - right.eventNumber ||
-          stageOrder(left.stageType) - stageOrder(right.stageType),
-      );
-
-    for (const row of sameDayRows) {
-      const stageType = row.stageType as EventTeamStageType;
-      const stageLabel =
-        EVENT_TEAM_STAGE_LABELS[stageType] ?? row.stageType;
-      pushWarning(
-        'SAME_DAY_OTHER_EVENT',
-        `${stageLabel} (${row.stageType}) no evento ${eventAgendaLabel({
-          eventNumber: row.eventNumber,
-          name: row.eventName,
-        })}`,
-      );
-    }
-
-    for (const info of sortedEventInfos) {
-      if (info.id === currentEventId) continue;
-      if (
-        !(coordinatorEventIdsByUser.get(target.userId)?.has(info.id) ?? false)
-      ) {
-        continue;
-      }
-      if (!eventIncludesDate(info)) continue;
-      pushWarning(
-        'SAME_DAY_OTHER_EVENT',
-        `Coordenação no evento ${eventAgendaLabel(info)}`,
-      );
-    }
-
-    result.set(`${target.userId}|${target.workDate}`, warnings);
-  }
-
-  return result;
-}
-
 function findAssignmentInTeam(
   team: EventTeamResponse,
   assignmentId: string,
@@ -670,6 +412,8 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       assignment: eventTeamAssignments,
       dayId: eventTeamDays.id,
       workDate: eventTeamDays.workDate,
+      stageType: eventTeamDays.stageType,
+      startTime: eventTeamDays.startTime,
       userName: people.name,
       userTradeName: people.tradeName,
       userLegalName: people.legalName,
@@ -688,9 +432,13 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
   const warningMap = await computeAgendaWarningsForTargets(
     assignmentRows.map((row) => ({
       userId: row.assignment.userId,
-      workDate: row.workDate,
+      target: {
+        id: row.dayId,
+        eventId,
+        workDate: row.workDate,
+        startTime: row.startTime,
+      },
     })),
-    eventId,
   );
 
   const assignmentsByDay = new Map<string, EventTeamAssignment[]>();
@@ -711,10 +459,11 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       feeCents: row.assignment.feeCents,
       travelExtraCents: row.assignment.travelExtraCents,
       otherExtraCents: row.assignment.otherExtraCents,
+      notes: row.assignment.notes,
       attendanceStatus:
         row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
       agendaWarnings:
-        warningMap.get(`${row.assignment.userId}|${row.workDate}`) ?? [],
+        warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
     };
     const list = assignmentsByDay.get(row.dayId) ?? [];
     list.push(assignment);
@@ -1239,6 +988,7 @@ export async function createEventTeamAssignment(
             : null;
       const otherExtraCents =
         input.otherExtraCents !== undefined ? input.otherExtraCents : null;
+      const notes = input.notes ?? '';
 
       const [created] = await tx
         .insert(eventTeamAssignments)
@@ -1251,6 +1001,7 @@ export async function createEventTeamAssignment(
           feeCents,
           travelExtraCents,
           otherExtraCents,
+          notes,
           attendanceStatus: 'PENDING',
           addedByCoordinator: false,
           updatedAt: new Date(),
@@ -1359,6 +1110,7 @@ export async function updateEventTeamAssignment(
     if (input.otherExtraCents !== undefined) {
       updates.otherExtraCents = input.otherExtraCents;
     }
+    if (input.notes !== undefined) updates.notes = input.notes;
 
     await tx
       .update(eventTeamAssignments)
@@ -1535,12 +1287,17 @@ export async function listEventTeamCandidates(
         left.email.localeCompare(right.email),
     );
 
+  const targetId = `__candidate__:${query.eventId}:${effectiveWorkDate}`;
   const warningMap = await computeAgendaWarningsForTargets(
     eligibleUsers.map((user) => ({
       userId: user.userId,
-      workDate: effectiveWorkDate!,
+      target: {
+        id: targetId,
+        eventId: query.eventId,
+        workDate: effectiveWorkDate,
+        startTime: null,
+      },
     })),
-    query.eventId,
   );
 
   return eligibleUsers.map((user) => ({
@@ -1548,6 +1305,677 @@ export async function listEventTeamCandidates(
     name: user.name,
     email: user.email,
     eligibleFunctions: user.functions,
-    agendaWarnings: warningMap.get(`${user.userId}|${effectiveWorkDate}`) ?? [],
+    agendaWarnings: warningMap.get(`${user.userId}|${targetId}`) ?? [],
   }));
+}
+
+function parseEventNumberFromSearch(value: string): number | null {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return null;
+  const parsed = Number(digits);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function formatCepDigits(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  return digits ? digits.replace(/^(\d{5})(\d)/, '$1-$2') : '';
+}
+
+function formatVenueAddress(parts: {
+  street: string;
+  number: string | null;
+  complement: string | null;
+  neighborhood: string;
+  cityName: string | null;
+  stateUf: string | null;
+  zipCode: string | null;
+}): string {
+  const streetLine = `${parts.street}${parts.number ? `, ${parts.number}` : ''}${
+    parts.complement ? `, ${parts.complement}` : ''
+  }`;
+  const cityState = [parts.cityName, parts.stateUf]
+    .filter((value): value is string => Boolean(value))
+    .join('/');
+  const zipCode = parts.zipCode ? formatCepDigits(parts.zipCode) : '';
+  const formatted = [
+    streetLine,
+    parts.neighborhood,
+    cityState,
+    zipCode ? `CEP ${zipCode}` : '',
+  ]
+    .filter((value) => Boolean(value))
+    .join(' - ');
+  return formatted || 'Endereço não informado';
+}
+
+function summarizeEventTeam(input: {
+  coordinatorUserId: string | null;
+  coordinatorFeeCents: number | null;
+  days: Array<{ stageType: string }>;
+  assignments: Array<{
+    userId: string;
+    feeCents: number | null;
+    travelExtraCents: number | null;
+    otherExtraCents: number | null;
+  }>;
+}): EventTeamSummary {
+  const uniqueUserIds = new Set(
+    input.assignments.map((assignment) => assignment.userId),
+  );
+  let stageFeesCents = 0;
+  let travelExtrasCents = 0;
+  let otherExtrasCents = 0;
+  for (const assignment of input.assignments) {
+    stageFeesCents += assignment.feeCents ?? 0;
+    travelExtrasCents += assignment.travelExtraCents ?? 0;
+    otherExtrasCents += assignment.otherExtraCents ?? 0;
+  }
+  const coordinatorFeeCents = input.coordinatorFeeCents ?? 0;
+  return {
+    montagemDays: input.days.filter((day) => day.stageType === 'MONTAGEM')
+      .length,
+    execucaoDays: input.days.filter((day) => day.stageType === 'EXECUCAO')
+      .length,
+    desmontagemDays: input.days.filter((day) => day.stageType === 'DESMONTAGEM')
+      .length,
+    teamMembersCount: uniqueUserIds.size,
+    uniqueMembersCount: uniqueUserIds.size,
+    hasTeam: input.coordinatorUserId !== null || uniqueUserIds.size > 0,
+    coordinatorFeeCents,
+    stageFeesCents,
+    travelExtrasCents,
+    otherExtrasCents,
+    grandTotalCents:
+      coordinatorFeeCents + stageFeesCents + travelExtrasCents + otherExtrasCents,
+  };
+}
+
+function dedupeAgendaWarnings(
+  warnings: EventTeamAgendaWarning[],
+): EventTeamAgendaWarning[] {
+  const seen = new Set<string>();
+  const result: EventTeamAgendaWarning[] = [];
+  for (const warning of warnings) {
+    const key = `${warning.code}|${warning.label}|${warning.details}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(warning);
+  }
+  return result;
+}
+
+type EligibleUserWithFunctions = {
+  userId: string;
+  email: string;
+  name: string;
+  functions: EventTeamEligibleFunction[];
+};
+
+async function loadActiveEligibleUsers(
+  executor: EventTeamDb,
+  search?: string,
+): Promise<EligibleUserWithFunctions[]> {
+  const rows = await executor
+    .select({
+      userId: users.id,
+      email: users.email,
+      personName: people.name,
+      personTradeName: people.tradeName,
+      personLegalName: people.legalName,
+      personIsPf: people.isPf,
+      personIsPj: people.isPj,
+      functionId: userJobFunctions.id,
+      roleName: userJobRoles.name,
+      roleSlug: userJobRoles.slug,
+      level: userJobFunctions.level,
+      fixedFeeCents: userJobFunctions.fixedFeeCents,
+      travelExtraCents: userJobFunctions.travelExtraCents,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .innerJoin(
+      userJobFunctionAssignments,
+      eq(userJobFunctionAssignments.userId, users.id),
+    )
+    .innerJoin(
+      userJobFunctions,
+      eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
+    )
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+    .where(
+      and(
+        eq(users.isActive, true),
+        eq(userJobFunctions.isActive, true),
+        eq(userJobRoles.isActive, true),
+        ne(userJobRoles.slug, 'produtor'),
+      ),
+    )
+    .orderBy(asc(userJobRoles.name), asc(userJobFunctions.level));
+
+  const usersById = new Map<string, EligibleUserWithFunctions>();
+  for (const row of rows) {
+    const existing = usersById.get(row.userId) ?? {
+      userId: row.userId,
+      email: row.email,
+      name: getPersonDisplayName({
+        isPf: row.personIsPf,
+        isPj: row.personIsPj,
+        name: row.personName,
+        tradeName: row.personTradeName,
+        legalName: row.personLegalName,
+      }),
+      functions: [],
+    };
+    if (
+      !existing.functions.some((fn) => fn.id === row.functionId)
+    ) {
+      existing.functions.push({
+        id: row.functionId,
+        roleName: row.roleName,
+        roleSlug: row.roleSlug,
+        level: row.level,
+        label: formatJobFunctionLabel(row.roleName, row.level),
+        fixedFeeCents: row.fixedFeeCents,
+        travelExtraCents: row.travelExtraCents,
+      });
+    }
+    usersById.set(row.userId, existing);
+  }
+
+  const searchText = search ? normalizeSearchText(search) : undefined;
+
+  return [...usersById.values()]
+    .map((user) => ({
+      ...user,
+      functions: [...user.functions].sort(
+        (left, right) =>
+          compareCatalogReferenceNamesPtBr(
+            { name: left.roleName },
+            { name: right.roleName },
+          ) || left.level - right.level,
+      ),
+    }))
+    .filter((user) => {
+      if (!searchText) return true;
+      return normalizeSearchText(
+        `${user.name} ${user.email} ${user.functions
+          .map((fn) => fn.label)
+          .join(' ')}`,
+      ).includes(searchText);
+    })
+    .sort(
+      (left, right) =>
+        compareCatalogReferenceNamesPtBr(left, right) ||
+        left.email.localeCompare(right.email),
+    );
+}
+
+export async function getEventTeamBoard(
+  query: EventTeamBoardQuery,
+): Promise<EventTeamBoardResponse> {
+  const ownerUser = alias(users, 'board_owner_user');
+  const ownerPerson = alias(people, 'board_owner_person');
+  const coordinatorUser = alias(users, 'board_coordinator_user');
+  const coordinatorPerson = alias(people, 'board_coordinator_person');
+  const coordinatorFunction = alias(
+    userJobFunctions,
+    'board_coordinator_function',
+  );
+  const coordinatorRole = alias(userJobRoles, 'board_coordinator_role');
+
+  const conditions: SQL[] = [ne(events.status, 'CANCELADO')];
+
+  if (query.eventId) {
+    conditions.push(eq(events.id, query.eventId));
+  }
+
+  if (!query.includePast) {
+    const today = formatDateSaoPaulo(new Date());
+    conditions.push(
+      sql`(${events.eventStartAt} at time zone 'America/Sao_Paulo')::date >= ${today}::date`,
+    );
+  }
+
+  if (query.dateFrom) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(query.dateFrom)) {
+      conditions.push(
+        sql`(${events.eventStartAt} at time zone 'America/Sao_Paulo')::date >= ${query.dateFrom}::date`,
+      );
+    } else {
+      conditions.push(gte(events.eventStartAt, new Date(query.dateFrom)));
+    }
+  }
+
+  if (query.dateTo) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(query.dateTo)) {
+      conditions.push(
+        sql`(${events.eventStartAt} at time zone 'America/Sao_Paulo')::date <= ${query.dateTo}::date`,
+      );
+    } else {
+      conditions.push(lte(events.eventStartAt, new Date(query.dateTo)));
+    }
+  }
+
+  if (query.search?.trim()) {
+    const search = query.search.trim();
+    const pattern = `%${search}%`;
+    const searchConditions: SQL[] = [
+      ilike(events.name, pattern),
+      ilike(venues.name, pattern),
+      ilike(ownerPerson.name, pattern),
+      ilike(ownerPerson.tradeName, pattern),
+      ilike(ownerPerson.legalName, pattern),
+      ilike(coordinatorPerson.name, pattern),
+      ilike(coordinatorPerson.tradeName, pattern),
+      ilike(coordinatorPerson.legalName, pattern),
+    ];
+    const eventNumber = parseEventNumberFromSearch(search);
+    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
+    conditions.push(or(...searchConditions)!);
+  }
+
+  const rows = await db
+    .select({
+      event: events,
+      eventTypeName: crmEventTypes.name,
+      venueId: venues.id,
+      venueName: venues.name,
+      venueIsTravel: venues.isTravel,
+      venueStreet: venues.addressStreet,
+      venueNumber: venues.addressNumber,
+      venueComplement: venues.addressComplement,
+      venueNeighborhood: venues.addressNeighborhood,
+      venueZipCode: venues.addressZipCode,
+      cityName: cities.name,
+      stateUf: states.uf,
+      ownerName: ownerPerson.name,
+      ownerTradeName: ownerPerson.tradeName,
+      ownerLegalName: ownerPerson.legalName,
+      ownerIsPf: ownerPerson.isPf,
+      ownerIsPj: ownerPerson.isPj,
+      coordinatorName: coordinatorPerson.name,
+      coordinatorTradeName: coordinatorPerson.tradeName,
+      coordinatorLegalName: coordinatorPerson.legalName,
+      coordinatorIsPf: coordinatorPerson.isPf,
+      coordinatorIsPj: coordinatorPerson.isPj,
+      coordinatorFunctionLevel: coordinatorFunction.level,
+      coordinatorRoleName: coordinatorRole.name,
+    })
+    .from(events)
+    .leftJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+    .leftJoin(venues, eq(venues.id, events.venueId))
+    .leftJoin(cities, eq(cities.id, venues.addressCityId))
+    .leftJoin(states, eq(states.id, venues.addressStateId))
+    .leftJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
+    .leftJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
+    .leftJoin(
+      coordinatorUser,
+      eq(coordinatorUser.id, events.coordinatorUserId),
+    )
+    .leftJoin(
+      coordinatorPerson,
+      eq(coordinatorPerson.id, coordinatorUser.personId),
+    )
+    .leftJoin(
+      coordinatorFunction,
+      eq(coordinatorFunction.id, events.coordinatorJobFunctionId),
+    )
+    .leftJoin(
+      coordinatorRole,
+      eq(coordinatorRole.id, coordinatorFunction.roleId),
+    )
+    .where(and(...conditions))
+    .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
+
+  if (rows.length === 0) {
+    return { events: [], items: [], total: 0 };
+  }
+
+  const eventIds = [...new Set(rows.map((row) => row.event.id))];
+
+  const [dayRows, assignmentRows] = await Promise.all([
+    db
+      .select()
+      .from(eventTeamDays)
+      .where(inArray(eventTeamDays.eventId, eventIds)),
+    db
+      .select({
+        assignment: eventTeamAssignments,
+        dayId: eventTeamDays.id,
+        workDate: eventTeamDays.workDate,
+        startTime: eventTeamDays.startTime,
+        userName: people.name,
+        userTradeName: people.tradeName,
+        userLegalName: people.legalName,
+        userIsPf: people.isPf,
+        userIsPj: people.isPj,
+      })
+      .from(eventTeamAssignments)
+      .innerJoin(
+        eventTeamDays,
+        eq(eventTeamDays.id, eventTeamAssignments.eventTeamDayId),
+      )
+      .innerJoin(users, eq(users.id, eventTeamAssignments.userId))
+      .innerJoin(people, eq(people.id, users.personId))
+      .where(inArray(eventTeamAssignments.eventId, eventIds)),
+  ]);
+
+  const assignedUserIds = [
+    ...new Set(assignmentRows.map((row) => row.assignment.userId)),
+  ];
+  const eligibleFunctionsByUser = new Map<
+    string,
+    EventTeamEligibleFunction[]
+  >();
+  if (assignedUserIds.length > 0) {
+    const functionRows = await db
+      .select({
+        userId: userJobFunctionAssignments.userId,
+        functionId: userJobFunctions.id,
+        roleName: userJobRoles.name,
+        roleSlug: userJobRoles.slug,
+        level: userJobFunctions.level,
+        fixedFeeCents: userJobFunctions.fixedFeeCents,
+        travelExtraCents: userJobFunctions.travelExtraCents,
+      })
+      .from(userJobFunctionAssignments)
+      .innerJoin(
+        userJobFunctions,
+        eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
+      )
+      .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+      .where(
+        and(
+          inArray(userJobFunctionAssignments.userId, assignedUserIds),
+          eq(userJobFunctions.isActive, true),
+          eq(userJobRoles.isActive, true),
+          ne(userJobRoles.slug, 'produtor'),
+        ),
+      )
+      .orderBy(asc(userJobRoles.name), asc(userJobFunctions.level));
+
+    for (const row of functionRows) {
+      const list = eligibleFunctionsByUser.get(row.userId) ?? [];
+      if (!list.some((fn) => fn.id === row.functionId)) {
+        list.push({
+          id: row.functionId,
+          roleName: row.roleName,
+          roleSlug: row.roleSlug,
+          level: row.level,
+          label: formatJobFunctionLabel(row.roleName, row.level),
+          fixedFeeCents: row.fixedFeeCents,
+          travelExtraCents: row.travelExtraCents,
+        });
+      }
+      eligibleFunctionsByUser.set(row.userId, list);
+    }
+    for (const list of eligibleFunctionsByUser.values()) {
+      list.sort(
+        (left, right) =>
+          compareCatalogReferenceNamesPtBr(
+            { name: left.roleName },
+            { name: right.roleName },
+          ) || left.level - right.level,
+      );
+    }
+  }
+
+  const warningMap = await computeAgendaWarningsForTargets(
+    assignmentRows.map((row) => ({
+      userId: row.assignment.userId,
+      target: {
+        id: row.dayId,
+        eventId: row.assignment.eventId,
+        workDate: row.workDate,
+        startTime: row.startTime,
+      },
+    })),
+  );
+
+  const assignmentsByDay = new Map<string, EventTeamBoardAssignment[]>();
+  for (const row of assignmentRows) {
+    const userName = getPersonDisplayName({
+      isPf: row.userIsPf,
+      isPj: row.userIsPj,
+      name: row.userName,
+      tradeName: row.userTradeName,
+      legalName: row.userLegalName,
+    });
+    const assignment: EventTeamBoardAssignment = {
+      id: row.assignment.id,
+      userId: row.assignment.userId,
+      userName,
+      jobFunctionId: row.assignment.jobFunctionId,
+      roleLabel: row.assignment.roleLabelSnapshot,
+      feeCents: row.assignment.feeCents,
+      travelExtraCents: row.assignment.travelExtraCents,
+      otherExtraCents: row.assignment.otherExtraCents,
+      notes: row.assignment.notes,
+      attendanceStatus:
+        row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
+      agendaWarnings:
+        warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
+      eligibleFunctions: eligibleFunctionsByUser.get(row.assignment.userId) ?? [],
+    };
+    const list = assignmentsByDay.get(row.dayId) ?? [];
+    list.push(assignment);
+    assignmentsByDay.set(row.dayId, list);
+  }
+
+  for (const list of assignmentsByDay.values()) {
+    list.sort((left, right) => {
+      const byName = compareCatalogReferenceNamesPtBr(
+        { name: left.userName },
+        { name: right.userName },
+      );
+      return byName !== 0 ? byName : left.id.localeCompare(right.id);
+    });
+  }
+
+  const sortedDays = [...dayRows].sort((left, right) => {
+    const dateDiff = left.workDate.localeCompare(right.workDate);
+    if (dateDiff !== 0) return dateDiff;
+    if (left.startTime !== right.startTime) {
+      if (left.startTime === null) return 1;
+      if (right.startTime === null) return -1;
+      const timeDiff = left.startTime.localeCompare(right.startTime);
+      if (timeDiff !== 0) return timeDiff;
+    }
+    return (
+      left.createdAt.getTime() - right.createdAt.getTime() ||
+      left.id.localeCompare(right.id)
+    );
+  });
+
+  const daysByEventId = new Map<string, EventTeamBoardDay[]>();
+  for (const day of sortedDays) {
+    const dayDto: EventTeamBoardDay = {
+      id: day.id,
+      stageType: day.stageType as EventTeamStageType,
+      dayNumber: day.dayNumber,
+      workDate: day.workDate,
+      startTime: day.startTime,
+      endTime: day.endTime,
+      assignments: assignmentsByDay.get(day.id) ?? [],
+    };
+    const list = daysByEventId.get(day.eventId) ?? [];
+    list.push(dayDto);
+    daysByEventId.set(day.eventId, list);
+  }
+
+  const boardEvents: EventTeamBoardEvent[] = rows.map((row) => {
+    const days = daysByEventId.get(row.event.id) ?? [];
+    const assignments = days.flatMap((day) => day.assignments);
+    const summary = summarizeEventTeam({
+      coordinatorUserId: row.event.coordinatorUserId,
+      coordinatorFeeCents: row.event.coordinatorFeeCents,
+      days,
+      assignments,
+    });
+
+    const venue =
+      row.venueId && row.venueName
+        ? {
+            id: row.venueId,
+            name: row.venueName,
+            addressFormatted: formatVenueAddress({
+              street: row.venueStreet ?? 'Endereço não informado',
+              number: row.venueNumber,
+              complement: row.venueComplement,
+              neighborhood: row.venueNeighborhood ?? '',
+              cityName: row.cityName,
+              stateUf: row.stateUf,
+              zipCode: row.venueZipCode,
+            }),
+            isTravel: row.venueIsTravel ?? false,
+          }
+        : null;
+
+    const producerName =
+      row.ownerName !== null || row.ownerTradeName !== null || row.ownerLegalName !== null
+        ? getPersonDisplayName({
+            isPf: row.ownerIsPf ?? false,
+            isPj: row.ownerIsPj ?? false,
+            name: row.ownerName,
+            tradeName: row.ownerTradeName,
+            legalName: row.ownerLegalName,
+          })
+        : null;
+    const producer = producerName
+      ? { id: row.event.ownerUserId, name: producerName }
+      : null;
+
+    const coordinator: EventTeamCoordinator | null = row.event.coordinatorUserId
+      ? {
+          userId: row.event.coordinatorUserId,
+          userName:
+            row.coordinatorName !== null || row.coordinatorTradeName !== null || row.coordinatorLegalName !== null
+              ? getPersonDisplayName({
+                  isPf: row.coordinatorIsPf ?? false,
+                  isPj: row.coordinatorIsPj ?? false,
+                  name: row.coordinatorName,
+                  tradeName: row.coordinatorTradeName,
+                  legalName: row.coordinatorLegalName,
+                })
+              : 'Usuário',
+          jobFunctionId: row.event.coordinatorJobFunctionId,
+          roleLabel:
+            row.coordinatorRoleName && row.coordinatorFunctionLevel
+              ? formatJobFunctionLabel(
+                  row.coordinatorRoleName,
+                  row.coordinatorFunctionLevel,
+                )
+              : '',
+          feeCents: row.event.coordinatorFeeCents,
+        }
+      : null;
+
+    return {
+      eventId: row.event.id,
+      code: formatEventCode(row.event.eventNumber),
+      eventDate: row.event.eventStartAt.toISOString(),
+      name: row.event.name,
+      eventTypeName: row.eventTypeName ?? 'Evento',
+      venue,
+      producer,
+      isTravel: row.event.isTravel,
+      coordinator,
+      loadingAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
+      unloadingAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+      days,
+      summary,
+    };
+  });
+
+  return { events: boardEvents, items: boardEvents, total: boardEvents.length };
+}
+
+export async function getEventTeamPicker(
+  eventId: string,
+  query: EventTeamPickerQuery,
+): Promise<EventTeamPickerResponse> {
+  await findEventForTeam(db, eventId);
+
+  const [dayRows, eligibleUsers, assignmentRows] = await Promise.all([
+    db
+      .select()
+      .from(eventTeamDays)
+      .where(eq(eventTeamDays.eventId, eventId)),
+    loadActiveEligibleUsers(db, query.search),
+    db
+      .select({
+        userId: eventTeamAssignments.userId,
+        dayId: eventTeamAssignments.eventTeamDayId,
+      })
+      .from(eventTeamAssignments)
+      .where(eq(eventTeamAssignments.eventId, eventId)),
+  ]);
+
+  const sortedDays = [...dayRows].sort((left, right) => {
+    const dateDiff = left.workDate.localeCompare(right.workDate);
+    if (dateDiff !== 0) return dateDiff;
+    if (left.startTime !== right.startTime) {
+      if (left.startTime === null) return 1;
+      if (right.startTime === null) return -1;
+      const timeDiff = left.startTime.localeCompare(right.startTime);
+      if (timeDiff !== 0) return timeDiff;
+    }
+    return (
+      left.createdAt.getTime() - right.createdAt.getTime() ||
+      left.id.localeCompare(right.id)
+    );
+  });
+
+  const assignedDayIdsByUser = new Map<string, Set<string>>();
+  for (const row of assignmentRows) {
+    const set = assignedDayIdsByUser.get(row.userId) ?? new Set<string>();
+    set.add(row.dayId);
+    assignedDayIdsByUser.set(row.userId, set);
+  }
+
+  const warningTargets = eligibleUsers.flatMap((user) =>
+    sortedDays.map((day) => ({
+      userId: user.userId,
+      target: {
+        id: day.id,
+        eventId,
+        workDate: day.workDate,
+        startTime: day.startTime,
+      },
+    })),
+  );
+  const warningMap =
+    warningTargets.length > 0
+      ? await computeAgendaWarningsForTargets(warningTargets)
+      : new Map<string, EventTeamAgendaWarning[]>();
+
+  const candidates: EventTeamPickerCandidate[] = eligibleUsers.map((user) => {
+    const assignedForUser = assignedDayIdsByUser.get(user.userId) ?? new Set<string>();
+    const assignedDayIds: string[] = [];
+    const stageStatuses: EventTeamPickerStageStatus[] = sortedDays.map((day) => {
+      const isAssigned = assignedForUser.has(day.id);
+      if (isAssigned) assignedDayIds.push(day.id);
+      return {
+        dayId: day.id,
+        stageType: day.stageType as EventTeamStageType,
+        workDate: day.workDate,
+        startTime: day.startTime,
+        isAssigned,
+        warnings: warningMap.get(`${user.userId}|${day.id}`) ?? [],
+      };
+    });
+    return {
+      userId: user.userId,
+      name: user.name,
+      email: user.email,
+      eligibleFunctions: user.functions,
+      assignedDayIds,
+      overallWarnings: dedupeAgendaWarnings(
+        stageStatuses.flatMap((status) => status.warnings),
+      ),
+      stageStatuses,
+    };
+  });
+
+  return { eventId, candidates, items: candidates };
 }

@@ -1,0 +1,2508 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  EVENT_TEAM_STAGE_LABELS,
+  EVENT_TEAM_STAGE_TYPES,
+  type EventTeamAgendaWarning,
+  type EventTeamAssignmentUpdateRequest,
+  type EventTeamBoardAssignment,
+  type EventTeamBoardDay,
+  type EventTeamBoardEvent,
+  type EventTeamCandidate,
+  type EventTeamCoordinator,
+  type EventTeamDayCreateRequest,
+  type EventTeamDayUpdateRequest,
+  type EventTeamEligibleFunction,
+  type EventTeamPickerCandidate,
+  type EventTeamPickerResponse,
+  type EventTeamPickerStageStatus,
+  type EventTeamStageType,
+} from '@portalone/shared';
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Edit3,
+  Loader2,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  UserRound,
+  UsersRound,
+  X,
+} from 'lucide-react';
+import { usePermission } from '@/auth/use-permission';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { useValidationAlert } from '@/components/ui/floating-alert';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { StudioEmptyState } from '@/components/warehouse/studio-primitives';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import {
+  formatCurrencyCents,
+  getErrorMessage,
+  initials,
+} from '@/lib/format';
+import { centsFromCurrencyInput, digitsOnly } from '@/lib/masks';
+import {
+  createEventTeamAssignment,
+  createEventTeamDay,
+  deleteEventTeamAssignment,
+  deleteEventTeamDay,
+  getEventTeamBoard,
+  getEventTeamCandidates,
+  getEventTeamPicker,
+  updateEventTeamAssignment,
+  updateEventTeamCoordinator,
+  updateEventTeamDay,
+  updateLogisticsEventTravel,
+} from '@/lib/resources';
+import { cn } from '@/lib/utils';
+
+type QuickFilter = 'ALL' | 'NO_TEAM' | 'TRAVEL';
+
+const QUICK_FILTERS: Array<{ value: QuickFilter; label: string }> = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'NO_TEAM', label: 'Sem equipe' },
+  { value: 'TRAVEL', label: 'Viagem' },
+];
+
+const WARNING_TAG_CLASS: Record<string, string> = {
+  IN_TRAVEL: 'border-amber-300/80 bg-amber-50 text-amber-900',
+  RECENT_SHIFT_UNDER_12H: 'border-rose-200 bg-rose-50 text-rose-700',
+  WORKED_PREVIOUS_DAY: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  SAME_DAY_EXECUTION_OR_DISMANTLING: 'border-rose-200 bg-rose-50 text-rose-700',
+  SAME_DAY_OTHER_EVENT: 'border-rose-200 bg-rose-50 text-rose-700',
+};
+
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function centsToInput(cents: number | null): string {
+  if (cents === null) return '';
+  return (cents / 100).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatDateBr(workDate: string): string {
+  const [year, month, day] = workDate.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : workDate;
+}
+
+function formatWeekdayDate(isoDateTime: string): string {
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return 'Data inválida';
+  const weekday = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    timeZone: 'America/Sao_Paulo',
+  }).format(date);
+  const dateLabel = new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'America/Sao_Paulo',
+  }).format(date);
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${dateLabel}`;
+}
+
+function isoDateSaoPaulo(isoDateTime: string): string {
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+function formatTimeSaoPaulo(isoDateTime: string | null): string | null {
+  if (!isoDateTime) return null;
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Sao_Paulo',
+  }).format(date);
+}
+
+function maskTimeInput(value: string): string {
+  const digits = digitsOnly(value).slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+}
+
+function parseTimeInput(
+  value: string,
+): { ok: true; value: string | null } | { ok: false } {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed)) {
+    return { ok: true, value: trimmed };
+  }
+  return { ok: false };
+}
+
+function pickCoordinatorFunction(
+  candidate: EventTeamCandidate,
+  current: EventTeamCoordinator | null,
+): EventTeamEligibleFunction | null {
+  if (current?.userId === candidate.userId && current.jobFunctionId) {
+    const currentFunction = candidate.eligibleFunctions.find(
+      (fn) => fn.id === current.jobFunctionId,
+    );
+    if (currentFunction) return currentFunction;
+  }
+  return (
+    candidate.eligibleFunctions.find((fn) => fn.roleSlug === 'coordenador') ??
+    candidate.eligibleFunctions[0] ??
+    null
+  );
+}
+
+function AgendaWarningTags({
+  warnings,
+}: {
+  warnings: EventTeamAgendaWarning[];
+}) {
+  if (warnings.length === 0) return null;
+
+  return (
+    <span
+      data-agenda-warnings="true"
+      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1"
+    >
+      {warnings.map((warning) => (
+        <span
+          key={`${warning.code}-${warning.label}-${warning.details}`}
+          data-agenda-warning={warning.code}
+          data-agenda-warning-label={warning.label}
+          title={warning.details}
+          className={cn(
+            'inline-flex max-w-full items-center rounded-full border px-1.5 py-0.5 text-[10px] leading-3 font-semibold',
+            WARNING_TAG_CLASS[warning.code] ??
+              'border-zinc-200 bg-zinc-50 text-zinc-700',
+          )}
+        >
+          {warning.label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function InlineMoneyField({
+  id,
+  valueCents,
+  onCommit,
+  disabled = false,
+  placeholder = '0,00',
+}: {
+  id: string;
+  valueCents: number | null;
+  onCommit: (cents: number | null) => Promise<boolean>;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(() => centsToInput(valueCents));
+  const [focused, setFocused] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(centsToInput(valueCents));
+    }
+  }, [valueCents, focused]);
+
+  async function commit() {
+    if (saving || disabled) return;
+    const parsed = centsFromCurrencyInput(text);
+    if (parsed === valueCents) {
+      setText(centsToInput(valueCents));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const ok = await onCommit(parsed);
+      if (!ok) {
+        setText(centsToInput(valueCents));
+      } else {
+        setText(centsToInput(parsed));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[10px] text-muted-foreground">
+        R$
+      </span>
+      <Input
+        id={id}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onFocus={(event) => {
+          setFocused(true);
+          event.currentTarget.select();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          void commit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        disabled={disabled || saving}
+        inputMode="numeric"
+        placeholder={placeholder}
+        className="h-9 min-w-0 pl-7 text-xs md:h-8"
+      />
+      {saving ? (
+        <Loader2 className="absolute top-1/2 right-2 size-3 -translate-y-1/2 animate-spin text-amber-600" />
+      ) : null}
+    </div>
+  );
+}
+
+function InlineNotesField({
+  id,
+  value,
+  onCommit,
+  disabled = false,
+}: {
+  id: string;
+  value: string;
+  onCommit: (notes: string) => Promise<boolean>;
+  disabled?: boolean;
+}) {
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setText(value);
+    }
+  }, [value, focused]);
+
+  async function commit() {
+    if (saving || disabled) return;
+    if (text === value) return;
+
+    setSaving(true);
+    try {
+      const ok = await onCommit(text);
+      if (!ok) setText(value);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <Textarea
+        id={id}
+        rows={2}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          void commit();
+        }}
+        disabled={disabled || saving}
+        maxLength={2000}
+        placeholder="Observação..."
+        className="min-h-9 resize-y px-2 py-1.5 text-xs md:text-xs"
+      />
+      {saving ? (
+        <Loader2 className="absolute top-2 right-2 size-3 animate-spin text-amber-600" />
+      ) : null}
+    </div>
+  );
+}
+
+function CoordinatorSelectDialog({
+  open,
+  onOpenChange,
+  event,
+  canEdit,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event: EventTeamBoardEvent;
+  canEdit: boolean;
+  onConfirm: (
+    event: EventTeamBoardEvent,
+    selection: { userId: string | null; jobFunctionId: string | null },
+  ) => Promise<boolean>;
+}) {
+  const [candidates, setCandidates] = useState<EventTeamCandidate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(
+    event.coordinator?.userId ?? null,
+  );
+  const [saving, setSaving] = useState(false);
+  const firstDayDate = event.days[0]?.workDate ?? isoDateSaoPaulo(event.eventDate);
+
+  const loadCandidates = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await getEventTeamCandidates({
+        eventId: event.eventId,
+        mode: 'COORDINATOR',
+        workDate: firstDayDate || undefined,
+      });
+      setCandidates(list);
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [event.eventId, firstDayDate]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSearch('');
+    setSelectedUserId(event.coordinator?.userId ?? null);
+    setError(null);
+    void loadCandidates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, event.eventId]);
+
+  const filteredCandidates = useMemo(() => {
+    const normalized = normalizeText(search);
+    if (!normalized) return candidates;
+    return candidates.filter((candidate) =>
+      normalizeText(
+        `${candidate.name} ${candidate.email} ${candidate.eligibleFunctions
+          .map((fn) => fn.label)
+          .join(' ')}`,
+      ).includes(normalized),
+    );
+  }, [candidates, search]);
+
+  async function handleConfirm() {
+    if (!canEdit || saving) return;
+    if (!selectedUserId) {
+      setSaving(true);
+      try {
+        const ok = await onConfirm(event, {
+          userId: null,
+          jobFunctionId: null,
+        });
+        if (ok) onOpenChange(false);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const candidate = candidates.find(
+      (item) => item.userId === selectedUserId,
+    );
+    if (!candidate) return;
+    const selectedFunction = pickCoordinatorFunction(
+      candidate,
+      event.coordinator,
+    );
+
+    setSaving(true);
+    try {
+      const ok = await onConfirm(event, {
+        userId: candidate.userId,
+        jobFunctionId: selectedFunction?.id ?? null,
+      });
+      if (ok) onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl" data-coordinator-dialog="true">
+        <DialogHeader>
+          <DialogTitle>Selecionar coordenador</DialogTitle>
+          <DialogDescription>
+            {event.code} · {event.name}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-3">
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+            <Input
+              value={search}
+              onChange={(eventInput) => setSearch(eventInput.target.value)}
+              placeholder="Buscar coordenador por nome ou função..."
+              aria-label="Buscar coordenador"
+              className="bg-white pl-9"
+            />
+          </div>
+
+          {error ? (
+            <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+              <span>{error}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl"
+                onClick={() => void loadCandidates()}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            data-coordinator-remove-option="true"
+            aria-pressed={selectedUserId === null}
+            onClick={() => setSelectedUserId(null)}
+            disabled={!canEdit || saving}
+            className={cn(
+              'flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left transition-colors',
+              selectedUserId === null
+                ? 'border-amber-300 bg-amber-50/80 text-amber-950'
+                : 'border-zinc-200/80 bg-white text-zinc-700 hover:border-amber-200',
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-500">
+                <X className="size-3.5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold">
+                  Sem coordenador
+                </span>
+                <span className="block text-[11px] text-zinc-500">
+                  Remover a coordenação deste evento
+                </span>
+              </span>
+            </span>
+            <SelectionDot selected={selectedUserId === null} />
+          </button>
+
+          {loading && candidates.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-xs text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando coordenadores...
+            </div>
+          ) : filteredCandidates.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-5 text-center text-xs text-zinc-500">
+              Nenhum usuário ativo com função Coordenador encontrado para esta
+              busca.
+            </p>
+          ) : (
+            <div className="max-h-[48dvh] space-y-2 overflow-y-auto pr-0.5">
+              {filteredCandidates.map((candidate) => {
+                const selected = selectedUserId === candidate.userId;
+                const fn = pickCoordinatorFunction(candidate, event.coordinator);
+                return (
+                  <button
+                    key={candidate.userId}
+                    type="button"
+                    data-coordinator-candidate={candidate.userId}
+                    data-selected={selected ? 'true' : 'false'}
+                    aria-pressed={selected}
+                    onClick={() => setSelectedUserId(candidate.userId)}
+                    disabled={!canEdit || saving}
+                    className={cn(
+                      'flex min-h-14 w-full items-start justify-between gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-colors',
+                      selected
+                        ? 'border-amber-400 bg-amber-50/80 shadow-2xs'
+                        : 'border-zinc-200/80 bg-white hover:border-amber-200 hover:bg-[#fdfbf7]',
+                    )}
+                  >
+                    <span className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <span
+                        className={cn(
+                          'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                          selected
+                            ? 'bg-amber-500 text-amber-950'
+                            : 'bg-[#efede7] text-zinc-700',
+                        )}
+                      >
+                        {initials(candidate.name)}
+                      </span>
+                      <span className="min-w-0 flex-1 space-y-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold break-words text-zinc-900">
+                            {candidate.name}
+                          </span>
+                          <AgendaWarningTags
+                            warnings={candidate.agendaWarnings}
+                          />
+                        </span>
+                        <span className="block text-[11px] text-zinc-500">
+                          {fn?.label ?? 'Coordenador'}
+                          {fn
+                            ? ` · Cachê padrão ${formatCurrencyCents(fn.fixedFeeCents)}`
+                            : ''}
+                        </span>
+                      </span>
+                    </span>
+                    <SelectionDot selected={selected} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={saving}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void handleConfirm()}
+            disabled={!canEdit || saving || loading}
+          >
+            {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+            OK
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SelectionDot({ selected }: { selected: boolean }) {
+  return (
+    <span
+      className={cn(
+        'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border',
+        selected
+          ? 'border-amber-500 bg-amber-500 text-white'
+          : 'border-zinc-300 bg-white text-transparent',
+      )}
+    >
+      <Check className="size-3" />
+    </span>
+  );
+}
+
+function TravelConfirmDialog({
+  open,
+  onOpenChange,
+  event,
+  nextIsTravel,
+  busy,
+  error,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event: EventTeamBoardEvent;
+  nextIsTravel: boolean;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onOpenChange(false);
+      }}
+    >
+      <DialogContent className="max-w-xl" data-travel-confirm-dialog="true">
+        <DialogHeader>
+          <DialogTitle>
+            {nextIsTravel
+              ? 'Marcar evento como viagem'
+              : 'Desmarcar evento como viagem'}
+          </DialogTitle>
+          <DialogDescription>
+            {event.code} · {event.name}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-4">
+          {error ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/80 p-3.5 text-xs leading-5 text-amber-950">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+            <p>
+              {event.venue
+                ? 'Esta alteração também será aplicada ao cadastro do local do evento.'
+                : 'Este evento não possui local vinculado. A alteração será aplicada apenas ao evento.'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-4">
+            {event.venue ? (
+              <>
+                <p className="font-mono text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
+                  Local do evento
+                </p>
+                <p
+                  data-travel-venue-name="true"
+                  className="mt-1 text-2xl font-bold leading-tight text-zinc-900"
+                >
+                  {event.venue.name}
+                </p>
+                <p
+                  data-travel-venue-address="true"
+                  className="mt-2 text-sm leading-6 text-zinc-600"
+                >
+                  {event.venue.addressFormatted}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                Local não vinculado a este evento.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-zinc-200/90 bg-white p-3.5">
+            <p className="font-mono text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
+              Novo estado
+            </p>
+            <p className="mt-1 text-sm font-semibold text-zinc-900">
+              Passará a ser:{' '}
+              <span
+                className={
+                  nextIsTravel ? 'text-amber-800' : 'text-zinc-800'
+                }
+              >
+                {nextIsTravel ? 'Local de viagem' : 'Não é viagem'}
+              </span>
+            </p>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={busy}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void onConfirm()}
+            disabled={busy}
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+            OK
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TeamPickerDialog({
+  open,
+  onOpenChange,
+  event,
+  canEdit,
+  onAssign,
+  onUnassign,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event: EventTeamBoardEvent;
+  canEdit: boolean;
+  onAssign: (
+    event: EventTeamBoardEvent,
+    candidate: EventTeamPickerCandidate,
+    dayId: string,
+  ) => Promise<boolean>;
+  onUnassign: (
+    event: EventTeamBoardEvent,
+    dayId: string,
+    userId: string,
+  ) => Promise<boolean>;
+}) {
+  const [data, setData] = useState<EventTeamPickerResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [togglingKeys, setTogglingKeys] = useState<string[]>([]);
+
+  const loadPicker = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const response = await getEventTeamPicker(event.eventId);
+        setData(response);
+      } catch (caught) {
+        if (!silent) setError(getErrorMessage(caught));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [event.eventId],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setSearch('');
+    setExpandedUserId(null);
+    setTogglingKeys([]);
+    setError(null);
+    setData(null);
+    void loadPicker(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, event.eventId]);
+
+  const filteredCandidates = useMemo(() => {
+    const normalized = normalizeText(search);
+    const list = data?.candidates ?? [];
+    if (!normalized) return list;
+    return list.filter((candidate) =>
+      normalizeText(
+        `${candidate.name} ${candidate.email} ${candidate.eligibleFunctions
+          .map((fn) => fn.label)
+          .join(' ')}`,
+      ).includes(normalized),
+    );
+  }, [data, search]);
+
+  async function handleToggle(
+    candidate: EventTeamPickerCandidate,
+    status: EventTeamPickerStageStatus,
+    checked: boolean,
+  ) {
+    if (!canEdit) return;
+    const key = `${candidate.userId}|${status.dayId}`;
+    if (togglingKeys.includes(key)) return;
+
+    setTogglingKeys((current) => [...current, key]);
+    try {
+      const ok = checked
+        ? await onAssign(event, candidate, status.dayId)
+        : await onUnassign(event, status.dayId, candidate.userId);
+      if (!ok) return;
+
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              candidates: current.candidates.map((item) =>
+                item.userId === candidate.userId
+                  ? {
+                      ...item,
+                      assignedDayIds: checked
+                        ? [...new Set([...item.assignedDayIds, status.dayId])]
+                        : item.assignedDayIds.filter(
+                            (dayId) => dayId !== status.dayId,
+                          ),
+                      stageStatuses: item.stageStatuses.map((stage) =>
+                        stage.dayId === status.dayId
+                          ? { ...stage, isAssigned: checked }
+                          : stage,
+                      ),
+                    }
+                  : item,
+              ),
+            }
+          : current,
+      );
+      void loadPicker(true);
+    } finally {
+      setTogglingKeys((current) => current.filter((item) => item !== key));
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl" data-team-picker-dialog="true">
+        <DialogHeader>
+          <DialogTitle>Definir equipe</DialogTitle>
+          <DialogDescription>
+            {event.code} · {event.name} — marque as etapas de cada pessoa. Os
+            avisos de agenda são apenas informativos e nunca bloqueiam o vínculo.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-3">
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+            <Input
+              value={search}
+              onChange={(eventInput) => setSearch(eventInput.target.value)}
+              placeholder="Buscar por nome ou função..."
+              aria-label="Buscar pessoa na equipe"
+              className="bg-white pl-9"
+            />
+          </div>
+
+          {event.days.length === 0 ? (
+            <div className="flex items-start gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/80 p-3 text-xs leading-5 text-amber-950">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <p>
+                Crie ao menos uma etapa antes de definir a equipe. Feche este
+                popup e use os botões Montagem, Execução ou Desmontagem na
+                coluna do evento.
+              </p>
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+              <span>{error}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl"
+                onClick={() => void loadPicker(false)}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          ) : null}
+
+          {loading && !data ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-8 text-xs text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+              Carregando pessoas elegíveis...
+            </div>
+          ) : filteredCandidates.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
+              Nenhuma pessoa elegível encontrada para esta busca.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {filteredCandidates.map((candidate) => {
+                const assigned = candidate.assignedDayIds.length > 0;
+                const expanded = expandedUserId === candidate.userId;
+                return (
+                  <div
+                    key={candidate.userId}
+                    data-team-picker-person={candidate.userId}
+                    data-assigned={assigned ? 'true' : 'false'}
+                    className={cn(
+                      'min-w-0 overflow-hidden rounded-2xl border shadow-2xs transition-colors',
+                      assigned
+                        ? 'border-emerald-300/80 bg-emerald-50/70'
+                        : 'border-zinc-200/80 bg-white',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() =>
+                        setExpandedUserId(expanded ? null : candidate.userId)
+                      }
+                      className="flex min-h-14 w-full items-start gap-2.5 px-3 py-2.5 text-left"
+                    >
+                      <span
+                        className={cn(
+                          'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                          assigned
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-amber-100 text-amber-900',
+                        )}
+                      >
+                        {initials(candidate.name)}
+                      </span>
+                      <span className="min-w-0 flex-1 space-y-0.5">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold break-words text-zinc-900">
+                            {candidate.name}
+                          </span>
+                          <AgendaWarningTags
+                            warnings={candidate.overallWarnings}
+                          />
+                        </span>
+                        <span className="block text-[11px] leading-4 text-zinc-500">
+                          {candidate.eligibleFunctions
+                            .map((fn) => fn.label)
+                            .join(' · ') || 'Sem função elegível'}
+                        </span>
+                      </span>
+                      {expanded ? (
+                        <ChevronUp className="mt-1 size-4 shrink-0 text-zinc-500" />
+                      ) : (
+                        <ChevronDown className="mt-1 size-4 shrink-0 text-zinc-500" />
+                      )}
+                    </button>
+
+                    {expanded ? (
+                      <div className="space-y-1.5 border-t border-zinc-200/70 bg-white/85 px-3 py-3">
+                        {candidate.stageStatuses.length === 0 ? (
+                          <p className="rounded-xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-3 text-xs text-zinc-500">
+                            Crie uma etapa no evento antes de vincular esta
+                            pessoa.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {candidate.stageStatuses.map((status) => {
+                              const key = `${candidate.userId}|${status.dayId}`;
+                              const busy = togglingKeys.includes(key);
+                              const stageLabel =
+                                EVENT_TEAM_STAGE_LABELS[status.stageType];
+                              const label = `${stageLabel} / ${formatDateBr(
+                                status.workDate,
+                              )}`;
+                              return (
+                                <label
+                                  key={status.dayId}
+                                  data-team-picker-stage={status.dayId}
+                                  data-picker-stage-label={label}
+                                  className={cn(
+                                    'flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
+                                    status.isAssigned
+                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                                      : 'border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
+                                  )}
+                                >
+                                  <Checkbox
+                                    checked={status.isAssigned}
+                                    disabled={!canEdit || busy}
+                                    onCheckedChange={(checked) =>
+                                      void handleToggle(
+                                        candidate,
+                                        status,
+                                        checked === true,
+                                      )
+                                    }
+                                    aria-label={`${label}${
+                                      status.startTime
+                                        ? ` · ${status.startTime}`
+                                        : ''
+                                    }`}
+                                    className="mt-0.5"
+                                  />
+                                  <span className="min-w-0 flex-1 space-y-1">
+                                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-semibold">
+                                        {stageLabel} /{' '}
+                                        {formatDateBr(status.workDate)}
+                                        {status.startTime ? (
+                                          <span className="font-normal text-zinc-500">
+                                            {' '}
+                                            · {status.startTime}
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                      <AgendaWarningTags
+                                        warnings={status.warnings}
+                                      />
+                                    </span>
+                                  </span>
+                                  {busy ? (
+                                    <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-amber-600" />
+                                  ) : null}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            Fechar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AssignmentCard({
+  assignment,
+  isTravel,
+  canEdit,
+  onUpdate,
+  onChangeFunction,
+  onRemove,
+}: {
+  assignment: EventTeamBoardAssignment;
+  isTravel: boolean;
+  canEdit: boolean;
+  onUpdate: (
+    assignment: EventTeamBoardAssignment,
+    patch: EventTeamAssignmentUpdateRequest,
+  ) => Promise<boolean>;
+  onChangeFunction: (
+    assignment: EventTeamBoardAssignment,
+    fn: EventTeamEligibleFunction,
+  ) => Promise<boolean>;
+  onRemove: (assignment: EventTeamBoardAssignment) => void;
+}) {
+  const eligibleFunctions = assignment.eligibleFunctions;
+  const currentFunction =
+    eligibleFunctions.find((fn) => fn.id === assignment.jobFunctionId) ?? null;
+  const roleLabel =
+    assignment.roleLabel || currentFunction?.label || 'Sem função';
+  const canCycleFunction = canEdit && eligibleFunctions.length > 1;
+
+  function handleCycleFunction() {
+    if (!canCycleFunction) return;
+    const currentIndex = currentFunction
+      ? eligibleFunctions.findIndex((fn) => fn.id === currentFunction.id)
+      : -1;
+    const next =
+      eligibleFunctions[(currentIndex + 1) % eligibleFunctions.length] ??
+      eligibleFunctions[0];
+    if (next) {
+      void onChangeFunction(assignment, next);
+    }
+  }
+
+  return (
+    <div
+      data-team-person-card={assignment.id}
+      data-assignment-id={assignment.id}
+      data-user-id={assignment.userId}
+      className="min-w-0 rounded-2xl border border-zinc-200/90 bg-white p-2.5 shadow-2xs"
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[10px] font-bold text-amber-900">
+          {initials(assignment.userName)}
+        </span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="text-xs font-bold break-words text-zinc-900">
+              {assignment.userName}
+            </span>
+            <AgendaWarningTags warnings={assignment.agendaWarnings} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {eligibleFunctions.length > 1 ? (
+              <button
+                type="button"
+                onClick={handleCycleFunction}
+                disabled={!canCycleFunction}
+                title={
+                  canCycleFunction
+                    ? 'Clique para alternar a função elegível'
+                    : roleLabel
+                }
+                data-team-role-label="true"
+                className={cn(
+                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold tracking-wide uppercase transition-colors',
+                  canCycleFunction
+                    ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                    : 'cursor-default border-zinc-200 bg-white text-zinc-600',
+                )}
+              >
+                {roleLabel.toUpperCase()}
+                {canCycleFunction ? <RefreshCw className="size-2.5" /> : null}
+              </button>
+            ) : (
+              <span
+                data-team-role-label="true"
+                className="inline-flex items-center rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] leading-3 font-bold tracking-wide text-zinc-600 uppercase"
+              >
+                {roleLabel.toUpperCase()}
+              </span>
+            )}
+          </div>
+        </div>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => onRemove(assignment)}
+            aria-label={`Remover ${assignment.userName} da etapa`}
+            title="Remover pessoa da etapa"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-700"
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+
+      <div
+        className={cn(
+          'mt-2.5 grid min-w-0 gap-2',
+          isTravel ? 'grid-cols-3' : 'grid-cols-2',
+        )}
+      >
+        <div className="min-w-0 space-y-1">
+          <Label
+            htmlFor={`assignment-fee-${assignment.id}`}
+            className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+          >
+            Cachê
+          </Label>
+          <InlineMoneyField
+            id={`assignment-fee-${assignment.id}`}
+            valueCents={assignment.feeCents}
+            onCommit={(cents) => onUpdate(assignment, { feeCents: cents })}
+            disabled={!canEdit}
+          />
+        </div>
+        {isTravel ? (
+          <div className="min-w-0 space-y-1" data-team-travel-field="true">
+            <Label
+              htmlFor={`assignment-travel-${assignment.id}`}
+              className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+            >
+              Viagem
+            </Label>
+            <InlineMoneyField
+              id={`assignment-travel-${assignment.id}`}
+              valueCents={assignment.travelExtraCents}
+              onCommit={(cents) =>
+                onUpdate(assignment, { travelExtraCents: cents })
+              }
+              disabled={!canEdit}
+            />
+          </div>
+        ) : null}
+        <div className="min-w-0 space-y-1">
+          <Label
+            htmlFor={`assignment-other-${assignment.id}`}
+            className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+          >
+            Variável
+          </Label>
+          <InlineMoneyField
+            id={`assignment-other-${assignment.id}`}
+            valueCents={assignment.otherExtraCents}
+            onCommit={(cents) =>
+              onUpdate(assignment, { otherExtraCents: cents })
+            }
+            disabled={!canEdit}
+          />
+        </div>
+      </div>
+
+      <div className="mt-2 space-y-1">
+        <Label
+          htmlFor={`assignment-notes-${assignment.id}`}
+          className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+        >
+          OBS.:
+        </Label>
+        <InlineNotesField
+          id={`assignment-notes-${assignment.id}`}
+          value={assignment.notes}
+          onCommit={(notes) => onUpdate(assignment, { notes })}
+          disabled={!canEdit}
+        />
+      </div>
+    </div>
+  );
+}
+
+function StageDayCard({
+  day,
+  isTravel,
+  canEdit,
+  onSaveDay,
+  onDeleteDay,
+  onUpdateAssignment,
+  onChangeAssignmentFunction,
+  onRemoveAssignment,
+}: {
+  day: EventTeamBoardDay;
+  isTravel: boolean;
+  canEdit: boolean;
+  onSaveDay: (
+    day: EventTeamBoardDay,
+    patch: EventTeamDayUpdateRequest,
+  ) => Promise<boolean>;
+  onDeleteDay: (day: EventTeamBoardDay) => Promise<boolean>;
+  onUpdateAssignment: (
+    assignment: EventTeamBoardAssignment,
+    patch: EventTeamAssignmentUpdateRequest,
+  ) => Promise<boolean>;
+  onChangeAssignmentFunction: (
+    assignment: EventTeamBoardAssignment,
+    fn: EventTeamEligibleFunction,
+  ) => Promise<boolean>;
+  onRemoveAssignment: (assignment: EventTeamBoardAssignment) => Promise<boolean>;
+}) {
+  const { showValidationAlert } = useValidationAlert();
+  const [editing, setEditing] = useState(false);
+  const [editDate, setEditDate] = useState(day.workDate);
+  const [editStart, setEditStart] = useState(day.startTime ?? '');
+  const [editEnd, setEditEnd] = useState(day.endTime ?? '');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const stageLabel = EVENT_TEAM_STAGE_LABELS[day.stageType];
+  const dateLabel = formatDateBr(day.workDate);
+
+  function startEditing() {
+    setEditDate(day.workDate);
+    setEditStart(day.startTime ?? '');
+    setEditEnd(day.endTime ?? '');
+    setEditError(null);
+    setEditing(true);
+  }
+
+  async function handleSave() {
+    if (!canEdit || saving) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(editDate)) {
+      setEditError('Informe a data da etapa.');
+      return;
+    }
+    const parsedStart = parseTimeInput(editStart);
+    if (!parsedStart.ok) {
+      setEditError('Use o formato HH:MM para o horário de início.');
+      return;
+    }
+    const parsedEnd = parseTimeInput(editEnd);
+    if (!parsedEnd.ok) {
+      setEditError('Use o formato HH:MM para o horário de fim.');
+      return;
+    }
+
+    setSaving(true);
+    setEditError(null);
+    try {
+      const ok = await onSaveDay(day, {
+        workDate: editDate,
+        startTime: parsedStart.value,
+        endTime: parsedEnd.value,
+      });
+      if (ok) setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!canEdit || deleting) return;
+    if (
+      day.assignments.length > 0 &&
+      !window.confirm(
+        `Excluir ${stageLabel} de ${dateLabel} e ${day.assignments.length} pessoa(s) vinculada(s)?`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteDay(day);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const timeLabel = day.startTime
+    ? ` • ${day.startTime}${day.endTime ? ` – ${day.endTime}` : ''}`
+    : day.endTime
+      ? ` • até ${day.endTime}`
+      : '';
+
+  return (
+    <article
+      data-team-day-card={day.id}
+      data-stage-type={day.stageType}
+      data-work-date={day.workDate}
+      className="min-w-0 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
+    >
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-amber-700">
+            <CalendarDays className="size-3.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-zinc-900">{stageLabel}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-zinc-500">
+              <Clock className="size-3 shrink-0" />
+              {dateLabel}
+              {timeLabel}
+            </p>
+          </div>
+        </div>
+        {canEdit ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={startEditing}
+              disabled={saving || deleting || editing}
+              aria-label={`Editar ${stageLabel} de ${dateLabel}`}
+              title="Editar data/horário da etapa"
+              className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40"
+            >
+              <Edit3 className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={saving || deleting}
+              aria-label={`Excluir ${stageLabel} de ${dateLabel}`}
+              title="Excluir etapa"
+              className="flex size-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+            >
+              {deleting ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="size-3.5" />
+              )}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {editing ? (
+        <div
+          data-team-day-edit-form={day.id}
+          className="mt-2.5 space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/35 p-2.5"
+        >
+          <div className="space-y-1">
+            <Label
+              htmlFor={`edit-day-date-${day.id}`}
+              className="text-[11px] text-zinc-600"
+            >
+              Data *
+            </Label>
+            <DatePicker
+              id={`edit-day-date-${day.id}`}
+              value={editDate}
+              onChange={setEditDate}
+              placeholder="Selecionar data"
+              allowClear={false}
+              disabled={!canEdit || saving}
+              aria-label="Data da etapa *"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="min-w-0 space-y-1">
+              <Label
+                htmlFor={`edit-day-start-${day.id}`}
+                className="text-[11px] text-zinc-600"
+              >
+                Início
+              </Label>
+              <Input
+                id={`edit-day-start-${day.id}`}
+                value={editStart}
+                onChange={(event) =>
+                  setEditStart(maskTimeInput(event.target.value))
+                }
+                onBlur={() => {
+                  const parsed = parseTimeInput(editStart);
+                  if (!parsed.ok) {
+                    showValidationAlert({
+                      tone: 'error',
+                      title: 'Horário inválido',
+                      messages: ['Use o formato HH:MM.'],
+                    });
+                  }
+                }}
+                placeholder="HH:MM"
+                inputMode="numeric"
+                maxLength={5}
+                disabled={!canEdit || saving}
+                className="h-9 min-w-0 text-xs"
+              />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <Label
+                htmlFor={`edit-day-end-${day.id}`}
+                className="text-[11px] text-zinc-600"
+              >
+                Fim
+              </Label>
+              <Input
+                id={`edit-day-end-${day.id}`}
+                value={editEnd}
+                onChange={(event) =>
+                  setEditEnd(maskTimeInput(event.target.value))
+                }
+                placeholder="HH:MM"
+                inputMode="numeric"
+                maxLength={5}
+                disabled={!canEdit || saving}
+                className="h-9 min-w-0 text-xs"
+              />
+            </div>
+          </div>
+          {editError ? (
+            <p className="text-[11px] text-rose-700">{editError}</p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-xl bg-white"
+              onClick={() => setEditing(false)}
+              disabled={saving}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-xl"
+              onClick={() => void handleSave()}
+              disabled={saving}
+            >
+              {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
+              Salvar etapa
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {day.assignments.length === 0 ? (
+        <p className="mt-2.5 rounded-xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-3 text-center text-[11px] text-zinc-500">
+          Nenhuma pessoa vinculada nesta etapa.
+        </p>
+      ) : (
+        <div className="mt-2.5 space-y-2">
+          {day.assignments.map((assignment) => (
+            <AssignmentCard
+              key={assignment.id}
+              assignment={assignment}
+              isTravel={isTravel}
+              canEdit={canEdit}
+              onUpdate={onUpdateAssignment}
+              onChangeFunction={onChangeAssignmentFunction}
+              onRemove={(item) => void onRemoveAssignment(item)}
+            />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function EventTeamColumn({
+  event,
+  canEdit,
+  onOpenCoordinator,
+  onSaveCoordinatorFee,
+  onToggleTravel,
+  onCreateDay,
+  onUpdateDay,
+  onDeleteDay,
+  onOpenTeamPicker,
+  onUpdateAssignment,
+  onChangeAssignmentFunction,
+  onRemoveAssignment,
+}: {
+  event: EventTeamBoardEvent;
+  canEdit: boolean;
+  onOpenCoordinator: (event: EventTeamBoardEvent) => void;
+  onSaveCoordinatorFee: (
+    event: EventTeamBoardEvent,
+    cents: number | null,
+  ) => Promise<boolean>;
+  onToggleTravel: (event: EventTeamBoardEvent, next: boolean) => void;
+  onCreateDay: (
+    event: EventTeamBoardEvent,
+    input: EventTeamDayCreateRequest,
+  ) => Promise<boolean>;
+  onUpdateDay: (
+    event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
+    patch: EventTeamDayUpdateRequest,
+  ) => Promise<boolean>;
+  onDeleteDay: (
+    event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
+  ) => Promise<boolean>;
+  onOpenTeamPicker: (event: EventTeamBoardEvent) => void;
+  onUpdateAssignment: (
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+    patch: EventTeamAssignmentUpdateRequest,
+  ) => Promise<boolean>;
+  onChangeAssignmentFunction: (
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+    fn: EventTeamEligibleFunction,
+  ) => Promise<boolean>;
+  onRemoveAssignment: (
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+  ) => Promise<boolean>;
+}) {
+  const [selectedStage, setSelectedStage] =
+    useState<EventTeamStageType | null>(null);
+  const [stageDate, setStageDate] = useState('');
+  const [stageStartTime, setStageStartTime] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [creatingDay, setCreatingDay] = useState(false);
+
+  const stageTotalCents =
+    event.summary.stageFeesCents +
+    event.summary.travelExtrasCents +
+    event.summary.otherExtrasCents;
+  const loadingTime = formatTimeSaoPaulo(event.loadingAt);
+  const unloadingTime = formatTimeSaoPaulo(event.unloadingAt);
+
+  async function handleAddStage() {
+    if (!canEdit || !selectedStage || creatingDay) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(stageDate)) {
+      setAddError('Informe a data da etapa.');
+      return;
+    }
+    const parsedTime = parseTimeInput(stageStartTime);
+    if (!parsedTime.ok) {
+      setAddError('Use o formato HH:MM para a hora de início.');
+      return;
+    }
+
+    setCreatingDay(true);
+    setAddError(null);
+    try {
+      const ok = await onCreateDay(event, {
+        stageType: selectedStage,
+        workDate: stageDate,
+        startTime: parsedTime.value,
+      });
+      if (ok) {
+        setSelectedStage(null);
+        setStageDate('');
+        setStageStartTime('');
+      }
+    } finally {
+      setCreatingDay(false);
+    }
+  }
+
+  return (
+    <article
+      data-team-event-column={event.eventId}
+      data-event-code={event.code}
+      data-event-name={event.name}
+      data-has-team={event.summary.hasTeam ? 'true' : 'false'}
+      data-is-travel={event.isTravel ? 'true' : 'false'}
+      className={cn(
+        'flex w-[340px] min-w-[340px] shrink-0 flex-col overflow-hidden rounded-3xl border bg-white shadow-sm sm:w-[360px] sm:min-w-[360px]',
+        event.isTravel
+          ? 'border-amber-300/80 ring-1 ring-amber-200/50'
+          : !event.summary.hasTeam
+            ? 'border-amber-200/90 bg-gradient-to-b from-amber-50/20 via-white to-white'
+            : 'border-emerald-200/80',
+      )}
+    >
+      <header className="space-y-2.5 border-b border-zinc-200/80 bg-gradient-to-br from-amber-50/60 via-white to-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
+            {event.code}
+          </span>
+          <span className="text-[11px] font-semibold text-zinc-600">
+            {formatWeekdayDate(event.eventDate)}
+          </span>
+        </div>
+
+        <h3 className="text-base leading-snug font-bold break-words text-zinc-900">
+          {event.name}
+        </h3>
+
+        <div className="space-y-1 text-xs text-zinc-600">
+          <p className="flex min-w-0 items-start gap-1.5">
+            <Sparkles className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+            <span className="min-w-0 break-words">{event.eventTypeName}</span>
+          </p>
+          <p className="flex min-w-0 items-start gap-1.5">
+            <MapPin className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+            <span
+              className="min-w-0 break-words"
+              title={event.venue?.addressFormatted}
+            >
+              {event.venue?.name ?? 'Local não vinculado'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2 rounded-xl border border-zinc-200/80 bg-white/80 px-2.5 py-2">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-amber-200/70 bg-amber-50 text-amber-700">
+            <UserRound className="size-3.5" />
+          </span>
+          <p className="min-w-0 text-xs text-zinc-600">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Produtor:{' '}
+            </span>
+            <span className="font-semibold break-words text-zinc-900">
+              {event.producer?.name ?? 'Sem produtor'}
+            </span>
+          </p>
+        </div>
+
+        {loadingTime || unloadingTime ? (
+          <p className="text-[10px] leading-4 text-zinc-400">
+            Janela logística
+            {loadingTime ? ` · saída ${loadingTime}` : ''}
+            {unloadingTime ? ` · retorno ${unloadingTime}` : ''}
+          </p>
+        ) : null}
+      </header>
+
+      <div className="space-y-3 p-3.5">
+        <section
+          data-team-coordinator-section="true"
+          className="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6]/85 p-3"
+        >
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold break-words text-zinc-900">
+                <span className="font-normal text-zinc-500">Coordenador: </span>
+                {event.coordinator?.userName ?? 'Não definido'}
+              </p>
+              {event.coordinator?.roleLabel ? (
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  {event.coordinator.roleLabel}
+                </p>
+              ) : null}
+            </div>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                data-open-coordinator={event.eventId}
+                aria-label={`Selecionar coordenador de ${event.name}`}
+                title="Selecionar ou trocar coordenador"
+                onClick={() => onOpenCoordinator(event)}
+                className="shrink-0 rounded-xl bg-white"
+              >
+                <UserRound className="size-3.5" />
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="space-y-1">
+            <Label
+              htmlFor={`coord-fee-${event.eventId}`}
+              className="text-[11px] text-zinc-600"
+            >
+              Cachê coord.
+            </Label>
+            <InlineMoneyField
+              id={`coord-fee-${event.eventId}`}
+              valueCents={event.coordinator?.feeCents ?? null}
+              onCommit={(cents) => onSaveCoordinatorFee(event, cents)}
+              disabled={!canEdit || !event.coordinator}
+              placeholder={event.coordinator ? '0,00' : '—'}
+            />
+          </div>
+        </section>
+
+        <section
+          data-team-travel-section="true"
+          className={cn(
+            'flex min-w-0 items-center justify-between gap-3 rounded-2xl border p-3',
+            event.isTravel
+              ? 'border-amber-300/80 bg-amber-50/60'
+              : 'border-zinc-200/80 bg-white',
+          )}
+        >
+          <div className="min-w-0">
+            <Label
+              htmlFor={`event-travel-switch-${event.eventId}`}
+              className="text-xs font-semibold text-zinc-900"
+            >
+              Esse evento é viagem?
+            </Label>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Status:{' '}
+              <strong
+                className={event.isTravel ? 'text-amber-900' : 'text-zinc-700'}
+              >
+                {event.isTravel ? 'Sim' : 'Não'}
+              </strong>
+            </p>
+          </div>
+          <Switch
+            id={`event-travel-switch-${event.eventId}`}
+            checked={event.isTravel}
+            onCheckedChange={(checked) => onToggleTravel(event, checked)}
+            disabled={!canEdit}
+            aria-label={`Esse evento é viagem? ${event.name}`}
+            data-event-travel-switch={event.eventId}
+          />
+        </section>
+
+        <section data-team-add-stage-section="true" className="space-y-2">
+          <div className="grid grid-cols-3 gap-1.5">
+            {EVENT_TEAM_STAGE_TYPES.map((stageType) => {
+              const selected = selectedStage === stageType;
+              return (
+                <button
+                  key={stageType}
+                  type="button"
+                  data-add-stage-trigger={stageType}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    if (!canEdit) return;
+                    setAddError(null);
+                    setSelectedStage((current) =>
+                      current === stageType ? null : stageType,
+                    );
+                  }}
+                  disabled={!canEdit}
+                  className={cn(
+                    'inline-flex min-h-9 items-center justify-center rounded-xl border px-1.5 py-1.5 text-center text-[11px] leading-3 font-semibold transition-colors sm:text-xs',
+                    selected
+                      ? 'border-amber-400 bg-amber-50 text-amber-950 shadow-2xs'
+                      : 'border-zinc-200/90 bg-white text-zinc-600 hover:border-amber-300 hover:text-zinc-900',
+                  )}
+                >
+                  {EVENT_TEAM_STAGE_LABELS[stageType]}
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedStage ? (
+            <div
+              data-add-stage-panel={selectedStage}
+              className="space-y-2 rounded-2xl border border-amber-200/80 bg-amber-50/35 p-3"
+            >
+              <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_100px]">
+                <div className="min-w-0 space-y-1">
+                  <Label
+                    htmlFor={`add-stage-date-${event.eventId}`}
+                    className="text-[11px] text-zinc-600"
+                  >
+                    Data *
+                  </Label>
+                  <DatePicker
+                    id={`add-stage-date-${event.eventId}`}
+                    value={stageDate}
+                    onChange={setStageDate}
+                    placeholder="Selecionar data"
+                    allowClear={false}
+                    disabled={!canEdit || creatingDay}
+                    aria-label="Data da etapa *"
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label
+                    htmlFor={`add-stage-time-${event.eventId}`}
+                    className="text-[11px] text-zinc-600"
+                  >
+                    Hora de início
+                  </Label>
+                  <Input
+                    id={`add-stage-time-${event.eventId}`}
+                    value={stageStartTime}
+                    onChange={(eventInput) =>
+                      setStageStartTime(maskTimeInput(eventInput.target.value))
+                    }
+                    placeholder="HH:MM"
+                    inputMode="numeric"
+                    maxLength={5}
+                    disabled={!canEdit || creatingDay}
+                    className="h-9 min-w-0 text-xs"
+                  />
+                </div>
+              </div>
+              {addError ? (
+                <p className="text-[11px] text-rose-700">{addError}</p>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                data-add-stage-submit={selectedStage}
+                className="w-full rounded-xl"
+                disabled={!canEdit || creatingDay}
+                onClick={() => void handleAddStage()}
+              >
+                {creatingDay ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Plus className="size-3.5" />
+                )}
+                <span className="sr-only">Adicionar etapa: </span>
+                Adicionar {EVENT_TEAM_STAGE_LABELS[selectedStage]}
+              </Button>
+            </div>
+          ) : null}
+        </section>
+
+        <div className="flex min-w-0 items-center justify-between gap-2 border-t border-zinc-100 pt-1">
+          <div className="flex items-center gap-1.5">
+            <h3 className="text-sm font-bold text-zinc-900">Etapas</h3>
+            <span className="sv-stencil rounded-full bg-[#efede7] px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+              {event.days.length}
+            </span>
+          </div>
+          {canEdit ? (
+            <Button
+              type="button"
+              size="sm"
+              data-define-team-button={event.eventId}
+              className="rounded-xl bg-amber-500 text-amber-950 shadow-xs hover:bg-amber-400"
+              onClick={() => onOpenTeamPicker(event)}
+            >
+              <UsersRound className="size-3.5" />
+              Definir equipe
+            </Button>
+          ) : null}
+        </div>
+
+        {event.days.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-4 text-center text-xs text-zinc-500">
+            Nenhuma etapa criada neste evento.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {event.days.map((day) => (
+              <StageDayCard
+                key={day.id}
+                day={day}
+                isTravel={event.isTravel}
+                canEdit={canEdit}
+                onSaveDay={(dayItem, patch) => onUpdateDay(event, dayItem, patch)}
+                onDeleteDay={(dayItem) => onDeleteDay(event, dayItem)}
+                onUpdateAssignment={(assignment, patch) =>
+                  onUpdateAssignment(event, assignment, patch)
+                }
+                onChangeAssignmentFunction={(assignment, fn) =>
+                  onChangeAssignmentFunction(event, assignment, fn)
+                }
+                onRemoveAssignment={(assignment) =>
+                  onRemoveAssignment(event, assignment)
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <footer className="mt-auto border-t border-zinc-200/80 bg-[#faf9f6] px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-zinc-600">
+            Total previsto
+          </span>
+          <strong className="sv-stencil text-sm font-bold text-zinc-900">
+            {formatCurrencyCents(event.summary.grandTotalCents)}
+          </strong>
+        </div>
+        <p className="mt-0.5 text-[10px] text-zinc-500">
+          Coordenador: {formatCurrencyCents(event.summary.coordinatorFeeCents)} ·
+          Etapas: {formatCurrencyCents(stageTotalCents)}
+        </p>
+      </footer>
+    </article>
+  );
+}
+
+export function TeamsKanbanBoard({
+  focusEventId,
+  onClearFocus,
+}: {
+  focusEventId?: string | null;
+  onClearFocus?: () => void;
+}) {
+  const canEdit = usePermission('logistics:manage');
+  const { showValidationAlert } = useValidationAlert();
+  const [boardEvents, setBoardEvents] = useState<EventTeamBoardEvent[] | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search);
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
+  const [includePast, setIncludePast] = useState(false);
+  const [coordinatorDialogEventId, setCoordinatorDialogEventId] = useState<
+    string | null
+  >(null);
+  const [teamPickerEventId, setTeamPickerEventId] = useState<string | null>(
+    null,
+  );
+  const [pendingTravel, setPendingTravel] = useState<{
+    eventId: string;
+    nextIsTravel: boolean;
+  } | null>(null);
+  const [travelSaving, setTravelSaving] = useState(false);
+  const [travelError, setTravelError] = useState<string | null>(null);
+  const boardRequestIdRef = useRef(0);
+
+  const loadBoard = useCallback(
+    async (silent = false) => {
+      const requestId = boardRequestIdRef.current + 1;
+      boardRequestIdRef.current = requestId;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const events = await getEventTeamBoard({
+          search: debouncedSearch.trim() || undefined,
+          includePast,
+          eventId: focusEventId || undefined,
+        });
+        if (requestId !== boardRequestIdRef.current) return;
+        setBoardEvents(events);
+      } catch (caught) {
+        if (requestId !== boardRequestIdRef.current) return;
+        const message = getErrorMessage(caught);
+        if (silent) {
+          setActionError(message);
+        } else {
+          setError(message);
+        }
+      } finally {
+        if (requestId === boardRequestIdRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [debouncedSearch, includePast, focusEventId],
+  );
+
+  useEffect(() => {
+    void loadBoard(false);
+  }, [loadBoard]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  async function executeMutation(
+    action: () => Promise<unknown>,
+    successMessage?: string,
+  ): Promise<boolean> {
+    setActionError(null);
+    try {
+      await action();
+      await loadBoard(true);
+      if (successMessage) setNotice(successMessage);
+      return true;
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setActionError(message);
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível atualizar a equipe',
+        messages: [message],
+      });
+      return false;
+    }
+  }
+
+  const visibleEvents = useMemo(() => {
+    const events = boardEvents ?? [];
+    if (quickFilter === 'NO_TEAM') {
+      return events.filter((event) => !event.summary.hasTeam);
+    }
+    if (quickFilter === 'TRAVEL') {
+      return events.filter((event) => event.isTravel);
+    }
+    return events;
+  }, [boardEvents, quickFilter]);
+
+  const coordinatorDialogEvent =
+    boardEvents?.find((event) => event.eventId === coordinatorDialogEventId) ??
+    null;
+  const teamPickerEvent =
+    boardEvents?.find((event) => event.eventId === teamPickerEventId) ?? null;
+  const pendingTravelEvent = pendingTravel
+    ? (boardEvents?.find(
+        (event) => event.eventId === pendingTravel.eventId,
+      ) ?? null)
+    : null;
+
+  function handleOpenCoordinator(event: EventTeamBoardEvent) {
+    if (!canEdit) return;
+    setCoordinatorDialogEventId(event.eventId);
+  }
+
+  async function handleConfirmCoordinator(
+    event: EventTeamBoardEvent,
+    selection: { userId: string | null; jobFunctionId: string | null },
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(
+      async () => {
+        if (!selection.userId) {
+          await updateEventTeamCoordinator(event.eventId, {
+            coordinatorUserId: null,
+            coordinatorJobFunctionId: null,
+            coordinatorFeeCents: null,
+          });
+        } else {
+          await updateEventTeamCoordinator(event.eventId, {
+            coordinatorUserId: selection.userId,
+            coordinatorJobFunctionId: selection.jobFunctionId ?? null,
+          });
+        }
+      },
+      selection.userId
+        ? 'Coordenador atualizado.'
+        : 'Coordenação removida do evento.',
+    );
+  }
+
+  async function handleSaveCoordinatorFee(
+    event: EventTeamBoardEvent,
+    cents: number | null,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    const coordinator = event.coordinator;
+    if (!coordinator) return false;
+    return executeMutation(async () => {
+      await updateEventTeamCoordinator(event.eventId, {
+        coordinatorUserId: coordinator.userId,
+        coordinatorJobFunctionId: coordinator.jobFunctionId,
+        coordinatorFeeCents: cents,
+      });
+    });
+  }
+
+  function handleToggleTravel(event: EventTeamBoardEvent, next: boolean) {
+    if (!canEdit) return;
+    setTravelError(null);
+    setPendingTravel({ eventId: event.eventId, nextIsTravel: next });
+  }
+
+  async function handleConfirmTravel() {
+    if (!pendingTravel || !pendingTravelEvent || travelSaving) return;
+    const event = pendingTravelEvent;
+    const next = pendingTravel.nextIsTravel;
+    setTravelSaving(true);
+    setTravelError(null);
+    try {
+      const response = await updateLogisticsEventTravel(event.eventId, next, true);
+      setBoardEvents((current) =>
+        current
+          ? current.map((item) =>
+              item.eventId === event.eventId
+                ? {
+                    ...item,
+                    isTravel: response.event.isTravel,
+                    venue: item.venue
+                      ? {
+                          ...item.venue,
+                          isTravel:
+                            response.venue?.isTravel ?? item.venue.isTravel,
+                        }
+                      : null,
+                  }
+                : item,
+            )
+          : current,
+      );
+      setPendingTravel(null);
+      setNotice(
+        next
+          ? 'Evento marcado como viagem e local sincronizado.'
+          : 'Evento desmarcado como viagem e local sincronizado.',
+      );
+      void loadBoard(true);
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setTravelError(message);
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível atualizar a viagem',
+        messages: [message],
+      });
+    } finally {
+      setTravelSaving(false);
+    }
+  }
+
+  function handleOpenTeamPicker(event: EventTeamBoardEvent) {
+    if (!canEdit) return;
+    setTeamPickerEventId(event.eventId);
+  }
+
+  async function handleCreateDay(
+    event: EventTeamBoardEvent,
+    input: EventTeamDayCreateRequest,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(
+      () => createEventTeamDay(event.eventId, input),
+      'Etapa adicionada.',
+    );
+  }
+
+  async function handleUpdateDay(
+    event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
+    patch: EventTeamDayUpdateRequest,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(() => updateEventTeamDay(event.eventId, day.id, patch));
+  }
+
+  async function handleDeleteDay(
+    event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(() => deleteEventTeamDay(event.eventId, day.id));
+  }
+
+  async function handleUpdateAssignment(
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+    patch: EventTeamAssignmentUpdateRequest,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(() =>
+      updateEventTeamAssignment(event.eventId, assignment.id, patch),
+    );
+  }
+
+  async function handleChangeAssignmentFunction(
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+    fn: EventTeamEligibleFunction,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(() =>
+      updateEventTeamAssignment(event.eventId, assignment.id, {
+        jobFunctionId: fn.id,
+        feeCents: fn.fixedFeeCents,
+        travelExtraCents: event.isTravel ? fn.travelExtraCents : null,
+      }),
+    );
+  }
+
+  async function handleRemoveAssignment(
+    event: EventTeamBoardEvent,
+    assignment: EventTeamBoardAssignment,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    return executeMutation(() =>
+      deleteEventTeamAssignment(event.eventId, assignment.id),
+    );
+  }
+
+  async function handleAssignFromPicker(
+    event: EventTeamBoardEvent,
+    candidate: EventTeamPickerCandidate,
+    dayId: string,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    const primaryFunction = candidate.eligibleFunctions[0];
+    if (!primaryFunction) return false;
+    return executeMutation(() =>
+      createEventTeamAssignment(event.eventId, dayId, {
+        userId: candidate.userId,
+        jobFunctionId: primaryFunction.id,
+      }),
+    );
+  }
+
+  async function handleUnassignFromPicker(
+    event: EventTeamBoardEvent,
+    dayId: string,
+    userId: string,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    const currentEvent =
+      boardEvents?.find((item) => item.eventId === event.eventId) ?? event;
+    const assignment = currentEvent.days
+      .find((day) => day.id === dayId)
+      ?.assignments.find((item) => item.userId === userId);
+    if (!assignment) return false;
+    return executeMutation(() =>
+      deleteEventTeamAssignment(event.eventId, assignment.id),
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-4" data-teams-kanban-page="true">
+      <section className="sv-glass-bar space-y-3 rounded-3xl p-3.5 sm:p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Busca rápida
+            </p>
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar por ID, evento, local, produtor ou coordenador..."
+                className="rounded-xl bg-white pl-10"
+                aria-label="Buscar eventos no quadro de equipes"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Filtro rápido de eventos"
+              className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/90 bg-white p-1"
+            >
+              {QUICK_FILTERS.map((option) => {
+                const active = quickFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setQuickFilter(option.value)}
+                    className={cn(
+                      'min-h-11 rounded-lg px-2.5 text-xs font-semibold transition-colors md:min-h-8',
+                      active
+                        ? 'bg-amber-500/15 text-amber-950 shadow-2xs'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200/90 bg-white px-3 md:min-h-9">
+              <Label
+                htmlFor="teams-include-past"
+                className="text-xs font-medium text-zinc-600"
+              >
+                Mostrar passados
+              </Label>
+              <Switch
+                id="teams-include-past"
+                checked={includePast}
+                onCheckedChange={setIncludePast}
+                aria-label="Mostrar passados"
+              />
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-xl bg-white"
+              onClick={() => void loadBoard(false)}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={cn('size-4', loading && 'animate-spin')}
+              />
+              Atualizar
+            </Button>
+          </div>
+        </div>
+
+        {focusEventId ? (
+          <div className="flex flex-col gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Exibindo apenas o evento selecionado. Use “Ver todos os eventos”
+              para voltar ao quadro completo.
+            </span>
+            {onClearFocus ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl bg-white"
+                onClick={onClearFocus}
+              >
+                Ver todos os eventos
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {actionError ? (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+          <span className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {actionError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="shrink-0 text-xs font-semibold underline"
+          >
+            Fechar
+          </button>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900"
+        >
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+          {notice}
+        </div>
+      ) : null}
+
+      {error && !boardEvents ? (
+        <div className="sv-surface flex flex-col gap-3 rounded-3xl p-5">
+          <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {error}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start rounded-xl"
+            onClick={() => void loadBoard(false)}
+          >
+            <RefreshCw className="size-4" />
+            Tentar novamente
+          </Button>
+        </div>
+      ) : loading && !boardEvents ? (
+        <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+          <Loader2 className="size-4 animate-spin text-amber-600" />
+          Carregando quadro de equipes...
+        </div>
+      ) : visibleEvents.length === 0 ? (
+        <StudioEmptyState
+          icon={<UsersRound className="size-5" />}
+          title="Nenhum evento encontrado no quadro de equipes"
+          description="Ajuste a busca ou os filtros para visualizar eventos operacionais e montar a equipe de cada um."
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
+            <p>
+              {visibleEvents.length} evento(s) em colunas. Role o quadro
+              horizontalmente para navegar entre os eventos.
+            </p>
+            <span className="sv-stencil shrink-0 text-[10px] font-semibold text-zinc-500">
+              {visibleEvents.length} coluna(s)
+            </span>
+          </div>
+
+          <div
+            data-teams-kanban-board="true"
+            className="min-w-0 max-w-full overflow-hidden"
+          >
+            <div
+              data-teams-kanban-scroll="true"
+              role="region"
+              aria-label="Quadro de equipes por evento"
+              className="w-full min-w-0 overflow-x-auto overscroll-x-contain pb-4"
+            >
+              <div className="flex w-max min-w-max items-start gap-4">
+                {visibleEvents.map((event) => (
+                  <EventTeamColumn
+                    key={event.eventId}
+                    event={event}
+                    canEdit={canEdit}
+                    onOpenCoordinator={handleOpenCoordinator}
+                    onSaveCoordinatorFee={handleSaveCoordinatorFee}
+                    onToggleTravel={handleToggleTravel}
+                    onCreateDay={handleCreateDay}
+                    onUpdateDay={handleUpdateDay}
+                    onDeleteDay={handleDeleteDay}
+                    onOpenTeamPicker={handleOpenTeamPicker}
+                    onUpdateAssignment={handleUpdateAssignment}
+                    onChangeAssignmentFunction={handleChangeAssignmentFunction}
+                    onRemoveAssignment={handleRemoveAssignment}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {coordinatorDialogEvent ? (
+        <CoordinatorSelectDialog
+          open={Boolean(coordinatorDialogEventId)}
+          onOpenChange={(open) => {
+            if (!open) setCoordinatorDialogEventId(null);
+          }}
+          event={coordinatorDialogEvent}
+          canEdit={canEdit}
+          onConfirm={handleConfirmCoordinator}
+        />
+      ) : null}
+
+      {pendingTravel && pendingTravelEvent ? (
+        <TravelConfirmDialog
+          open={Boolean(pendingTravel)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setPendingTravel(null);
+              setTravelError(null);
+            }
+          }}
+          event={pendingTravelEvent}
+          nextIsTravel={pendingTravel.nextIsTravel}
+          busy={travelSaving}
+          error={travelError}
+          onConfirm={handleConfirmTravel}
+        />
+      ) : null}
+
+      {teamPickerEvent ? (
+        <TeamPickerDialog
+          open={Boolean(teamPickerEventId)}
+          onOpenChange={(open) => {
+            if (!open) setTeamPickerEventId(null);
+          }}
+          event={teamPickerEvent}
+          canEdit={canEdit}
+          onAssign={handleAssignFromPicker}
+          onUnassign={handleUnassignFromPicker}
+        />
+      ) : null}
+    </div>
+  );
+}

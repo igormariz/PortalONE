@@ -294,7 +294,9 @@ export function BulkQuantityPanel({
                   </p>
                   <Badge variant="warning">Por quantidade</Badge>
                   {demand.sourceBundleName ? (
-                    <Badge variant="outline">Kit: {demand.sourceBundleName}</Badge>
+                    <Badge variant="outline">
+                      Kit de equipamentos: {demand.sourceBundleName}
+                    </Badge>
                   ) : null}
                   {mode === 'CHECKOUT' && checkedOut > 0 ? (
                     <Badge variant={checkedOut >= demand.quantity ? 'success' : 'secondary'}>

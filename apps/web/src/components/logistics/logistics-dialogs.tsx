@@ -480,14 +480,14 @@ export function LogisticsKitApplyDialog({
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
-        'logistics-kit-select': 'Kit',
+        'logistics-kit-select': 'Kit de equipamentos',
         'logistics-kit-multiplier': 'Multiplicador',
       },
     });
     if (!kitId) {
       issues.push({
         fieldId: 'logistics-kit-select',
-        message: 'Selecione um kit.',
+        message: 'Selecione um kit de equipamentos.',
       });
     }
     const numericMultiplier = Number(multiplier);
@@ -502,7 +502,12 @@ export function LogisticsKitApplyDialog({
       });
     }
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o kit' })) {
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise o kit de equipamentos',
+      })
+    ) {
       return;
     }
 
@@ -514,19 +519,19 @@ export function LogisticsKitApplyDialog({
         multiplier: numericMultiplier,
       });
       onSaved(
-        `Kit aplicado ${numericMultiplier}x. As linhas foram explodidas como demandas independentes.`,
+        `Kit de equipamentos aplicado ${numericMultiplier}x. As linhas foram explodidas como demandas independentes.`,
       );
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível aplicar o kit',
+        title: 'Não foi possível aplicar o kit de equipamentos',
       });
       if (!shown) {
         const message = getErrorMessage(caught);
         setError(message);
         showValidationAlert({
-          title: 'Não foi possível aplicar o kit',
+          title: 'Não foi possível aplicar o kit de equipamentos',
           messages: [message],
           tone: 'error',
         });
@@ -545,16 +550,19 @@ export function LogisticsKitApplyDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>Aplicar Kit na Lista</DialogTitle>
+            <DialogTitle>Aplicar Kit de equipamentos na Lista</DialogTitle>
             <DialogDescription>
-              O Kit será explodido em demandas independentes. Editar ou remover
-              uma linha depois não altera a composição base do Kit.
+              O Kit de equipamentos será explodido em demandas independentes.
+              Editar ou remover uma linha depois não altera a composição base do
+              Kit de equipamentos.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             <DialogError message={error} />
             <div className="space-y-1.5">
-              <Label htmlFor="logistics-kit-select">Kit *</Label>
+              <Label htmlFor="logistics-kit-select">
+                Kit de equipamentos *
+              </Label>
               <SearchableSelect
                 id="logistics-kit-select"
                 value={kitId || null}
@@ -566,8 +574,8 @@ export function LogisticsKitApplyDialog({
                       : null,
                   );
                 }}
-                placeholder="Buscar kit por nome..."
-                searchPlaceholder="Digite o nome do kit..."
+                placeholder="Buscar kit de equipamentos por nome..."
+                searchPlaceholder="Digite o nome do kit de equipamentos..."
                 loadOptions={async (query) => {
                   const kits = await listLogisticsKits({
                     q: query || undefined,
@@ -618,7 +626,7 @@ export function LogisticsKitApplyDialog({
                     {selectedKit.limitingItems
                       .map(
                         (item) =>
-                          `${item.modelName} (disp.: ${item.availableToAdd}, kit exige: ${item.requiredPerKit})`,
+                          `${item.modelName} (disp.: ${item.availableToAdd}, kit de equipamentos exige: ${item.requiredPerKit})`,
                       )
                       .join(' · ')}
                   </p>
@@ -646,7 +654,7 @@ export function LogisticsKitApplyDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="logistics-kit-multiplier">
-                Multiplicador do Kit *
+                Multiplicador do Kit de equipamentos *
               </Label>
               <div className="flex items-center gap-2">
                 <Button
@@ -689,7 +697,8 @@ export function LogisticsKitApplyDialog({
                 </Button>
               </div>
               <p className="text-[11px] text-zinc-500">
-                Ex.: 2 gera o dobro de cada componente do Kit na lista do evento.
+                Ex.: 2 gera o dobro de cada componente do Kit de equipamentos na
+                lista do evento.
               </p>
             </div>
           </DialogBody>
@@ -708,7 +717,7 @@ export function LogisticsKitApplyDialog({
               ) : (
                 <PackagePlus className="size-4" />
               )}
-              {submitting ? 'Aplicando...' : 'Aplicar Kit'}
+              {submitting ? 'Aplicando...' : 'Aplicar Kit de equipamentos'}
             </Button>
           </DialogFooter>
         </form>

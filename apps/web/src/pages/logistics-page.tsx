@@ -29,10 +29,12 @@ import {
   Trash2,
   Truck,
   UserRound,
+  UsersRound,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
+import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
 import {
   LogisticsEventStatusBadge,
   LogisticsListStatusBadge,
@@ -74,11 +76,13 @@ import {
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
-type TabId = 'eventos' | 'kits';
+type TabId = 'equipment-lists' | 'equipment-kits' | 'teams';
 type EventsViewMode = 'list' | 'calendar';
 
 function tabFromQuery(value: string | null): TabId {
-  return value === 'kits' ? 'kits' : 'eventos';
+  if (value === 'equipment-kits' || value === 'kits') return 'equipment-kits';
+  if (value === 'teams') return 'teams';
+  return 'equipment-lists';
 }
 
 function FloatingNotice({
@@ -488,14 +492,31 @@ function LogisticsMonthlyCalendar({
 
 export function LogisticsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = tabFromQuery(searchParams.get('tab'));
+  const rawTab = searchParams.get('tab');
+  const tab = tabFromQuery(rawTab);
+  const focusEventId = searchParams.get('eventId');
   const canManage = usePermission('logistics:manage');
   const [notice, setNotice] = useState<string | null>(null);
   const [newKitTrigger, setNewKitTrigger] = useState(0);
 
+  useEffect(() => {
+    if (rawTab === tab) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    setSearchParams(next, { replace: true });
+  }, [rawTab, tab, searchParams, setSearchParams]);
+
   const changeTab = (nextTab: TabId) => {
     const next = new URLSearchParams(searchParams);
     next.set('tab', nextTab);
+    if (nextTab !== 'teams') next.delete('eventId');
+    setSearchParams(next, { replace: true });
+  };
+
+  const clearTeamFocus = () => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'teams');
+    next.delete('eventId');
     setSearchParams(next, { replace: true });
   };
 
@@ -510,16 +531,16 @@ export function LogisticsPage() {
       <StudioPageHeader
         eyebrow="OPERAÇÃO & PLANEJAMENTO"
         title="Logística & Reservas"
-        subtitle="Defina janelas logísticas, monte listas de reserva por evento aplicando Kits ou modelos e acompanhe a separação física do Armazém."
+        subtitle="Defina janelas logísticas, monte listas de equipamentos por evento aplicando Kits de equipamentos ou modelos e acompanhe a separação física do Armazém."
         actions={
-          tab === 'kits' && canManage ? (
+          tab === 'equipment-kits' && canManage ? (
             <Button
               type="button"
               onClick={() => setNewKitTrigger((current) => current + 1)}
               className="rounded-xl"
             >
               <Plus className="size-4" />
-              Novo Kit
+              Novo Kit de equipamentos
             </Button>
           ) : undefined
         }
@@ -531,25 +552,35 @@ export function LogisticsPage() {
         onChange={changeTab}
         tabs={[
           {
-            id: 'eventos',
-            label: 'Reservas / Eventos',
+            id: 'equipment-lists',
+            label: 'Lista de equipamentos',
             icon: <Truck className="size-4" />,
           },
           {
-            id: 'kits',
-            label: 'Kits',
+            id: 'equipment-kits',
+            label: 'Kits de equipamentos',
             icon: <Layers className="size-4" />,
+          },
+          {
+            id: 'teams',
+            label: 'Equipes',
+            icon: <UsersRound className="size-4" />,
           },
         ]}
       />
 
-      {tab === 'eventos' ? (
+      {tab === 'equipment-lists' ? (
         <LogisticsEventsTab canManage={canManage} />
-      ) : (
+      ) : tab === 'equipment-kits' ? (
         <LogisticsKitsTab
           canManage={canManage}
           onNotice={setNotice}
           newKitTrigger={newKitTrigger}
+        />
+      ) : (
+        <TeamsKanbanBoard
+          focusEventId={focusEventId}
+          onClearFocus={clearTeamFocus}
         />
       )}
 
@@ -995,8 +1026,8 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
 
       {canManage ? (
         <p className="text-xs text-zinc-500">
-          Abra um evento para definir a janela logística, aplicar Kits ou modelos
-          e enviar a lista para separação no Armazém.
+          Abra um evento para definir a janela logística, aplicar Kits de
+          equipamentos ou modelos e enviar a lista para separação no Armazém.
         </p>
       ) : null}
     </div>
@@ -1077,7 +1108,11 @@ function LogisticsKitsTab({
   async function toggleKit(kit: LogisticsKit) {
     try {
       await setLogisticsKitActive(kit.id, !kit.isActive);
-      onNotice(kit.isActive ? 'Kit arquivado.' : 'Kit reativado.');
+      onNotice(
+        kit.isActive
+          ? 'Kit de equipamentos arquivado.'
+          : 'Kit de equipamentos reativado.',
+      );
       await load();
     } catch (caught) {
       setError(getErrorMessage(caught));
@@ -1088,7 +1123,7 @@ function LogisticsKitsTab({
     <div className="min-w-0 space-y-4">
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3.5">
         <StudioKpiCard
-          label="Kits Ativos"
+          label="Kits de equipamentos ativos"
           value={kpiStats.activeCount}
           caption="Receitas prontas para aplicação"
           tone="amber"
@@ -1098,7 +1133,7 @@ function LogisticsKitsTab({
         <StudioKpiCard
           label="Prontos no Estoque"
           value={kpiStats.readyInStock}
-          caption="Kits com saldo físico montável hoje"
+          caption="Kits de equipamentos com saldo físico montável hoje"
           tone="emerald"
           icon={<PackageCheck className="size-4" />}
         />
@@ -1117,12 +1152,13 @@ function LogisticsKitsTab({
         </span>
         <div className="min-w-0 text-xs leading-5 text-zinc-700">
           <p className="font-semibold text-zinc-900">
-            Explosão Inteligente de Kits na Lista de Reserva
+            Explosão Inteligente de Kits de equipamentos na Lista de equipamentos
           </p>
           <p className="mt-0.5">
-            Ao aplicar um Kit em um evento, seus Cases e Equipamentos são
-            explodidos em demandas independentes. Você pode ajustar quantidades
-            ou remover linhas específicas do evento sem alterar o Kit base.
+            Ao aplicar um Kit de equipamentos em um evento, seus Cases e
+            Equipamentos são explodidos em demandas independentes. Você pode
+            ajustar quantidades ou remover linhas específicas do evento sem
+            alterar o Kit de equipamentos base.
           </p>
         </div>
       </section>
@@ -1134,9 +1170,9 @@ function LogisticsKitsTab({
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar kit por nome ou descrição..."
+              placeholder="Buscar kit de equipamentos por nome ou descrição..."
               className="rounded-xl bg-white pl-10"
-              aria-label="Buscar kits"
+              aria-label="Buscar kits de equipamentos"
             />
           </div>
 
@@ -1166,7 +1202,7 @@ function LogisticsKitsTab({
               };
             }}
             renderOption={renderCategoryOption}
-            aria-label="Filtrar kits por categoria"
+            aria-label="Filtrar kits de equipamentos por categoria"
           />
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1191,7 +1227,7 @@ function LogisticsKitsTab({
                 onClick={() => setDialog({ open: true, kit: null })}
               >
                 <Plus className="size-4" />
-                Novo Kit
+                Novo Kit de equipamentos
               </Button>
             ) : null}
           </div>
@@ -1205,7 +1241,7 @@ function LogisticsKitsTab({
           />
           <FilterPill
             active={isActive === 'all'}
-            label="Todos os Kits"
+            label="Todos os Kits de equipamentos"
             onClick={() => setIsActive('all')}
           />
           <FilterPill
@@ -1226,13 +1262,15 @@ function LogisticsKitsTab({
       {loading && kits.length === 0 ? (
         <div className="sv-surface flex flex-col items-center justify-center rounded-3xl py-14 text-center">
           <Layers className="size-8 animate-pulse text-amber-600" />
-          <p className="mt-2 text-sm text-zinc-600">Carregando kits...</p>
+          <p className="mt-2 text-sm text-zinc-600">
+            Carregando kits de equipamentos...
+          </p>
         </div>
       ) : kits.length === 0 ? (
         <StudioEmptyState
           icon={<Layers className="size-5" />}
-          title="Nenhum Kit encontrado"
-          description="Monte Kits reutilizáveis combinando Cases e Equipamentos para agilizar a montagem das listas de reserva."
+          title="Nenhum Kit de equipamentos encontrado"
+          description="Monte Kits de equipamentos reutilizáveis combinando Cases e Equipamentos para agilizar a montagem das listas de equipamentos."
           action={
             canManage ? (
               <Button
@@ -1241,7 +1279,7 @@ function LogisticsKitsTab({
                 onClick={() => setDialog({ open: true, kit: null })}
               >
                 <Plus className="size-4" />
-                Criar Primeiro Kit
+                Criar Primeiro Kit de equipamentos
               </Button>
             ) : undefined
           }
@@ -1280,12 +1318,12 @@ function LogisticsKitsTab({
                         <span className="sv-stencil font-semibold text-zinc-700">
                           {totalUnits}
                         </span>{' '}
-                        unidade(s) por Kit
+                        unidade(s) por Kit de equipamentos
                       </p>
                     </div>
                     <AvailabilityBadge
                       available={kit.maxPhysicalKits}
-                      label="kits montáveis"
+                      label="kits de equipamentos montáveis"
                     />
                   </div>
 
@@ -1297,7 +1335,7 @@ function LogisticsKitsTab({
 
                   <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
                     <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                      Composição do Kit
+                      Composição do Kit de equipamentos
                     </p>
                     {kit.items.length === 0 ? (
                       <p className="text-xs text-zinc-400">
@@ -1373,7 +1411,7 @@ function LogisticsKitsTab({
                           onClick={() => setDialog({ open: true, kit })}
                         >
                           <Edit3 className="size-3.5" />
-                          Editar Kit
+                          Editar Kit de equipamentos
                         </Button>
                         <Button
                           type="button"
@@ -1428,7 +1466,7 @@ function LogisticsKitsTab({
         onOpenChange={(open) => {
           if (!open) setDeleteKitTarget(null);
         }}
-        entityLabel="kit"
+        entityLabel="kit de equipamentos"
         itemName={deleteKitTarget?.name ?? ''}
         itemDetails={
           deleteKitTarget
@@ -1439,7 +1477,7 @@ function LogisticsKitsTab({
           if (!deleteKitTarget) return;
           const name = deleteKitTarget.name;
           await deleteLogisticsKit(deleteKitTarget.id);
-          onNotice(`Kit "${name}" excluído permanentemente.`);
+          onNotice(`Kit de equipamentos "${name}" excluído permanentemente.`);
           await load();
         }}
       />

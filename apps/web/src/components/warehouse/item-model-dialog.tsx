@@ -348,8 +348,9 @@ export function WarehouseItemModelDialog({
             </DialogTitle>
             <DialogDescription>
               Escolha o enquadramento operacional: Equipamento Individual
-              (avulso na Logística/Kits), Equipamento em Case (vinculado apenas
-              a Cases) ou Acessório (por quantidade dentro de Cases).
+              (avulso na Logística/Kits de equipamentos), Equipamento em Case
+              (vinculado apenas a Cases) ou Acessório (por quantidade dentro de
+              Cases).
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -385,8 +386,8 @@ export function WarehouseItemModelDialog({
                       Equipamento Individual
                     </span>
                     <span className="block text-[11px] leading-4 text-zinc-500">
-                      Reservável avulso na Logística e em Kits (por código ou
-                      quantidade).
+                      Reservável avulso na Logística e em Kits de equipamentos
+                      (por código ou quantidade).
                     </span>
                   </span>
                 </button>
@@ -596,7 +597,8 @@ export function WarehouseItemModelDialog({
                     </p>
                     <p className="mt-0.5 text-amber-900/85">
                       Acessórios não geram etiqueta individual nem saem avulsos
-                      em Kits ou listas de eventos. Adicione-os à receita de um{' '}
+                      em Kits de equipamentos ou listas de eventos. Adicione-os à
+                      receita de um{' '}
                       <strong>Modelo de Case</strong> e confira as quantidades
                       diretamente em cada Case físico.
                     </p>
@@ -636,8 +638,9 @@ export function WarehouseItemModelDialog({
                       </Label>
                       <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
                         Ativo: gera equipamentos com código único/QR Code para
-                        reserva avulsa na Logística e em Kits. Desmarcado: item
-                        individual conferido por Nome × Quantidade.
+                        reserva avulsa na Logística e em Kits de equipamentos.
+                        Desmarcado: item individual conferido por Nome ×
+                        Quantidade.
                       </p>
                     </div>
                   </div>

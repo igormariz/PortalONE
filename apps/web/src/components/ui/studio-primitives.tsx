@@ -662,7 +662,7 @@ export function RomaneioPackingSheet({
                     </span>
                     {demand.sourceBundleName ? (
                       <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        Kit: {demand.sourceBundleName}
+                        Kit de equipamentos: {demand.sourceBundleName}
                       </span>
                     ) : null}
                   </div>

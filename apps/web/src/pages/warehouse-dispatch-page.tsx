@@ -788,7 +788,7 @@ export function WarehouseDispatchPage() {
                     <div>
                       <h2 className="text-sm font-bold text-zinc-900">
                         {group.kitName
-                          ? `Kit: ${group.kitName}`
+                          ? `Kit de equipamentos: ${group.kitName}`
                           : 'Cases e Equipamentos Avulsos'}
                       </h2>
                       <p className="text-[11px] text-zinc-500">

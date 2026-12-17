@@ -2,6 +2,8 @@ import {
   eventTeamAssignmentCreateRequestSchema,
   eventTeamAssignmentResponseSchema,
   eventTeamAssignmentUpdateRequestSchema,
+  eventTeamBoardQuerySchema,
+  eventTeamBoardResponseSchema,
   eventTeamCandidatesQuerySchema,
   eventTeamCandidatesResponseSchema,
   eventTeamCoordinatorResponseSchema,
@@ -11,6 +13,8 @@ import {
   eventTeamDayResponseSchema,
   eventTeamDayUpdateRequestSchema,
   eventTeamMutationResponseSchema,
+  eventTeamPickerQuerySchema,
+  eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
   idParamSchema,
 } from '@portalone/shared';
@@ -30,6 +34,8 @@ import {
   deleteEventTeamAssignment,
   deleteEventTeamDay,
   getEventTeam,
+  getEventTeamBoard,
+  getEventTeamPicker,
   listEventTeamCandidates,
   updateEventTeamAssignment,
   updateEventTeamCoordinator,
@@ -92,6 +98,11 @@ function eventAssignmentParams(request: FastifyRequest) {
 }
 
 export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/team-board', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(eventTeamBoardQuerySchema, request.query);
+    return eventTeamBoardResponseSchema.parse(await getEventTeamBoard(query));
+  });
+
   app.get('/team/candidates', { preHandler: readPermission }, async (request) => {
     const query = parseInput(eventTeamCandidatesQuerySchema, request.query);
     const candidates = await listEventTeamCandidates(query);
@@ -100,6 +111,18 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
       items: candidates,
     });
   });
+
+  app.get(
+    '/events/:eventId/team/picker',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = eventIdParam(request);
+      const query = parseInput(eventTeamPickerQuerySchema, request.query);
+      return eventTeamPickerResponseSchema.parse(
+        await getEventTeamPicker(eventId, query),
+      );
+    },
+  );
 
   app.get(
     '/events/:eventId/team',

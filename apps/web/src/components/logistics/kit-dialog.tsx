@@ -128,12 +128,13 @@ export function LogisticsKitDialog({
     event.preventDefault();
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
-      fieldLabels: { 'logistics-kit-name': 'Nome do kit' },
+      fieldLabels: { 'logistics-kit-name': 'Nome do kit de equipamentos' },
     });
 
     if (rows.length === 0) {
       issues.push({
-        message: 'Adicione ao menos um modelo de case ou equipamento ao kit.',
+        message:
+          'Adicione ao menos um modelo de case ou equipamento ao kit de equipamentos.',
       });
     }
 
@@ -141,7 +142,7 @@ export function LogisticsKitDialog({
     if (emptyRowIndex >= 0) {
       issues.push({
         fieldId: `logistics-kit-model-${emptyRowIndex}`,
-        message: 'Selecione o modelo em todas as linhas do kit.',
+        message: 'Selecione o modelo em todas as linhas do kit de equipamentos.',
       });
     }
     if (
@@ -151,18 +152,28 @@ export function LogisticsKitDialog({
       )
     ) {
       issues.push({
-        message: 'As quantidades do kit devem ser inteiras e maiores que zero.',
+        message:
+          'As quantidades do kit de equipamentos devem ser inteiras e maiores que zero.',
       });
     }
     const keys = rows
       .filter((row) => row.modelId)
       .map((row) => `${row.kind}:${row.modelId}`);
     if (new Set(keys).size !== keys.length) {
-      issues.push({ message: 'Não repita o mesmo modelo no kit.' });
+      issues.push({
+        message: 'Não repita o mesmo modelo no kit de equipamentos.',
+      });
     }
 
     setAttempted(true);
-    if (validation.showIssues(issues, { form, title: 'Revise o kit' })) return;
+    if (
+      validation.showIssues(issues, {
+        form,
+        title: 'Revise o kit de equipamentos',
+      })
+    ) {
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -180,22 +191,22 @@ export function LogisticsKitDialog({
 
       if (kit) {
         await updateLogisticsKit(kit.id, payload);
-        onSaved('Kit atualizado.');
+        onSaved('Kit de equipamentos atualizado.');
       } else {
         await createLogisticsKit(payload);
-        onSaved('Kit criado.');
+        onSaved('Kit de equipamentos criado.');
       }
       onOpenChange(false);
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
-        title: 'Não foi possível salvar o kit',
+        title: 'Não foi possível salvar o kit de equipamentos',
       });
       if (!shown) {
         const message = getErrorMessage(caught);
         setError(message);
         showValidationAlert({
-          title: 'Não foi possível salvar o kit',
+          title: 'Não foi possível salvar o kit de equipamentos',
           messages: [message],
           tone: 'error',
         });
@@ -214,10 +225,13 @@ export function LogisticsKitDialog({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>{kit ? 'Editar Kit' : 'Novo Kit Operacional'}</DialogTitle>
+            <DialogTitle>
+              {kit ? 'Editar Kit de equipamentos' : 'Novo Kit de equipamentos'}
+            </DialogTitle>
             <DialogDescription>
               Monte uma receita reutilizável de Cases e Equipamentos. Ao aplicar o
-              Kit em um evento, os itens são explodidos em demandas independentes.
+              Kit de equipamentos em um evento, os itens são explodidos em demandas
+              independentes.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -229,12 +243,14 @@ export function LogisticsKitDialog({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="logistics-kit-name">Nome do kit *</Label>
+                <Label htmlFor="logistics-kit-name">
+                  Nome do kit de equipamentos *
+                </Label>
                 <Input
                   id="logistics-kit-name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="Ex.: Kit P.A. Line Array Médio"
+                  placeholder="Ex.: Kit de equipamentos P.A. Line Array Médio"
                   required
                   minLength={2}
                   maxLength={160}
@@ -293,7 +309,7 @@ export function LogisticsKitDialog({
                 <strong>Regra de Composição:</strong> Modelos classificados como{' '}
                 <em>Acessório</em> ou <em>Equipamento em Case</em> são
                 vinculados exclusivamente dentro de Cases e não entram avulsos
-                em Kits. Utilize <strong>Cases</strong> e{' '}
+                em Kits de equipamentos. Utilize <strong>Cases</strong> e{' '}
                 <strong>Equipamentos Individuais</strong>.
               </p>
             </div>
@@ -302,7 +318,7 @@ export function LogisticsKitDialog({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-zinc-900">
-                    Composição do Kit ({rows.length})
+                    Composição do Kit de equipamentos ({rows.length})
                   </p>
                   <p className="text-[11px] text-zinc-500">
                     Combine Modelos de Case e Modelos de Equipamento sem repetir o
@@ -334,7 +350,7 @@ export function LogisticsKitDialog({
               {rows.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500">
                   Nenhum componente adicionado. Use os botões acima para incluir
-                  Cases ou Equipamentos no Kit.
+                  Cases ou Equipamentos no Kit de equipamentos.
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -519,7 +535,7 @@ export function LogisticsKitDialog({
                               ? renderItemModelOption
                               : renderCaseModelOption
                           }
-                          aria-label={`Modelo do kit ${index + 1}`}
+                          aria-label={`Modelo do kit de equipamentos ${index + 1}`}
                           invalid={attempted && !row.modelId}
                           required
                         />
@@ -545,7 +561,7 @@ export function LogisticsKitDialog({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Salvando...' : 'Salvar Kit'}
+              {submitting ? 'Salvando...' : 'Salvar Kit de equipamentos'}
             </Button>
           </DialogFooter>
         </form>

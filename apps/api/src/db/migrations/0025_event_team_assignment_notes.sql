@@ -1,0 +1,1 @@
+ALTER TABLE "event_team_assignments" ADD COLUMN "notes" text DEFAULT '' NOT NULL;

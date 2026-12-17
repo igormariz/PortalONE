@@ -1,6 +1,7 @@
 import {
   eventLogisticsWindowRequestSchema,
   eventTravelUpdateRequestSchema,
+  eventTravelUpdateResponseSchema,
   idParamSchema,
   logisticsActionResponseSchema,
   logisticsCatalogModelsQuerySchema,
@@ -164,15 +165,20 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const input = parseInput(eventTravelUpdateRequestSchema, request.body);
-      await updateLogisticsEventTravelFlag(
+      const result = await updateLogisticsEventTravelFlag(
         eventId,
         input.isTravel,
         actorFrom(request),
+        { syncVenue: input.syncVenue === true },
       );
       await audit(request, 'logistics.event.travel.update', eventId, {
         isTravel: input.isTravel,
+        syncVenue: input.syncVenue === true,
       });
-      return logisticsActionResponseSchema.parse({ success: true });
+      return eventTravelUpdateResponseSchema.parse({
+        success: true,
+        ...result,
+      });
     },
   );
 

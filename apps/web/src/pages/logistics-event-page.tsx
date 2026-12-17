@@ -42,7 +42,6 @@ import {
   LogisticsEventStatusBadge,
   LogisticsListStatusBadge,
 } from '@/components/logistics/logistics-common';
-import { EventTeamPanel } from '@/components/logistics/event-team-panel';
 import {
   LogisticsDemandDialog,
   LogisticsDemandEditDialog,
@@ -95,7 +94,7 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
-type TabId = 'list' | 'tracking' | 'romaneio' | 'team';
+type TabId = 'list' | 'tracking' | 'romaneio';
 type CatalogSubTab = 'kits' | 'cases' | 'equipamentos';
 
 function isTerminal(event: LogisticsEventSummary): boolean {
@@ -373,7 +372,7 @@ function LogisticsCatalogBuilder({
         <div>
           <p className="sv-eyebrow">CATÁLOGO DISPONÍVEL NO PERÍODO</p>
           <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
-            Adicionar à Lista de Reserva
+            Adicionar à Lista de equipamentos
           </h2>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -397,7 +396,7 @@ function LogisticsCatalogBuilder({
             disabled={Boolean(busy)}
           >
             <Layers className="size-3.5" />
-            Aplicar Kit
+            Aplicar Kit de equipamentos
           </Button>
         </div>
       </div>
@@ -409,7 +408,7 @@ function LogisticsCatalogBuilder({
       >
         {(
           [
-            { id: 'kits' as const, label: 'Kits', icon: Layers },
+            { id: 'kits' as const, label: 'Kits de equipamentos', icon: Layers },
             { id: 'cases' as const, label: 'Cases', icon: Briefcase },
             { id: 'equipamentos' as const, label: 'Equipamentos', icon: Cpu },
           ] as const
@@ -424,14 +423,16 @@ function LogisticsCatalogBuilder({
               aria-selected={active}
               onClick={() => setSubTab(item.id)}
               className={cn(
-                'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all',
+                'inline-flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-center text-[10px] leading-3 font-semibold transition-all sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs',
                 active
                   ? 'bg-white text-zinc-900 shadow-2xs ring-1 ring-zinc-900/10'
                   : 'text-zinc-600 hover:text-zinc-900',
               )}
             >
               <Icon className="size-3.5 shrink-0 text-amber-600" />
-              <span className="truncate">{item.label}</span>
+              <span className="leading-tight break-words whitespace-normal">
+                {item.label}
+              </span>
             </button>
           );
         })}
@@ -445,7 +446,7 @@ function LogisticsCatalogBuilder({
             onChange={(event) => setSearch(event.target.value)}
             placeholder={
               subTab === 'kits'
-                ? 'Buscar kit...'
+                ? 'Buscar kit de equipamentos...'
                 : subTab === 'cases'
                   ? 'Buscar modelo de case...'
                   : 'Buscar equipamento...'
@@ -499,7 +500,8 @@ function LogisticsCatalogBuilder({
       ) : subTab === 'kits' ? (
         kits.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
-            Nenhum Kit ativo encontrado para os filtros selecionados.
+            Nenhum Kit de equipamentos ativo encontrado para os filtros
+            selecionados.
           </div>
         ) : (
           <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
@@ -547,7 +549,7 @@ function LogisticsCatalogBuilder({
                           {kit.limitingItems
                             .map(
                               (item) =>
-                                `${item.modelName} (disp.: ${item.availableToAdd}, kit exige: ${item.requiredPerKit})`,
+                                `${item.modelName} (disp.: ${item.availableToAdd}, kit de equipamentos exige: ${item.requiredPerKit})`,
                             )
                             .join(' · ')}
                         </p>
@@ -600,7 +602,7 @@ function LogisticsCatalogBuilder({
                       ) : (
                         <Layers className="size-3.5" />
                       )}
-                      Aplicar Kit
+                      Aplicar Kit de equipamentos
                     </Button>
                   </div>
                 </div>
@@ -849,7 +851,7 @@ export function LogisticsEventPage() {
     return {
       kitGroups: [...kitMap.entries()].map(([groupId, demands]) => ({
         groupId,
-        kitName: demands[0]?.sourceBundleName ?? 'Kit Aplicado',
+        kitName: demands[0]?.sourceBundleName ?? 'Kit de equipamentos aplicado',
         demands,
       })),
       looseDemands: loose,
@@ -906,7 +908,7 @@ export function LogisticsEventPage() {
     await runAction(
       `kit:${kit.id}`,
       () => applyLogisticsKit(eventId, { kitId: kit.id, multiplier }),
-      `Kit "${kit.name}" aplicado ${multiplier}x na lista.`,
+      `Kit de equipamentos "${kit.name}" aplicado ${multiplier}x na lista.`,
     );
   }
 
@@ -944,13 +946,13 @@ export function LogisticsEventPage() {
   }
 
   async function handleDeleteGroup(kitGroupId: string) {
-    if (!window.confirm('Remover todas as linhas deste kit?')) {
+    if (!window.confirm('Remover todas as linhas deste kit de equipamentos?')) {
       return;
     }
     await runAction(
       `${kitGroupId}:group-delete`,
       () => deleteLogisticsKitGroup(eventId!, kitGroupId),
-      'Kit removido da lista.',
+      'Kit de equipamentos removido da lista.',
     );
   }
 
@@ -958,7 +960,7 @@ export function LogisticsEventPage() {
     if (!eventId) return;
     if (
       !window.confirm(
-        'Enviar a lista de reserva ao Armazém? O Armazém poderá iniciar a separação física.',
+        'Enviar a lista de equipamentos ao Armazém? O Armazém poderá iniciar a separação física.',
       )
     ) {
       return;
@@ -1245,6 +1247,20 @@ export function LogisticsEventPage() {
                 </Link>
               </Button>
             ) : null}
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="rounded-xl"
+            >
+              <Link
+                to={`/logistica?tab=teams&eventId=${event.id}`}
+                data-open-event-team="true"
+              >
+                <UsersRound className="size-4 text-amber-600" />
+                Equipes do evento
+              </Link>
+            </Button>
             {canManage && !terminal ? (
               <Button
                 type="button"
@@ -1287,7 +1303,7 @@ export function LogisticsEventPage() {
                 }. O Armazém executa a separação física dos equipamentos e cases, o check-out e o check-in.`
               : !windowDefined
                 ? 'Defina a janela logística (saída e retorno) e adicione os itens para liberar o envio ao Armazém.'
-                : 'Revise os Kits, Cases e Equipamentos da reserva e envie a lista para a fila de Expedição do Armazém.'}
+                : 'Revise os Kits de equipamentos, Cases e Equipamentos da reserva e envie a lista para a fila de Expedição do Armazém.'}
           </p>
         </div>
 
@@ -1436,11 +1452,6 @@ export function LogisticsEventPage() {
               label: '3. Romaneio',
               icon: <FileText className="size-4" />,
             },
-            {
-              id: 'team',
-              label: 'Equipe',
-              icon: <UsersRound className="size-4" />,
-            },
           ]}
         />
       </div>
@@ -1470,7 +1481,7 @@ export function LogisticsEventPage() {
             <section className="sv-surface space-y-3.5 rounded-3xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="sv-eyebrow">LISTA RESERVADA DO EVENTO</p>
+                  <p className="sv-eyebrow">LISTA DE EQUIPAMENTOS DO EVENTO</p>
                   <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
                     Demandas Planejadas
                   </h2>
@@ -1494,8 +1505,8 @@ export function LogisticsEventPage() {
               {detail.demands.length === 0 ? (
                 <StudioEmptyState
                   icon={<PackageCheck className="size-5" />}
-                  title="Lista de reserva vazia"
-                  description="Selecione Kits, Cases ou Equipamentos no catálogo ao lado para montar a lista deste evento."
+                  title="Lista de equipamentos vazia"
+                  description="Selecione Kits de equipamentos, Cases ou Equipamentos no catálogo ao lado para montar a lista deste evento."
                 />
               ) : (
                 <div className="space-y-3">
@@ -1537,8 +1548,8 @@ export function LogisticsEventPage() {
                                 </span>
                               </div>
                               <p className="text-[11px] text-zinc-500">
-                                Kit explodido · {group.demands.length} linha(s)
-                                editáveis
+                                Kit de equipamentos explodido ·{' '}
+                                {group.demands.length} linha(s) editáveis
                               </p>
                             </div>
                           }
@@ -1559,12 +1570,12 @@ export function LogisticsEventPage() {
                                 }
                                 title={
                                   groupHasAllocations
-                                    ? 'O Armazém já separou unidades deste kit.'
+                                    ? 'O Armazém já separou unidades deste kit de equipamentos.'
                                     : undefined
                                 }
                               >
                                 <Trash2 className="size-3.5" />
-                                Remover kit
+                                Remover kit de equipamentos
                               </Button>
                             ) : undefined
                           }
@@ -1706,13 +1717,6 @@ export function LogisticsEventPage() {
             </div>
           )}
         </div>
-      ) : tab === 'team' ? (
-        <EventTeamPanel
-          eventId={event.id}
-          isTravel={event.isTravel}
-          canManage={canManage}
-          terminal={terminal}
-        />
       ) : (
         <RomaneioPackingSheet
           eventCode={event.eventCode}

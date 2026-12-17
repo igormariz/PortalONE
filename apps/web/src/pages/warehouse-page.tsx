@@ -111,7 +111,6 @@ const VALID_TABS: TabKey[] = [
 const LEGACY_TAB_MAP: Record<string, TabKey> = {
   modelos: 'equipamentos-acessorios',
   equipamentos: 'equipamentos-acessorios',
-  patrimonios: 'equipamentos-acessorios',
 };
 
 const DISPATCH_FILTERS: Array<{

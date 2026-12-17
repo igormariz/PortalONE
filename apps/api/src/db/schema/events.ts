@@ -266,6 +266,7 @@ export const eventTeamAssignments = pgTable(
     feeCents: integer('fee_cents'),
     travelExtraCents: integer('travel_extra_cents'),
     otherExtraCents: integer('other_extra_cents'),
+    notes: text('notes').notNull().default(''),
     attendanceStatus: text('attendance_status').notNull().default('PENDING'),
     addedByCoordinator: boolean('added_by_coordinator').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

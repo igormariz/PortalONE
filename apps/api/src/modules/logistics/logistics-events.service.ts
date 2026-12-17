@@ -9,6 +9,7 @@ import {
   type LogisticsEventListResponse,
   type LogisticsEventSummary,
   type LogisticsKpiSummary,
+  type EventTravelUpdateResponse,
   type WarehouseCaseType,
 } from '@portalone/shared';
 import {
@@ -271,8 +272,9 @@ export async function updateLogisticsEventTravelFlag(
   eventId: string,
   isTravel: boolean,
   actor: LogisticsActor,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+  options: { syncVenue?: boolean } = {},
+): Promise<Omit<EventTravelUpdateResponse, 'success'>> {
+  return db.transaction(async (tx) => {
     const [event] = await tx
       .select()
       .from(events)
@@ -286,22 +288,59 @@ export async function updateLogisticsEventTravelFlag(
 
     assertEventLogisticsMutable(event);
 
-    if (event.isTravel === isTravel) {
-      return;
-    }
-
+    const eventChanged = event.isTravel !== isTravel;
     await tx
       .update(events)
       .set({ isTravel, updatedAt: new Date() })
       .where(eq(events.id, eventId));
 
-    await tx.insert(eventActivities).values({
-      eventId,
-      kind: 'SYSTEM',
-      title: 'Evento atualizado',
-      body: 'Campos alterados: viagem.',
-      createdBy: actor.userId,
-    });
+    let venue: { id: string; name: string; isTravel: boolean } | null = null;
+    if (event.venueId) {
+      if (options.syncVenue) {
+        const [updatedVenue] = await tx
+          .update(venues)
+          .set({ isTravel, updatedAt: new Date() })
+          .where(eq(venues.id, event.venueId))
+          .returning({
+            id: venues.id,
+            name: venues.name,
+            isTravel: venues.isTravel,
+          });
+        venue = updatedVenue ?? null;
+      } else {
+        const [existingVenue] = await tx
+          .select({
+            id: venues.id,
+            name: venues.name,
+            isTravel: venues.isTravel,
+          })
+          .from(venues)
+          .where(eq(venues.id, event.venueId))
+          .limit(1);
+        venue = existingVenue ?? null;
+      }
+    }
+
+    if (eventChanged) {
+      await tx.insert(eventActivities).values({
+        eventId,
+        kind: 'SYSTEM',
+        title: 'Evento atualizado',
+        body: options.syncVenue
+          ? 'Campos alterados: viagem (evento e local sincronizados).'
+          : 'Campos alterados: viagem.',
+        createdBy: actor.userId,
+      });
+    }
+
+    return {
+      event: {
+        id: eventId,
+        name: event.name,
+        isTravel,
+      },
+      venue,
+    };
   });
 }
 

@@ -308,6 +308,23 @@ export const eventActivityCreateRequestSchema = z.object({
 
 export const eventTravelUpdateRequestSchema = z.object({
   isTravel: z.boolean(),
+  syncVenue: z.boolean().optional(),
+});
+
+export const eventTravelUpdateResponseSchema = z.object({
+  success: z.literal(true),
+  event: z.object({
+    id: z.uuid(),
+    name: z.string().min(1),
+    isTravel: z.boolean(),
+  }),
+  venue: z
+    .object({
+      id: z.uuid(),
+      name: z.string().min(1),
+      isTravel: z.boolean(),
+    })
+    .nullable(),
 });
 
 export type EventStatus = z.infer<typeof eventStatusSchema>;
@@ -339,4 +356,7 @@ export type EventActivityCreateRequest = z.infer<
 >;
 export type EventTravelUpdateRequest = z.infer<
   typeof eventTravelUpdateRequestSchema
+>;
+export type EventTravelUpdateResponse = z.infer<
+  typeof eventTravelUpdateResponseSchema
 >;

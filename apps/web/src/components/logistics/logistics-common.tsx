@@ -302,7 +302,11 @@ export function renderKitOption(option: SearchableSelectOption) {
         ) : (
           <AvailabilityBadge
             available={availableCount}
-            label={hasWindow ? 'disponíveis na janela' : 'kits montáveis'}
+            label={
+              hasWindow
+                ? 'disponíveis na janela'
+                : 'kits de equipamentos montáveis'
+            }
           />
         )}
       </span>
