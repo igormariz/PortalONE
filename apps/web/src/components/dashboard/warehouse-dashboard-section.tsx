@@ -3,10 +3,13 @@ import type { WarehouseDashboardKpi } from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowRight,
+  Box,
+  Boxes,
   CheckCircle2,
   ClipboardCheck,
   Loader2,
   RefreshCw,
+  Sparkles,
   Truck,
   Warehouse,
 } from 'lucide-react';
@@ -20,6 +23,22 @@ import {
   hasAnyModulePermission,
 } from '@/lib/module-permissions';
 import { getWarehouseDashboard } from '@/lib/resources';
+
+const KPI_LINK_CLASS =
+  'block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
+
+function GroupSkeleton() {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div
+          key={index}
+          className="sv-surface h-28 animate-pulse rounded-2xl"
+        />
+      ))}
+    </div>
+  );
+}
 
 export function WarehouseDashboardSection() {
   const { hasPermission } = useAuth();
@@ -81,8 +100,8 @@ export function WarehouseDashboardSection() {
             Armazém
           </h2>
           <p className="mt-1.5 max-w-2xl text-sm leading-6 text-zinc-600">
-            Acompanhe a fila de expedição, a separação física e as pendências
-            técnicas das listas enviadas pela Logística.
+            Acompanhe a fila de expedição, a separação física e o inventário de
+            equipamentos e cases em um só lugar.
           </p>
         </div>
         <Button
@@ -123,71 +142,156 @@ export function WarehouseDashboardSection() {
         loading ? (
           <div
             data-dashboard-warehouse-loading="true"
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            className="space-y-5"
           >
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div
-                key={index}
-                className="sv-surface h-28 animate-pulse rounded-2xl"
-              />
-            ))}
+            <div className="space-y-3">
+              <p className="font-mono text-[11px] font-bold tracking-wider text-zinc-500 uppercase">
+                Expedição
+              </p>
+              <GroupSkeleton />
+            </div>
+            <div className="space-y-3">
+              <p className="font-mono text-[11px] font-bold tracking-wider text-zinc-500 uppercase">
+                Inventário &amp; Cases
+              </p>
+              <GroupSkeleton />
+            </div>
           </div>
         ) : null
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Link
-            to="/armazem"
-            data-dashboard-warehouse-kpi="awaiting-separation"
-            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        <>
+          <div
+            data-dashboard-warehouse-group="expedition"
+            className="space-y-3"
           >
-            <StudioKpiCard
-              label="Aguardando Separação"
-              value={data.awaitingSeparation}
-              caption="Listas enviadas pela Logística"
-              icon={<ClipboardCheck className="size-4" />}
-              spotlight
-            />
-          </Link>
-          <Link
-            to="/armazem"
-            data-dashboard-warehouse-kpi="ready-for-dispatch"
-            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            <div className="flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-amber-500" />
+              <h3 className="font-mono text-[11px] font-bold tracking-wider text-zinc-600 uppercase">
+                Expedição
+              </h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Link
+                to="/armazem?tab=expedicao"
+                data-dashboard-warehouse-kpi="awaiting-separation"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Aguardando Separação"
+                  value={data.awaitingSeparation}
+                  caption="Listas enviadas pela Logística"
+                  icon={<ClipboardCheck className="size-4" />}
+                  spotlight
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=expedicao"
+                data-dashboard-warehouse-kpi="ready-for-dispatch"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Prontos p/ Saída"
+                  value={data.readyForDispatch}
+                  caption="100% separados para check-out"
+                  icon={<CheckCircle2 className="size-4" />}
+                  tone="emerald"
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=expedicao"
+                data-dashboard-warehouse-kpi="events-in-field"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Eventos em Campo"
+                  value={data.eventsInField}
+                  caption="Equipamentos com saída ativa"
+                  icon={<Truck className="size-4" />}
+                  tone="amber"
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=expedicao"
+                data-dashboard-warehouse-kpi="with-damage"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Com Avaria"
+                  value={data.withDamage}
+                  caption="Eventos com pendência técnica"
+                  icon={<AlertTriangle className="size-4" />}
+                  tone="rose"
+                />
+              </Link>
+            </div>
+          </div>
+
+          <div
+            data-dashboard-warehouse-group="inventory"
+            className="space-y-3"
           >
-            <StudioKpiCard
-              label="Prontos p/ Saída"
-              value={data.readyForDispatch}
-              caption="100% separados para check-out"
-              icon={<CheckCircle2 className="size-4" />}
-              tone="emerald"
-            />
-          </Link>
-          <Link
-            to="/armazem"
-            data-dashboard-warehouse-kpi="events-in-field"
-            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <StudioKpiCard
-              label="Eventos em Campo"
-              value={data.eventsInField}
-              caption="Equipamentos com saída ativa"
-              icon={<Truck className="size-4" />}
-              tone="amber"
-            />
-          </Link>
-          <Link
-            to="/armazem"
-            data-dashboard-warehouse-kpi="with-damage"
-            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <StudioKpiCard
-              label="Com Avaria"
-              value={data.withDamage}
-              caption="Eventos com pendência técnica"
-              icon={<AlertTriangle className="size-4" />}
-              tone="rose"
-            />
-          </Link>
-        </div>
+            <div className="flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-amber-500" />
+              <h3 className="font-mono text-[11px] font-bold tracking-wider text-zinc-600 uppercase">
+                Inventário &amp; Cases
+              </h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Link
+                to="/armazem?tab=equipamentos-acessorios"
+                data-dashboard-warehouse-kpi="active-equipment"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Equipamentos Ativos"
+                  value={data.activeEquipmentCount}
+                  caption={`de ${data.totalEquipmentCount} equipamentos cadastrados`}
+                  icon={<Box className="size-4" />}
+                  spotlight
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=cases"
+                data-dashboard-warehouse-kpi="complete-cases"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Cases Completos"
+                  value={data.completeCasesCount}
+                  caption={`de ${data.totalPhysicalCasesCount} cases físicos`}
+                  icon={<Boxes className="size-4" />}
+                  tone="emerald"
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=cases"
+                data-dashboard-warehouse-kpi="incomplete-cases"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Cases Incompletos"
+                  value={data.incompleteCasesCount}
+                  caption="Com equipamentos ou acessórios faltantes"
+                  icon={<Sparkles className="size-4" />}
+                  tone="amber"
+                />
+              </Link>
+              <Link
+                to="/armazem?tab=cases"
+                data-dashboard-warehouse-kpi="maintenance-damaged"
+                className={KPI_LINK_CLASS}
+              >
+                <StudioKpiCard
+                  label="Manutenção / Avaria"
+                  value={data.maintenanceOrDamagedCount}
+                  caption={`${data.damagedEquipmentCount} equipamentos · ${data.damagedCasesCount} cases avariados`}
+                  icon={<AlertTriangle className="size-4" />}
+                  tone="rose"
+                />
+              </Link>
+            </div>
+          </div>
+        </>
       )}
 
       {loading && data ? (

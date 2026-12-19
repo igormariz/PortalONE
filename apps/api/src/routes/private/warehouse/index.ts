@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { access } from 'node:fs/promises';
 import {
+  equipmentListActionResponseSchema,
   idParamSchema,
   successResponseSchema,
   warehouseArchiveRequestSchema,
@@ -56,6 +57,8 @@ import {
   warehouseScanResponseSchema,
   warehouseEquipmentListItemUpdateRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
+  warehouseSeparationListQueueQuerySchema,
+  warehouseSeparationListQueueResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -145,7 +148,11 @@ import {
   listWarehouseScanOptions,
   scanWarehouseEvent,
 } from '../../../modules/warehouse/warehouse-scan.service.js';
-import { updateWarehouseEquipmentListItem } from '../../../modules/logistics/event-equipment-lists.service.js';
+import {
+  startWarehouseEventEquipmentList,
+  updateWarehouseEquipmentListItem,
+} from '../../../modules/logistics/event-equipment-lists.service.js';
+import { listWarehouseSeparationLists } from '../../../modules/warehouse/warehouse-separation-queue.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
@@ -1039,6 +1046,44 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   );
 
   // Listas versionadas de equipamentos (separação / conferência)
+  app.get('/equipment-lists', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseSeparationListQueueQuerySchema,
+      request.query,
+    );
+    return warehouseSeparationListQueueResponseSchema.parse(
+      await listWarehouseSeparationLists(query),
+    );
+  });
+
+  app.post(
+    '/equipment-lists/:listId/start-separation',
+    { preHandler: managePermission },
+    async (request) => {
+      const { listId } = parseInput(
+        z.object({ listId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const response = await startWarehouseEventEquipmentList(
+        listId,
+        actorFrom(request),
+      );
+      await audit(
+        request,
+        'warehouse.equipment_list.start_separation',
+        'event_equipment_lists',
+        listId,
+        {
+          eventId: response.list.eventId,
+          listId: response.list.id,
+          listNumber: response.list.listNumber,
+          status: response.list.status,
+        },
+      );
+      return equipmentListActionResponseSchema.parse(response);
+    },
+  );
+
   app.patch(
     '/equipment-lists/:listId/items/:itemId',
     { preHandler: managePermission },

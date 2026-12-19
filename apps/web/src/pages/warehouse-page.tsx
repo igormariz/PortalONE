@@ -1,51 +1,41 @@
 import { useEffect, useState } from 'react';
 import type {
-  EventStatusFilter,
   WarehouseCaseModel,
   WarehouseCategory,
-  WarehouseDispatchEventSummary,
-  WarehouseDispatchStatusFilter,
   WarehouseItemKind,
   WarehouseItemModel,
+  WarehouseSeparationListQueueItem,
+  WarehouseSeparationListQueueStatusFilter,
   WarehouseSummary,
 } from '@portalone/shared';
 import {
   AlertTriangle,
   Archive,
   ArrowRight,
-  Box,
   Boxes,
+  CheckCircle2,
   Cpu,
+  ListChecks,
   Loader2,
-  MapPin,
   Pencil,
+  PlayCircle,
   Plug,
   Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
   Search,
-  Sparkles,
   Tag,
   Trash2,
   Truck,
-  UserRound,
   X,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
-import {
-  LOGISTICS_EVENT_STATUS_LABELS,
-  LogisticsEventStatusBadge,
-  WAREHOUSE_DISPATCH_STATUS_LABELS,
-  WarehouseDispatchStatusBadge,
-} from '@/components/logistics/logistics-common';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
-import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import {
   SearchableSelect,
@@ -59,9 +49,7 @@ import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dial
 import {
   AvailabilityBadge,
   CategoryPill,
-  DateTicketStamp,
   StudioEmptyState,
-  StudioKpiCard,
   StudioPageHeader,
   StudioSlidingTabs,
 } from '@/components/warehouse/studio-primitives';
@@ -72,7 +60,7 @@ import {
   renderCategoryOption,
 } from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
-import { formatDateTime, getErrorMessage } from '@/lib/format';
+import { formatDateShort, getErrorMessage } from '@/lib/format';
 import {
   deleteWarehouseCaseModel,
   deleteWarehouseCategory,
@@ -80,11 +68,12 @@ import {
   getWarehouseSummary,
   listWarehouseCaseModels,
   listWarehouseCategories,
-  listWarehouseDispatchEvents,
   listWarehouseItemModels,
+  listWarehouseSeparationLists,
   setWarehouseCaseModelActive,
   setWarehouseCategoryActive,
   setWarehouseItemModelActive,
+  startWarehouseEquipmentListSeparation,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -111,41 +100,19 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
   equipamentos: 'equipamentos-acessorios',
 };
 
-const DISPATCH_FILTERS: Array<{
-  value: WarehouseDispatchStatusFilter;
+const SEPARATION_QUEUE_FILTERS: Array<{
+  value: WarehouseSeparationListQueueStatusFilter;
   label: string;
 }> = [
-  { value: 'ALL', label: 'Todos' },
-  {
-    value: 'AGUARDANDO_SEPARACAO',
-    label: WAREHOUSE_DISPATCH_STATUS_LABELS.AGUARDANDO_SEPARACAO,
-  },
-  {
-    value: 'EM_SEPARACAO',
-    label: WAREHOUSE_DISPATCH_STATUS_LABELS.EM_SEPARACAO,
-  },
-  {
-    value: 'PRONTO_SAIDA',
-    label: WAREHOUSE_DISPATCH_STATUS_LABELS.PRONTO_SAIDA,
-  },
-  { value: 'EM_CAMPO', label: WAREHOUSE_DISPATCH_STATUS_LABELS.EM_CAMPO },
-  { value: 'DEVOLVIDO', label: WAREHOUSE_DISPATCH_STATUS_LABELS.DEVOLVIDO },
-  { value: 'COM_AVARIA', label: WAREHOUSE_DISPATCH_STATUS_LABELS.COM_AVARIA },
+  { value: 'ALL', label: 'Todas' },
+  { value: 'SENT', label: 'Aguardando início' },
+  { value: 'EDITING', label: 'Em edição na Logística' },
+  { value: 'IN_SEPARATION', label: 'Em separação' },
+  { value: 'COMPLETED', label: 'Separadas' },
 ];
 
-const EVENT_STATUS_FILTERS: Array<{ value: EventStatusFilter; label: string }> =
-  [
-    { value: 'ALL', label: 'Qualquer status' },
-    {
-      value: 'PLANEJAMENTO',
-      label: LOGISTICS_EVENT_STATUS_LABELS.PLANEJAMENTO,
-    },
-    {
-      value: 'EM_EXECUCAO',
-      label: LOGISTICS_EVENT_STATUS_LABELS.EM_EXECUCAO,
-    },
-    { value: 'FINALIZADO', label: LOGISTICS_EVENT_STATUS_LABELS.FINALIZADO },
-  ];
+const QUEUE_GRID_CLASS =
+  'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.72fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(185px,auto)]';
 
 function resolveTab(raw: string | null): TabKey {
   if (!raw) return 'expedicao';
@@ -184,21 +151,17 @@ export function WarehousePage() {
     }
   }, [location.pathname, location.search, location.state, navigate]);
 
-  // Expedição filters & data
-  const [dispatchSearch, setDispatchSearch] = useState('');
-  const debouncedDispatchSearch = useDebouncedValue(dispatchSearch, 300);
-  const [dispatchStatus, setDispatchStatus] =
-    useState<WarehouseDispatchStatusFilter>('AGUARDANDO_SEPARACAO');
-  const [dispatchEventStatus, setDispatchEventStatus] =
-    useState<EventStatusFilter>('ALL');
-  const [dispatchDateFrom, setDispatchDateFrom] = useState('');
-  const [dispatchDateTo, setDispatchDateTo] = useState('');
-  const [dispatchPage, setDispatchPage] = useState(1);
-  const [dispatchItems, setDispatchItems] = useState<
-    WarehouseDispatchEventSummary[]
+  // Fila de listas de separação (Expedição)
+  const [queueSearch, setQueueSearch] = useState('');
+  const debouncedQueueSearch = useDebouncedValue(queueSearch, 300);
+  const [queueStatus, setQueueStatus] =
+    useState<WarehouseSeparationListQueueStatusFilter>('ALL');
+  const [queueItems, setQueueItems] = useState<
+    WarehouseSeparationListQueueItem[]
   >([]);
-  const [dispatchTotal, setDispatchTotal] = useState(0);
-  const [dispatchLoading, setDispatchLoading] = useState(false);
+  const [queueTotal, setQueueTotal] = useState(0);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [startingListId, setStartingListId] = useState<string | null>(null);
 
   // Modelos filters & data
   const [modelSearch, setModelSearch] = useState('');
@@ -263,41 +226,46 @@ export function WarehousePage() {
   useEffect(() => {
     if (activeTab !== 'expedicao') return;
     let active = true;
-    setDispatchLoading(true);
-    listWarehouseDispatchEvents({
-      q: debouncedDispatchSearch || undefined,
-      eventStatus: dispatchEventStatus,
-      dispatchStatus,
-      dateFrom: dispatchDateFrom || undefined,
-      dateTo: dispatchDateTo || undefined,
-      page: dispatchPage,
-      pageSize: 20,
+    setQueueLoading(true);
+    listWarehouseSeparationLists({
+      search: debouncedQueueSearch || undefined,
+      status: queueStatus,
     })
       .then((res) => {
         if (!active) return;
-        setDispatchItems(res.items);
-        setDispatchTotal(res.total);
+        setQueueItems(res.items);
+        setQueueTotal(res.total);
       })
       .catch((caught) => {
         if (!active) return;
         setError(getErrorMessage(caught));
       })
       .finally(() => {
-        if (active) setDispatchLoading(false);
+        if (active) setQueueLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [
-    activeTab,
-    debouncedDispatchSearch,
-    dispatchEventStatus,
-    dispatchStatus,
-    dispatchDateFrom,
-    dispatchDateTo,
-    dispatchPage,
-    refreshTick,
-  ]);
+  }, [activeTab, debouncedQueueSearch, queueStatus, refreshTick]);
+
+  async function handleStartSeparation(item: WarehouseSeparationListQueueItem) {
+    if (!canManage || startingListId) return;
+    setStartingListId(item.listId);
+    setError(null);
+    try {
+      await startWarehouseEquipmentListSeparation(item.listId);
+      setStartingListId(null);
+      navigate(`/armazem/expedicao/${item.eventId}?listId=${item.listId}`);
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+      setStartingListId(null);
+      setRefreshTick((current) => current + 1);
+    }
+  }
+
+  function openSeparationQueueItem(item: WarehouseSeparationListQueueItem) {
+    navigate(`/armazem/expedicao/${item.eventId}?listId=${item.listId}`);
+  }
 
   useEffect(() => {
     if (
@@ -391,18 +359,11 @@ export function WarehousePage() {
     ? categories
     : categories.filter((category) => category.isActive);
 
-  const totalUnavailableUnits =
-    (summary?.assets.maintenance ?? 0) +
-    (summary?.assets.damaged ?? 0) +
-    (summary?.cases.maintenance ?? 0) +
-    (summary?.cases.damaged ?? 0);
-
   return (
     <div className="min-w-0 space-y-6 pb-8">
       <StudioPageHeader
         eyebrow="CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO"
         title="Armazém & Expedição"
-        subtitle="Gerencie modelos de cases e de equipamentos & acessórios, a conferência física dos cases e a expedição de listas enviadas pela Logística."
         actions={
           <>
             <Button
@@ -510,44 +471,6 @@ export function WarehousePage() {
         </div>
       ) : null}
 
-      {/* Armazém/Expedição foca direto na operação da fila; os indicadores
-       * de expedição foram movidos para a seção Armazém do Dashboard. */}
-      {activeTab !== 'expedicao' ? (
-        <section
-          data-warehouse-inventory-kpis="true"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          <StudioKpiCard
-            label="Equipamentos Ativos"
-            value={summary?.assets.available ?? 0}
-            caption={`de ${summary?.assets.total ?? 0} equipamentos cadastrados`}
-            icon={<Box className="size-4" />}
-            spotlight
-          />
-          <StudioKpiCard
-            label="Cases Completos"
-            value={summary?.cases.complete ?? 0}
-            caption={`de ${summary?.cases.total ?? 0} cases físicos`}
-            icon={<Boxes className="size-4" />}
-            tone="emerald"
-          />
-          <StudioKpiCard
-            label="Cases Incompletos"
-            value={summary?.cases.incomplete ?? 0}
-            caption="Com equipamentos ou acessórios faltantes"
-            icon={<Sparkles className="size-4" />}
-            tone="amber"
-          />
-          <StudioKpiCard
-            label="Manutenção / Avaria"
-            value={totalUnavailableUnits}
-            caption={`${summary?.assets.damaged ?? 0} equipamentos · ${summary?.cases.damaged ?? 0} cases avariados`}
-            icon={<AlertTriangle className="size-4" />}
-            tone="rose"
-          />
-        </section>
-      ) : null}
-
       {/* Main 4-Tab Studio Bar */}
       <StudioSlidingTabs<TabKey>
         ariaLabel="Seções do Armazém"
@@ -557,7 +480,7 @@ export function WarehousePage() {
           {
             id: 'expedicao',
             label: 'Expedição',
-            count: dispatchTotal || undefined,
+            count: queueTotal || undefined,
             icon: <Truck className="size-4" />,
           },
           {
@@ -582,58 +505,36 @@ export function WarehousePage() {
       />
 
       {/* =====================================================================
-       * TAB 1: EXPEDIÇÃO
+       * TAB 1: EXPEDIÇÃO — Fila de Listas de Separação
        * ===================================================================== */}
       {activeTab === 'expedicao' ? (
-        <section className="space-y-4">
+        <section className="space-y-4" data-warehouse-separation-queue="true">
           <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_200px_200px]">
-              <div className="relative min-w-0">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-                <Input
-                  value={dispatchSearch}
-                  onChange={(event) => {
-                    setDispatchSearch(event.target.value);
-                    setDispatchPage(1);
-                  }}
-                  placeholder="Buscar evento, código EVT, cliente, local ou cidade..."
-                  aria-label="Buscar eventos na expedição"
-                  className="pl-9"
-                />
-              </div>
-              <DatePicker
-                value={dispatchDateFrom}
-                onChange={(val) => {
-                  setDispatchDateFrom(val);
-                  setDispatchPage(1);
-                }}
-                placeholder="Início a partir de"
-                aria-label="Filtrar data inicial"
-              />
-              <DatePicker
-                value={dispatchDateTo}
-                onChange={(val) => {
-                  setDispatchDateTo(val);
-                  setDispatchPage(1);
-                }}
-                placeholder="Fim até"
-                aria-label="Filtrar data final"
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={queueSearch}
+                onChange={(event) => setQueueSearch(event.target.value)}
+                placeholder="Buscar por ID do evento, coordenador, produtor, linha do evento ou número da lista..."
+                aria-label="Buscar listas de separação"
+                className="pl-9"
               />
             </div>
-
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {DISPATCH_FILTERS.map((filter) => {
-                  const active = dispatchStatus === filter.value;
+              <div
+                role="group"
+                aria-label="Filtrar listas por status"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {SEPARATION_QUEUE_FILTERS.map((filter) => {
+                  const active = queueStatus === filter.value;
                   return (
                     <button
                       key={filter.value}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => {
-                        setDispatchStatus(filter.value);
-                        setDispatchPage(1);
-                      }}
+                      data-separation-filter={filter.value}
+                      onClick={() => setQueueStatus(filter.value)}
                       className={cn(
                         'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
                         active
@@ -646,246 +547,262 @@ export function WarehousePage() {
                   );
                 })}
               </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {EVENT_STATUS_FILTERS.map((filter) => {
-                  const active = dispatchEventStatus === filter.value;
-                  return (
-                    <button
-                      key={filter.value}
-                      type="button"
-                      onClick={() => {
-                        setDispatchEventStatus(filter.value);
-                        setDispatchPage(1);
-                      }}
-                      className={cn(
-                        'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                        active
-                          ? 'border-zinc-900 bg-zinc-900 text-white'
-                          : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      )}
-                    >
-                      {filter.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <span className="sv-stencil text-[11px] font-semibold text-zinc-500">
+                {queueTotal} lista(s)
+              </span>
             </div>
           </div>
 
-          {dispatchLoading ? (
+          <div
+            className={cn(
+              'hidden items-center gap-3 rounded-2xl border border-zinc-200/70 bg-[#faf9f6] px-4 py-2 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:grid',
+              QUEUE_GRID_CLASS,
+            )}
+          >
+            <span>ID do evento</span>
+            <span>Data do evento</span>
+            <span>Coordenador do evento</span>
+            <span>Produtor do evento</span>
+            <span>Linha do evento</span>
+            <span className="text-right">Ação</span>
+          </div>
+
+          {queueLoading ? (
             <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
               <Loader2 className="size-4 animate-spin text-amber-600" />
-              Carregando fila de expedição...
+              Carregando listas de separação...
             </div>
-          ) : dispatchItems.length === 0 ? (
+          ) : queueItems.length === 0 ? (
             <StudioEmptyState
-              icon={<Truck className="size-5" />}
-              title="Nenhuma lista na fila de expedição"
-              description="Assim que a Logística enviar uma lista de equipamentos (status ENVIADA), o evento aparecerá aqui para separação e conferência."
+              icon={<ListChecks className="size-5" />}
+              title="Nenhuma lista de separação na fila"
+              description="As listas enviadas pela Logística (Lista 01, Lista 02...) aparecem aqui para iniciar a separação e a conferência no Armazém."
             />
           ) : (
-            <div className="space-y-3">
-              {dispatchItems.map((item) => {
-                const percent =
-                  item.demandedUnits > 0
-                    ? Math.min(
-                        100,
-                        Math.round(
-                          (item.allocatedUnits / item.demandedUnits) * 100,
-                        ),
-                      )
-                    : 0;
-
+            <div
+              data-warehouse-separation-queue-list="true"
+              className="space-y-3"
+            >
+              {queueItems.map((item) => {
+                const isEditing = item.status === 'EDITING';
                 return (
                   <article
-                    key={item.eventId}
-                    data-warehouse-edit-locked={
-                      item.isLockedForLogisticsEdit ? 'true' : 'false'
-                    }
-                    className="sv-surface-interactive rounded-3xl p-4 sm:p-5"
+                    key={item.listId}
+                    data-separation-list-row="true"
+                    data-list-id={item.listId}
+                    data-list-number={item.listNumber}
+                    data-list-status={item.status}
+                    data-row-locked={isEditing ? 'true' : 'false'}
+                    className={cn(
+                      QUEUE_GRID_CLASS,
+                      'grid min-w-0 gap-3 rounded-3xl border p-4 shadow-xs transition-colors sm:p-5 lg:items-center',
+                      isEditing
+                        ? 'border-red-300/90 bg-red-50/90 shadow-[inset_4px_0_0_0_#dc2626]'
+                        : 'border-zinc-200/80 bg-white',
+                    )}
                   >
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                      <div className="flex min-w-0 items-start gap-3.5">
-                        <DateTicketStamp
-                          isoDate={
-                            item.logisticsDepartureAt ?? item.eventStartAt
-                          }
-                          highlight={item.dispatchStatus === 'EM_CAMPO'}
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="sv-stencil rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                              {item.eventCode}
-                            </span>
-                            <WarehouseDispatchStatusBadge
-                              status={item.dispatchStatus}
-                            />
-                            <LogisticsEventStatusBadge
-                              status={item.eventStatus}
-                            />
-                            <EventStatusBadges
-                              summary={item.statusSummary}
-                              compact
-                            />
-                            {item.isLockedForLogisticsEdit ? (
-                              <Badge
-                                variant="warning"
-                                data-warehouse-edit-badge="true"
-                                title={
-                                  item.editingListNumber
-                                    ? `Lista ${String(
-                                        item.editingListNumber,
-                                      ).padStart(2, '0')} em edição na Logística`
-                                    : 'Lista em edição na Logística'
-                                }
-                              >
-                                Em edição na Logística
-                              </Badge>
-                            ) : null}
-                          </div>
-
-                          <h3 className="truncate text-base font-bold text-zinc-900 sm:text-lg">
-                            {item.eventName}
-                          </h3>
-
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
-                            <span className="inline-flex min-w-0 items-center gap-1.5">
-                              <UserRound className="size-3.5 shrink-0 text-amber-600" />
-                              <span className="truncate font-medium">
-                                {item.clientDisplayName}
-                              </span>
-                            </span>
-                            <span className="inline-flex min-w-0 items-center gap-1.5">
-                              <MapPin className="size-3.5 shrink-0 text-amber-600" />
-                              <span className="truncate">
-                                {item.venueName}
-                                {item.venueCityUf
-                                  ? ` · ${item.venueCityUf}`
-                                  : ''}
-                              </span>
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
-                            <span className="rounded-lg border border-zinc-200 bg-[#faf9f6] px-2.5 py-1 text-zinc-600">
-                              Saída:{' '}
-                              <strong className="sv-stencil text-zinc-900">
-                                {item.logisticsDepartureAt
-                                  ? formatDateTime(item.logisticsDepartureAt)
-                                  : 'Pendente'}
-                              </strong>
-                            </span>
-                            <span className="rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-amber-900">
-                              Retorno:{' '}
-                              <strong className="sv-stencil">
-                                {item.logisticsReturnAt
-                                  ? formatDateTime(item.logisticsReturnAt)
-                                  : 'Pendente'}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
+                    <div data-separation-field="event-id" className="min-w-0">
+                      <p className="mb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:hidden">
+                        ID do evento
+                      </p>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'sv-stencil rounded-full border px-2.5 py-0.5 text-xs font-bold',
+                            isEditing
+                              ? 'border-red-300 bg-white/80 text-red-900'
+                              : 'border-amber-300/70 bg-amber-50 text-amber-900',
+                          )}
+                        >
+                          {item.eventCode}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            'text-[10px]',
+                            isEditing
+                              ? 'border-red-300 bg-white/80 text-red-900'
+                              : 'border-zinc-200 bg-[#faf9f6] text-zinc-700',
+                          )}
+                          title={item.listSummary}
+                        >
+                          {item.listLabel}
+                          {item.isDelta ? ' · Delta' : ''}
+                        </Badge>
                       </div>
+                      <p
+                        className={cn(
+                          'mt-1 truncate text-xs',
+                          isEditing ? 'text-red-900/80' : 'text-zinc-500',
+                        )}
+                        title={item.eventName}
+                      >
+                        {item.eventName}
+                      </p>
+                    </div>
 
-                      <div className="flex flex-col gap-3 border-t border-zinc-100 pt-3 lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-600">
-                              Separação física
-                            </span>
-                            <span className="sv-stencil font-bold text-zinc-900">
-                              {item.allocatedUnits}/{item.demandedUnits} (
-                              {percent}%)
-                            </span>
-                          </div>
-                          <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
-                            <div
-                              className={cn(
-                                'h-full rounded-full transition-all',
-                                item.damagedUnits > 0
-                                  ? 'bg-rose-500'
-                                  : percent >= 100
-                                    ? 'bg-emerald-500'
-                                    : 'bg-amber-500',
-                              )}
-                              style={{ width: `${percent}%` }}
-                            />
-                          </div>
-                          <div className="flex flex-wrap gap-3 text-[11px] text-zinc-500">
-                            <span>Em campo: {item.checkedOutUnits}</span>
-                            <span>Devolvidos: {item.returnedUnits}</span>
-                            {item.damagedUnits > 0 ? (
-                              <span className="font-semibold text-rose-600">
-                                Avariados: {item.damagedUnits}
-                              </span>
+                    <div data-separation-field="event-date" className="min-w-0">
+                      <p className="mb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:hidden">
+                        Data do evento
+                      </p>
+                      <span
+                        className={cn(
+                          'sv-stencil text-xs font-semibold',
+                          isEditing ? 'text-red-900' : 'text-zinc-800',
+                        )}
+                      >
+                        {formatDateShort(item.eventDate)}
+                      </span>
+                    </div>
+
+                    <div
+                      data-separation-field="coordinator"
+                      className="min-w-0"
+                    >
+                      <p className="mb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:hidden">
+                        Coordenador do evento
+                      </p>
+                      <span
+                        className={cn(
+                          'block truncate text-sm font-medium',
+                          item.coordinatorName
+                            ? isEditing
+                              ? 'text-red-950'
+                              : 'text-zinc-900'
+                            : 'text-zinc-400',
+                        )}
+                        title={item.coordinatorName ?? undefined}
+                      >
+                        {item.coordinatorName ?? '—'}
+                      </span>
+                    </div>
+
+                    <div data-separation-field="producer" className="min-w-0">
+                      <p className="mb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:hidden">
+                        Produtor do evento
+                      </p>
+                      <span
+                        className={cn(
+                          'block truncate text-sm font-medium',
+                          item.producerName
+                            ? isEditing
+                              ? 'text-red-950'
+                              : 'text-zinc-900'
+                            : 'text-zinc-400',
+                        )}
+                        title={item.producerName ?? undefined}
+                      >
+                        {item.producerName ?? '—'}
+                      </span>
+                    </div>
+
+                    <div data-separation-field="event-line" className="min-w-0">
+                      <p className="mb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase lg:hidden">
+                        Linha do evento
+                      </p>
+                      {item.eventLineName ? (
+                        <span
+                          className={cn(
+                            'inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                            isEditing
+                              ? 'border-red-300 bg-white/70 text-red-900'
+                              : 'border-amber-200 bg-amber-50/70 text-amber-950',
+                          )}
+                        >
+                          <span className="truncate">{item.eventLineName}</span>
+                        </span>
+                      ) : (
+                        <span className="text-sm text-zinc-400">—</span>
+                      )}
+                    </div>
+
+                    <div
+                      data-separation-field="action"
+                      className="flex min-w-0 flex-col items-stretch gap-2 lg:items-end"
+                    >
+                      {item.status === 'SENT' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-11 w-full rounded-full lg:w-auto"
+                          data-start-separation={item.listId}
+                          disabled={!canManage || startingListId === item.listId}
+                          title={
+                            !canManage
+                              ? 'Você não tem permissão para iniciar a separação.'
+                              : undefined
+                          }
+                          onClick={() => void handleStartSeparation(item)}
+                        >
+                          {startingListId === item.listId ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <PlayCircle className="size-4" />
+                          )}
+                          Iniciar separação
+                        </Button>
+                      ) : item.status === 'EDITING' ? (
+                        <div
+                          data-list-editing-notice="true"
+                          className="flex w-full min-w-0 items-start gap-2 rounded-2xl border border-red-300/90 bg-red-100/70 px-3 py-2 text-red-900"
+                        >
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold">
+                              Lista sendo editada pela Logística
+                            </p>
+                            {item.editingByName ? (
+                              <p className="text-[11px] leading-4 text-red-800/90">
+                                por {item.editingByName}
+                              </p>
                             ) : null}
                           </div>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
+                      ) : item.status === 'IN_SEPARATION' ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 w-full rounded-full bg-white lg:w-auto"
+                          data-continue-separation={item.listId}
+                          onClick={() => openSeparationQueueItem(item)}
+                        >
+                          Continuar separação
+                          <span className="sv-stencil rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                            {item.checkedItemsCount}/{item.totalItemsCount}
+                          </span>
+                          <ArrowRight className="size-3.5" />
+                        </Button>
+                      ) : (
+                        <div className="flex w-full flex-wrap items-center gap-2 lg:justify-end">
+                          <Badge variant="success" data-separated-badge="true">
+                            <CheckCircle2 className="size-3.5" />
+                            Separada
+                          </Badge>
                           <Button
-                            asChild
-                            size="sm"
-                            className="flex-1 rounded-full"
-                          >
-                            <Link to={`/armazem/expedicao/${item.eventId}`}>
-                              Separar / Expedir
-                              <ArrowRight className="size-4" />
-                            </Link>
-                          </Button>
-                          <Button
-                            asChild
+                            type="button"
                             variant="outline"
                             size="sm"
-                            className="rounded-full"
+                            className="min-h-11 rounded-full bg-white"
+                            data-view-separation-list={item.listId}
+                            onClick={() => openSeparationQueueItem(item)}
                           >
-                            <Link
-                              to={`/armazem/expedicao/${item.eventId}/conferencia`}
-                            >
-                              <QrCode className="size-4 text-amber-600" />
-                              Conferência
-                            </Link>
+                            Ver lista
                           </Button>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </article>
                 );
               })}
-
-              {dispatchTotal > 20 ? (
-                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
-                  <span>
-                    Mostrando {dispatchItems.length} de {dispatchTotal} evento(s)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={dispatchPage <= 1}
-                      onClick={() => setDispatchPage((p) => Math.max(1, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={dispatchPage * 20 >= dispatchTotal}
-                      onClick={() => setDispatchPage((p) => p + 1)}
-                    >
-                      Próxima
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
             </div>
           )}
         </section>
       ) : null}
 
+      {/* =====================================================================
+       * TAB 2/3: CASES (modelos) E EQUIPAMENTOS & ACESSÓRIOS (modelos)
+       * ===================================================================== */}
       {/* =====================================================================
        * TAB 2/3: CASES (modelos) E EQUIPAMENTOS & ACESSÓRIOS (modelos)
        * ===================================================================== */}

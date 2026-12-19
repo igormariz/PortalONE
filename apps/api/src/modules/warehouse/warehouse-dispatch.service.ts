@@ -39,6 +39,7 @@ import {
   loadEquipmentListLockStates,
 } from '../logistics/event-equipment-lists.service.js';
 import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
+import { getWarehouseSummary } from './warehouse-summary.service.js';
 
 function parseEventNumberFromSearch(value: string): number | null {
   const digits = value.replace(/\D/g, '');
@@ -218,19 +219,33 @@ export async function listWarehouseDispatchEvents(
 }
 
 export async function getWarehouseDashboardKpis(): Promise<WarehouseDashboardKpi> {
-  const rows = await baseEventSummaryQuery().where(
-    dispatchVisibilityCondition(),
-  );
+  const [rows, summary] = await Promise.all([
+    baseEventSummaryQuery().where(dispatchVisibilityCondition()),
+    getWarehouseSummary(),
+  ]);
   const summaries = rows.map((row) => {
     const typedRow = row as EventSummaryRow;
     return toWarehouseDispatchSummary(toEventSummary(typedRow));
   });
   const kpis = accumulateDispatchKpis(emptyKpis(), summaries);
+  const maintenanceOrDamagedCount =
+    summary.assets.maintenance +
+    summary.assets.damaged +
+    summary.cases.maintenance +
+    summary.cases.damaged;
   return {
     awaitingSeparation: kpis.awaitingSeparation,
     readyForDispatch: kpis.readyForCheckout,
     eventsInField: kpis.inField,
     withDamage: kpis.withDamage,
+    activeEquipmentCount: summary.assets.available,
+    totalEquipmentCount: summary.assets.total,
+    completeCasesCount: summary.cases.complete,
+    totalPhysicalCasesCount: summary.cases.total,
+    incompleteCasesCount: summary.cases.incomplete,
+    maintenanceOrDamagedCount,
+    damagedEquipmentCount: summary.assets.damaged,
+    damagedCasesCount: summary.cases.damaged,
   };
 }
 

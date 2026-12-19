@@ -209,6 +209,14 @@ export const warehouseDashboardKpiSchema = z.object({
   readyForDispatch: z.number().int().nonnegative(),
   eventsInField: z.number().int().nonnegative(),
   withDamage: z.number().int().nonnegative(),
+  activeEquipmentCount: z.number().int().nonnegative(),
+  totalEquipmentCount: z.number().int().nonnegative(),
+  completeCasesCount: z.number().int().nonnegative(),
+  totalPhysicalCasesCount: z.number().int().nonnegative(),
+  incompleteCasesCount: z.number().int().nonnegative(),
+  maintenanceOrDamagedCount: z.number().int().nonnegative(),
+  damagedEquipmentCount: z.number().int().nonnegative(),
+  damagedCasesCount: z.number().int().nonnegative(),
 });
 
 export const warehouseDashboardResponseSchema = z.object({

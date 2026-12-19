@@ -111,6 +111,64 @@ export type PendingEquipmentDelta = z.infer<
   typeof pendingEquipmentDeltaSchema
 >;
 
+export const warehouseSeparationListQueueStatusFilterSchema = z.enum([
+  'ALL',
+  'SENT',
+  'EDITING',
+  'IN_SEPARATION',
+  'COMPLETED',
+]);
+export type WarehouseSeparationListQueueStatusFilter = z.infer<
+  typeof warehouseSeparationListQueueStatusFilterSchema
+>;
+
+export const warehouseSeparationListQueueQuerySchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  status: warehouseSeparationListQueueStatusFilterSchema.optional(),
+});
+export type WarehouseSeparationListQueueQuery = z.infer<
+  typeof warehouseSeparationListQueueQuerySchema
+>;
+
+export const warehouseSeparationListQueueItemSchema = z.object({
+  listId: z.uuid(),
+  listNumber: z.number().int().positive(),
+  listLabel: z.string().min(1),
+  listSummary: z.string().min(1),
+  isDelta: z.boolean(),
+  status: equipmentListStatusSchema,
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  eventDate: z.iso.datetime(),
+  coordinatorName: z.string().nullable(),
+  producerName: z.string().nullable(),
+  eventLineName: z.string().nullable(),
+  sentAt: z.iso.datetime().nullable(),
+  sentByName: z.string().nullable(),
+  editingStartedAt: z.iso.datetime().nullable(),
+  editingByName: z.string().nullable(),
+  separationStartedAt: z.iso.datetime().nullable(),
+  separationStartedByName: z.string().nullable(),
+  separationCompletedAt: z.iso.datetime().nullable(),
+  separationCompletedByName: z.string().nullable(),
+  addedTotalQty: z.number().int().nonnegative(),
+  removedTotalQty: z.number().int().nonnegative(),
+  checkedItemsCount: z.number().int().nonnegative(),
+  totalItemsCount: z.number().int().nonnegative(),
+});
+export type WarehouseSeparationListQueueItem = z.infer<
+  typeof warehouseSeparationListQueueItemSchema
+>;
+
+export const warehouseSeparationListQueueResponseSchema = z.object({
+  items: z.array(warehouseSeparationListQueueItemSchema),
+  total: z.number().int().nonnegative(),
+});
+export type WarehouseSeparationListQueueResponse = z.infer<
+  typeof warehouseSeparationListQueueResponseSchema
+>;
+
 export const equipmentListsResponseSchema = z.object({
   lists: z.array(equipmentListSchema),
   pendingDelta: pendingEquipmentDeltaSchema,

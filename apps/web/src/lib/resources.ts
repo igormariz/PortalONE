@@ -93,6 +93,7 @@ import {
   warehouseEquipmentListItemUpdateResponseSchema,
   warehouseScanOptionsResponseSchema,
   warehouseScanResponseSchema,
+  warehouseSeparationListQueueResponseSchema,
   warehouseSummaryResponseSchema,
   type AdminUser,
   type AuditLogsResponse,
@@ -263,6 +264,8 @@ import {
   type WarehouseScanOptionsResponse,
   type WarehouseScanRequest,
   type WarehouseScanResponse,
+  type WarehouseSeparationListQueueQuery,
+  type WarehouseSeparationListQueueResponse,
   type WarehouseStatusChangeRequest,
   type WarehouseSummary,
 } from '@portalone/shared';
@@ -1983,6 +1986,30 @@ export async function updateWarehouseEquipmentListItem(
       method: 'PATCH',
       body: input,
       schema: warehouseEquipmentListItemUpdateResponseSchema,
+    },
+  );
+}
+
+export async function listWarehouseSeparationLists(
+  query: WarehouseSeparationListQueueQuery = {},
+): Promise<WarehouseSeparationListQueueResponse> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.status) params.set('status', query.status);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/private/warehouse/equipment-lists${suffix}`, {
+    schema: warehouseSeparationListQueueResponseSchema,
+  });
+}
+
+export async function startWarehouseEquipmentListSeparation(
+  listId: string,
+): Promise<EquipmentListActionResponse> {
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/start-separation`,
+    {
+      method: 'POST',
+      schema: equipmentListActionResponseSchema,
     },
   );
 }

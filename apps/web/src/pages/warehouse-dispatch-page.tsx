@@ -29,7 +29,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import {
   LogisticsAllocationStatusBadge,
@@ -70,6 +70,7 @@ import {
   checkoutLogisticsAllocation,
   deleteLogisticsAllocation,
   getWarehouseDispatchEvent,
+  startWarehouseEquipmentListSeparation,
   updateWarehouseEquipmentListItem,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
@@ -339,6 +340,8 @@ function AllocationUnitCard({
 
 export function WarehouseDispatchPage() {
   const { eventId } = useParams<{ eventId: string }>();
+  const [searchParams] = useSearchParams();
+  const focusListId = searchParams.get('listId');
   const { hasPermission } = useAuth();
   const canManage = hasPermission('equipment:manage');
   const canViewEvents =
@@ -389,14 +392,29 @@ export function WarehouseDispatchPage() {
   const equipmentLists = detail?.equipmentLists ?? [];
   const editingList =
     equipmentLists.find((list) => list.status === 'EDITING') ?? null;
-  const hasActiveSeparationList = equipmentLists.some(
-    (list) => list.status === 'SENT' || list.status === 'IN_SEPARATION',
+  const startedLists = equipmentLists.filter(
+    (list) =>
+      list.status === 'IN_SEPARATION' ||
+      (list.status === 'SENT' && list.separationStartedAt !== null),
   );
+  const pendingStartList =
+    equipmentLists.find(
+      (list) => list.status === 'SENT' && list.separationStartedAt === null,
+    ) ?? null;
   const eventSeparationLocked =
-    Boolean(editingList) && !hasActiveSeparationList;
+    Boolean(editingList) && startedLists.length === 0;
+  const separationPendingStart =
+    !editingList && startedLists.length === 0 && Boolean(pendingStartList);
+  const eventWriteLocked = eventSeparationLocked || separationPendingStart;
   const editingLockMessage = editingList
     ? `${editingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`
     : undefined;
+  const pendingStartLockMessage = pendingStartList
+    ? 'Clique em Iniciar separação antes de separar os itens desta lista.'
+    : undefined;
+  const separationWriteLockMessage =
+    editingLockMessage ?? pendingStartLockMessage;
+  const scannerBlocked = Boolean(editingList) || separationPendingStart;
   const lockedTargetKeys = useMemo(() => {
     const keys = new Set<string>();
     const add = (
@@ -561,6 +579,16 @@ export function WarehouseDispatchPage() {
     );
   }
 
+  async function handleStartSeparation(list: EquipmentList) {
+    await runAction(
+      `list-start:${list.id}`,
+      async () => {
+        await startWarehouseEquipmentListSeparation(list.id);
+      },
+      `Separação da ${list.listLabel} iniciada no Armazém.`,
+    );
+  }
+
   function handlePrintList(list: EquipmentList) {
     setPrintList(list);
     window.setTimeout(() => window.print(), 150);
@@ -598,7 +626,10 @@ export function WarehouseDispatchPage() {
   return (
     <div
       className="min-w-0 space-y-5 pb-8"
-      data-warehouse-separation-locked={eventSeparationLocked ? 'true' : 'false'}
+      data-warehouse-separation-locked={eventWriteLocked ? 'true' : 'false'}
+      data-warehouse-separation-pending-start={
+        separationPendingStart ? 'true' : 'false'
+      }
     >
       <EventCallSheetHeader
         backTo="/armazem?tab=expedicao"
@@ -637,13 +668,15 @@ export function WarehouseDispatchPage() {
               />
               Atualizar
             </Button>
-            {editingList ? (
+            {scannerBlocked ? (
               <Button
                 type="button"
                 size="sm"
                 className="rounded-full"
                 disabled
-                title={editingLockMessage}
+                title={
+                  editingLockMessage ?? pendingStartLockMessage
+                }
               >
                 <ScanLine className="size-4" />
                 Abrir Conferência (QR / Leitor)
@@ -676,14 +709,14 @@ export function WarehouseDispatchPage() {
       {eventSeparationLocked && editingList ? (
         <div
           data-warehouse-edit-lock-banner="true"
-          className="flex items-start gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs"
+          className="flex items-start gap-3 rounded-3xl border border-red-300 bg-red-50/90 p-4 text-sm text-red-950 shadow-xs"
         >
-          <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <Lock className="mt-0.5 size-5 shrink-0 text-red-700" />
           <div className="min-w-0">
             <p className="font-bold">
               {`${editingList.listLabel} em edição pela Logística — separação bloqueada até o reenvio`}
             </p>
-            <p className="mt-0.5 text-xs leading-5 text-amber-900/90">
+            <p className="mt-0.5 text-xs leading-5 text-red-900/90">
               Edição aberta por{' '}
               <strong>{editingList.editingStartedBy?.name ?? 'Logística'}</strong>
               {editingList.editingStartedAt
@@ -698,14 +731,14 @@ export function WarehouseDispatchPage() {
       ) : editingList ? (
         <div
           data-warehouse-edit-lock-info="true"
-          className="flex items-start gap-3 rounded-3xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-xs"
+          className="flex items-start gap-3 rounded-3xl border border-red-300 bg-red-50/90 p-4 text-sm text-red-950 shadow-xs"
         >
-          <Lock className="mt-0.5 size-5 shrink-0 text-amber-700" />
+          <Lock className="mt-0.5 size-5 shrink-0 text-red-700" />
           <div className="min-w-0">
             <p className="font-bold">
               {`${editingList.listLabel} em edição pela Logística — aguardando reenvio`}
             </p>
-            <p className="mt-0.5 text-xs leading-5 text-amber-900/90">
+            <p className="mt-0.5 text-xs leading-5 text-red-900/90">
               Os itens da {editingList.listLabel} estão bloqueados no Armazém
               até o reenvio. A lista ativa anterior continua disponível para
               separação.
@@ -820,11 +853,11 @@ export function WarehouseDispatchPage() {
                 size="sm"
                 className="rounded-full border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100"
                 disabled={
-                  Boolean(busy) || eventSeparationLocked || Boolean(editingList)
+                  Boolean(busy) || eventWriteLocked || Boolean(editingList)
                 }
                 title={
-                  eventSeparationLocked
-                    ? editingLockMessage
+                  eventWriteLocked
+                    ? separationWriteLockMessage
                     : editingList
                       ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
                       : undefined
@@ -848,9 +881,11 @@ export function WarehouseDispatchPage() {
               disabled={
                 allocatedRoots.length === 0 ||
                 Boolean(busy) ||
-                eventSeparationLocked
+                eventWriteLocked
               }
-              title={eventSeparationLocked ? editingLockMessage : undefined}
+              title={
+                eventWriteLocked ? separationWriteLockMessage : undefined
+              }
             >
               {busy === 'checkout-all' ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -869,9 +904,11 @@ export function WarehouseDispatchPage() {
               disabled={
                 checkedOutRoots.length === 0 ||
                 Boolean(busy) ||
-                eventSeparationLocked
+                eventWriteLocked
               }
-              title={eventSeparationLocked ? editingLockMessage : undefined}
+              title={
+                eventWriteLocked ? separationWriteLockMessage : undefined
+              }
             >
               {busy === 'checkin-all' ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -903,8 +940,10 @@ export function WarehouseDispatchPage() {
             canManage={canManage}
             terminal={terminal}
             busy={busy}
-            eventLocked={eventSeparationLocked}
-            lockMessage={editingLockMessage}
+            eventLocked={eventWriteLocked}
+            lockMessage={separationWriteLockMessage}
+            focusListId={focusListId}
+            onStartSeparation={handleStartSeparation}
             onUpdateItem={handleUpdateEquipmentListItem}
             onPrint={handlePrintList}
           />
@@ -969,11 +1008,11 @@ export function WarehouseDispatchPage() {
                       demand.itemModelId ?? demand.caseModelId ?? ''
                     }`;
                     const demandLockedByEdit =
-                      eventSeparationLocked ||
+                      eventWriteLocked ||
                       (editingList !== null &&
                         lockedTargetKeys.has(demandTargetKey));
-                    const demandLockTitle = eventSeparationLocked
-                      ? editingLockMessage
+                    const demandLockTitle = eventWriteLocked
+                      ? separationWriteLockMessage
                       : editingList && demandLockedByEdit
                         ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
                         : undefined;
@@ -1160,10 +1199,10 @@ export function WarehouseDispatchPage() {
               demands={detail.demands}
               mode={bulkMode}
               canManage={canManage}
-              locked={eventSeparationLocked}
+              locked={eventWriteLocked}
               lockedDemandIds={detail.demands
                 .filter((demand) => {
-                  if (eventSeparationLocked) return true;
+                  if (eventWriteLocked) return true;
                   if (!editingList) return false;
                   return lockedTargetKeys.has(
                     `${demand.targetType}:${
@@ -1173,7 +1212,7 @@ export function WarehouseDispatchPage() {
                 })
                 .map((demand) => demand.id)}
               lockMessage={
-                editingLockMessage ??
+                separationWriteLockMessage ??
                 (editingList
                   ? `${editingList.listLabel} em edição pela Logística — aguarde o reenvio`
                   : undefined)

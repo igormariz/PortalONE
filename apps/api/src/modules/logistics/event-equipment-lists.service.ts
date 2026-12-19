@@ -7,6 +7,7 @@ import {
   getPersonDisplayName,
   type EquipmentDeltaItem,
   type EquipmentList,
+  type EquipmentListActionResponse,
   type EquipmentListActionType,
   type EquipmentListStatus,
   type EquipmentListTargetType,
@@ -29,8 +30,11 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   ne,
+  or,
+  type SQL,
 } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
@@ -68,6 +72,8 @@ export const LIST_BEING_EDITED_MESSAGE =
   'Esta lista está em edição pela Logística. Aguarde o reenvio para iniciar a separação.';
 export const LIST_NOT_SENT_MESSAGE =
   'Nenhuma lista de equipamentos liberada para separação no Armazém.';
+export const SEPARATION_NOT_STARTED_MESSAGE =
+  'Clique em Iniciar separação antes de separar os itens desta lista.';
 
 async function loadUserDisplayNames(
   executor: DbExecutor,
@@ -185,7 +191,24 @@ export async function loadPlannedEquipmentMap(
 export async function loadCommittedEquipmentMap(
   executor: DbExecutor,
   eventId: string,
+  options: { onlyStarted?: boolean } = {},
 ): Promise<Map<string, CommittedEntry>> {
+  const conditions: SQL[] = [
+    eq(eventEquipmentLists.eventId, eventId),
+    ne(eventEquipmentLists.status, 'EDITING'),
+  ];
+  if (options.onlyStarted) {
+    conditions.push(
+      or(
+        inArray(eventEquipmentLists.status, ['IN_SEPARATION', 'COMPLETED']),
+        and(
+          eq(eventEquipmentLists.status, 'SENT'),
+          isNotNull(eventEquipmentLists.separationStartedAt),
+        ),
+      )!,
+    );
+  }
+
   const rows = await executor
     .select({
       targetType: eventEquipmentListItems.targetType,
@@ -200,12 +223,7 @@ export async function loadCommittedEquipmentMap(
       eventEquipmentLists,
       eq(eventEquipmentLists.id, eventEquipmentListItems.listId),
     )
-    .where(
-      and(
-        eq(eventEquipmentLists.eventId, eventId),
-        ne(eventEquipmentLists.status, 'EDITING'),
-      ),
-    );
+    .where(and(...conditions));
 
   const map = new Map<string, CommittedEntry>();
   for (const row of rows) {
@@ -417,7 +435,9 @@ export async function getWarehouseModelListLimits(
     }
   }
 
-  const committed = await loadCommittedEquipmentMap(executor, eventId);
+  const committed = await loadCommittedEquipmentMap(executor, eventId, {
+    onlyStarted: true,
+  });
   const committedQuantity = Math.max(
     0,
     committed.get(key)?.quantity ?? 0,
@@ -446,14 +466,47 @@ export type WarehouseSeparationGuardOptions = {
   allowAfterCompleted?: boolean;
 };
 
+function listHasStartedSeparation(list: {
+  status: string;
+  separationStartedAt: Date | null;
+}): boolean {
+  return (
+    list.status === 'IN_SEPARATION' ||
+    (list.status === 'SENT' && list.separationStartedAt !== null)
+  );
+}
+
+async function loadListTargetMembership(
+  executor: DbExecutor,
+  listIds: string[],
+  target: { targetType: EquipmentListTargetType; modelId: string },
+): Promise<Set<string>> {
+  if (listIds.length === 0) return new Set();
+  const rows = await executor
+    .select({ listId: eventEquipmentListItems.listId })
+    .from(eventEquipmentListItems)
+    .where(
+      and(
+        inArray(eventEquipmentListItems.listId, listIds),
+        eq(eventEquipmentListItems.targetType, target.targetType),
+        target.targetType === 'CASE_MODEL'
+          ? eq(eventEquipmentListItems.caseModelId, target.modelId)
+          : eq(eventEquipmentListItems.equipmentId, target.modelId),
+      ),
+    );
+  return new Set(rows.map((row) => row.listId));
+}
+
 /**
  * Central mutual lock guard for every Armazém write operation.
  *
- * - list-specific: rejects a list in EDITING with 409 LIST_BEING_EDITED;
- * - event-level: rejects when an EDITING list exists without any active
- *   SENT/IN_SEPARATION list, or when there is no released list at all;
- * - optional target: rejects models being edited in the open list and blocks
- *   separation above the quantity committed by released lists.
+ * - list-specific: rejects EDITING lists with 409 LIST_BEING_EDITED and SENT
+ *   lists that have not started separation with 409 SEPARATION_NOT_STARTED;
+ * - event-level: rejects while no list has started separation (EDITING ->
+ *   LIST_BEING_EDITED, pending SENT -> SEPARATION_NOT_STARTED);
+ * - optional target: rejects models being edited in the open list, models
+ *   whose only released lists are still pending "Iniciar separação", and
+ *   separation above the quantity committed by started lists.
  */
 export async function assertWarehouseCanSeparateEvent(
   executor: DbExecutor,
@@ -484,13 +537,22 @@ export async function assertWarehouseCanSeparateEvent(
         { listId: targetList.id, listNumber: targetList.listNumber },
       );
     }
+    if (
+      targetList.status === 'SENT' &&
+      targetList.separationStartedAt === null
+    ) {
+      throw new HttpError(
+        409,
+        'SEPARATION_NOT_STARTED',
+        SEPARATION_NOT_STARTED_MESSAGE,
+        { listId: targetList.id, listNumber: targetList.listNumber },
+      );
+    }
     if (targetList.status === 'COMPLETED') {
       const editingList =
         lists.find((list) => list.status === 'EDITING') ?? null;
       const hasOtherActive = lists.some(
-        (list) =>
-          list.id !== targetList.id &&
-          (list.status === 'SENT' || list.status === 'IN_SEPARATION'),
+        (list) => list.id !== targetList.id && listHasStartedSeparation(list),
       );
       if (editingList && !hasOtherActive) {
         throw new HttpError(
@@ -504,9 +566,7 @@ export async function assertWarehouseCanSeparateEvent(
     return {
       lists,
       editingList: lists.find((list) => list.status === 'EDITING') ?? null,
-      activeLists: lists.filter(
-        (list) => list.status === 'SENT' || list.status === 'IN_SEPARATION',
-      ),
+      activeLists: lists.filter(listHasStartedSeparation),
     };
   }
 
@@ -531,8 +591,13 @@ export async function assertWarehouseCanSeparateEvent(
   }
 
   const editingList = lists.find((list) => list.status === 'EDITING') ?? null;
-  const activeLists = lists.filter(
-    (list) => list.status === 'SENT' || list.status === 'IN_SEPARATION',
+  const activeLists = lists.filter(listHasStartedSeparation);
+  const pendingStartLists = lists.filter(
+    (list) => list.status === 'SENT' && list.separationStartedAt === null,
+  );
+  const activatedLists = lists.filter(
+    (list) =>
+      listHasStartedSeparation(list) || list.status === 'COMPLETED',
   );
 
   if (editingList && activeLists.length === 0) {
@@ -543,6 +608,15 @@ export async function assertWarehouseCanSeparateEvent(
   }
 
   if (activeLists.length === 0) {
+    if (pendingStartLists.length > 0) {
+      const pending = pendingStartLists[0]!;
+      throw new HttpError(
+        409,
+        'SEPARATION_NOT_STARTED',
+        SEPARATION_NOT_STARTED_MESSAGE,
+        { listId: pending.id, listNumber: pending.listNumber },
+      );
+    }
     if (options.allowAfterCompleted) {
       return { lists, editingList, activeLists };
     }
@@ -550,6 +624,35 @@ export async function assertWarehouseCanSeparateEvent(
   }
 
   if (options.target) {
+    if (pendingStartLists.length > 0) {
+      const [activatedTargets, pendingTargets] = await Promise.all([
+        loadListTargetMembership(
+          executor,
+          activatedLists.map((list) => list.id),
+          options.target,
+        ),
+        loadListTargetMembership(
+          executor,
+          pendingStartLists.map((list) => list.id),
+          options.target,
+        ),
+      ]);
+      const pendingWithTarget = pendingStartLists.find((list) =>
+        pendingTargets.has(list.id),
+      );
+      if (pendingWithTarget && activatedTargets.size === 0) {
+        throw new HttpError(
+          409,
+          'SEPARATION_NOT_STARTED',
+          SEPARATION_NOT_STARTED_MESSAGE,
+          {
+            listId: pendingWithTarget.id,
+            listNumber: pendingWithTarget.listNumber,
+          },
+        );
+      }
+    }
+
     const limits = await getWarehouseModelListLimits(
       executor,
       eventId,
@@ -847,7 +950,9 @@ export async function applyPhysicalEquipmentListChange(
 
   const activeLists = (await loadEventEquipmentListRows(executor, input.eventId))
     .filter(
-      (list) => list.status === 'SENT' || list.status === 'IN_SEPARATION',
+      (list) =>
+        list.status === 'IN_SEPARATION' ||
+        (list.status === 'SENT' && list.separationStartedAt !== null),
     );
   if (activeLists.length === 0) return;
 
@@ -1343,6 +1448,8 @@ async function sendListInTransaction(
         removedTotalQty: pending.removedTotalQty,
         sentAt: now,
         sentBy: actor.userId,
+        editingStartedAt: null,
+        editingStartedBy: null,
         updatedAt: now,
       })
       .where(eq(eventEquipmentLists.id, editingList.id));
@@ -1648,6 +1755,109 @@ export async function reopenEventEquipmentList(
 
   const data = await getEventEquipmentLists(eventId);
   const list = data.lists.find((item) => item.id === listId);
+  if (!list) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_NOT_FOUND',
+      'Lista de equipamentos não encontrada.',
+    );
+  }
+  return {
+    success: true as const,
+    list,
+    pendingDelta: data.pendingDelta,
+    statusSummary: data.statusSummary,
+  };
+}
+
+export async function startWarehouseEventEquipmentList(
+  listId: string,
+  actor: LogisticsActor,
+): Promise<EquipmentListActionResponse> {
+  const result = await db.transaction(async (tx) => {
+    const [listRef] = await tx
+      .select({ eventId: eventEquipmentLists.eventId })
+      .from(eventEquipmentLists)
+      .where(eq(eventEquipmentLists.id, listId))
+      .limit(1);
+    if (!listRef) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_NOT_FOUND',
+        'Lista de equipamentos não encontrada.',
+      );
+    }
+    const event = await lockEventForLogistics(tx, listRef.eventId);
+    const [list] = await tx
+      .select()
+      .from(eventEquipmentLists)
+      .where(
+        and(
+          eq(eventEquipmentLists.id, listId),
+          eq(eventEquipmentLists.eventId, event.id),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    if (!list) {
+      throw new HttpError(
+        404,
+        'EQUIPMENT_LIST_NOT_FOUND',
+        'Lista de equipamentos não encontrada.',
+      );
+    }
+
+    const label = formatEquipmentListLabel(list.listNumber);
+    if (list.status === 'EDITING') {
+      throw new HttpError(
+        409,
+        'LIST_BEING_EDITED',
+        LIST_BEING_EDITED_MESSAGE,
+        { listId: list.id, listNumber: list.listNumber },
+      );
+    }
+    if (list.status === 'IN_SEPARATION' || list.status === 'COMPLETED') {
+      return { eventId: event.id, listId: list.id };
+    }
+
+    const now = new Date();
+    const startedAt = list.separationStartedAt ?? now;
+    const startedBy = list.separationStartedBy ?? actor.userId;
+    await tx
+      .update(eventEquipmentLists)
+      .set({
+        status: 'IN_SEPARATION',
+        separationStartedAt: startedAt,
+        separationStartedBy: startedBy,
+        updatedAt: now,
+      })
+      .where(eq(eventEquipmentLists.id, list.id));
+
+    const names = await loadUserDisplayNames(tx, [actor.userId]);
+    const actorName = names.get(actor.userId) ?? 'Usuário';
+    await addEventStatusLog(tx, {
+      eventId: event.id,
+      category: 'WAREHOUSE',
+      statusCode: 'SEPARATION_STARTED',
+      title: `Separação da ${label} iniciada`,
+      description: `${label} iniciada por ${actorName} no Armazém (Iniciar separação).`,
+      listId: list.id,
+      occurredAt: now,
+      recordedAt: now,
+      recordedByUserId: actor.userId,
+    });
+
+    await recomputeEventEquipmentStatus(tx, event.id, {
+      actorUserId: actor.userId,
+      log: true,
+      occurredAt: now,
+    });
+
+    return { eventId: event.id, listId: list.id };
+  });
+
+  const data = await getEventEquipmentLists(result.eventId);
+  const list = data.lists.find((item) => item.id === result.listId);
   if (!list) {
     throw new HttpError(
       404,

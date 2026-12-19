@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
   CheckCircle2,
   ChevronDown,
   Clock3,
+  Loader2,
   Lock,
   PackageCheck,
+  PlayCircle,
   Printer,
   Truck,
 } from 'lucide-react';
@@ -24,11 +27,14 @@ import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const LIST_STATUS_STYLES: Record<EquipmentListStatus, string> = {
-  EDITING: 'border-amber-300 bg-amber-50 text-amber-950',
+  EDITING: 'border-red-300 bg-red-50 text-red-950',
   SENT: 'border-sky-300 bg-sky-50 text-sky-900',
   IN_SEPARATION: 'border-violet-300 bg-violet-50 text-violet-900',
   COMPLETED: 'border-emerald-300 bg-emerald-50 text-emerald-900',
 };
+
+const SEPARATION_NOT_STARTED_TITLE =
+  'Clique em Iniciar separação antes de separar os itens desta lista.';
 
 function WarehouseChecklistItemRow({
   item,
@@ -234,6 +240,8 @@ export function WarehouseEquipmentListsOperations({
   busy,
   eventLocked = false,
   lockMessage,
+  focusListId = null,
+  onStartSeparation,
   onUpdateItem,
   onPrint,
 }: {
@@ -243,6 +251,8 @@ export function WarehouseEquipmentListsOperations({
   busy: string | null;
   eventLocked?: boolean;
   lockMessage?: string;
+  focusListId?: string | null;
+  onStartSeparation?: (list: EquipmentList) => void | Promise<void>;
   onUpdateItem: (
     listId: string,
     itemId: string,
@@ -272,6 +282,17 @@ export function WarehouseEquipmentListsOperations({
       return changed ? next : current;
     });
   }, [orderedLists]);
+
+  useEffect(() => {
+    if (!focusListId) return;
+    setExpandedIds((current) => ({ ...current, [focusListId]: true }));
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(`warehouse-list-${focusListId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusListId, lists]);
 
   if (orderedLists.length === 0) {
     return (
@@ -328,31 +349,44 @@ export function WarehouseEquipmentListsOperations({
                 )
               : 0;
           const lockedEditing = list.status === 'EDITING';
-          const rowLockMessage = lockedEditing
-            ? 'Em edição pela Logística — aguardando reenvio'
-            : eventLocked
-              ? lockMessage
-              : undefined;
-          const controlsDisabled =
-            !canManage || terminal || lockedEditing || eventLocked;
-          const renderActions = canManage && !terminal;
+          const pendingStart =
+            list.status === 'SENT' && list.separationStartedAt === null;
           const listBusy = Boolean(busy);
+          const rowLockMessage = lockedEditing
+            ? 'Lista em edição pela Logística — aguardando reenvio'
+            : eventLocked
+              ? (lockMessage ?? 'Lista em edição pela Logística — separação bloqueada até o reenvio')
+              : pendingStart
+                ? SEPARATION_NOT_STARTED_TITLE
+                : undefined;
+          const controlsDisabled =
+            !canManage ||
+            terminal ||
+            lockedEditing ||
+            eventLocked ||
+            pendingStart ||
+            listBusy;
+          const renderActions = canManage && !terminal;
 
           return (
             <article
               key={list.id}
+              id={`warehouse-list-${list.id}`}
               data-warehouse-equipment-list={list.id}
               data-warehouse-list-status={list.status}
               data-warehouse-list-number={list.listNumber}
+              data-warehouse-list-locked={
+                lockedEditing || pendingStart ? 'true' : 'false'
+              }
               className={cn(
-                'min-w-0 overflow-hidden rounded-2xl border bg-white shadow-xs',
+                'min-w-0 scroll-mt-24 overflow-hidden rounded-2xl border shadow-xs',
                 lockedEditing
-                  ? 'border-amber-300/90'
+                  ? 'border-red-300/90 bg-red-50/70'
                   : list.status === 'COMPLETED'
-                    ? 'border-emerald-200/90'
+                    ? 'border-emerald-200/90 bg-white'
                     : list.status === 'SENT'
-                      ? 'border-sky-300/80'
-                      : 'border-violet-300/80',
+                      ? 'border-sky-300/80 bg-white'
+                      : 'border-violet-300/80 bg-white',
               )}
             >
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 p-3.5 sm:p-4">
@@ -425,7 +459,7 @@ export function WarehouseEquipmentListsOperations({
                           percent >= 100
                             ? 'bg-emerald-500'
                             : list.status === 'EDITING'
-                              ? 'bg-amber-400'
+                              ? 'bg-red-500'
                               : 'bg-amber-500',
                         )}
                         style={{ width: `${percent}%` }}
@@ -435,6 +469,28 @@ export function WarehouseEquipmentListsOperations({
                 </button>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {list.status === 'SENT' && onStartSeparation ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-10 rounded-full"
+                      data-warehouse-list-start={list.id}
+                      disabled={!canManage || terminal || listBusy}
+                      title={
+                        !canManage
+                          ? 'Você não tem permissão para iniciar a separação.'
+                          : undefined
+                      }
+                      onClick={() => void onStartSeparation(list)}
+                    >
+                      {busy === `list-start:${list.id}` ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <PlayCircle className="size-4" />
+                      )}
+                      Iniciar separação
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="outline"
@@ -453,9 +509,9 @@ export function WarehouseEquipmentListsOperations({
                   {lockedEditing ? (
                     <div
                       data-warehouse-list-locked="true"
-                      className="flex items-start gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 p-3 text-xs text-amber-950"
+                      className="flex items-start gap-2 rounded-2xl border border-red-300/90 bg-red-100/70 p-3 text-xs text-red-950"
                     >
-                      <Lock className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                      <Lock className="mt-0.5 size-4 shrink-0 text-red-600" />
                       <p>
                         <strong>
                           Em edição pela Logística — aguardando reenvio
@@ -463,6 +519,21 @@ export function WarehouseEquipmentListsOperations({
                         . O Armazém não pode processar os itens enquanto a lista
                         estiver em edição; aguarde o reenvio da versão
                         consolidada.
+                      </p>
+                    </div>
+                  ) : pendingStart ? (
+                    <div
+                      data-warehouse-list-start-pending="true"
+                      className="flex items-start gap-2 rounded-2xl border border-sky-300/80 bg-sky-50 p-3 text-xs text-sky-950"
+                    >
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-sky-700" />
+                      <p>
+                        <strong>
+                          Clique em Iniciar separação antes de separar os itens
+                          desta lista.
+                        </strong>{' '}
+                        A conferência e a quantidade processada ficam liberadas
+                        somente após o início da separação no Armazém.
                       </p>
                     </div>
                   ) : null}
