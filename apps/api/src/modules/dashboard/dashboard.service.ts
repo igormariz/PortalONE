@@ -11,6 +11,7 @@ import type {
   CrmDashboardResponse,
   CrmDashboardSourceItem,
   CrmDashboardTimelineItem,
+  DashboardOverviewResponse,
   DashboardReference,
 } from '@portalone/shared';
 import { formatLeadCode, getPersonDisplayName } from '@portalone/shared';
@@ -50,6 +51,25 @@ import {
   leadVisibilityCondition,
   type CrmActor,
 } from '../crm/crm-access.service.js';
+import { getWarehouseDashboardKpis } from '../warehouse/warehouse-dispatch.service.js';
+
+export const DASHBOARD_CRM_PERMISSIONS = [
+  'crm:read',
+  'crm:manage',
+  'crm:view_all',
+] as const;
+
+export const DASHBOARD_WAREHOUSE_PERMISSIONS = [
+  'equipment:read',
+  'equipment:manage',
+] as const;
+
+export function hasAnyDashboardPermission(
+  permissions: string[],
+  required: readonly string[],
+): boolean {
+  return required.some((code) => permissions.includes(code));
+}
 
 const DAY_MS = 86_400_000;
 const DUE_SOON_MS = 3 * DAY_MS;
@@ -399,6 +419,33 @@ function taskStatusFor(nextTask: OpenTask | null, now: Date): DashboardLead['tas
   if (nextTask.dueAt.getTime() < now.getTime()) return 'OVERDUE';
   if (nextTask.dueAt.getTime() <= now.getTime() + DUE_SOON_MS) return 'DUE_SOON';
   return 'ON_TRACK';
+}
+
+export async function getDashboardOverview(
+  query: CrmDashboardQuery,
+  authenticatedUser: { userId: string; permissions: string[] },
+): Promise<DashboardOverviewResponse> {
+  const canReadCrm = hasAnyDashboardPermission(
+    authenticatedUser.permissions,
+    DASHBOARD_CRM_PERMISSIONS,
+  );
+  const canReadWarehouse = hasAnyDashboardPermission(
+    authenticatedUser.permissions,
+    DASHBOARD_WAREHOUSE_PERMISSIONS,
+  );
+
+  // Deny by default: unpermitted blocks are never queried and return `null`.
+  const [crm, warehouse] = await Promise.all([
+    canReadCrm
+      ? getCrmDashboard(query, authenticatedUser)
+      : Promise.resolve(null),
+    canReadWarehouse ? getWarehouseDashboardKpis() : Promise.resolve(null),
+  ]);
+
+  return {
+    crm: canReadCrm ? crm : null,
+    warehouse: canReadWarehouse ? warehouse : null,
+  };
 }
 
 export async function getCrmDashboard(

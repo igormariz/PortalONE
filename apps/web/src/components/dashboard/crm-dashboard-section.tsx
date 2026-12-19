@@ -37,6 +37,10 @@ import {
   PriorityQueueTable,
 } from '@/components/dashboard/crm-dashboard-tables';
 import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
+import {
+  CRM_ACCESS_PERMISSIONS,
+  hasAnyModulePermission,
+} from '@/lib/module-permissions';
 import { getCrmDashboard } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -163,6 +167,10 @@ function DashboardSkeleton() {
 
 export function CrmDashboardSection() {
   const { hasPermission } = useAuth();
+  const canReadCrm = hasAnyModulePermission(
+    CRM_ACCESS_PERMISSIONS,
+    hasPermission,
+  );
   const [period, setPeriod] = useState<DashboardPeriod>('30D');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -186,6 +194,12 @@ export function CrmDashboardSection() {
     Boolean(ownerUserId || sourceId || eventTypeId || eventLineId);
 
   useEffect(() => {
+    if (!canReadCrm) {
+      setLoading(false);
+      setData(null);
+      setError(null);
+      return;
+    }
     if (period === 'CUSTOM' && (!dateFrom || !dateTo)) return;
 
     let cancelled = false;
@@ -218,6 +232,7 @@ export function CrmDashboardSection() {
       cancelled = true;
     };
   }, [
+    canReadCrm,
     period,
     dateFrom,
     dateTo,
@@ -309,8 +324,16 @@ export function CrmDashboardSection() {
     eventLineId,
   ]);
 
+  if (!canReadCrm) {
+    return null;
+  }
+
   return (
-    <section id="comercial-crm" className="scroll-mt-24 space-y-5">
+    <section
+      id="comercial-crm"
+      data-dashboard-section="crm"
+      className="scroll-mt-24 space-y-5"
+    >
       <div className="sv-surface sv-spotlight-cone flex flex-col gap-4 rounded-3xl p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">

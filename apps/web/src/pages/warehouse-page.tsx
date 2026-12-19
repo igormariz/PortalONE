@@ -4,7 +4,6 @@ import type {
   WarehouseCaseModel,
   WarehouseCategory,
   WarehouseDispatchEventSummary,
-  WarehouseDispatchKpi,
   WarehouseDispatchStatusFilter,
   WarehouseItemKind,
   WarehouseItemModel,
@@ -16,8 +15,6 @@ import {
   ArrowRight,
   Box,
   Boxes,
-  CheckCircle2,
-  ClipboardCheck,
   Cpu,
   Loader2,
   MapPin,
@@ -201,12 +198,6 @@ export function WarehousePage() {
     WarehouseDispatchEventSummary[]
   >([]);
   const [dispatchTotal, setDispatchTotal] = useState(0);
-  const [dispatchKpis, setDispatchKpis] = useState<WarehouseDispatchKpi>({
-    awaitingSeparation: 0,
-    readyForCheckout: 0,
-    inField: 0,
-    withDamage: 0,
-  });
   const [dispatchLoading, setDispatchLoading] = useState(false);
 
   // Modelos filters & data
@@ -286,7 +277,6 @@ export function WarehousePage() {
         if (!active) return;
         setDispatchItems(res.items);
         setDispatchTotal(res.total);
-        setDispatchKpis(res.kpis);
       })
       .catch((caught) => {
         if (!active) return;
@@ -520,40 +510,13 @@ export function WarehousePage() {
         </div>
       ) : null}
 
-      {/* Studio KPI Hero Row */}
-      {activeTab === 'expedicao' ? (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StudioKpiCard
-            label="Aguardando Separação"
-            value={dispatchKpis.awaitingSeparation}
-            caption="Listas enviadas pela Logística"
-            icon={<ClipboardCheck className="size-4" />}
-            spotlight
-          />
-          <StudioKpiCard
-            label="Prontos p/ Saída"
-            value={dispatchKpis.readyForCheckout}
-            caption="100% separados para check-out"
-            icon={<CheckCircle2 className="size-4" />}
-            tone="emerald"
-          />
-          <StudioKpiCard
-            label="Eventos em Campo"
-            value={dispatchKpis.inField}
-            caption="Equipamentos com saída ativa"
-            icon={<Truck className="size-4" />}
-            tone="amber"
-          />
-          <StudioKpiCard
-            label="Com Avaria"
-            value={dispatchKpis.withDamage}
-            caption="Eventos com pendência técnica"
-            icon={<AlertTriangle className="size-4" />}
-            tone="rose"
-          />
-        </section>
-      ) : (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Armazém/Expedição foca direto na operação da fila; os indicadores
+       * de expedição foram movidos para a seção Armazém do Dashboard. */}
+      {activeTab !== 'expedicao' ? (
+        <section
+          data-warehouse-inventory-kpis="true"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        >
           <StudioKpiCard
             label="Equipamentos Ativos"
             value={summary?.assets.available ?? 0}
@@ -583,7 +546,7 @@ export function WarehousePage() {
             tone="rose"
           />
         </section>
-      )}
+      ) : null}
 
       {/* Main 4-Tab Studio Bar */}
       <StudioSlidingTabs<TabKey>

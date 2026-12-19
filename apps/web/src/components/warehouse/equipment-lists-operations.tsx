@@ -66,14 +66,14 @@ function WarehouseChecklistItemRow({
       ? Math.min(100, Math.round((item.processedQuantity / item.quantity) * 100))
       : 0;
 
-  function commitDraft() {
+  function commitValue(rawValue: string) {
     if (isDisabled) {
       setDraft(String(item.processedQuantity));
       return;
     }
     const parsed = Math.max(
       0,
-      Math.min(item.quantity, Number.parseInt(draft, 10) || 0),
+      Math.min(item.quantity, Number.parseInt(rawValue, 10) || 0),
     );
     setDraft(String(parsed));
     if (parsed !== item.processedQuantity) {
@@ -178,7 +178,7 @@ function WarehouseChecklistItemRow({
               onChange={(event) => {
                 setDraft(event.target.value.replace(/[^\d]/g, '').slice(0, 4));
               }}
-              onBlur={commitDraft}
+              onBlur={(event) => commitValue(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();

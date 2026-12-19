@@ -81,6 +81,7 @@ import {
   warehouseCategoriesResponseSchema,
   warehouseCategoryResponseSchema,
   warehouseContactOptionsResponseSchema,
+  warehouseDashboardResponseSchema,
   warehouseResponseSchema,
   warehousesResponseSchema,
   warehouseItemModelDetailResponseSchema,
@@ -243,10 +244,7 @@ import {
   type WarehouseCategoryUpdateRequest,
   type WarehouseContactOptionsQuery,
   type WarehouseContactUser,
-  type WarehouseLocation,
-  type WarehouseLocationCreateRequest,
-  type WarehouseLocationQuery,
-  type WarehouseLocationUpdateRequest,
+  type WarehouseDashboardKpi,
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
   type WarehouseDispatchEventListResponse,
@@ -256,6 +254,10 @@ import {
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
   type WarehouseItemModelUpdateRequest,
+  type WarehouseLocation,
+  type WarehouseLocationCreateRequest,
+  type WarehouseLocationQuery,
+  type WarehouseLocationUpdateRequest,
   type WarehouseModelsQuery,
   type WarehouseScanOptionsQuery,
   type WarehouseScanOptionsResponse,
@@ -932,6 +934,14 @@ export async function getCrmOptions(): Promise<CrmOptionsResponse> {
   return apiRequest('/api/private/crm/options', {
     schema: crmOptionsResponseSchema,
   });
+}
+
+export async function getWarehouseDashboard(): Promise<WarehouseDashboardKpi> {
+  const response = await apiRequest('/api/private/dashboard/warehouse', {
+    schema: warehouseDashboardResponseSchema,
+  });
+
+  return response.warehouse;
 }
 
 export async function getCrmDashboard(

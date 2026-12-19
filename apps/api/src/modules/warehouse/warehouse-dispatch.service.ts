@@ -1,5 +1,6 @@
 import type {
   LogisticsEventSummary,
+  WarehouseDashboardKpi,
   WarehouseDispatchEventDetailResponse,
   WarehouseDispatchEventListQuery,
   WarehouseDispatchEventListResponse,
@@ -113,20 +114,44 @@ function emptyKpis(): WarehouseDispatchKpi {
   };
 }
 
+/**
+ * Fonte de verdade única da fila de expedição do Armazém: eventos com lista
+ * legada enviada (`ENVIADA`) ou com qualquer lista versionada registrada.
+ */
+function dispatchVisibilityCondition(): SQL {
+  return or(
+    eq(events.logisticsListStatus, 'ENVIADA'),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(eventEquipmentLists)
+        .where(eq(eventEquipmentLists.eventId, events.id)),
+    ),
+  )!;
+}
+
+function accumulateDispatchKpis(
+  target: WarehouseDispatchKpi,
+  summaries: WarehouseDispatchEventSummary[],
+): WarehouseDispatchKpi {
+  for (const item of summaries) {
+    if (item.dispatchStatus === 'AGUARDANDO_SEPARACAO') {
+      target.awaitingSeparation += 1;
+    } else if (item.dispatchStatus === 'PRONTO_SAIDA') {
+      target.readyForCheckout += 1;
+    } else if (item.dispatchStatus === 'EM_CAMPO') {
+      target.inField += 1;
+    } else if (item.dispatchStatus === 'COM_AVARIA') {
+      target.withDamage += 1;
+    }
+  }
+  return target;
+}
+
 export async function listWarehouseDispatchEvents(
   query: WarehouseDispatchEventListQuery,
 ): Promise<WarehouseDispatchEventListResponse> {
-  const conditions: SQL[] = [
-    or(
-      eq(events.logisticsListStatus, 'ENVIADA'),
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(eventEquipmentLists)
-          .where(eq(eventEquipmentLists.eventId, events.id)),
-      ),
-    )!,
-  ];
+  const conditions: SQL[] = [dispatchVisibilityCondition()];
 
   if (query.q) {
     const pattern = `%${query.q}%`;
@@ -172,18 +197,7 @@ export async function listWarehouseDispatchEvents(
     );
   });
 
-  const kpis = emptyKpis();
-  for (const item of summaries) {
-    if (item.dispatchStatus === 'AGUARDANDO_SEPARACAO') {
-      kpis.awaitingSeparation += 1;
-    } else if (item.dispatchStatus === 'PRONTO_SAIDA') {
-      kpis.readyForCheckout += 1;
-    } else if (item.dispatchStatus === 'EM_CAMPO') {
-      kpis.inField += 1;
-    } else if (item.dispatchStatus === 'COM_AVARIA') {
-      kpis.withDamage += 1;
-    }
-  }
+  const kpis = accumulateDispatchKpis(emptyKpis(), summaries);
 
   const filtered =
     query.dispatchStatus === 'ALL'
@@ -200,6 +214,23 @@ export async function listWarehouseDispatchEvents(
     page: query.page,
     pageSize: query.pageSize,
     kpis,
+  };
+}
+
+export async function getWarehouseDashboardKpis(): Promise<WarehouseDashboardKpi> {
+  const rows = await baseEventSummaryQuery().where(
+    dispatchVisibilityCondition(),
+  );
+  const summaries = rows.map((row) => {
+    const typedRow = row as EventSummaryRow;
+    return toWarehouseDispatchSummary(toEventSummary(typedRow));
+  });
+  const kpis = accumulateDispatchKpis(emptyKpis(), summaries);
+  return {
+    awaitingSeparation: kpis.awaitingSeparation,
+    readyForDispatch: kpis.readyForCheckout,
+    eventsInField: kpis.inField,
+    withDamage: kpis.withDamage,
   };
 }
 

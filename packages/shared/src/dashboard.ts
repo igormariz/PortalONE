@@ -204,6 +204,22 @@ export const crmDashboardResponseSchema = z.object({
   leadsTable: z.array(crmDashboardLeadRowSchema),
 });
 
+export const warehouseDashboardKpiSchema = z.object({
+  awaitingSeparation: z.number().int().nonnegative(),
+  readyForDispatch: z.number().int().nonnegative(),
+  eventsInField: z.number().int().nonnegative(),
+  withDamage: z.number().int().nonnegative(),
+});
+
+export const warehouseDashboardResponseSchema = z.object({
+  warehouse: warehouseDashboardKpiSchema,
+});
+
+export const dashboardOverviewResponseSchema = z.object({
+  crm: crmDashboardResponseSchema.nullable(),
+  warehouse: warehouseDashboardKpiSchema.nullable(),
+});
+
 export type DashboardPeriod = z.infer<typeof dashboardPeriodSchema>;
 export type DashboardScope = z.infer<typeof dashboardScopeSchema>;
 export type CrmDashboardQuery = z.infer<typeof crmDashboardQuerySchema>;
@@ -230,3 +246,10 @@ export type CrmDashboardPriorityLead = z.infer<
 >;
 export type CrmDashboardLeadRow = z.infer<typeof crmDashboardLeadRowSchema>;
 export type CrmDashboardResponse = z.infer<typeof crmDashboardResponseSchema>;
+export type WarehouseDashboardKpi = z.infer<typeof warehouseDashboardKpiSchema>;
+export type WarehouseDashboardResponse = z.infer<
+  typeof warehouseDashboardResponseSchema
+>;
+export type DashboardOverviewResponse = z.infer<
+  typeof dashboardOverviewResponseSchema
+>;

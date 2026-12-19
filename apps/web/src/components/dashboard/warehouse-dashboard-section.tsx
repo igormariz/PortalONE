@@ -1,0 +1,201 @@
+import { useEffect, useState } from 'react';
+import type { WarehouseDashboardKpi } from '@portalone/shared';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
+  Loader2,
+  RefreshCw,
+  Truck,
+  Warehouse,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '@/auth/auth-context';
+import { Button } from '@/components/ui/button';
+import { StudioKpiCard } from '@/components/ui/studio-primitives';
+import { getErrorMessage } from '@/lib/format';
+import {
+  WAREHOUSE_ACCESS_PERMISSIONS,
+  hasAnyModulePermission,
+} from '@/lib/module-permissions';
+import { getWarehouseDashboard } from '@/lib/resources';
+
+export function WarehouseDashboardSection() {
+  const { hasPermission } = useAuth();
+  const canReadWarehouse = hasAnyModulePermission(
+    WAREHOUSE_ACCESS_PERMISSIONS,
+    hasPermission,
+  );
+  const [data, setData] = useState<WarehouseDashboardKpi | null>(null);
+  const [loading, setLoading] = useState(canReadWarehouse);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (!canReadWarehouse) {
+      setLoading(false);
+      setData(null);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    void getWarehouseDashboard()
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((caughtError) => {
+        if (!cancelled) setError(getErrorMessage(caughtError));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canReadWarehouse, reloadKey]);
+
+  if (!canReadWarehouse) {
+    return null;
+  }
+
+  return (
+    <section
+      id="dashboard-armazem"
+      data-dashboard-section="warehouse"
+      className="scroll-mt-24 space-y-5"
+    >
+      <div className="sv-surface sv-spotlight-cone flex flex-col gap-4 rounded-3xl p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-full bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.75)]" />
+            <p className="sv-eyebrow">Operação do galpão</p>
+          </div>
+          <h2 className="mt-1.5 flex items-center gap-2 text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+            <Warehouse className="size-5 shrink-0 text-amber-600" />
+            Armazém
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-zinc-600">
+            Acompanhe a fila de expedição, a separação física e as pendências
+            técnicas das listas enviadas pela Logística.
+          </p>
+        </div>
+        <Button
+          asChild
+          variant="outline"
+          className="min-h-11 w-full shrink-0 rounded-xl sm:w-auto"
+        >
+          <Link to="/armazem" data-dashboard-warehouse-link="true">
+            Abrir Armazém
+            <ArrowRight className="size-4 text-amber-600" />
+          </Link>
+        </Button>
+      </div>
+
+      {error ? (
+        <div
+          data-dashboard-warehouse-error="true"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {error}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-red-200 bg-white/70"
+            onClick={() => setReloadKey((current) => current + 1)}
+          >
+            <RefreshCw className="size-4" />
+            Tentar novamente
+          </Button>
+        </div>
+      ) : null}
+
+      {!data ? (
+        loading ? (
+          <div
+            data-dashboard-warehouse-loading="true"
+            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          >
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div
+                key={index}
+                className="sv-surface h-28 animate-pulse rounded-2xl"
+              />
+            ))}
+          </div>
+        ) : null
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Link
+            to="/armazem"
+            data-dashboard-warehouse-kpi="awaiting-separation"
+            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <StudioKpiCard
+              label="Aguardando Separação"
+              value={data.awaitingSeparation}
+              caption="Listas enviadas pela Logística"
+              icon={<ClipboardCheck className="size-4" />}
+              spotlight
+            />
+          </Link>
+          <Link
+            to="/armazem"
+            data-dashboard-warehouse-kpi="ready-for-dispatch"
+            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <StudioKpiCard
+              label="Prontos p/ Saída"
+              value={data.readyForDispatch}
+              caption="100% separados para check-out"
+              icon={<CheckCircle2 className="size-4" />}
+              tone="emerald"
+            />
+          </Link>
+          <Link
+            to="/armazem"
+            data-dashboard-warehouse-kpi="events-in-field"
+            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <StudioKpiCard
+              label="Eventos em Campo"
+              value={data.eventsInField}
+              caption="Equipamentos com saída ativa"
+              icon={<Truck className="size-4" />}
+              tone="amber"
+            />
+          </Link>
+          <Link
+            to="/armazem"
+            data-dashboard-warehouse-kpi="with-damage"
+            className="block min-w-0 rounded-2xl transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <StudioKpiCard
+              label="Com Avaria"
+              value={data.withDamage}
+              caption="Eventos com pendência técnica"
+              icon={<AlertTriangle className="size-4" />}
+              tone="rose"
+            />
+          </Link>
+        </div>
+      )}
+
+      {loading && data ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          Atualizando indicadores do Armazém
+        </p>
+      ) : null}
+    </section>
+  );
+}
