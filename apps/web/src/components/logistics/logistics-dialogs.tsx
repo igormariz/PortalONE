@@ -1147,18 +1147,12 @@ export function LogisticsDemandEditDialog({
     const numericQuantity = Number(quantity);
     if (
       !Number.isInteger(numericQuantity) ||
-      numericQuantity < 1 ||
+      numericQuantity < 0 ||
       numericQuantity > 999
     ) {
       issues.push({
         fieldId: 'logistics-demand-edit-quantity',
-        message: 'Informe uma quantidade inteira entre 1 e 999.',
-      });
-    }
-    if (numericQuantity < demand.allocatedCount) {
-      issues.push({
-        fieldId: 'logistics-demand-edit-quantity',
-        message: `A demanda já possui ${demand.allocatedCount} unidade(s) alocada(s).`,
+        message: 'Informe uma quantidade inteira entre 0 e 999.',
       });
     }
     if (validation.showIssues(issues, { form, title: 'Revise a demanda' })) {
@@ -1216,7 +1210,7 @@ export function LogisticsDemandEditDialog({
               <Input
                 id="logistics-demand-edit-quantity"
                 type="number"
-                min={Math.max(1, demand?.allocatedCount ?? 1)}
+                min={0}
                 max="999"
                 step="1"
                 value={quantity}
@@ -1226,8 +1220,9 @@ export function LogisticsDemandEditDialog({
               />
               {demand && demand.allocatedCount > 0 ? (
                 <p className="text-[11px] text-zinc-500">
-                  Já separadas pelo Armazém: {demand.allocatedCount}. A
-                  quantidade não pode ficar abaixo desse valor.
+                  Já separadas pelo Armazém: {demand.allocatedCount}. Você pode
+                  reduzir ou zerar livremente: a diferença será enviada como
+                  item retirado na próxima lista.
                 </p>
               ) : null}
             </div>

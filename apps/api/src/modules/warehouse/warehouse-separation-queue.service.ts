@@ -14,6 +14,7 @@ import {
   count,
   eq,
   exists,
+  gt,
   ilike,
   inArray,
   ne,
@@ -25,6 +26,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   crmEventLines,
+  eventEquipmentListItemUnits,
   eventEquipmentListItems,
   eventEquipmentLists,
   eventEventLines,
@@ -403,7 +405,9 @@ export async function getWarehouseSeparationListDetail(
     db
       .select({
         id: eventEquipmentListItems.id,
+        targetType: eventEquipmentListItems.targetType,
         equipmentId: eventEquipmentListItems.equipmentId,
+        caseModelId: eventEquipmentListItems.caseModelId,
         equipmentNameSnapshot: eventEquipmentListItems.equipmentName,
         actionType: eventEquipmentListItems.actionType,
         quantity: eventEquipmentListItems.quantity,
@@ -431,6 +435,58 @@ export async function getWarehouseSeparationListDetail(
       .limit(1),
   ]);
 
+  const itemIds = itemRows.map((item) => item.id);
+  const [unitRows, laterRemovedRows] = await Promise.all([
+    itemIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .select({
+            id: eventEquipmentListItemUnits.id,
+            listItemId: eventEquipmentListItemUnits.listItemId,
+            unitCode: eventEquipmentListItemUnits.unitCode,
+            unitNameSnapshot: eventEquipmentListItemUnits.unitNameSnapshot,
+            actionType: eventEquipmentListItemUnits.actionType,
+            processedAt: eventEquipmentListItemUnits.processedAt,
+            processedByUserId: eventEquipmentListItemUnits.processedByUserId,
+          })
+          .from(eventEquipmentListItemUnits)
+          .where(inArray(eventEquipmentListItemUnits.listItemId, itemIds))
+          .orderBy(
+            asc(eventEquipmentListItemUnits.processedAt),
+            asc(eventEquipmentListItemUnits.id),
+          ),
+    db
+      .select({
+        listId: eventEquipmentLists.id,
+        listNumber: eventEquipmentLists.listNumber,
+        targetType: eventEquipmentListItems.targetType,
+        equipmentId: eventEquipmentListItems.equipmentId,
+        caseModelId: eventEquipmentListItems.caseModelId,
+        quantity: eventEquipmentListItems.quantity,
+      })
+      .from(eventEquipmentListItems)
+      .innerJoin(
+        eventEquipmentLists,
+        eq(eventEquipmentLists.id, eventEquipmentListItems.listId),
+      )
+      .where(
+        and(
+          eq(eventEquipmentLists.eventId, row.eventId),
+          gt(eventEquipmentLists.listNumber, row.listNumber),
+          inArray(eventEquipmentLists.status, [
+            'SENT',
+            'IN_SEPARATION',
+            'COMPLETED',
+          ]),
+          eq(eventEquipmentListItems.actionType, 'REMOVED'),
+        ),
+      )
+      .orderBy(
+        asc(eventEquipmentLists.listNumber),
+        asc(eventEquipmentListItems.createdAt),
+      ),
+  ]);
+
   const userNames = await loadUserNames(
     [
       row.sentBy,
@@ -438,10 +494,49 @@ export async function getWarehouseSeparationListDetail(
       row.separationStartedBy,
       row.separationCompletedBy,
       ...itemRows.map((item) => item.processedByUserId),
+      ...unitRows.map((unit) => unit.processedByUserId),
     ].filter((id): id is string => Boolean(id)),
   );
   const userName = (userId: string | null): string | null =>
     userId ? (userNames.get(userId) ?? 'Usuário') : null;
+
+  const unitsByItem = new Map<string, typeof unitRows>();
+  for (const unit of unitRows) {
+    const list = unitsByItem.get(unit.listItemId) ?? [];
+    list.push(unit);
+    unitsByItem.set(unit.listItemId, list);
+  }
+
+  const laterRemovedByTarget = new Map<
+    string,
+    Array<{
+      listId: string;
+      listNumber: number;
+      listLabel: string;
+      quantity: number;
+    }>
+  >();
+  for (const removed of laterRemovedRows) {
+    const modelId =
+      removed.targetType === 'CASE_MODEL'
+        ? removed.caseModelId
+        : removed.equipmentId;
+    if (!modelId) continue;
+    const key = `${removed.targetType}:${modelId}`;
+    const entries = laterRemovedByTarget.get(key) ?? [];
+    const existing = entries.find((entry) => entry.listId === removed.listId);
+    if (existing) {
+      existing.quantity += removed.quantity;
+    } else {
+      entries.push({
+        listId: removed.listId,
+        listNumber: removed.listNumber,
+        listLabel: formatEquipmentListLabel(removed.listNumber),
+        quantity: removed.quantity,
+      });
+    }
+    laterRemovedByTarget.set(key, entries);
+  }
 
   const status = row.status as EquipmentListStatus;
   const checkedItemsCount = itemRows.filter((item) => item.isChecked).length;
@@ -496,16 +591,43 @@ export async function getWarehouseSeparationListDetail(
         )
       : null,
     eventLineName: primaryEventLineRows[0]?.name ?? null,
-    items: itemRows.map((item) => ({
-      id: item.id,
-      equipmentId: item.equipmentId,
-      equipmentNameSnapshot: item.equipmentNameSnapshot,
-      actionType: item.actionType as WarehouseSeparationListDetail['items'][number]['actionType'],
-      quantity: item.quantity,
-      processedQuantity: item.processedQuantity,
-      isChecked: item.isChecked,
-      processedAt: item.processedAt?.toISOString() ?? null,
-      processedByName: userName(item.processedByUserId),
-    })),
+    items: itemRows.map((item) => {
+      const itemTargetKey =
+        item.targetType === 'CASE_MODEL'
+          ? `CASE_MODEL:${item.caseModelId}`
+          : `ITEM_MODEL:${item.equipmentId}`;
+      const removedInLaterLists =
+        item.actionType === 'ADDED'
+          ? (laterRemovedByTarget.get(itemTargetKey) ?? [])
+          : [];
+      const laterRemovedTotalQty = removedInLaterLists.reduce(
+        (sum, entry) => sum + entry.quantity,
+        0,
+      );
+      const separatedUnits = (unitsByItem.get(item.id) ?? [])
+        .filter((unit) => unit.actionType === item.actionType)
+        .map((unit) => ({
+          id: unit.id,
+          unitCode: unit.unitCode,
+          unitName: unit.unitNameSnapshot,
+          processedAt: unit.processedAt.toISOString(),
+          processedByName: userName(unit.processedByUserId),
+        }));
+      return {
+        id: item.id,
+        equipmentId: item.equipmentId,
+        equipmentNameSnapshot: item.equipmentNameSnapshot,
+        actionType:
+          item.actionType as WarehouseSeparationListDetail['items'][number]['actionType'],
+        quantity: item.quantity,
+        processedQuantity: item.processedQuantity,
+        isChecked: item.isChecked,
+        processedAt: item.processedAt?.toISOString() ?? null,
+        processedByName: userName(item.processedByUserId),
+        separatedUnits,
+        removedInLaterLists,
+        laterRemovedTotalQty,
+      };
+    }),
   };
 }

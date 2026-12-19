@@ -169,6 +169,27 @@ export type WarehouseSeparationListQueueResponse = z.infer<
   typeof warehouseSeparationListQueueResponseSchema
 >;
 
+export const equipmentListSeparatedUnitSchema = z.object({
+  id: z.uuid(),
+  unitCode: z.string().min(1),
+  unitName: z.string(),
+  processedAt: z.iso.datetime(),
+  processedByName: z.string().nullable(),
+});
+export type EquipmentListSeparatedUnit = z.infer<
+  typeof equipmentListSeparatedUnitSchema
+>;
+
+export const equipmentListRemovedInLaterListSchema = z.object({
+  listId: z.uuid(),
+  listNumber: z.number().int().positive(),
+  listLabel: z.string().min(1),
+  quantity: z.number().int().positive(),
+});
+export type EquipmentListRemovedInLaterList = z.infer<
+  typeof equipmentListRemovedInLaterListSchema
+>;
+
 export const warehouseSeparationListDetailItemSchema = z.object({
   id: z.uuid(),
   equipmentId: z.uuid().nullable(),
@@ -179,6 +200,9 @@ export const warehouseSeparationListDetailItemSchema = z.object({
   isChecked: z.boolean(),
   processedAt: z.iso.datetime().nullable(),
   processedByName: z.string().nullable(),
+  separatedUnits: z.array(equipmentListSeparatedUnitSchema),
+  removedInLaterLists: z.array(equipmentListRemovedInLaterListSchema),
+  laterRemovedTotalQty: z.number().int().nonnegative(),
 });
 export type WarehouseSeparationListDetailItem = z.infer<
   typeof warehouseSeparationListDetailItemSchema
@@ -260,6 +284,75 @@ export const warehouseEquipmentListItemUpdateResponseSchema = z.object({
 });
 export type WarehouseEquipmentListItemUpdateResponse = z.infer<
   typeof warehouseEquipmentListItemUpdateResponseSchema
+>;
+
+export const warehouseEquipmentListLookupQuerySchema = z.object({
+  code: z.string().trim().min(1).max(300),
+  mode: equipmentListActionTypeSchema.default('ADDED'),
+});
+export type WarehouseEquipmentListLookupQuery = z.infer<
+  typeof warehouseEquipmentListLookupQuerySchema
+>;
+
+export const warehouseEquipmentListLookupStatusSchema = z.enum([
+  'READY',
+  'ALREADY_SELECTED',
+  'NOT_IN_LIST',
+  'ALREADY_FULFILLED',
+  'NOT_FOUND',
+]);
+export type WarehouseEquipmentListLookupStatus = z.infer<
+  typeof warehouseEquipmentListLookupStatusSchema
+>;
+
+export const warehouseEquipmentListLookupUnitSchema = z.object({
+  id: z.uuid(),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  photoUrl: z.string().min(1).nullable(),
+  modelName: z.string().min(1),
+  categoryName: z.string().nullable(),
+  contentsSummary: z.string().nullable(),
+});
+export type WarehouseEquipmentListLookupUnit = z.infer<
+  typeof warehouseEquipmentListLookupUnitSchema
+>;
+
+export const warehouseEquipmentListLookupResponseSchema = z.object({
+  status: warehouseEquipmentListLookupStatusSchema,
+  code: z.string(),
+  listId: z.uuid(),
+  listNumber: z.number().int().positive(),
+  listLabel: z.string().min(1),
+  mode: equipmentListActionTypeSchema,
+  message: z.string().min(1),
+  listItemId: z.uuid().nullable(),
+  equipmentName: z.string().nullable(),
+  neededQuantity: z.number().int().nonnegative().nullable(),
+  separatedQuantity: z.number().int().nonnegative().nullable(),
+  unit: warehouseEquipmentListLookupUnitSchema.nullable(),
+  alreadySelectedReason: z.string().nullable(),
+});
+export type WarehouseEquipmentListLookupResponse = z.infer<
+  typeof warehouseEquipmentListLookupResponseSchema
+>;
+
+export const warehouseEquipmentListConfirmUnitRequestSchema = z.object({
+  code: z.string().trim().min(1).max(300),
+  mode: equipmentListActionTypeSchema.default('ADDED'),
+});
+export type WarehouseEquipmentListConfirmUnitRequest = z.infer<
+  typeof warehouseEquipmentListConfirmUnitRequestSchema
+>;
+
+export const warehouseEquipmentListUnitMutationResponseSchema = z.object({
+  success: z.literal(true),
+  item: warehouseSeparationListDetailItemSchema,
+  list: equipmentListSchema,
+  statusSummary: eventStatusSummarySchema,
+});
+export type WarehouseEquipmentListUnitMutationResponse = z.infer<
+  typeof warehouseEquipmentListUnitMutationResponseSchema
 >;
 
 export const eventStatusLogCategorySchema = z.enum([

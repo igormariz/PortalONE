@@ -618,6 +618,119 @@ body {
     font-size: 8px;
   }
 
+  .sv-print-items {
+    margin-top: 10px;
+    border: 1px solid #d4d4d8;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .sv-print-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 9px;
+    border-bottom: 1px solid #d4d4d8;
+    page-break-inside: avoid;
+  }
+
+  .sv-print-item-row:last-child {
+    border-bottom: 0;
+  }
+
+  .sv-print-item-main {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .sv-print-item-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .sv-print-item-name {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  .sv-print-item-removed {
+    border: 1px solid #fca5a5;
+    border-radius: 999px;
+    background: #fef2f2;
+    padding: 1px 5px;
+    font-size: 7.5px;
+    font-weight: 700;
+    color: #b91c1c;
+  }
+
+  .sv-print-item-units {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+  }
+
+  .sv-print-unit-pill {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid #d97706;
+    border-radius: 999px;
+    background: #fffbeb;
+    padding: 1px 5px;
+    font-family: monospace;
+    font-size: 8px;
+    font-weight: 700;
+    color: #78350f;
+  }
+
+  .sv-print-item-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .sv-print-item-metric {
+    min-width: 54px;
+    border: 1px solid #d4d4d8;
+    border-radius: 6px;
+    background: #fafafa;
+    padding: 3px 6px;
+    text-align: right;
+  }
+
+  .sv-print-item-metric span {
+    display: block;
+    font-family: monospace;
+    font-size: 7px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #71717a;
+  }
+
+  .sv-print-item-metric strong {
+    display: block;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #18181b;
+  }
+
+  .sv-print-check-square {
+    display: inline-block;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border: 2px solid #171717;
+    border-radius: 2px;
+    background: #ffffff;
+  }
+
   .sv-print-footer {
     margin-top: 14px;
     border-top: 1px solid #d4d4d8;

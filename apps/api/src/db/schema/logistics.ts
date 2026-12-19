@@ -69,7 +69,7 @@ export const logisticsDemands = pgTable(
     ),
     check(
       'logistics_demands_quantity_check',
-      sql`${table.quantity} >= 1`,
+      sql`${table.quantity} >= 0`,
     ),
     uniqueIndex('logistics_demands_event_item_loose_unique')
       .on(table.eventId, table.itemModelId)

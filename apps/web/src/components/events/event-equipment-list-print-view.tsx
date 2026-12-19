@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  EQUIPMENT_LIST_ACTION_LABELS,
   EQUIPMENT_LIST_STATUS_LABELS,
   type EquipmentListActionType,
   type EquipmentListStatus,
@@ -18,6 +17,9 @@ export type EventEquipmentListPrintItem = {
   isChecked: boolean;
   processedAt: string | null;
   processedBy?: { name: string } | null;
+  unitCodes?: string[];
+  laterRemovedLabels?: string[];
+  laterRemovedTotalQty?: number;
 };
 
 export type EventEquipmentListPrintList = {
@@ -152,46 +154,95 @@ export function EventEquipmentListPrintView({
         </div>
       </header>
 
-      <table className="sv-print-table">
-        <thead>
-          <tr>
-            <th>Tipo</th>
-            <th>Equipamento / Modelo</th>
-            <th>Qtd.</th>
-            <th>Processado</th>
-            <th>Conferido</th>
-            <th>Processado em</th>
-            <th>Responsável</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.items.map((item) => (
-            <tr key={item.id}>
-              <td>
-                {item.actionType === 'REMOVED'
-                  ? 'Retirar (devolver)'
-                  : 'Adicionar (separar)'}
-              </td>
-              <td>
-                <strong>{item.equipmentName}</strong>
-                <span className="sv-print-muted">
-                  {' '}
-                  ·{' '}
-                  {EQUIPMENT_LIST_ACTION_LABELS[item.actionType]}
-                  {item.targetType === 'CASE_MODEL' ? ' · Case' : ''}
-                </span>
-              </td>
-              <td>{item.quantity}</td>
-              <td>
-                {item.processedQuantity}/{item.quantity}
-              </td>
-              <td>{item.isChecked ? 'Sim' : 'Não'}</td>
-              <td>{formatDateTime(item.processedAt)}</td>
-              <td>{item.processedBy?.name ?? '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <section
+        className="sv-print-items"
+        data-print-list-items="true"
+        aria-label="Itens da lista de equipamentos"
+      >
+        {list.items.map((item) => {
+          const unitCodes = item.unitCodes ?? [];
+          const laterRemovedLabels = item.laterRemovedLabels ?? [];
+          const isRemovedLine = item.actionType === 'REMOVED';
+          return (
+            <div
+              key={item.id}
+              data-print-item-row="true"
+              data-print-item-id={item.id}
+              data-print-item-action={item.actionType}
+              data-print-later-removed={
+                (item.laterRemovedTotalQty ?? 0) > 0 ? 'true' : 'false'
+              }
+              className="sv-print-item-row"
+            >
+              <div className="sv-print-item-main">
+                <div className="sv-print-item-title-row">
+                  <p className="sv-print-item-name" data-print-item-name="true">
+                    {item.equipmentName}
+                  </p>
+                  {isRemovedLine ? (
+                    <span
+                      className="sv-print-item-removed"
+                      data-print-item-action-label="true"
+                    >
+                      Devolver ao estoque
+                    </span>
+                  ) : null}
+                  {laterRemovedLabels.map((label) => (
+                    <span
+                      key={label}
+                      className="sv-print-item-removed"
+                      data-print-later-removed-label="true"
+                    >
+                      Retirado na {label}
+                    </span>
+                  ))}
+                </div>
+                <div
+                  className="sv-print-item-units"
+                  data-print-unit-codes="true"
+                >
+                  {unitCodes.length > 0 ? (
+                    unitCodes.map((code) => (
+                      <span
+                        key={code}
+                        className="sv-print-unit-pill"
+                        data-print-unit-code={code}
+                      >
+                        {code}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="sv-print-muted">
+                      {isRemovedLine
+                        ? 'Nenhum item devolvido ainda'
+                        : 'Nenhum item separado ainda'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="sv-print-item-side">
+                <div className="sv-print-item-metric">
+                  <span>Precisa</span>
+                  <strong data-print-needed={item.quantity}>
+                    {item.quantity}
+                  </strong>
+                </div>
+                <div className="sv-print-item-metric">
+                  <span>{isRemovedLine ? 'Devolvidos' : 'Separados'}</span>
+                  <strong data-print-separated={item.processedQuantity}>
+                    {item.processedQuantity}
+                  </strong>
+                </div>
+                <span
+                  aria-hidden="true"
+                  data-print-check-square="true"
+                  className="sv-print-check-square inline-block h-8 w-8 shrink-0 rounded-sm border-2 border-neutral-800 bg-white"
+                />
+              </div>
+            </div>
+          );
+        })}
+      </section>
 
       <footer className="sv-print-footer">
         <div>

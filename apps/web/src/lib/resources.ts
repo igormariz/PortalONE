@@ -90,7 +90,10 @@ import {
   warehouseBulkCheckoutResponseSchema,
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListResponseSchema,
+  warehouseEquipmentListConfirmUnitRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
+  warehouseEquipmentListLookupResponseSchema,
+  warehouseEquipmentListUnitMutationResponseSchema,
   warehouseScanOptionsResponseSchema,
   warehouseScanResponseSchema,
   warehouseSeparationListDetailSchema,
@@ -250,8 +253,12 @@ import {
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
   type WarehouseDispatchEventListResponse,
+  type WarehouseEquipmentListConfirmUnitRequest,
   type WarehouseEquipmentListItemUpdateRequest,
   type WarehouseEquipmentListItemUpdateResponse,
+  type WarehouseEquipmentListLookupQuery,
+  type WarehouseEquipmentListLookupResponse,
+  type WarehouseEquipmentListUnitMutationResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
@@ -271,7 +278,7 @@ import {
   type WarehouseStatusChangeRequest,
   type WarehouseSummary,
 } from '@portalone/shared';
-import { apiFetchBlob, apiRequest, apiUploadFormData } from '@/lib/api';
+import { ApiError, apiFetchBlob, apiRequest, apiUploadFormData } from '@/lib/api';
 
 export async function changePassword(
   currentPassword: string,
@@ -2020,6 +2027,59 @@ export async function startWarehouseEquipmentListSeparation(
     {
       method: 'POST',
       schema: equipmentListActionResponseSchema,
+    },
+  );
+}
+
+export async function lookupWarehouseEquipmentListUnit(
+  listId: string,
+  query: WarehouseEquipmentListLookupQuery,
+): Promise<WarehouseEquipmentListLookupResponse> {
+  const params = new URLSearchParams({
+    code: query.code,
+    mode: query.mode ?? 'ADDED',
+  });
+  try {
+    return await apiRequest(
+      `/api/private/warehouse/equipment-lists/${listId}/lookup-item?${params.toString()}`,
+      { schema: warehouseEquipmentListLookupResponseSchema },
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.payload) {
+      const parsed = warehouseEquipmentListLookupResponseSchema.safeParse(
+        error.payload,
+      );
+      if (parsed.success) return parsed.data;
+    }
+    throw error;
+  }
+}
+
+export async function confirmWarehouseEquipmentListUnit(
+  listId: string,
+  input: WarehouseEquipmentListConfirmUnitRequest,
+): Promise<WarehouseEquipmentListUnitMutationResponse> {
+  const body = warehouseEquipmentListConfirmUnitRequestSchema.parse(input);
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/confirm-unit`,
+    {
+      method: 'POST',
+      body,
+      schema: warehouseEquipmentListUnitMutationResponseSchema,
+    },
+  );
+}
+
+export async function removeWarehouseEquipmentListUnit(
+  listId: string,
+  itemId: string,
+  unitRecordId: string,
+): Promise<WarehouseEquipmentListUnitMutationResponse> {
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/items/${itemId}/units/${unitRecordId}`,
+    {
+      method: 'DELETE',
+      schema: warehouseEquipmentListUnitMutationResponseSchema,
     },
   );
 }

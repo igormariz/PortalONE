@@ -888,10 +888,6 @@ export function LogisticsEventPage() {
   const demandsLocked =
     !terminal && !editingList && Boolean(blockingSentList);
 
-  const activeAllocations = (detail?.allocations ?? []).filter(
-    (allocation) =>
-      allocation.status === 'ALOCADO' || allocation.status === 'RETIRADO',
-  );
   const visibleAllocations = (detail?.allocations ?? []).filter(
     (allocation) => allocation.status !== 'CANCELADO',
   );
@@ -983,17 +979,14 @@ export function LogisticsEventPage() {
     demand: LogisticsDemand,
     delta: number,
   ) {
-    const minAllowed = Math.max(
-      1,
-      demand.allocatedCount,
-      demand.bulkCheckout?.checkedOutQuantity ?? 0,
-    );
     const nextQty = demand.quantity + delta;
-    if (nextQty < minAllowed || nextQty > 999) return;
+    if (nextQty < 0 || nextQty > 999) return;
     await runAction(
       `${demand.id}:step`,
       () => updateLogisticsDemand(demand.id, { quantity: nextQty }),
-      'Quantidade atualizada.',
+      nextQty === 0
+        ? 'Demanda zerada; a diferença será enviada como item retirado na próxima lista.'
+        : 'Quantidade atualizada.',
     );
   }
 
@@ -1069,11 +1062,6 @@ export function LogisticsEventPage() {
     const separated = demand.trackByAsset
       ? demand.allocatedCount
       : (demand.bulkCheckout?.checkedOutQuantity ?? 0);
-    const minAllowed = Math.max(
-      1,
-      demand.allocatedCount,
-      demand.bulkCheckout?.checkedOutQuantity ?? 0,
-    );
     const thumbPath =
       demand.targetType === 'CASE_MODEL'
         ? demand.caseModelThumbPath
@@ -1153,9 +1141,7 @@ export function LogisticsEventPage() {
               <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
                 <button
                   type="button"
-                  disabled={
-                    Boolean(busy) || demandsLocked || demand.quantity <= minAllowed
-                  }
+                  disabled={Boolean(busy) || demandsLocked}
                   onClick={() => void handleStepDemandQuantity(demand, -1)}
                   className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
                   aria-label={`Diminuir demanda de ${
@@ -1199,12 +1185,12 @@ export function LogisticsEventPage() {
                 size="icon-sm"
                 className="text-rose-700 hover:text-rose-800"
                 onClick={() => void handleDeleteDemand(demand)}
-                disabled={Boolean(busy) || demandsLocked || separated > 0}
+                disabled={Boolean(busy) || demandsLocked}
                 title={
-                  separated > 0
-                    ? 'O Armazém já separou unidades desta demanda.'
-                    : demandsLocked
-                      ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
+                  demandsLocked
+                    ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
+                    : separated > 0
+                      ? 'Remover demanda (as unidades já separadas viram itens retirados na próxima lista)'
                       : 'Remover demanda'
                 }
                 aria-label={`Remover demanda ${
@@ -1530,11 +1516,6 @@ export function LogisticsEventPage() {
                 <div className="space-y-3">
                   {kitGroups.map((group) => {
                     const isOpen = !collapsedGroups[group.groupId];
-                    const groupHasAllocations = group.demands.some(
-                      (demand) =>
-                        demand.allocatedCount > 0 ||
-                        (demand.bulkCheckout?.checkedOutQuantity ?? 0) > 0,
-                    );
                     const kitUnits = group.demands.reduce(
                       (sum, item) => sum + item.quantity,
                       0,
@@ -1581,18 +1562,11 @@ export function LogisticsEventPage() {
                                 onClick={() =>
                                   void handleDeleteGroup(group.groupId)
                                 }
-                                disabled={
-                                  Boolean(busy) ||
-                                  demandsLocked ||
-                                  groupHasAllocations ||
-                                  activeAllocations.length > 0
-                                }
+                                disabled={Boolean(busy) || demandsLocked}
                                 title={
                                   demandsLocked
                                     ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
-                                    : groupHasAllocations
-                                      ? 'O Armazém já separou unidades deste kit de equipamentos.'
-                                      : undefined
+                                    : 'Remover kit de equipamentos (unidades já separadas viram itens retirados na próxima lista)'
                                 }
                               >
                                 <Trash2 className="size-3.5" />

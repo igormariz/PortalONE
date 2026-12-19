@@ -12,7 +12,12 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
 import { eventTeamDays, events } from './events.js';
-import { warehouseCaseModels, warehouseItemModels } from './warehouse.js';
+import {
+  warehouseAssets,
+  warehouseCaseModels,
+  warehouseCases,
+  warehouseItemModels,
+} from './warehouse.js';
 
 export const eventEquipmentLists = pgTable(
   'event_equipment_lists',
@@ -149,6 +154,50 @@ export const eventEquipmentListItems = pgTable(
   ],
 );
 
+export const eventEquipmentListItemUnits = pgTable(
+  'event_equipment_list_item_units',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    listItemId: uuid('list_item_id')
+      .notNull()
+      .references(() => eventEquipmentListItems.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    unitCode: text('unit_code').notNull(),
+    physicalCaseId: uuid('physical_case_id').references(
+      () => warehouseCases.id,
+      { onDelete: 'set null' },
+    ),
+    equipmentUnitId: uuid('equipment_unit_id').references(
+      () => warehouseAssets.id,
+      { onDelete: 'set null' },
+    ),
+    unitNameSnapshot: text('unit_name_snapshot').notNull().default(''),
+    actionType: text('action_type').notNull(),
+    processedAt: timestamp('processed_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    processedByUserId: uuid('processed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (table) => [
+    check(
+      'event_equipment_list_item_units_action_type_check',
+      sql`${table.actionType} in ('ADDED', 'REMOVED')`,
+    ),
+    index('event_equipment_list_item_units_item_processed_idx').on(
+      table.listItemId,
+      table.processedAt,
+    ),
+    index('event_equipment_list_item_units_event_unit_idx').on(
+      table.eventId,
+      table.unitCode,
+    ),
+  ],
+);
+
 export const eventStatusLogs = pgTable(
   'event_status_logs',
   {
@@ -195,5 +244,9 @@ export type NewEventEquipmentList = typeof eventEquipmentLists.$inferInsert;
 export type EventEquipmentListItem = typeof eventEquipmentListItems.$inferSelect;
 export type NewEventEquipmentListItem =
   typeof eventEquipmentListItems.$inferInsert;
+export type EventEquipmentListItemUnit =
+  typeof eventEquipmentListItemUnits.$inferSelect;
+export type NewEventEquipmentListItemUnit =
+  typeof eventEquipmentListItemUnits.$inferInsert;
 export type EventStatusLog = typeof eventStatusLogs.$inferSelect;
 export type NewEventStatusLog = typeof eventStatusLogs.$inferInsert;

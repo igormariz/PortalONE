@@ -5,7 +5,7 @@ import type {
   LogisticsKitApplyRequest,
   LogisticsTargetType,
 } from '@portalone/shared';
-import { and, count, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   logisticsAllocations,
@@ -51,25 +51,6 @@ async function loadDemandOrThrow(
   }
 
   return demand;
-}
-
-async function countNonCancelledAllocations(
-  executor: LogisticsDb,
-  demandId: string,
-): Promise<number> {
-  const [row] = await executor
-    .select({ value: count() })
-    .from(logisticsAllocations)
-    .where(
-      and(
-        eq(logisticsAllocations.demandId, demandId),
-        isNull(logisticsAllocations.parentAllocationId),
-        inArray(logisticsAllocations.status, [
-          ...NON_CANCELLED_ALLOCATION_STATUSES,
-        ]),
-      ),
-    );
-  return row?.value ?? 0;
 }
 
 export async function createLogisticsDemand(
@@ -219,34 +200,11 @@ export async function updateLogisticsDemand(
     const event = await lockEventForLogistics(tx, demand.eventId);
     await assertEventEquipmentDemandsMutable(tx, demand.eventId);
 
+    // Logistics may freely reduce or zero a planned demand even after the
+    // warehouse started separating units. The missing quantity becomes a
+    // REMOVED item in the next delta list (Lista 02+); physical allocation
+    // records stay attached to the demand row as operational history.
     if (input.quantity !== undefined) {
-      const [bulkCheckout] = await tx
-        .select()
-        .from(logisticsBulkCheckouts)
-        .where(eq(logisticsBulkCheckouts.demandId, demandId))
-        .limit(1);
-      if (
-        bulkCheckout &&
-        input.quantity < bulkCheckout.checkedOutQuantity
-      ) {
-        throw new HttpError(
-          409,
-          'DEMAND_BELOW_CHECKED_OUT_COUNT',
-          `A demanda possui ${bulkCheckout.checkedOutQuantity} unidade(s) com saída registrada e não pode ser reduzida para ${input.quantity}.`,
-          { checkedOutQuantity: bulkCheckout.checkedOutQuantity },
-        );
-      }
-
-      const allocated = await countNonCancelledAllocations(tx, demandId);
-      if (input.quantity < allocated) {
-        throw new HttpError(
-          409,
-          'DEMAND_BELOW_ALLOCATED_COUNT',
-          `A demanda possui ${allocated} unidade(s) alocada(s) e não pode ser reduzida para ${input.quantity}.`,
-          { allocatedCount: allocated },
-        );
-      }
-
       if (input.quantity > demand.quantity) {
         const window = assertLogisticsWindow(event);
         const modelId = demand.itemModelId ?? demand.caseModelId;
@@ -307,56 +265,14 @@ export async function deleteLogisticsDemand(
     await lockEventForLogistics(tx, demand.eventId);
     await assertEventEquipmentDemandsMutable(tx, demand.eventId);
 
-    const [bulkCheckout] = await tx
-      .select()
-      .from(logisticsBulkCheckouts)
-      .where(eq(logisticsBulkCheckouts.demandId, demandId))
-      .limit(1);
-    if (bulkCheckout && bulkCheckout.checkedOutQuantity > 0) {
-      throw new HttpError(
-        409,
-        'DEMAND_HAS_CHECKED_OUT_EQUIPMENT',
-        'Faça o check-in das unidades por quantidade antes de remover a demanda.',
-        { checkedOutQuantity: bulkCheckout.checkedOutQuantity },
-      );
-    }
-
-    const allocated = await countNonCancelledAllocations(tx, demandId);
-    if (allocated > 0) {
-      throw new HttpError(
-        409,
-        'DEMAND_HAS_ALLOCATIONS',
-        'Desaloque todas as unidades desta demanda antes de removê-la.',
-        { allocatedCount: allocated },
-      );
-    }
-
+    // Removing a planned demand is always allowed, even when the warehouse
+    // already allocated/checked out units. The row is zeroed instead of
+    // deleted so physical allocations keep their FK and the missing quantity
+    // is emitted as REMOVED on the next delta list.
     await tx
-      .delete(logisticsBulkCheckouts)
-      .where(eq(logisticsBulkCheckouts.demandId, demandId));
-
-    // Cancelled allocations are kept only as an operational trace. The
-    // warehouse history still records every physical movement, so the demand
-    // can be safely removed together with those cancelled rows (FK RESTRICT).
-    await tx
-      .delete(logisticsAllocations)
-      .where(
-        and(
-          eq(logisticsAllocations.demandId, demandId),
-          eq(logisticsAllocations.status, 'CANCELADO'),
-          isNotNull(logisticsAllocations.parentAllocationId),
-        ),
-      );
-    await tx
-      .delete(logisticsAllocations)
-      .where(
-        and(
-          eq(logisticsAllocations.demandId, demandId),
-          eq(logisticsAllocations.status, 'CANCELADO'),
-          isNull(logisticsAllocations.parentAllocationId),
-        ),
-      );
-    await tx.delete(logisticsDemands).where(eq(logisticsDemands.id, demandId));
+      .update(logisticsDemands)
+      .set({ quantity: 0, updatedAt: new Date() })
+      .where(eq(logisticsDemands.id, demandId));
 
     await addLogisticsActivity(tx, {
       eventId: demand.eventId,
@@ -551,14 +467,6 @@ export async function deleteLogisticsKitGroup(
       )
       .limit(1);
 
-    if (bulkCheckedOut) {
-      throw new HttpError(
-        409,
-        'DEMAND_GROUP_HAS_CHECKED_OUT_EQUIPMENT',
-        'Faça o check-in das unidades por quantidade antes de remover o kit.',
-      );
-    }
-
     const [active] = await tx
       .select({ id: logisticsAllocations.id })
       .from(logisticsAllocations)
@@ -572,38 +480,37 @@ export async function deleteLogisticsKitGroup(
       )
       .limit(1);
 
-    if (active) {
-      throw new HttpError(
-        409,
-        'DEMAND_GROUP_HAS_ALLOCATIONS',
-        'Desaloque todas as unidades deste kit antes de remover o grupo.',
-      );
+    if (bulkCheckedOut || active) {
+      await tx
+        .update(logisticsDemands)
+        .set({ quantity: 0, updatedAt: new Date() })
+        .where(inArray(logisticsDemands.id, demandIds));
+    } else {
+      await tx
+        .delete(logisticsAllocations)
+        .where(
+          and(
+            inArray(logisticsAllocations.demandId, demandIds),
+            eq(logisticsAllocations.status, 'CANCELADO'),
+            isNotNull(logisticsAllocations.parentAllocationId),
+          ),
+        );
+      await tx
+        .delete(logisticsAllocations)
+        .where(
+          and(
+            inArray(logisticsAllocations.demandId, demandIds),
+            eq(logisticsAllocations.status, 'CANCELADO'),
+            isNull(logisticsAllocations.parentAllocationId),
+          ),
+        );
+      await tx
+        .delete(logisticsBulkCheckouts)
+        .where(inArray(logisticsBulkCheckouts.demandId, demandIds));
+      await tx
+        .delete(logisticsDemands)
+        .where(inArray(logisticsDemands.id, demandIds));
     }
-
-    await tx
-      .delete(logisticsAllocations)
-      .where(
-        and(
-          inArray(logisticsAllocations.demandId, demandIds),
-          eq(logisticsAllocations.status, 'CANCELADO'),
-          isNotNull(logisticsAllocations.parentAllocationId),
-        ),
-      );
-    await tx
-      .delete(logisticsAllocations)
-      .where(
-        and(
-          inArray(logisticsAllocations.demandId, demandIds),
-          eq(logisticsAllocations.status, 'CANCELADO'),
-          isNull(logisticsAllocations.parentAllocationId),
-        ),
-      );
-    await tx
-      .delete(logisticsBulkCheckouts)
-      .where(inArray(logisticsBulkCheckouts.demandId, demandIds));
-    await tx
-      .delete(logisticsDemands)
-      .where(inArray(logisticsDemands.id, demandIds));
 
     await addLogisticsActivity(tx, {
       eventId,

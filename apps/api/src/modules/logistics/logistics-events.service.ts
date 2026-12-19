@@ -521,7 +521,7 @@ async function buildLogisticsEventDetail(
       logisticsBulkCheckouts,
       eq(logisticsBulkCheckouts.demandId, logisticsDemands.id),
     )
-    .where(eq(logisticsDemands.eventId, eventId))
+    .where(and(eq(logisticsDemands.eventId, eventId), gt(logisticsDemands.quantity, 0)))
     .orderBy(asc(logisticsDemands.createdAt), asc(logisticsDemands.id));
 
   const demands: LogisticsDemand[] = demandRows.map((row) => ({

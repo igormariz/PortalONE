@@ -739,7 +739,7 @@ export async function loadEquipmentListLockStates(
   return result;
 }
 
-async function applyEquipmentListProgress(
+export async function applyEquipmentListProgress(
   executor: DbExecutor,
   params: {
     eventId: string;

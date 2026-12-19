@@ -144,6 +144,7 @@ async function toApiError(response: Response): Promise<ApiError> {
     response.status,
     'HTTP_ERROR',
     `A API respondeu com HTTP ${response.status}.`,
+    { payload },
   );
 }
 

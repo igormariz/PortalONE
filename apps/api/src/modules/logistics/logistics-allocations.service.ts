@@ -203,6 +203,10 @@ export async function createLogisticsAllocationInTransaction(
   demandId: string,
   input: LogisticsAllocationCreateRequest,
   actor: LogisticsActor,
+  options: {
+    skipEquipmentListSync?: boolean;
+    ignoreDemandCapacity?: boolean;
+  } = {},
 ): Promise<string> {
   const [initialDemand] = await tx
     .select()
@@ -243,7 +247,7 @@ export async function createLogisticsAllocationInTransaction(
   }
 
   const allocatedCount = await countDemandAllocations(tx, demandId);
-  if (allocatedCount >= demand.quantity) {
+  if (!options.ignoreDemandCapacity && allocatedCount >= demand.quantity) {
     throw new HttpError(
       409,
       'DEMAND_FULLY_ALLOCATED',
@@ -346,7 +350,7 @@ export async function createLogisticsAllocationInTransaction(
       actorUserId: actor.userId,
     });
 
-    if (demand.itemModelId) {
+    if (demand.itemModelId && !options.skipEquipmentListSync) {
       await applyPhysicalEquipmentListChange(tx, {
         eventId: event.id,
         targetType: 'ITEM_MODEL',
@@ -519,7 +523,7 @@ export async function createLogisticsAllocationInTransaction(
     actorUserId: actor.userId,
   });
 
-  if (demand.caseModelId) {
+  if (demand.caseModelId && !options.skipEquipmentListSync) {
     await applyPhysicalEquipmentListChange(tx, {
       eventId: event.id,
       targetType: 'CASE_MODEL',
@@ -1045,6 +1049,7 @@ export async function checkinAllocationInTransaction(
   allocation: AllocationRow,
   input: LogisticsCheckinRequest,
   actor: LogisticsActor,
+  options: { skipEquipmentListSync?: boolean } = {},
 ): Promise<void> {
   if (allocation.status !== 'RETIRADO') {
     throw new HttpError(
@@ -1106,7 +1111,7 @@ export async function checkinAllocationInTransaction(
           : 'Case e equipamentos retornaram ao armazém.',
       actorUserId: actor.userId,
     });
-    if (syncTarget?.modelId) {
+    if (syncTarget?.modelId && !options.skipEquipmentListSync) {
       await applyPhysicalEquipmentListChange(tx, {
         eventId,
         targetType: syncTarget.targetType,
@@ -1148,7 +1153,7 @@ export async function checkinAllocationInTransaction(
     actorUserId: actor.userId,
   });
 
-  if (syncTarget?.modelId) {
+  if (syncTarget?.modelId && !options.skipEquipmentListSync) {
     await applyPhysicalEquipmentListChange(tx, {
       eventId,
       targetType: syncTarget.targetType,

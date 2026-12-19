@@ -22,7 +22,6 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   getWarehouseSeparationListDetail,
   startWarehouseEquipmentListSeparation,
-  updateWarehouseEquipmentListItem,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -74,6 +73,11 @@ function toPrintList(
       processedBy: item.processedByName
         ? { name: item.processedByName }
         : null,
+      unitCodes: item.separatedUnits.map((unit) => unit.unitCode),
+      laterRemovedLabels: item.removedInLaterLists.map(
+        (entry) => entry.listLabel,
+      ),
+      laterRemovedTotalQty: item.laterRemovedTotalQty,
     })),
   };
 }
@@ -88,7 +92,6 @@ export function WarehouseEquipmentListPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [printList, setPrintList] = useState<EventEquipmentListPrintList | null>(
     null,
   );
@@ -143,22 +146,9 @@ export function WarehouseEquipmentListPage() {
     }
   }
 
-  async function handleUpdateItem(
-    itemId: string,
-    input: { isChecked?: boolean; processedQuantity?: number },
-  ) {
-    if (!listId || busyItemId) return;
-    setBusyItemId(itemId);
-    setError(null);
-    try {
-      await updateWarehouseEquipmentListItem(listId, itemId, input);
-      await load();
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    } finally {
-      setBusyItemId(null);
-    }
-  }
+  const refreshDetail = useCallback(async () => {
+    await load(true);
+  }, [load]);
 
   function handlePrint() {
     if (!detail) return;
@@ -203,12 +193,6 @@ export function WarehouseEquipmentListPage() {
 
   const locked =
     detail.status === 'EDITING' || detail.status === 'SENT';
-  const lockTitle =
-    detail.status === 'EDITING'
-      ? 'Lista em edição pela Logística — separação bloqueada até o reenvio'
-      : detail.status === 'SENT'
-        ? 'Clique em Iniciar separação antes de separar os itens desta lista.'
-        : undefined;
   const progressPercent =
     detail.totalItemsCount > 0
       ? Math.min(
@@ -488,9 +472,8 @@ export function WarehouseEquipmentListPage() {
         detail={detail}
         canManage={canManage}
         locked={locked}
-        lockTitle={lockTitle}
-        busyItemId={busyItemId}
-        onUpdateItem={handleUpdateItem}
+        onRefresh={refreshDetail}
+        onNotice={setNotice}
       />
 
       {printList ? (

@@ -55,8 +55,12 @@ import {
   warehouseScanOptionsResponseSchema,
   warehouseScanRequestSchema,
   warehouseScanResponseSchema,
+  warehouseEquipmentListConfirmUnitRequestSchema,
   warehouseEquipmentListItemUpdateRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
+  warehouseEquipmentListLookupQuerySchema,
+  warehouseEquipmentListLookupResponseSchema,
+  warehouseEquipmentListUnitMutationResponseSchema,
   warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueQuerySchema,
   warehouseSeparationListQueueResponseSchema,
@@ -154,6 +158,11 @@ import {
   startWarehouseEventEquipmentList,
   updateWarehouseEquipmentListItem,
 } from '../../../modules/logistics/event-equipment-lists.service.js';
+import {
+  confirmWarehouseEquipmentListUnit,
+  lookupWarehouseEquipmentListUnit,
+  removeWarehouseEquipmentListUnit,
+} from '../../../modules/warehouse/warehouse-equipment-list-units.service.js';
 import {
   getWarehouseSeparationListDetail,
   listWarehouseSeparationLists,
@@ -1089,6 +1098,110 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       return warehouseSeparationListDetailSchema.parse(
         await getWarehouseSeparationListDetail(listId),
       );
+    },
+  );
+
+  app.get(
+    '/equipment-lists/:listId/lookup-item',
+    { preHandler: readPermission },
+    async (request, reply) => {
+      const { listId } = parseInput(
+        z.object({ listId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const query = parseInput(
+        warehouseEquipmentListLookupQuerySchema,
+        request.query,
+      );
+      const response = await lookupWarehouseEquipmentListUnit(listId, query);
+      const parsed = warehouseEquipmentListLookupResponseSchema.parse(response);
+      if (parsed.status === 'NOT_FOUND') {
+        return reply.code(404).send(parsed);
+      }
+      return parsed;
+    },
+  );
+
+  app.post(
+    '/equipment-lists/:listId/confirm-unit',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const { listId } = parseInput(
+        z.object({ listId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseEquipmentListConfirmUnitRequestSchema,
+        request.body,
+      );
+      const response = await confirmWarehouseEquipmentListUnit(
+        listId,
+        input,
+        actorFrom(request),
+      );
+      const auth = getAuthContext(request);
+      const metadata = getRequestMetadata(request);
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'warehouse.equipment_list.unit.confirm',
+          resource: 'event_equipment_list_item_units',
+          resourceId: response.item.id,
+          metadata: {
+            listId,
+            listStatus: response.list.status,
+            code: input.code,
+            mode: input.mode,
+            unitCodes: response.item.separatedUnits.map(
+              (unit) => unit.unitCode,
+            ),
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      return reply.send(
+        warehouseEquipmentListUnitMutationResponseSchema.parse(response),
+      );
+    },
+  );
+
+  app.delete(
+    '/equipment-lists/:listId/items/:itemId/units/:unitRecordId',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        z.object({
+          listId: idParamSchema.shape.id,
+          itemId: idParamSchema.shape.id,
+          unitRecordId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      const response = await removeWarehouseEquipmentListUnit(
+        params.listId,
+        params.itemId,
+        params.unitRecordId,
+        actorFrom(request),
+      );
+      const auth = getAuthContext(request);
+      const metadata = getRequestMetadata(request);
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'warehouse.equipment_list.unit.undo',
+          resource: 'event_equipment_list_item_units',
+          resourceId: params.unitRecordId,
+          metadata: {
+            listId: params.listId,
+            itemId: params.itemId,
+            listStatus: response.list.status,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      return warehouseEquipmentListUnitMutationResponseSchema.parse(response);
     },
   );
 

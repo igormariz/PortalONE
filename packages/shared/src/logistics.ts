@@ -144,7 +144,7 @@ export const logisticsDemandCreateRequestSchema = z
 
 export const logisticsDemandUpdateRequestSchema = z
   .object({
-    quantity: z.coerce.number().int().min(1).max(999).optional(),
+    quantity: z.coerce.number().int().min(0).max(999).optional(),
     notes: optionalText(2_000),
   })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
