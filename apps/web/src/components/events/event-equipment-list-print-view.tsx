@@ -3,21 +3,52 @@ import { createPortal } from 'react-dom';
 import {
   EQUIPMENT_LIST_ACTION_LABELS,
   EQUIPMENT_LIST_STATUS_LABELS,
-  type EquipmentList,
+  type EquipmentListActionType,
+  type EquipmentListStatus,
 } from '@portalone/shared';
 import { formatDateTime } from '@/lib/format';
+
+export type EventEquipmentListPrintItem = {
+  id: string;
+  actionType: EquipmentListActionType;
+  equipmentName: string;
+  targetType?: 'ITEM_MODEL' | 'CASE_MODEL' | null;
+  quantity: number;
+  processedQuantity: number;
+  isChecked: boolean;
+  processedAt: string | null;
+  processedBy?: { name: string } | null;
+};
+
+export type EventEquipmentListPrintList = {
+  id: string;
+  listLabel: string;
+  status: EquipmentListStatus;
+  isDelta: boolean;
+  summaryText: string;
+  progressText: string;
+  sentAt: string | null;
+  sentBy?: { name: string } | null;
+  separationStartedAt: string | null;
+  separationStartedBy?: { name: string } | null;
+  separationCompletedAt: string | null;
+  separationCompletedBy?: { name: string } | null;
+  addedTotalQty: number;
+  removedTotalQty: number;
+  items: EventEquipmentListPrintItem[];
+};
 
 export type EventEquipmentListPrintViewProps = {
   eventCode: string;
   eventName: string;
-  clientName: string;
+  clientName?: string | null;
   venueName: string;
   venueCityUf?: string | null;
   eventStartAt?: string | null;
   eventEndAt?: string | null;
   departureAt: string | null;
   returnAt: string | null;
-  list: EquipmentList;
+  list: EventEquipmentListPrintList;
   generatedAt?: string;
 };
 
@@ -56,9 +87,11 @@ export function EventEquipmentListPrintView({
             <h1 className="sv-print-title">
               {eventCode} — {eventName}
             </h1>
-            <p className="sv-print-subtitle">
-              Cliente: <strong>{clientName}</strong>
-            </p>
+            {clientName ? (
+              <p className="sv-print-subtitle">
+                Cliente: <strong>{clientName}</strong>
+              </p>
+            ) : null}
             <p className="sv-print-subtitle">
               Local: {venueName}
               {venueCityUf ? ` (${venueCityUf})` : ''}
@@ -79,8 +112,8 @@ export function EventEquipmentListPrintView({
           <div>
             <span>Evento</span>
             <strong>
-              {eventStartAt ? formatDateTime(eventStartAt) : '—'} até{' '}
-              {eventEndAt ? formatDateTime(eventEndAt) : '—'}
+              {eventStartAt ? formatDateTime(eventStartAt) : '—'}
+              {eventEndAt ? ` até ${formatDateTime(eventEndAt)}` : ''}
             </strong>
           </div>
           <div>

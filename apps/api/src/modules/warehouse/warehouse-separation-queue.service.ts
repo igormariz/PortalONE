@@ -3,6 +3,7 @@ import {
   formatEquipmentListSummary,
   getPersonDisplayName,
   type EquipmentListStatus,
+  type WarehouseSeparationListDetail,
   type WarehouseSeparationListQueueItem,
   type WarehouseSeparationListQueueQuery,
   type WarehouseSeparationListQueueResponse,
@@ -30,7 +31,9 @@ import {
   events,
   people,
   users,
+  venues,
 } from '../../db/schema/index.js';
+import { HttpError } from '../../lib/http-error.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 
 function resolvePersonName(
@@ -323,4 +326,186 @@ export async function listWarehouseSeparationLists(
   });
 
   return { items, total: items.length };
+}
+
+export async function getWarehouseSeparationListDetail(
+  listId: string,
+): Promise<WarehouseSeparationListDetail> {
+  const coordinatorUser = alias(users, 'detail_coordinator_user');
+  const coordinatorPerson = alias(people, 'detail_coordinator_person');
+  const producerUser = alias(users, 'detail_producer_user');
+  const producerPerson = alias(people, 'detail_producer_person');
+
+  const [row] = await db
+    .select({
+      id: eventEquipmentLists.id,
+      listNumber: eventEquipmentLists.listNumber,
+      status: eventEquipmentLists.status,
+      isDelta: eventEquipmentLists.isDelta,
+      addedTotalQty: eventEquipmentLists.addedTotalQty,
+      removedTotalQty: eventEquipmentLists.removedTotalQty,
+      sentAt: eventEquipmentLists.sentAt,
+      sentBy: eventEquipmentLists.sentBy,
+      editingStartedAt: eventEquipmentLists.editingStartedAt,
+      editingStartedBy: eventEquipmentLists.editingStartedBy,
+      separationStartedAt: eventEquipmentLists.separationStartedAt,
+      separationStartedBy: eventEquipmentLists.separationStartedBy,
+      separationCompletedAt: eventEquipmentLists.separationCompletedAt,
+      separationCompletedBy: eventEquipmentLists.separationCompletedBy,
+      eventId: events.id,
+      eventNumber: events.eventNumber,
+      eventName: events.name,
+      eventDate: events.eventStartAt,
+      venueName: venues.name,
+      coordinatorUserId: events.coordinatorUserId,
+      coordinatorName: coordinatorPerson.name,
+      coordinatorTradeName: coordinatorPerson.tradeName,
+      coordinatorLegalName: coordinatorPerson.legalName,
+      coordinatorIsPf: coordinatorPerson.isPf,
+      coordinatorIsPj: coordinatorPerson.isPj,
+      producerUserId: events.ownerUserId,
+      producerName: producerPerson.name,
+      producerTradeName: producerPerson.tradeName,
+      producerLegalName: producerPerson.legalName,
+      producerIsPf: producerPerson.isPf,
+      producerIsPj: producerPerson.isPj,
+    })
+    .from(eventEquipmentLists)
+    .innerJoin(events, eq(events.id, eventEquipmentLists.eventId))
+    .leftJoin(venues, eq(venues.id, events.venueId))
+    .leftJoin(
+      coordinatorUser,
+      eq(coordinatorUser.id, events.coordinatorUserId),
+    )
+    .leftJoin(
+      coordinatorPerson,
+      eq(coordinatorPerson.id, coordinatorUser.personId),
+    )
+    .leftJoin(producerUser, eq(producerUser.id, events.ownerUserId))
+    .leftJoin(producerPerson, eq(producerPerson.id, producerUser.personId))
+    .where(
+      and(
+        eq(eventEquipmentLists.id, listId),
+        ne(events.status, 'CANCELADO'),
+      ),
+    )
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_NOT_FOUND',
+      'Lista de equipamentos não encontrada.',
+    );
+  }
+
+  const [itemRows, primaryEventLineRows] = await Promise.all([
+    db
+      .select({
+        id: eventEquipmentListItems.id,
+        equipmentId: eventEquipmentListItems.equipmentId,
+        equipmentNameSnapshot: eventEquipmentListItems.equipmentName,
+        actionType: eventEquipmentListItems.actionType,
+        quantity: eventEquipmentListItems.quantity,
+        processedQuantity: eventEquipmentListItems.processedQuantity,
+        isChecked: eventEquipmentListItems.isChecked,
+        processedAt: eventEquipmentListItems.processedAt,
+        processedByUserId: eventEquipmentListItems.processedByUserId,
+      })
+      .from(eventEquipmentListItems)
+      .where(eq(eventEquipmentListItems.listId, row.id))
+      .orderBy(
+        asc(eventEquipmentListItems.actionType),
+        asc(eventEquipmentListItems.equipmentName),
+        asc(eventEquipmentListItems.id),
+      ),
+    db
+      .select({ name: crmEventLines.name })
+      .from(eventEventLines)
+      .innerJoin(
+        crmEventLines,
+        eq(crmEventLines.id, eventEventLines.eventLineId),
+      )
+      .where(eq(eventEventLines.eventId, row.eventId))
+      .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name))
+      .limit(1),
+  ]);
+
+  const userNames = await loadUserNames(
+    [
+      row.sentBy,
+      row.editingStartedBy,
+      row.separationStartedBy,
+      row.separationCompletedBy,
+      ...itemRows.map((item) => item.processedByUserId),
+    ].filter((id): id is string => Boolean(id)),
+  );
+  const userName = (userId: string | null): string | null =>
+    userId ? (userNames.get(userId) ?? 'Usuário') : null;
+
+  const status = row.status as EquipmentListStatus;
+  const checkedItemsCount = itemRows.filter((item) => item.isChecked).length;
+  const totalItemsCount = itemRows.length;
+
+  return {
+    id: row.id,
+    listNumber: row.listNumber,
+    listLabel: formatEquipmentListLabel(row.listNumber),
+    listSummary: formatEquipmentListSummary({
+      listNumber: row.listNumber,
+      status,
+      isDelta: row.isDelta,
+      addedTotalQty: row.addedTotalQty,
+      removedTotalQty: row.removedTotalQty,
+    }),
+    isDelta: row.isDelta,
+    status,
+    addedTotalQty: row.addedTotalQty,
+    removedTotalQty: row.removedTotalQty,
+    checkedItemsCount,
+    totalItemsCount,
+    sentAt: row.sentAt?.toISOString() ?? null,
+    sentByName: userName(row.sentBy),
+    editingStartedAt: row.editingStartedAt?.toISOString() ?? null,
+    editingByName: userName(row.editingStartedBy),
+    separationStartedAt: row.separationStartedAt?.toISOString() ?? null,
+    separationStartedByName: userName(row.separationStartedBy),
+    separationCompletedAt: row.separationCompletedAt?.toISOString() ?? null,
+    separationCompletedByName: userName(row.separationCompletedBy),
+    eventId: row.eventId,
+    eventCode: formatEventCode(row.eventNumber),
+    eventName: row.eventName,
+    eventDate: row.eventDate.toISOString(),
+    venueName: row.venueName ?? null,
+    coordinatorName: row.coordinatorUserId
+      ? (resolvePersonName(
+          row.coordinatorName,
+          row.coordinatorTradeName,
+          row.coordinatorLegalName,
+          row.coordinatorIsPf,
+          row.coordinatorIsPj,
+        ) ?? 'Usuário')
+      : null,
+    producerName: row.producerUserId
+      ? resolvePersonName(
+          row.producerName,
+          row.producerTradeName,
+          row.producerLegalName,
+          row.producerIsPf,
+          row.producerIsPj,
+        )
+      : null,
+    eventLineName: primaryEventLineRows[0]?.name ?? null,
+    items: itemRows.map((item) => ({
+      id: item.id,
+      equipmentId: item.equipmentId,
+      equipmentNameSnapshot: item.equipmentNameSnapshot,
+      actionType: item.actionType as WarehouseSeparationListDetail['items'][number]['actionType'],
+      quantity: item.quantity,
+      processedQuantity: item.processedQuantity,
+      isChecked: item.isChecked,
+      processedAt: item.processedAt?.toISOString() ?? null,
+      processedByName: userName(item.processedByUserId),
+    })),
+  };
 }

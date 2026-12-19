@@ -27,6 +27,7 @@ import { VenuesPage } from '@/pages/venues-page';
 import { WarehouseCheckoutScannerPage } from '@/pages/warehouse-checkout-scanner-page';
 import { WarehouseCaseModelDetailPage } from '@/pages/warehouse-case-model-detail-page';
 import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
+import { WarehouseEquipmentListPage } from '@/pages/warehouse-equipment-list-page';
 import { WarehouseItemModelDetailPage } from '@/pages/warehouse-item-model-detail-page';
 import { WarehousePage } from '@/pages/warehouse-page';
 
@@ -62,6 +63,21 @@ function CrmRoute() {
   return (
     <RequirePermission anyOf={CRM_PERMISSIONS}>
       <CrmPage />
+    </RequirePermission>
+  );
+}
+
+function WarehouseDispatchRoute() {
+  const [searchParams] = useSearchParams();
+  const listId = searchParams.get('listId');
+
+  if (listId) {
+    return <Navigate to={`/armazem/expedicao/listas/${listId}`} replace />;
+  }
+
+  return (
+    <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+      <WarehouseDispatchPage />
     </RequirePermission>
   );
 }
@@ -128,12 +144,16 @@ export function App() {
                 }
               />
               <Route
-                path="armazem/expedicao/:eventId"
+                path="armazem/expedicao/listas/:listId"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehouseDispatchPage />
+                    <WarehouseEquipmentListPage />
                   </RequirePermission>
                 }
+              />
+              <Route
+                path="armazem/expedicao/:eventId"
+                element={<WarehouseDispatchRoute />}
               />
               <Route
                 path="armazem/expedicao/:eventId/conferencia"

@@ -57,6 +57,7 @@ import {
   warehouseScanResponseSchema,
   warehouseEquipmentListItemUpdateRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
+  warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueQuerySchema,
   warehouseSeparationListQueueResponseSchema,
 } from '@portalone/shared';
@@ -152,7 +153,10 @@ import {
   startWarehouseEventEquipmentList,
   updateWarehouseEquipmentListItem,
 } from '../../../modules/logistics/event-equipment-lists.service.js';
-import { listWarehouseSeparationLists } from '../../../modules/warehouse/warehouse-separation-queue.service.js';
+import {
+  getWarehouseSeparationListDetail,
+  listWarehouseSeparationLists,
+} from '../../../modules/warehouse/warehouse-separation-queue.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
@@ -1055,6 +1059,20 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       await listWarehouseSeparationLists(query),
     );
   });
+
+  app.get(
+    '/equipment-lists/:listId',
+    { preHandler: readPermission },
+    async (request) => {
+      const { listId } = parseInput(
+        z.object({ listId: idParamSchema.shape.id }),
+        request.params,
+      );
+      return warehouseSeparationListDetailSchema.parse(
+        await getWarehouseSeparationListDetail(listId),
+      );
+    },
+  );
 
   app.post(
     '/equipment-lists/:listId/start-separation',

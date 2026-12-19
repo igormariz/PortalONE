@@ -169,6 +169,54 @@ export type WarehouseSeparationListQueueResponse = z.infer<
   typeof warehouseSeparationListQueueResponseSchema
 >;
 
+export const warehouseSeparationListDetailItemSchema = z.object({
+  id: z.uuid(),
+  equipmentId: z.uuid().nullable(),
+  equipmentNameSnapshot: z.string().min(1),
+  actionType: equipmentListActionTypeSchema,
+  quantity: z.number().int().positive(),
+  processedQuantity: z.number().int().nonnegative(),
+  isChecked: z.boolean(),
+  processedAt: z.iso.datetime().nullable(),
+  processedByName: z.string().nullable(),
+});
+export type WarehouseSeparationListDetailItem = z.infer<
+  typeof warehouseSeparationListDetailItemSchema
+>;
+
+export const warehouseSeparationListDetailSchema = z.object({
+  id: z.uuid(),
+  listNumber: z.number().int().positive(),
+  listLabel: z.string().min(1),
+  listSummary: z.string().min(1),
+  isDelta: z.boolean(),
+  status: equipmentListStatusSchema,
+  addedTotalQty: z.number().int().nonnegative(),
+  removedTotalQty: z.number().int().nonnegative(),
+  checkedItemsCount: z.number().int().nonnegative(),
+  totalItemsCount: z.number().int().nonnegative(),
+  sentAt: z.iso.datetime().nullable(),
+  sentByName: z.string().nullable(),
+  editingStartedAt: z.iso.datetime().nullable(),
+  editingByName: z.string().nullable(),
+  separationStartedAt: z.iso.datetime().nullable(),
+  separationStartedByName: z.string().nullable(),
+  separationCompletedAt: z.iso.datetime().nullable(),
+  separationCompletedByName: z.string().nullable(),
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  eventDate: z.iso.datetime(),
+  venueName: z.string().nullable(),
+  coordinatorName: z.string().nullable(),
+  producerName: z.string().nullable(),
+  eventLineName: z.string().nullable(),
+  items: z.array(warehouseSeparationListDetailItemSchema),
+});
+export type WarehouseSeparationListDetail = z.infer<
+  typeof warehouseSeparationListDetailSchema
+>;
+
 export const equipmentListsResponseSchema = z.object({
   lists: z.array(equipmentListSchema),
   pendingDelta: pendingEquipmentDeltaSchema,

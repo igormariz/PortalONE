@@ -255,7 +255,7 @@ export function WarehousePage() {
     try {
       await startWarehouseEquipmentListSeparation(item.listId);
       setStartingListId(null);
-      navigate(`/armazem/expedicao/${item.eventId}?listId=${item.listId}`);
+      navigate(`/armazem/expedicao/listas/${item.listId}`);
     } catch (caught) {
       setError(getErrorMessage(caught));
       setStartingListId(null);
@@ -264,7 +264,7 @@ export function WarehousePage() {
   }
 
   function openSeparationQueueItem(item: WarehouseSeparationListQueueItem) {
-    navigate(`/armazem/expedicao/${item.eventId}?listId=${item.listId}`);
+    navigate(`/armazem/expedicao/listas/${item.listId}`);
   }
 
   useEffect(() => {

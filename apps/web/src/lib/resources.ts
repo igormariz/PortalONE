@@ -93,6 +93,7 @@ import {
   warehouseEquipmentListItemUpdateResponseSchema,
   warehouseScanOptionsResponseSchema,
   warehouseScanResponseSchema,
+  warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueResponseSchema,
   warehouseSummaryResponseSchema,
   type AdminUser,
@@ -264,6 +265,7 @@ import {
   type WarehouseScanOptionsResponse,
   type WarehouseScanRequest,
   type WarehouseScanResponse,
+  type WarehouseSeparationListDetail,
   type WarehouseSeparationListQueueQuery,
   type WarehouseSeparationListQueueResponse,
   type WarehouseStatusChangeRequest,
@@ -1999,6 +2001,14 @@ export async function listWarehouseSeparationLists(
   const suffix = params.toString() ? `?${params.toString()}` : '';
   return apiRequest(`/api/private/warehouse/equipment-lists${suffix}`, {
     schema: warehouseSeparationListQueueResponseSchema,
+  });
+}
+
+export async function getWarehouseSeparationListDetail(
+  listId: string,
+): Promise<WarehouseSeparationListDetail> {
+  return apiRequest(`/api/private/warehouse/equipment-lists/${listId}`, {
+    schema: warehouseSeparationListDetailSchema,
   });
 }
 
