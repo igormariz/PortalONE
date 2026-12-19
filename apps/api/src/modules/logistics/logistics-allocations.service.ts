@@ -16,6 +16,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import {
   addWarehouseHistory,
   type WarehouseDb,
@@ -538,12 +539,39 @@ export async function createLogisticsAllocation(
   actor: LogisticsActor,
 ): Promise<string> {
   try {
-    return await db.transaction((tx) =>
+    const allocationId = await db.transaction((tx) =>
       createLogisticsAllocationInTransaction(tx, demandId, input, actor),
     );
+    const [demandRow] = await db
+      .select({ eventId: logisticsDemands.eventId })
+      .from(logisticsDemands)
+      .where(eq(logisticsDemands.id, demandId))
+      .limit(1);
+    if (demandRow) {
+      publishWarehousePhysicalUpdate(demandRow.eventId, actor.userId);
+    }
+    return allocationId;
   } catch (error) {
     mapOverbookingDatabaseError(error);
   }
+}
+
+function publishWarehousePhysicalUpdate(
+  eventId: string | null | undefined,
+  actorUserId: string,
+): void {
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    eventId: eventId ?? null,
+    actorUserId,
+  });
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId: eventId ?? null,
+    actorUserId,
+  });
 }
 
 async function loadDemandForUpdate(
@@ -572,7 +600,7 @@ export async function deleteLogisticsAllocation(
   allocationId: string,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
@@ -664,7 +692,9 @@ export async function deleteLogisticsAllocation(
         actorUserId: actor.userId,
       });
     }
+    return initial.eventId;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
 }
 
 export async function checkoutAllocationInTransaction(
@@ -756,7 +786,7 @@ export async function checkoutLogisticsAllocation(
   allocationId: string,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const event = await lockEventForLogistics(tx, initial.eventId);
     await assertWarehouseCanSeparateEvent(tx, event.id, undefined, {
@@ -766,14 +796,16 @@ export async function checkoutLogisticsAllocation(
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
     await checkoutAllocationInTransaction(tx, event, allocation, actor);
+    return initial.eventId;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
 }
 
 export async function checkoutLogisticsEvent(
   eventId: string,
   actor: LogisticsActor,
 ): Promise<number> {
-  return db.transaction(async (tx) => {
+  const affected = await db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
       allowAfterCompleted: true,
@@ -797,6 +829,8 @@ export async function checkoutLogisticsEvent(
 
     return allocations.length;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
+  return affected;
 }
 
 async function checkinCaseChildren(
@@ -1132,7 +1166,7 @@ export async function checkinLogisticsAllocation(
   input: LogisticsCheckinRequest,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
@@ -1145,14 +1179,16 @@ export async function checkinLogisticsAllocation(
     const allocation = await loadAllocationForUpdate(tx, allocationId);
     await assertRootAllocation(allocation);
     await checkinAllocationInTransaction(tx, allocation.eventId, allocation, input, actor);
+    return initial.eventId;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
 }
 
 export async function checkinLogisticsEvent(
   eventId: string,
   actor: LogisticsActor,
 ): Promise<number> {
-  return db.transaction(async (tx) => {
+  const affected = await db.transaction(async (tx) => {
     await lockEventForLogistics(tx, eventId);
     await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
       allowAfterCompleted: true,
@@ -1181,6 +1217,8 @@ export async function checkinLogisticsEvent(
 
     return allocations.length;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
+  return affected;
 }
 
 export async function registerLogisticsDamage(
@@ -1188,7 +1226,7 @@ export async function registerLogisticsDamage(
   input: LogisticsDamageRequest,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const initial = await loadAllocationOrThrow(tx, allocationId);
     const target = await resolveAllocationTarget(tx, initial);
     await lockEventForLogistics(tx, initial.eventId);
@@ -1347,7 +1385,9 @@ export async function registerLogisticsDamage(
         now,
       });
     }
+    return initial.eventId;
   });
+  publishWarehousePhysicalUpdate(eventId, actor.userId);
 }
 
 export async function autoAllocateWarehouseDispatchEvent(
@@ -1356,7 +1396,7 @@ export async function autoAllocateWarehouseDispatchEvent(
   actor: LogisticsActor,
 ): Promise<number> {
   try {
-    return await db.transaction(async (tx) => {
+    const affected = await db.transaction(async (tx) => {
       const event = await lockEventForLogistics(tx, eventId);
       await assertWarehouseCanSeparateEvent(tx, eventId);
 
@@ -1527,6 +1567,8 @@ export async function autoAllocateWarehouseDispatchEvent(
 
       return affectedCount;
     });
+    publishWarehousePhysicalUpdate(eventId, actor.userId);
+    return affected;
   } catch (error) {
     mapOverbookingDatabaseError(error);
   }

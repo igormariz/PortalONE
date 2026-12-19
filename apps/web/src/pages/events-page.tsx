@@ -44,6 +44,7 @@ import {
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { deleteEvent, listEvents } from '@/lib/resources';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 
 const PAGE_SIZE = 20;
 
@@ -139,9 +140,11 @@ export function EventsPage() {
   const [eventToDelete, setEventToDelete] = useState<EventListItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const response = await listEvents({
@@ -163,9 +166,9 @@ export function EventsPage() {
       });
       setResult(response);
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      if (!silent) setError(getErrorMessage(caughtError));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [
     debouncedSearch,
@@ -182,6 +185,19 @@ export function EventsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: [
+      'events',
+      'equipment_lists',
+      'logistics_team',
+      'logistics_events',
+      'contracts',
+    ],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   function changeScope(nextScope: EventListQuery['scope']) {
     setScope(nextScope);

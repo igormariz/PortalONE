@@ -73,6 +73,7 @@ import {
   sortByPtBrName,
 } from '@/lib/format';
 import { centsFromCurrencyInput, digitsOnly } from '@/lib/masks';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   createEventTeamAssignment,
   createEventTeamDay,
@@ -2228,6 +2229,14 @@ export function TeamsKanbanBoard({
   useEffect(() => {
     void loadBoard(false);
   }, [loadBoard]);
+
+  useRealtimeSubscription({
+    domains: ['logistics_team', 'events', 'equipment_lists'],
+    debounceMs: 200,
+    onEvent: () => {
+      void loadBoard(true);
+    },
+  });
 
   useEffect(() => {
     void loadEventLines();

@@ -6,6 +6,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { AuthProvider } from '@/auth/auth-context';
+import { RealtimeProvider } from '@/lib/realtime';
 import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
 import { AppLayout } from '@/components/layout/app-layout';
@@ -86,7 +87,8 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
+        <RealtimeProvider>
+          <Routes>
           <Route element={<PublicOnly />}>
             <Route path="/login" element={<LoginPage />} />
           </Route>
@@ -284,6 +286,7 @@ export function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </RealtimeProvider>
       </AuthProvider>
     </BrowserRouter>
   );

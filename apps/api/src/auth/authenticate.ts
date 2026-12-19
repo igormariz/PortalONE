@@ -22,15 +22,29 @@ export async function authenticate(
 ): Promise<FastifyReply | void> {
   const authorization = request.headers.authorization;
   const match = authorization?.match(/^Bearer\s+(.+)$/i);
+  let rawToken = match?.[1];
 
-  if (!match?.[1]) {
+  // Native browser EventSource cannot send custom headers. Only the dedicated
+  // SSE stream route accepts the in-memory access token via query string.
+  if (!rawToken) {
+    const [pathname, queryString] = request.url.split('?');
+    if (
+      pathname === '/api/private/realtime/stream' &&
+      typeof queryString === 'string'
+    ) {
+      rawToken =
+        new URLSearchParams(queryString).get('access_token') ?? undefined;
+    }
+  }
+
+  if (!rawToken) {
     return unauthorized(reply, 'Autenticação necessária.');
   }
 
   let claims;
 
   try {
-    claims = await verifyAccessToken(match[1]);
+    claims = await verifyAccessToken(rawToken);
   } catch {
     return unauthorized(reply, 'Sessão inválida ou expirada.');
   }

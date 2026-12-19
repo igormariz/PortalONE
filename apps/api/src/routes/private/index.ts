@@ -11,6 +11,7 @@ import { eventRoutes } from './events/index.js';
 import { locationRoutes } from './locations/index.js';
 import { logisticsRoutes } from './logistics/index.js';
 import { peopleRoutes } from './people/index.js';
+import { realtimeRoutes } from './realtime/index.js';
 import { permissionRoutes } from './permissions/index.js';
 import { roleRoutes } from './roles/index.js';
 import { settingsRoutes } from './settings/index.js';
@@ -26,6 +27,7 @@ export const privateRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('onRequest', authenticate);
 
   await app.register(privateAuthRoutes, { prefix: '/auth' });
+  await app.register(realtimeRoutes, { prefix: '/realtime' });
   await app.register(locationRoutes, { prefix: '/locations' });
   await app.register(userRoutes, { prefix: '/users' });
   await app.register(roleRoutes, { prefix: '/roles' });

@@ -34,6 +34,7 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import {
   findOverlappingAllocations,
   loadEventForLogistics,
@@ -507,12 +508,25 @@ export async function scanWarehouseEvent(
   input: WarehouseScanRequest,
   actor: LogisticsActor,
 ): Promise<WarehouseScanResponse> {
-  return db.transaction(async (tx) => {
+  const response = await db.transaction(async (tx) => {
     if (input.mode === 'CHECKOUT') {
       return scanCheckout(tx, eventId, input, actor);
     }
     return scanCheckin(tx, eventId, input, actor);
   });
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    eventId,
+    actorUserId: actor.userId,
+  });
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId,
+    actorUserId: actor.userId,
+  });
+  return response;
 }
 
 function openModelIds(

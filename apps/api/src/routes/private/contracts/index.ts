@@ -52,6 +52,19 @@ import { listPendingContractLeads } from '../../../modules/contracts/contract-pe
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+
+function publishContractUpdated(
+  request: FastifyRequest,
+  contractId: string,
+): void {
+  publishRealtime({
+    domain: 'contracts',
+    action: 'contract.updated',
+    entityId: contractId,
+    actorUserId: getAuthContext(request).user.id,
+  });
+}
 
 const MAX_PHOTOS_PER_REQUEST = 10;
 
@@ -221,6 +234,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
       request.log,
     );
 
+    publishContractUpdated(request, contract.id);
     return reply
       .code(201)
       .send(contractDetailResponseSchema.parse({ contract }));
@@ -261,6 +275,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishContractUpdated(request, contract.id);
       return reply
         .code(201)
         .send(contractDetailResponseSchema.parse({ contract }));
@@ -300,7 +315,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -336,7 +352,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -387,6 +404,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
           request.log,
         );
 
+        publishContractUpdated(request, contract.id);
         return reply
           .code(201)
           .send(contractDetailResponseSchema.parse({ contract }));
@@ -437,7 +455,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -476,7 +495,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -504,7 +524,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -532,7 +553,8 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return contractDetailResponseSchema.parse({ contract });
+      publishContractUpdated(request, contract.id);
+    return contractDetailResponseSchema.parse({ contract });
     },
   );
 
@@ -562,6 +584,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishContractUpdated(request, contract.id);
       return reply
         .code(201)
         .send(contractDetailResponseSchema.parse({ contract }));
@@ -615,6 +638,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
       request.log,
     );
 
+    publishContractUpdated(request, contract.id);
     return contractDetailResponseSchema.parse({ contract });
   });
 
@@ -636,6 +660,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
       request.log,
     );
 
+    publishContractUpdated(request, contract.id);
     return contractDetailResponseSchema.parse({ contract });
   });
 
@@ -686,6 +711,7 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+      publishContractUpdated(request, id);
       return successResponseSchema.parse({ success: true });
     },
   );

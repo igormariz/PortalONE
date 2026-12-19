@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type {
   WarehouseCaseModel,
   WarehouseCategory,
@@ -61,6 +61,7 @@ import {
 } from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateShort, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   deleteWarehouseCaseModel,
   deleteWarehouseCategory,
@@ -319,6 +320,83 @@ export function WarehousePage() {
     itemKindFilter,
     refreshTick,
   ]);
+
+  const refreshCatalogSilently = useCallback(async () => {
+    try {
+      const [summaryData, categoryRows] = await Promise.all([
+        getWarehouseSummary(),
+        listWarehouseCategories(),
+      ]);
+      setSummary(summaryData);
+      setCategories(categoryRows);
+    } catch {
+      // keep current data when a silent background refresh fails
+    }
+  }, []);
+
+  const refreshQueueSilently = useCallback(async () => {
+    if (activeTab !== 'expedicao') return;
+    try {
+      const res = await listWarehouseSeparationLists({
+        search: debouncedQueueSearch || undefined,
+        status: queueStatus,
+      });
+      setQueueItems(res.items);
+      setQueueTotal(res.total);
+    } catch {
+      // keep current data when a silent background refresh fails
+    }
+  }, [activeTab, debouncedQueueSearch, queueStatus]);
+
+  const refreshModelsSilently = useCallback(async () => {
+    if (activeTab !== 'cases' && activeTab !== 'equipamentos-acessorios') {
+      return;
+    }
+    const isActiveParam = includeArchivedModels ? 'all' : 'true';
+    try {
+      const [caseModelRows, itemModelRows] = await Promise.all([
+        activeTab === 'cases'
+          ? listWarehouseCaseModels({
+              categoryId: modelCategoryId || undefined,
+              q: debouncedModelSearch || undefined,
+              isActive: isActiveParam,
+            })
+          : Promise.resolve([] as WarehouseCaseModel[]),
+        activeTab === 'equipamentos-acessorios'
+          ? listWarehouseItemModels({
+              categoryId: modelCategoryId || undefined,
+              q: debouncedModelSearch || undefined,
+              isActive: isActiveParam,
+              itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
+            })
+          : Promise.resolve([] as WarehouseItemModel[]),
+      ]);
+      setCaseModels(caseModelRows);
+      setItemModels(itemModelRows);
+    } catch {
+      // keep current data when a silent background refresh fails
+    }
+  }, [
+    activeTab,
+    includeArchivedModels,
+    modelCategoryId,
+    debouncedModelSearch,
+    itemKindFilter,
+  ]);
+
+  useRealtimeSubscription({
+    domains: [
+      'equipment_lists',
+      'logistics_team',
+      'events',
+      'warehouse_inventory',
+    ],
+    onEvent: () => {
+      void refreshQueueSilently();
+      void refreshCatalogSilently();
+      void refreshModelsSilently();
+    },
+  });
 
   async function toggleCategoryArchive(category: WarehouseCategory) {
     try {

@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SingleEquipmentListItems } from '@/components/warehouse/single-equipment-list-items';
 import { formatDateShort, formatDateTime, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   getWarehouseSeparationListDetail,
   startWarehouseEquipmentListSeparation,
@@ -92,24 +93,37 @@ export function WarehouseEquipmentListPage() {
     null,
   );
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!listId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await getWarehouseSeparationListDetail(listId);
       setDetail(result);
     } catch (caught) {
-      setError(getErrorMessage(caught));
-      setDetail(null);
+      if (!silent) {
+        setError(getErrorMessage(caught));
+        setDetail(null);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [listId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: ['equipment_lists'],
+    eventId: detail?.eventId ?? null,
+    debounceMs: 150,
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   async function handleStartSeparation() {
     if (!listId || busyAction) return;

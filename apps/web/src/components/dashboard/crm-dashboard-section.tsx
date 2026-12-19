@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type {
   CrmDashboardQuery,
   CrmDashboardResponse,
@@ -41,6 +48,7 @@ import {
   CRM_ACCESS_PERMISSIONS,
   hasAnyModulePermission,
 } from '@/lib/module-permissions';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import { getCrmDashboard } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -193,56 +201,71 @@ export function CrmDashboardSection() {
     Boolean(stageFilter) ||
     Boolean(ownerUserId || sourceId || eventTypeId || eventLineId);
 
-  useEffect(() => {
-    if (!canReadCrm) {
-      setLoading(false);
-      setData(null);
-      setError(null);
-      return;
-    }
-    if (period === 'CUSTOM' && (!dateFrom || !dateTo)) return;
+  const requestIdRef = useRef(0);
+  const loadDashboard = useCallback(
+    async (silent = false) => {
+      if (!canReadCrm) {
+        setLoading(false);
+        setData(null);
+        setError(null);
+        return;
+      }
+      if (period === 'CUSTOM' && (!dateFrom || !dateTo)) return;
 
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
-    const query: CrmDashboardQuery = {
+      const query: CrmDashboardQuery = {
+        period,
+        scope,
+        dateFrom: period === 'CUSTOM' ? dateFrom : undefined,
+        dateTo: period === 'CUSTOM' ? dateTo : undefined,
+        ownerUserId: ownerUserId || undefined,
+        sourceId: sourceId || undefined,
+        eventTypeId: eventTypeId || undefined,
+        eventLineId: eventLineId || undefined,
+      };
+
+      try {
+        const result = await getCrmDashboard(query);
+        if (requestId !== requestIdRef.current) return;
+        setData(result);
+      } catch (caughtError) {
+        if (requestId !== requestIdRef.current) return;
+        if (!silent) setError(getErrorMessage(caughtError));
+      } finally {
+        if (requestId === requestIdRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [
+      canReadCrm,
       period,
+      dateFrom,
+      dateTo,
       scope,
-      dateFrom: period === 'CUSTOM' ? dateFrom : undefined,
-      dateTo: period === 'CUSTOM' ? dateTo : undefined,
-      ownerUserId: ownerUserId || undefined,
-      sourceId: sourceId || undefined,
-      eventTypeId: eventTypeId || undefined,
-      eventLineId: eventLineId || undefined,
-    };
+      ownerUserId,
+      sourceId,
+      eventTypeId,
+      eventLineId,
+    ],
+  );
 
-    void getCrmDashboard(query)
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch((caughtError) => {
-        if (!cancelled) setError(getErrorMessage(caughtError));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+  useEffect(() => {
+    void loadDashboard(false);
+  }, [loadDashboard, reloadKey]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    canReadCrm,
-    period,
-    dateFrom,
-    dateTo,
-    scope,
-    ownerUserId,
-    sourceId,
-    eventTypeId,
-    eventLineId,
-    reloadKey,
-  ]);
+  useRealtimeSubscription({
+    domains: ['crm', 'events', 'contracts'],
+    onEvent: () => {
+      void loadDashboard(true);
+    },
+  });
 
   useEffect(() => {
     if (

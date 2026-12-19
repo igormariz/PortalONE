@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WarehouseDashboardKpi } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   WAREHOUSE_ACCESS_PERMISSIONS,
   hasAnyModulePermission,
 } from '@/lib/module-permissions';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import { getWarehouseDashboard } from '@/lib/resources';
 
 const KPI_LINK_CLASS =
@@ -51,33 +52,54 @@ export function WarehouseDashboardSection() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const requestIdRef = useRef(0);
+  const loadDashboard = useCallback(
+    async (silent = false) => {
+      if (!canReadWarehouse) {
+        setLoading(false);
+        setData(null);
+        setError(null);
+        return;
+      }
+
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+
+      try {
+        const result = await getWarehouseDashboard();
+        if (requestId !== requestIdRef.current) return;
+        setData(result);
+      } catch (caughtError) {
+        if (requestId !== requestIdRef.current) return;
+        if (!silent) setError(getErrorMessage(caughtError));
+      } finally {
+        if (requestId === requestIdRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [canReadWarehouse],
+  );
+
   useEffect(() => {
-    if (!canReadWarehouse) {
-      setLoading(false);
-      setData(null);
-      setError(null);
-      return;
-    }
+    void loadDashboard(false);
+  }, [loadDashboard, reloadKey]);
 
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    void getWarehouseDashboard()
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch((caughtError) => {
-        if (!cancelled) setError(getErrorMessage(caughtError));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [canReadWarehouse, reloadKey]);
+  useRealtimeSubscription({
+    domains: [
+      'equipment_lists',
+      'warehouse_inventory',
+      'events',
+      'logistics_team',
+    ],
+    onEvent: () => {
+      void loadDashboard(true);
+    },
+  });
 
   if (!canReadWarehouse) {
     return null;

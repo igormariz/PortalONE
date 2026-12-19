@@ -57,6 +57,7 @@ import {
   initials,
   sortByPtBrName,
 } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   deleteCrmLead,
   getCrmOptions,
@@ -732,14 +733,16 @@ function CrmWorkspacePage() {
     }
   }, []);
 
-  const loadBoard = useCallback(async () => {
+  const loadBoard = useCallback(async (silent = false) => {
     const requestId = boardRequestIdRef.current + 1;
     boardRequestIdRef.current = requestId;
     activeFilterKeyRef.current = filterKey;
-    setLoading(true);
-    setError(null);
-    loadingMoreRef.current.clear();
-    setLoadingMoreByStage({});
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+      loadingMoreRef.current.clear();
+      setLoadingMoreByStage({});
+    }
 
     try {
       const result = await listCrmBoard({
@@ -769,11 +772,11 @@ function CrmWorkspacePage() {
           : (result.stages[0]?.id ?? ''),
       );
     } catch (caughtError) {
-      if (requestId === boardRequestIdRef.current) {
+      if (!silent && requestId === boardRequestIdRef.current) {
         setError(getErrorMessage(caughtError));
       }
     } finally {
-      if (requestId === boardRequestIdRef.current) {
+      if (!silent && requestId === boardRequestIdRef.current) {
         setLoading(false);
       }
     }
@@ -868,6 +871,13 @@ function CrmWorkspacePage() {
   useEffect(() => {
     void loadBoard();
   }, [loadBoard]);
+
+  useRealtimeSubscription({
+    domains: ['crm', 'events', 'contracts'],
+    onEvent: () => {
+      void loadBoard(true);
+    },
+  });
 
   useEffect(() => {
     function updateBoardWidth() {

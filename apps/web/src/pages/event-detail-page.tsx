@@ -66,6 +66,7 @@ import {
   formatDateTime,
   getErrorMessage,
 } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 
 const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   PLANEJAMENTO: 'Planejamento',
@@ -163,40 +164,57 @@ export function EventDetailPage() {
     return: '',
   });
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!id) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const detail = await getEvent(id);
       setEvent(detail);
-      setForm({
-        name: detail.name,
-        eventStartAt: toDateTimeLocal(detail.eventStartAt),
-        eventEndAt: toDateTimeLocal(detail.eventEndAt),
-        venueId: detail.venue.id,
-        isTravel: detail.isTravel,
-        eventTypeId: detail.eventType.id,
-        eventLineIds: detail.eventLines.map((line) => line.id),
-        ownerUserId: detail.owner.id,
-        collaboratorUserIds: detail.collaborators.map((collaborator) => collaborator.id),
-        operationalNotes: detail.operationalNotes ?? '',
-      });
-      setLogisticsForm({
-        departure: toDateTimeLocal(detail.logisticsDepartureAt),
-        return: toDateTimeLocal(detail.logisticsReturnAt),
-      });
+      if (!silent) {
+        setForm({
+          name: detail.name,
+          eventStartAt: toDateTimeLocal(detail.eventStartAt),
+          eventEndAt: toDateTimeLocal(detail.eventEndAt),
+          venueId: detail.venue.id,
+          isTravel: detail.isTravel,
+          eventTypeId: detail.eventType.id,
+          eventLineIds: detail.eventLines.map((line) => line.id),
+          ownerUserId: detail.owner.id,
+          collaboratorUserIds: detail.collaborators.map((collaborator) => collaborator.id),
+          operationalNotes: detail.operationalNotes ?? '',
+        });
+        setLogisticsForm({
+          departure: toDateTimeLocal(detail.logisticsDepartureAt),
+          return: toDateTimeLocal(detail.logisticsReturnAt),
+        });
+      }
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      if (!silent) setError(getErrorMessage(caughtError));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     void load();
   }, [id]);
+
+  useRealtimeSubscription({
+    domains: [
+      'events',
+      'equipment_lists',
+      'logistics_team',
+      'logistics_events',
+      'contracts',
+    ],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   useEffect(() => {
     if (!id || !canReadLogistics) return;

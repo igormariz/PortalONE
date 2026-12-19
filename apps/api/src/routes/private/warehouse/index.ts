@@ -73,6 +73,7 @@ import {
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import {
   createWarehouseAssetsBatch,
   deleteWarehouseAsset,
@@ -223,6 +224,23 @@ async function audit(
 }
 
 export const warehouseRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook('onResponse', (request, reply, done) => {
+    if (request.method !== 'GET' && reply.statusCode < 400) {
+      let actorUserId: string | null = null;
+      try {
+        actorUserId = getAuthContext(request).user.id;
+      } catch {
+        actorUserId = null;
+      }
+      publishRealtime({
+        domain: 'warehouse_inventory',
+        action: 'inventory.updated',
+        actorUserId,
+      });
+    }
+    done();
+  });
+
   app.get('/summary', { preHandler: readPermission }, async () => {
     return warehouseSummaryResponseSchema.parse({
       summary: await getWarehouseSummary(),

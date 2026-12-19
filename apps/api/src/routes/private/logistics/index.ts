@@ -35,6 +35,7 @@ import {
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import {
   applyLogisticsKit,
   createLogisticsDemand,
@@ -182,6 +183,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         isTravel: input.isTravel,
         syncVenue: input.syncVenue === true,
       });
+      publishRealtime({
+        domain: 'logistics_team',
+        action: 'travel.updated',
+        eventId,
+        actorUserId: getAuthContext(request).user.id,
+      });
       return eventTravelUpdateResponseSchema.parse({
         success: true,
         ...result,
@@ -206,6 +213,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'logistics.event.window.update', eventId, {
         logisticsDepartureAt: input.logisticsDepartureAt,
         logisticsReturnAt: input.logisticsReturnAt,
+      });
+      publishRealtime({
+        domain: 'logistics_events',
+        action: 'window.updated',
+        eventId,
+        actorUserId: getAuthContext(request).user.id,
       });
       return logisticsActionResponseSchema.parse({ success: true });
     },
@@ -320,6 +333,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       name: kit.name,
       itemCount: kit.items.length,
     });
+    publishRealtime({
+      domain: 'logistics_events',
+      action: 'kits.updated',
+      entityId: kit.id,
+      actorUserId: getAuthContext(request).user.id,
+    });
     return reply
       .code(201)
       .send(logisticsKitResponseSchema.parse({ kit }));
@@ -331,6 +350,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
     const kit = await updateLogisticsKit(id, input);
     await audit(request, 'logistics.kit.update', id, {
       fields: Object.keys(input),
+    });
+    publishRealtime({
+      domain: 'logistics_events',
+      action: 'kits.updated',
+      entityId: id,
+      actorUserId: getAuthContext(request).user.id,
     });
     return logisticsKitResponseSchema.parse({ kit });
   });
@@ -350,6 +375,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         id,
         { isActive: input.isActive },
       );
+      publishRealtime({
+        domain: 'logistics_events',
+        action: 'kits.updated',
+        entityId: id,
+        actorUserId: getAuthContext(request).user.id,
+      });
       return logisticsKitResponseSchema.parse({ kit });
     },
   );
@@ -364,6 +395,12 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       await deleteLogisticsKit(id, {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
+      });
+      publishRealtime({
+        domain: 'logistics_events',
+        action: 'kits.updated',
+        entityId: id,
+        actorUserId: auth.user.id,
       });
       return successResponseSchema.parse({ success: true });
     },

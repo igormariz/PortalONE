@@ -16,6 +16,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import { getCaseModelOrThrow, getItemModelOrThrow } from '../warehouse/warehouse-shared.service.js';
 import {
   addLogisticsActivity,
@@ -76,7 +77,7 @@ export async function createLogisticsDemand(
   input: LogisticsDemandCreateRequest,
   actor: LogisticsActor,
 ): Promise<string> {
-  return db.transaction(async (tx) => {
+  const demandId = await db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     const window = assertLogisticsWindow(event);
     await assertEventEquipmentDemandsMutable(tx, eventId);
@@ -199,6 +200,13 @@ export async function createLogisticsDemand(
 
     return demandId;
   });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'demands.updated',
+    eventId,
+    actorUserId: actor.userId,
+  });
+  return demandId;
 }
 
 export async function updateLogisticsDemand(
@@ -206,7 +214,7 @@ export async function updateLogisticsDemand(
   input: LogisticsDemandUpdateRequest,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
     const event = await lockEventForLogistics(tx, demand.eventId);
     await assertEventEquipmentDemandsMutable(tx, demand.eventId);
@@ -280,6 +288,13 @@ export async function updateLogisticsDemand(
       actorUserId: actor.userId,
       log: true,
     });
+    return demand.eventId;
+  });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'demands.updated',
+    eventId,
+    actorUserId: actor.userId,
   });
 }
 
@@ -287,7 +302,7 @@ export async function deleteLogisticsDemand(
   demandId: string,
   actor: LogisticsActor,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  const eventId = await db.transaction(async (tx) => {
     const demand = await loadDemandOrThrow(tx, demandId);
     await lockEventForLogistics(tx, demand.eventId);
     await assertEventEquipmentDemandsMutable(tx, demand.eventId);
@@ -352,6 +367,13 @@ export async function deleteLogisticsDemand(
       actorUserId: actor.userId,
       log: true,
     });
+    return demand.eventId;
+  });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'demands.updated',
+    eventId,
+    actorUserId: actor.userId,
   });
 }
 
@@ -360,7 +382,7 @@ export async function applyLogisticsKit(
   input: LogisticsKitApplyRequest,
   actor: LogisticsActor,
 ): Promise<{ kitGroupId: string; demandIds: string[] }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     const window = assertLogisticsWindow(event);
     await assertEventEquipmentDemandsMutable(tx, eventId);
@@ -481,6 +503,13 @@ export async function applyLogisticsKit(
       demandIds: inserted.map((row) => row.id),
     };
   });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'demands.updated',
+    eventId,
+    actorUserId: actor.userId,
+  });
+  return result;
 }
 
 export async function deleteLogisticsKitGroup(
@@ -586,5 +615,11 @@ export async function deleteLogisticsKitGroup(
       actorUserId: actor.userId,
       log: true,
     });
+  });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'demands.updated',
+    eventId,
+    actorUserId: actor.userId,
   });
 }

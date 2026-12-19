@@ -55,6 +55,31 @@ import {
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+
+function publishCrmUpdated(
+  request: FastifyRequest,
+  leadId: string,
+  eventId: string | null = null,
+): void {
+  const actorUserId = getAuthContext(request).user.id;
+  publishRealtime({
+    domain: 'crm',
+    action: 'crm.updated',
+    entityId: leadId,
+    eventId: eventId ?? undefined,
+    actorUserId,
+  });
+  if (eventId) {
+    publishRealtime({
+      domain: 'events',
+      action: 'event.updated',
+      eventId,
+      entityId: leadId,
+      actorUserId,
+    });
+  }
+}
 
 function sanitizeFilename(filename: string): string {
   return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
@@ -208,6 +233,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return reply.code(201).send(crmLeadResponseSchema.parse({ lead }));
     },
   );
@@ -244,6 +270,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -265,6 +292,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+      publishCrmUpdated(request, id, null);
       return successResponseSchema.parse({ success: true });
     },
   );
@@ -318,6 +346,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -346,6 +375,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -370,6 +400,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -402,6 +433,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return reply.code(201).send(crmLeadResponseSchema.parse({ lead }));
     },
   );
@@ -442,6 +474,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -487,6 +520,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       const lead = await getLeadDetail(id, actor);
+      publishCrmUpdated(request, id, lead.linkedEvent?.id ?? null);
       return reply
         .code(201)
         .send(crmDocumentResponseSchema.parse({ document, lead }));
@@ -524,9 +558,9 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return crmLeadResponseSchema.parse({
-        lead: await getLeadDetail(params.id, actor),
-      });
+      const lead = await getLeadDetail(params.id, actor);
+      publishCrmUpdated(request, params.id, lead.linkedEvent?.id ?? null);
+      return crmLeadResponseSchema.parse({ lead });
     },
   );
 
@@ -556,9 +590,9 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
-      return crmLeadResponseSchema.parse({
-        lead: await getLeadDetail(params.id, actor),
-      });
+      const lead = await getLeadDetail(params.id, actor);
+      publishCrmUpdated(request, params.id, lead.linkedEvent?.id ?? null);
+      return crmLeadResponseSchema.parse({ lead });
     },
   );
 

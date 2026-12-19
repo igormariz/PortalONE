@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   EquipmentList,
   EquipmentListsResponse,
@@ -83,6 +83,7 @@ import {
 } from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   applyLogisticsKit,
   createLogisticsDemand,
@@ -330,9 +331,11 @@ function LogisticsCatalogBuilder({
     Record<string, number>
   >({});
 
-  const loadCatalog = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadCatalog = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       if (subTab === 'kits') {
         const loadedKits = await listLogisticsKits({
@@ -353,15 +356,28 @@ function LogisticsCatalogBuilder({
         setModels(loadedModels);
       }
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      if (!silent) setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [eventId, subTab, debouncedSearch, categoryId, refreshKey]);
+  }, [eventId, subTab, debouncedSearch, categoryId]);
 
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  const loadCatalogRef = useRef(loadCatalog);
+  useEffect(() => {
+    loadCatalogRef.current = loadCatalog;
+  });
+  const catalogRefreshMountedRef = useRef(false);
+  useEffect(() => {
+    if (!catalogRefreshMountedRef.current) {
+      catalogRefreshMountedRef.current = true;
+      return;
+    }
+    void loadCatalogRef.current(true);
+  }, [refreshKey]);
 
   function getQty(id: string): number {
     return draftQuantities[id] ?? 1;
@@ -771,11 +787,13 @@ export function LogisticsEventPage() {
   const [windowDialog, setWindowDialog] = useState(false);
   const [editDemand, setEditDemand] = useState<LogisticsDemand | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!eventId) return;
-    setLoading(true);
-    setListsLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setListsLoading(true);
+      setError(null);
+    }
     try {
       const [response, listsResponse] = await Promise.all([
         getLogisticsEvent(eventId),
@@ -786,16 +804,31 @@ export function LogisticsEventPage() {
       setCatalogRefreshKey((current) => current + 1);
       setTimelineRefreshKey((current) => current + 1);
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      if (!silent) setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
-      setListsLoading(false);
+      if (!silent) {
+        setLoading(false);
+        setListsLoading(false);
+      }
     }
   }, [eventId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: [
+      'equipment_lists',
+      'logistics_events',
+      'logistics_team',
+      'events',
+      'contracts',
+    ],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   useEffect(() => {
     if (!notice) return;

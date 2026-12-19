@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -44,22 +44,37 @@ export function EventTimelinePanel({
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const response = await getEventStatusLogs(eventId);
       setLogs(response.items ?? response.logs ?? []);
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      if (!silent) setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [eventId]);
 
   useEffect(() => {
     void load();
-  }, [load, refreshKey]);
+  }, [load]);
+
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  });
+  const refreshMountedRef = useRef(false);
+  useEffect(() => {
+    if (!refreshMountedRef.current) {
+      refreshMountedRef.current = true;
+      return;
+    }
+    void loadRef.current(true);
+  }, [refreshKey]);
 
   const visibleLogs = useMemo(
     () => (expanded ? logs : logs.slice(0, PREVIEW_LIMIT)),

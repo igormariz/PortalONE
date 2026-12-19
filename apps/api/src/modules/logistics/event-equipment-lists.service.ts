@@ -51,6 +51,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import { getEventTeamLightSummaries } from './event-team.service.js';
 import {
   assertLogisticsWindow,
@@ -1404,7 +1405,7 @@ async function sendListInTransaction(
   eventRow: typeof events.$inferSelect,
   now: Date,
   actor: LogisticsActor,
-): Promise<string> {
+): Promise<{ listId: string; action: 'list.sent' | 'list.resent' }> {
   const lists = await tx
     .select()
     .from(eventEquipmentLists)
@@ -1609,14 +1610,17 @@ async function sendListInTransaction(
     occurredAt: now,
   });
 
-  return targetListId;
+  return {
+    listId: targetListId,
+    action: editingList ? 'list.resent' : 'list.sent',
+  };
 }
 
 export async function sendEventEquipmentList(
   eventId: string,
   actor: LogisticsActor,
 ) {
-  const listId = await db.transaction(async (tx) => {
+  const { listId, action } = await db.transaction(async (tx) => {
     const event = await lockEventForLogistics(tx, eventId);
     assertLogisticsWindow(event);
     const now = new Date();
@@ -1632,6 +1636,13 @@ export async function sendEventEquipmentList(
       'Lista de equipamentos não encontrada.',
     );
   }
+  publishRealtime({
+    domain: 'equipment_lists',
+    action,
+    eventId,
+    entityId: listId,
+    actorUserId: actor.userId,
+  });
   return {
     success: true as const,
     list,
@@ -1762,6 +1773,13 @@ export async function reopenEventEquipmentList(
       'Lista de equipamentos não encontrada.',
     );
   }
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.reopened',
+    eventId,
+    entityId: listId,
+    actorUserId: actor.userId,
+  });
   return {
     success: true as const,
     list,
@@ -1865,6 +1883,13 @@ export async function startWarehouseEventEquipmentList(
       'Lista de equipamentos não encontrada.',
     );
   }
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.separation_started',
+    eventId: result.eventId,
+    entityId: result.listId,
+    actorUserId: actor.userId,
+  });
   return {
     success: true as const,
     list,
@@ -1989,6 +2014,13 @@ export async function updateWarehouseEquipmentListItem(
       'Item da lista de equipamentos não encontrado.',
     );
   }
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId: result.eventId,
+    entityId: result.listId,
+    actorUserId: actor.userId,
+  });
 
   return {
     success: true as const,

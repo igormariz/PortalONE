@@ -10,6 +10,7 @@ import { env } from './env.js';
 import { HttpError } from './lib/http-error.js';
 import { privateRoutes } from './routes/private/index.js';
 import { publicRoutes } from './routes/public/index.js';
+import { closeAllRealtimeClients } from './modules/realtime/realtime.broker.js';
 
 const REDACT_PATHS = ['req.headers.authorization', 'req.headers.cookie'];
 
@@ -165,6 +166,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(privateRoutes, { prefix: '/api/private' });
 
   app.addHook('onClose', async () => {
+    closeAllRealtimeClients();
     await closeDb();
   });
 

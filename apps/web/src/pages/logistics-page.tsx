@@ -70,6 +70,7 @@ import {
 } from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   deleteLogisticsKit,
   getLogisticsKpiSummary,
@@ -622,9 +623,11 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [page, setPage] = useState(1);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
       const [events, kpis] = await Promise.all([
@@ -649,9 +652,9 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
       setResult(events);
       setSummary(kpis);
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      if (!silent) setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [
     debouncedSearch,
@@ -668,6 +671,19 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: [
+      'equipment_lists',
+      'logistics_events',
+      'logistics_team',
+      'events',
+      'contracts',
+    ],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   const events = result?.items ?? [];
   const total = result?.total ?? 0;
@@ -1068,9 +1084,11 @@ function LogisticsKitsTab({
     }
   }, [newKitTrigger]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       setKits(
         await listLogisticsKits({
@@ -1080,15 +1098,22 @@ function LogisticsKitsTab({
         }),
       );
     } catch (caught) {
-      setError(getErrorMessage(caught));
+      if (!silent) setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [debouncedSearch, categoryId, isActive]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: ['logistics_events', 'warehouse_inventory', 'logistics_team'],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   const kpiStats = useMemo(() => {
     const activeKits = kits.filter((item) => item.isActive);

@@ -11,6 +11,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import {
   addWarehouseHistory,
   type WarehouseDb,
@@ -317,6 +318,11 @@ export async function changeAssetStatus(
       await recalculateCaseIntegrity(tx, asset.caseId);
     }
   });
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    actorUserId,
+  });
 }
 
 export async function changeCaseStatus(
@@ -379,6 +385,11 @@ export async function changeCaseStatus(
       notes: reason,
       actorUserId,
     });
+  });
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    actorUserId,
   });
 }
 

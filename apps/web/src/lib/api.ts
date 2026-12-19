@@ -54,6 +54,11 @@ export function setSessionListener(listener: SessionListener): () => void {
   };
 }
 
+/** In-memory access token getter used by the native EventSource connection. */
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
 function notifySession(session: AuthSession | null): void {
   sessionListener?.(session);
 }

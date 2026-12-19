@@ -24,6 +24,7 @@ import {
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { getLeadDocumentFile } from '../../../modules/crm/crm-documents.service.js';
 import {
   assertCanViewEvent,
@@ -110,6 +111,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       request.log,
     );
 
+    publishRealtime({
+      domain: 'events',
+      action: 'event.updated',
+      eventId: id,
+      actorUserId: auth.user.id,
+    });
     return eventResponseSchema.parse({ event });
   });
 
@@ -133,6 +140,18 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         },
         request.log,
       );
+      publishRealtime({
+        domain: 'logistics_team',
+        action: 'travel.updated',
+        eventId: id,
+        actorUserId: auth.user.id,
+      });
+      publishRealtime({
+        domain: 'events',
+        action: 'event.updated',
+        eventId: id,
+        actorUserId: auth.user.id,
+      });
       return eventResponseSchema.parse({ event });
     },
   );
@@ -169,6 +188,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishRealtime({
+        domain: 'logistics_events',
+        action: 'window.updated',
+        eventId: id,
+        actorUserId: auth.user.id,
+      });
       return eventResponseSchema.parse({ event });
     },
   );
@@ -192,6 +217,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       request.log,
     );
 
+    publishRealtime({
+      domain: 'events',
+      action: 'event.updated',
+      eventId: id,
+      actorUserId: auth.user.id,
+    });
     return eventResponseSchema.parse({ event });
   });
 
@@ -217,6 +248,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishRealtime({
+        domain: 'events',
+        action: 'event.updated',
+        eventId: id,
+        actorUserId: auth.user.id,
+      });
       return eventResponseSchema.parse({ event });
     },
   );
@@ -279,6 +316,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       await deleteEvent(id, actorFrom(request), {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
+      });
+      publishRealtime({
+        domain: 'events',
+        action: 'event.updated',
+        eventId: id,
+        actorUserId: auth.user.id,
       });
       return successResponseSchema.parse({ success: true });
     },

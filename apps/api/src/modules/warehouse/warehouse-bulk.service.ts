@@ -12,6 +12,7 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { publishRealtime } from '../realtime/realtime.broker.js';
 import {
   addLogisticsActivity,
   lockEventForLogistics,
@@ -100,7 +101,7 @@ export async function bulkCheckoutDemand(
   input: WarehouseBulkCheckoutRequest,
   actor: LogisticsActor,
 ): Promise<WarehouseBulkCheckoutResponse> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [initialDemand] = await tx
       .select()
       .from(logisticsDemands)
@@ -214,8 +215,24 @@ export async function bulkCheckoutDemand(
       });
     }
 
-    return { success: true, bulkCheckout: toBulkCheckout(saved) };
+    return {
+      response: { success: true as const, bulkCheckout: toBulkCheckout(saved) },
+      eventId: event.id,
+    };
   });
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    eventId: result.eventId,
+    actorUserId: actor.userId,
+  });
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId: result.eventId,
+    actorUserId: actor.userId,
+  });
+  return result.response;
 }
 
 export async function bulkCheckinDemand(
@@ -223,7 +240,7 @@ export async function bulkCheckinDemand(
   input: WarehouseBulkCheckinRequest,
   actor: LogisticsActor,
 ): Promise<WarehouseBulkCheckoutResponse> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [initialDemand] = await tx
       .select()
       .from(logisticsDemands)
@@ -327,6 +344,22 @@ export async function bulkCheckinDemand(
       });
     }
 
-    return { success: true, bulkCheckout: toBulkCheckout(updated) };
+    return {
+      response: { success: true as const, bulkCheckout: toBulkCheckout(updated) },
+      eventId: event.id,
+    };
   });
+  publishRealtime({
+    domain: 'warehouse_inventory',
+    action: 'inventory.updated',
+    eventId: result.eventId,
+    actorUserId: actor.userId,
+  });
+  publishRealtime({
+    domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId: result.eventId,
+    actorUserId: actor.userId,
+  });
+  return result.response;
 }
