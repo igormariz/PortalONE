@@ -126,28 +126,34 @@ function CoordinatorAssignmentCard({
       data-coordinator-assignment-card={assignment.id}
       data-assignment-id={assignment.id}
       data-attendance-status={assignment.attendanceStatus}
-      className="min-w-0 space-y-2.5 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
+      className="min-w-0 space-y-3 rounded-2xl border border-zinc-200/85 bg-white p-3.5 shadow-2xs md:space-y-2 md:p-3"
     >
-      <div className="flex min-w-0 items-start gap-2.5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[11px] font-bold text-amber-900">
+      <div className="flex min-w-0 items-start gap-2.5 md:gap-2">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[11px] font-bold text-amber-900 md:h-8 md:w-8 md:text-xs">
           {initials(assignment.userName)}
         </span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="text-sm font-bold break-words text-zinc-900">
+        <div className="min-w-0 flex-1 space-y-1 md:space-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span
+              className="min-w-0 max-w-full truncate text-sm leading-5 font-bold text-zinc-900 md:text-xs md:leading-4"
+              title={assignment.userName}
+            >
               {assignment.userName}
             </span>
             {assignment.addedByCoordinator ? (
               <span
                 data-coordinator-added-by-coordinator="true"
-                className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] leading-3 font-semibold text-violet-900"
+                className="inline-flex shrink-0 items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] leading-3 font-semibold text-violet-900 md:px-1.5"
               >
                 Adicionado em campo
               </span>
             ) : null}
-            <AgendaWarningTags warnings={assignment.agendaWarnings} />
+            <AgendaWarningTags
+              warnings={assignment.agendaWarnings}
+              className="min-w-0 max-w-full flex-wrap"
+            />
           </div>
-          <p className="text-[11px] leading-4 text-zinc-500">
+          <p className="text-xs leading-4 break-words text-zinc-500">
             {assignment.roleLabel || 'Sem função'}
           </p>
           {assignment.notes ? (
@@ -181,17 +187,17 @@ function CoordinatorAssignmentCard({
               disabled={!canManage || savingStatus !== null || savingNotes}
               onClick={() => void applyStatus(option.value)}
               className={cn(
-                'inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] leading-3 font-bold transition-colors sm:text-xs',
+                'inline-flex h-11 min-w-0 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] leading-3 font-bold whitespace-nowrap transition-colors sm:text-xs md:h-8 md:px-2 md:text-xs',
                 active ? option.activeClass : option.idleClass,
                 !canManage && 'cursor-default opacity-80',
               )}
             >
               {saving ? (
-                <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               ) : (
-                <Icon className="size-3.5 shrink-0" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span className="truncate">{option.label}</span>
+              <span>{option.label}</span>
             </button>
           );
         })}
@@ -227,14 +233,14 @@ function CoordinatorAssignmentCard({
               aria-label={`Observação de presença de ${assignment.userName}`}
               maxLength={2000}
               disabled={savingNotes || savingStatus !== null}
-              className="h-10 min-w-0 flex-1 text-xs"
+              className="h-10 min-w-0 flex-1 text-xs md:h-8 md:px-2.5 md:text-xs"
             />
             {notesDirty ? (
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
-                className="size-10 shrink-0 rounded-xl"
+                className="size-10 shrink-0 rounded-xl md:size-8"
                 aria-label={`Salvar observação de ${assignment.userName}`}
                 title="Salvar observação"
                 onClick={() => void saveNotes()}
@@ -262,9 +268,9 @@ function CoordinatorAssignmentCard({
       assignment.attendanceMarkedAt ? (
         <p
           data-coordinator-attendance-meta="true"
-          className="flex min-w-0 items-start gap-1.5 text-[11px] leading-4 text-zinc-500"
+          className="flex min-w-0 items-start gap-1.5 text-[11px] leading-4 text-zinc-500 md:gap-1 md:text-[11px] md:leading-tight"
         >
-          <CheckCircle2 className="mt-0.5 size-3 shrink-0 text-emerald-600" />
+          <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600 md:mt-0" />
           <span className="min-w-0 break-words">
             Marcado por {assignment.attendanceMarkedByName ?? 'Usuário'} em{' '}
             {formatDateTimePlain(assignment.attendanceMarkedAt)}
@@ -390,54 +396,52 @@ export function CoordinatorDayCard({
       <div className={cn('min-w-0 space-y-4 p-3.5', theme.body)}>
         <section
           data-coordinator-stage-section={day.id}
-          className="min-w-0 space-y-2.5 rounded-2xl border border-black/[0.06] bg-white/85 p-3"
+          className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-black/[0.06] bg-white/85 p-3 md:flex-row md:items-center md:justify-between md:gap-4"
         >
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-zinc-900">Status da etapa</p>
-              <div className="mt-1.5 space-y-1.5 text-xs text-zinc-600">
-                {!day.startedAt ? (
-                  <p className="font-medium text-zinc-500">Não iniciada</p>
-                ) : (
-                  <p className="flex min-w-0 flex-wrap items-center gap-1.5 break-words">
-                    <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-                    <span>
-                      Iniciada em {formatDateTimePlain(day.startedAt)}
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-zinc-900">Status da etapa</p>
+            <div className="mt-1.5 space-y-1.5 text-xs text-zinc-600">
+              {!day.startedAt ? (
+                <p className="font-medium text-zinc-500">Não iniciada</p>
+              ) : (
+                <p className="flex min-w-0 flex-wrap items-center gap-1.5 break-words">
+                  <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                  <span>
+                    Iniciada em {formatDateTimePlain(day.startedAt)}
+                  </span>
+                  {day.startedIsManual ? <ManualBadge /> : null}
+                  {day.startedByName ? (
+                    <span className="text-[11px] text-zinc-400">
+                      · {day.startedByName}
                     </span>
-                    {day.startedIsManual ? <ManualBadge /> : null}
-                    {day.startedByName ? (
-                      <span className="text-[11px] text-zinc-400">
-                        · {day.startedByName}
-                      </span>
-                    ) : null}
-                  </p>
-                )}
-                {day.finishedAt ? (
-                  <p className="flex min-w-0 flex-wrap items-center gap-1.5 break-words">
-                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-                    <span>
-                      Finalizada em {formatDateTimePlain(day.finishedAt)}
+                  ) : null}
+                </p>
+              )}
+              {day.finishedAt ? (
+                <p className="flex min-w-0 flex-wrap items-center gap-1.5 break-words">
+                  <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+                  <span>
+                    Finalizada em {formatDateTimePlain(day.finishedAt)}
+                  </span>
+                  {day.finishedIsManual ? <ManualBadge /> : null}
+                  {day.finishedByName ? (
+                    <span className="text-[11px] text-zinc-400">
+                      · {day.finishedByName}
                     </span>
-                    {day.finishedIsManual ? <ManualBadge /> : null}
-                    {day.finishedByName ? (
-                      <span className="text-[11px] text-zinc-400">
-                        · {day.finishedByName}
-                      </span>
-                    ) : null}
-                  </p>
-                ) : null}
-              </div>
+                  ) : null}
+                </p>
+              ) : null}
             </div>
           </div>
 
           {canManage ? (
-            <div className="grid gap-2">
+            <div className="grid gap-2 md:block md:shrink-0">
               {!day.startedAt ? (
                 <Button
                   type="button"
                   data-coordinator-checkpoint-trigger="START"
                   aria-label={`Iniciar ${stageLabel}`}
-                  className="min-h-12 w-full rounded-2xl bg-zinc-900 text-sm font-bold text-white hover:bg-zinc-800"
+                  className="min-h-12 w-full rounded-2xl bg-zinc-900 text-sm font-bold text-white hover:bg-zinc-800 md:h-10 md:min-h-10 md:w-auto md:min-w-[200px] md:px-5"
                   disabled={startBusy || finishBusy}
                   onClick={() => void onRequestCheckpoint(day, 'START')}
                 >
@@ -453,7 +457,7 @@ export function CoordinatorDayCard({
                   type="button"
                   data-coordinator-checkpoint-trigger="FINISH"
                   aria-label={`Finalizar ${stageLabel}`}
-                  className="min-h-12 w-full rounded-2xl bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700"
+                  className="min-h-12 w-full rounded-2xl bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700 md:h-10 md:min-h-10 md:w-auto md:min-w-[200px] md:px-5"
                   disabled={startBusy || finishBusy}
                   onClick={() => void onRequestCheckpoint(day, 'FINISH')}
                 >
@@ -465,14 +469,14 @@ export function CoordinatorDayCard({
                   Finalizar {stageLabel}
                 </Button>
               ) : (
-                <p className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800">
+                <p className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 md:w-auto md:min-w-[200px] md:px-5 md:py-2">
                   <CheckCircle2 className="size-4" />
                   Etapa finalizada
                 </p>
               )}
             </div>
           ) : (
-            <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-500">
+            <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-500 md:w-auto md:shrink-0">
               Visualização somente leitura.
             </p>
           )}
@@ -512,7 +516,7 @@ export function CoordinatorDayCard({
               Nenhuma pessoa vinculada nesta etapa.
             </p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
               {day.assignments.map((assignment) => (
                 <CoordinatorAssignmentCard
                   key={assignment.id}
