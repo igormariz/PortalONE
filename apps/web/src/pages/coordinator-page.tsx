@@ -108,10 +108,10 @@ function CoordinatorEventCard({ event }: { event: CoordinatorEventListItem }) {
           <p className="flex flex-wrap items-center gap-1 text-[10px] text-zinc-500">
             <UsersRound className="size-3 shrink-0 text-amber-600" />
             <span>
-              {event.totalAssignments} vínculo
-              {event.totalAssignments === 1 ? '' : 's'} ·{' '}
+              {event.presentCount} presente{event.presentCount === 1 ? '' : 's'} ·{' '}
               {event.absentCount} ausente{event.absentCount === 1 ? '' : 's'} ·{' '}
-              {event.pendingCount} pendente{event.pendingCount === 1 ? '' : 's'}
+              {event.totalAssignments} vínculo
+              {event.totalAssignments === 1 ? '' : 's'}
             </span>
           </p>
         </div>

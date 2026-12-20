@@ -93,7 +93,7 @@ function CoordinatorAssignmentCard({
   }
 
   const statusOptions: Array<{
-    value: EventTeamAttendanceStatus;
+    value: 'PRESENT' | 'ABSENT';
     label: string;
     activeClass: string;
     idleClass: string;
@@ -111,13 +111,6 @@ function CoordinatorAssignmentCard({
       activeClass: 'border-rose-600 bg-rose-600 text-white shadow-xs',
       idleClass:
         'border-rose-200 bg-white text-rose-700 hover:border-rose-300 hover:bg-rose-50',
-    },
-    {
-      value: 'PENDING',
-      label: 'Pendente',
-      activeClass: 'border-zinc-800 bg-zinc-800 text-white shadow-xs',
-      idleClass:
-        'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50',
     },
   ];
 
@@ -165,19 +158,14 @@ function CoordinatorAssignmentCard({
       </div>
 
       <div
-        className="grid grid-cols-3 gap-1.5"
+        className="grid grid-cols-2 gap-2"
         role="group"
         aria-label={`Lista de presença de ${assignment.userName}`}
       >
         {statusOptions.map((option) => {
           const active = assignment.attendanceStatus === option.value;
           const saving = savingStatus === option.value;
-          const Icon =
-            option.value === 'PRESENT'
-              ? UserCheck
-              : option.value === 'ABSENT'
-                ? UserX
-                : Clock;
+          const Icon = option.value === 'PRESENT' ? UserCheck : UserX;
           return (
             <button
               key={option.value}
@@ -309,13 +297,11 @@ export function CoordinatorDayCard({
   const counts = useMemo(() => {
     let present = 0;
     let absent = 0;
-    let pending = 0;
     for (const assignment of day.assignments) {
       if (assignment.attendanceStatus === 'PRESENT') present += 1;
       else if (assignment.attendanceStatus === 'ABSENT') absent += 1;
-      else pending += 1;
     }
-    return { present, absent, pending };
+    return { present, absent };
   }, [day.assignments]);
 
   const startBusy = checkpointBusyKey === `${day.id}:START`;
@@ -493,7 +479,7 @@ export function CoordinatorDayCard({
                 data-coordinator-attendance-summary={day.id}
                 className="mt-0.5 text-xs font-medium text-zinc-600"
               >
-                {`Presentes: ${counts.present} · Ausentes: ${counts.absent} · Pendentes: ${counts.pending}`}
+                {`Presentes: ${counts.present} · Ausentes: ${counts.absent}`}
               </p>
             </div>
             {canManage ? (
