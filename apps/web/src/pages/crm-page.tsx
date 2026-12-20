@@ -21,6 +21,7 @@ import type {
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   CalendarCheck,
   CalendarClock,
   ClipboardList,
@@ -637,10 +638,16 @@ export function CrmPage() {
 }
 
 function CrmWorkspacePage() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const canManage = usePermission('crm:manage');
   const canViewAll = usePermission('crm:view_all');
+  const canAccessEvents =
+    hasPermission('events:read') || hasPermission('events:manage');
+  const canReadPersonCategories =
+    hasPermission('settings:read') || hasPermission('people:read');
+  const canReadVenueTypes =
+    hasPermission('settings:read') || hasPermission('venues:read');
   const canDeleteRecords = useCanDeleteRecords();
   const leadIdParam = searchParams.get('leadId');
   const [leadToDelete, setLeadToDelete] = useState<CrmBoardCard | null>(null);
@@ -720,8 +727,8 @@ function CrmWorkspacePage() {
     });
 
     const [personCategoriesResult, venueTypesResult] = await Promise.allSettled([
-      listPersonCategories(),
-      listVenueTypes(),
+      canReadPersonCategories ? listPersonCategories() : Promise.resolve([]),
+      canReadVenueTypes ? listVenueTypes() : Promise.resolve([]),
     ]);
 
     if (personCategoriesResult.status === 'fulfilled') {
@@ -731,7 +738,7 @@ function CrmWorkspacePage() {
     if (venueTypesResult.status === 'fulfilled') {
       setVenueTypes(sortByPtBrName(venueTypesResult.value));
     }
-  }, []);
+  }, [canReadPersonCategories, canReadVenueTypes]);
 
   const loadBoard = useCallback(async (silent = false) => {
     const requestId = boardRequestIdRef.current + 1;
@@ -1071,6 +1078,18 @@ function CrmWorkspacePage() {
         description="Kanban comercial com avanço automático, Colab, checklist de fechamento e acompanhamento de contrato."
         actions={
           <div className="flex flex-wrap gap-2">
+            {canAccessEvents ? (
+              <Button
+                asChild
+                variant="outline"
+                className="rounded-xl border-amber-300 bg-white text-amber-950 hover:bg-amber-50"
+              >
+                <Link to="/eventos" data-crm-events-link="true">
+                  <Calendar className="size-4" />
+                  Eventos
+                </Link>
+              </Button>
+            ) : null}
             {canManage ? (
               <Button onClick={() => setNewLeadOpen(true)} className="rounded-xl">
                 <Plus className="size-4" />

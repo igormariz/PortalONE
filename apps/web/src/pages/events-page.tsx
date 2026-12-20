@@ -7,6 +7,7 @@ import type {
   EventStatus,
 } from '@portalone/shared';
 import {
+  ArrowLeft,
   CalendarCheck,
   CalendarRange,
   Loader2,
@@ -136,6 +137,10 @@ export function EventsPage() {
   const [page, setPage] = useState(1);
 
   const canViewAll = result?.canViewAll ?? hasPermission('crm:view_all');
+  const canAccessCrm =
+    hasPermission('crm:read') ||
+    hasPermission('crm:manage') ||
+    hasPermission('crm:view_all');
   const canDeleteRecords = useCanDeleteRecords();
   const [eventToDelete, setEventToDelete] = useState<EventListItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -211,6 +216,21 @@ export function EventsPage() {
 
   return (
     <div className="min-w-0 space-y-5">
+      {canAccessCrm ? (
+        <div className="flex">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="min-h-11 rounded-full bg-white/75"
+          >
+            <Link to="/crm" data-events-back-to-crm="true">
+              <ArrowLeft className="size-4" />
+              CRM / Pipeline
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       <PageHeader
         eyebrow="OPERAÇÃO DE EVENTOS"
         title="Eventos"
@@ -417,9 +437,11 @@ export function EventsPage() {
           title="Nenhum evento encontrado"
           description="Os eventos aparecem aqui automaticamente assim que um lead é concluído como Ganho no CRM."
           action={
-            <Button asChild variant="outline" size="sm">
-              <Link to="/crm">Abrir CRM</Link>
-            </Button>
+            canAccessCrm ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/crm">Abrir CRM</Link>
+              </Button>
+            ) : undefined
           }
         />
       ) : (

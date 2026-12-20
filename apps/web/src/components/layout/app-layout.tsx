@@ -17,7 +17,7 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { useAuth } from '@/auth/auth-context';
 import { ChangePasswordDialog } from '@/components/layout/change-password-dialog';
@@ -43,6 +43,25 @@ type NavGroup = {
   label: string;
   items: NavItem[];
 };
+
+const CRM_ACCESS_PERMISSIONS = ['crm:read', 'crm:manage', 'crm:view_all'];
+const EVENTS_ACCESS_PERMISSIONS = ['events:read', 'events:manage'];
+
+function isNavItemActive(
+  item: NavItem,
+  pathname: string,
+  hasCrmAccess: boolean,
+): boolean {
+  if (item.to === '/crm' && hasCrmAccess) {
+    const isEventsPage =
+      pathname === '/eventos' || pathname.startsWith('/eventos/');
+    if (isEventsPage) return true;
+  }
+
+  if (item.to === '/') return pathname === '/';
+  if (item.end) return pathname === item.to;
+  return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
 
 const NAV_GROUPS: NavGroup[] = [
   {
@@ -142,9 +161,19 @@ function SidebarContent({
   footer?: ReactNode;
 }) {
   const { hasPermission } = useAuth();
+  const location = useLocation();
+  const hasCrmAccess = CRM_ACCESS_PERMISSIONS.some((permission) =>
+    hasPermission(permission),
+  );
+  const hasEventsAccess = EVENTS_ACCESS_PERMISSIONS.some((permission) =>
+    hasPermission(permission),
+  );
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
+      if (item.to === '/eventos') {
+        return hasEventsAccess && !hasCrmAccess;
+      }
       if (item.permissions) {
         return item.permissions.some((permission) => hasPermission(permission));
       }
@@ -175,39 +204,41 @@ function SidebarContent({
             <p className="px-3 pb-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
               {group.label}
             </p>
-            {group.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  cn(
+            {group.items.map((item) => {
+              const active = isNavItemActive(
+                item,
+                location.pathname,
+                hasCrmAccess,
+              );
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={onNavigate}
+                  aria-current={active ? 'page' : undefined}
+                  data-nav-active={active ? 'true' : 'false'}
+                  className={cn(
                     'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
-                    isActive
+                    active
                       ? 'bg-zinc-900 text-white shadow-sm ring-1 ring-zinc-900/10'
                       : 'text-zinc-600 hover:bg-[#efede7]/75 hover:text-zinc-900',
-                  )
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <item.icon
-                      className={cn(
-                        'size-4 shrink-0 transition-colors',
-                        isActive
-                          ? 'text-amber-400'
-                          : 'text-zinc-400 group-hover:text-amber-600',
-                      )}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {isActive ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
-                    ) : null}
-                  </>
-                )}
-              </NavLink>
-            ))}
+                  )}
+                >
+                  <item.icon
+                    className={cn(
+                      'size-4 shrink-0 transition-colors',
+                      active
+                        ? 'text-amber-400'
+                        : 'text-zinc-400 group-hover:text-amber-600',
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {active ? (
+                    <span className="size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
+                  ) : null}
+                </Link>
+              );
+            })}
           </div>
         ))}
       </nav>
