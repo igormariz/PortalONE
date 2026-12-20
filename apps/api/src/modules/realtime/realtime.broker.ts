@@ -64,6 +64,9 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'logistics:manage',
   ],
   crm: ['crm:read', 'crm:manage', 'crm:view_all'],
+  // Todo usuário autenticado pode acompanhar os próprios eventos; a entrega é
+  // sempre direcionada por `targetUserIds` no broker.
+  my_events: [],
 };
 
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -80,6 +83,7 @@ function canReceiveDomain(
   client: RealtimeClient,
   domain: RealtimeDomain,
 ): boolean {
+  if (domain === 'my_events') return true;
   return DOMAIN_REQUIRED_PERMISSIONS[domain].some((permission) =>
     client.permissions.has(permission),
   );
@@ -144,9 +148,19 @@ export class RealtimeBroker {
       occurredAt: new Date().toISOString(),
     };
     const payload = formatSseEvent(envelope);
+    const targetUsers = input.targetUserIds
+      ? new Set(input.targetUserIds)
+      : null;
 
     for (const [clientId, client] of this.clients) {
-      if (!canReceiveDomain(client, envelope.domain)) continue;
+      if (input.domain === 'my_events') {
+        // Dados pessoais nunca são transmitidos em broadcast: o cliente só
+        // recebe quando seu usuário está explicitamente entre os afetados.
+        if (!targetUsers || !targetUsers.has(client.userId)) continue;
+      } else {
+        if (targetUsers && !targetUsers.has(client.userId)) continue;
+        if (!canReceiveDomain(client, envelope.domain)) continue;
+      }
       try {
         client.write(payload);
       } catch {

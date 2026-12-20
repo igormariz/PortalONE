@@ -13,6 +13,7 @@ export * from './events.js';
 export * from './health.js';
 export * from './locations.js';
 export * from './logistics.js';
+export * from './my-events.js';
 export * from './people.js';
 export * from './realtime.js';
 export * from './roles.js';

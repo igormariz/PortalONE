@@ -23,6 +23,7 @@ import { EventsPage } from '@/pages/events-page';
 import { LogisticsEventPage } from '@/pages/logistics-event-page';
 import { LogisticsPage } from '@/pages/logistics-page';
 import { LoginPage } from '@/pages/login-page';
+import { MyEventsPage } from '@/pages/my-events-page';
 import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UsersPage } from '@/pages/users-page';
@@ -107,6 +108,7 @@ export function App() {
                 }
               />
               <Route path="crm" element={<CrmRoute />} />
+              <Route path="meus-eventos" element={<MyEventsPage />} />
               <Route
                 path="eventos"
                 element={

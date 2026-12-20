@@ -31,6 +31,10 @@ import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import {
+  getEventCoordinatorUserId,
+  publishMyEventsUpdated,
+} from '../../../modules/my-events/my-events.service.js';
+import {
   createEventTeamAssignment,
   createEventTeamDay,
   deleteEventTeamAssignment,
@@ -52,13 +56,19 @@ const readPermission = requireAnyPermission([
 ]);
 const managePermission = requirePermission('logistics:manage');
 
-function publishTeamUpdated(request: FastifyRequest, eventId: string): void {
+async function publishTeamUpdated(
+  request: FastifyRequest,
+  eventId: string,
+  affectedUserIds: Iterable<string>,
+): Promise<void> {
+  const actorUserId = getAuthContext(request).user.id;
   publishRealtime({
     domain: 'logistics_team',
     action: 'team.updated',
     eventId,
-    actorUserId: getAuthContext(request).user.id,
+    actorUserId,
   });
+  publishMyEventsUpdated(eventId, affectedUserIds, actorUserId);
 }
 
 async function audit(
@@ -160,13 +170,18 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         eventTeamCoordinatorUpdateRequestSchema,
         request.body,
       );
+      const previousCoordinatorUserId = await getEventCoordinatorUserId(eventId);
       const team = await updateEventTeamCoordinator(eventId, input);
+      const affectedUserIds = [
+        previousCoordinatorUserId,
+        team.coordinator?.userId ?? null,
+      ].filter((userId): userId is string => Boolean(userId));
       await audit(request, 'logistics.team.coordinator.update', eventId, {
         coordinatorUserId: input.coordinatorUserId,
         coordinatorJobFunctionId: input.coordinatorJobFunctionId ?? null,
         coordinatorFeeCents: input.coordinatorFeeCents ?? null,
       });
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, affectedUserIds);
       return eventTeamCoordinatorResponseSchema.parse({
         success: true,
         team,
@@ -187,7 +202,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         execucao: input.execucao ?? null,
         desmontagem: input.desmontagem ?? null,
       });
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, []);
       return eventTeamMutationResponseSchema.parse({ success: true, team });
     },
   );
@@ -204,7 +219,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         stageType: day.stageType,
         workDate: day.workDate,
       });
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, []);
       return reply
         .code(201)
         .send(eventTeamDayResponseSchema.parse({ success: true, team, day }));
@@ -225,7 +240,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         startTime: day.startTime,
         endTime: day.endTime,
       });
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, []);
       return eventTeamDayResponseSchema.parse({ success: true, team, day });
     },
   );
@@ -235,9 +250,12 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { eventId, dayId } = eventDayParams(request);
-      const team = await deleteEventTeamDay(eventId, dayId);
+      const { team, affectedUserIds } = await deleteEventTeamDay(
+        eventId,
+        dayId,
+      );
       await audit(request, 'logistics.team.day.delete', dayId, { eventId });
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, affectedUserIds);
       return eventTeamMutationResponseSchema.parse({ success: true, team });
     },
   );
@@ -267,7 +285,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
           jobFunctionId: assignment.jobFunctionId,
         },
       );
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, [assignment.userId]);
       return reply
         .code(201)
         .send(
@@ -305,7 +323,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
           jobFunctionId: assignment.jobFunctionId,
         },
       );
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, [assignment.userId]);
       return eventTeamAssignmentResponseSchema.parse({
         success: true,
         team,
@@ -319,14 +337,17 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { eventId, assignmentId } = eventAssignmentParams(request);
-      const team = await deleteEventTeamAssignment(eventId, assignmentId);
+      const { team, affectedUserIds } = await deleteEventTeamAssignment(
+        eventId,
+        assignmentId,
+      );
       await audit(
         request,
         'logistics.team.assignment.delete',
         assignmentId,
         { eventId },
       );
-      publishTeamUpdated(request, eventId);
+      await publishTeamUpdated(request, eventId, affectedUserIds);
       return eventTeamMutationResponseSchema.parse({ success: true, team });
     },
   );

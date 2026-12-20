@@ -9,6 +9,7 @@ export const REALTIME_DOMAINS = [
   'contracts',
   'crm',
   'coordinator',
+  'my_events',
 ] as const;
 
 export const realtimeDomainSchema = z.enum(REALTIME_DOMAINS);
@@ -33,4 +34,7 @@ export type RealtimeEventEnvelope = z.infer<
 export type RealtimePublishInput = Omit<
   RealtimeEventEnvelope,
   'id' | 'occurredAt'
->;
+> & {
+  /** Quando informado, apenas clientes SSE destes usuários recebem o evento. */
+  targetUserIds?: string[];
+};

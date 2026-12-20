@@ -916,7 +916,9 @@ export async function updateEventTeamDay(
 export async function deleteEventTeamDay(
   eventId: string,
   dayId: string,
-): Promise<EventTeamResponse> {
+): Promise<{ team: EventTeamResponse; affectedUserIds: string[] }> {
+  let affectedUserIds: string[] = [];
+
   await withMutableEvent(eventId, async (tx) => {
     const [existing] = await tx
       .select({
@@ -937,6 +939,18 @@ export async function deleteEventTeamDay(
       );
     }
 
+    // Atribuições são removidas em cascata; coleta os usuários antes.
+    const assignmentRows = await tx
+      .select({ userId: eventTeamAssignments.userId })
+      .from(eventTeamAssignments)
+      .where(
+        and(
+          eq(eventTeamAssignments.eventTeamDayId, dayId),
+          eq(eventTeamAssignments.eventId, eventId),
+        ),
+      );
+    affectedUserIds = [...new Set(assignmentRows.map((row) => row.userId))];
+
     await tx.delete(eventTeamDays).where(eq(eventTeamDays.id, dayId));
     await renumberEventStageDays(
       tx,
@@ -945,7 +959,7 @@ export async function deleteEventTeamDay(
     );
   });
 
-  return getEventTeam(eventId);
+  return { team: await getEventTeam(eventId), affectedUserIds };
 }
 
 export async function createEventTeamAssignment(
@@ -1139,10 +1153,15 @@ export async function updateEventTeamAssignment(
 export async function deleteEventTeamAssignment(
   eventId: string,
   assignmentId: string,
-): Promise<EventTeamResponse> {
+): Promise<{ team: EventTeamResponse; affectedUserIds: string[] }> {
+  const affectedUserIds: string[] = [];
+
   await withMutableEvent(eventId, async (tx) => {
     const [existing] = await tx
-      .select({ id: eventTeamAssignments.id })
+      .select({
+        id: eventTeamAssignments.id,
+        userId: eventTeamAssignments.userId,
+      })
       .from(eventTeamAssignments)
       .where(
         and(
@@ -1160,12 +1179,14 @@ export async function deleteEventTeamAssignment(
       );
     }
 
+    affectedUserIds.push(existing.userId);
+
     await tx
       .delete(eventTeamAssignments)
       .where(eq(eventTeamAssignments.id, assignmentId));
   });
 
-  return getEventTeam(eventId);
+  return { team: await getEventTeam(eventId), affectedUserIds };
 }
 
 export async function listEventTeamCandidates(

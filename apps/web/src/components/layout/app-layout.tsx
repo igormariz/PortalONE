@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   CalendarCheck,
+  CalendarDays,
   ClipboardCheck,
   KeyRound,
   Kanban,
@@ -68,6 +69,11 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Operação',
     items: [
       { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
+      {
+        label: 'Meus Eventos',
+        to: '/meus-eventos',
+        icon: CalendarDays,
+      },
       {
         label: 'CRM / Pipeline',
         to: '/crm',
@@ -138,6 +144,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
+  '/meus-eventos': 'Meus Eventos',
   '/crm': 'CRM / Pipeline',
   '/eventos': 'Eventos',
   '/armazem': 'Armazém',

@@ -24,6 +24,7 @@ import {
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { publishMyEventsUpdated } from '../../../modules/my-events/my-events.service.js';
 import {
   type CoordinatorActor,
   createCoordinatorAssignment,
@@ -227,6 +228,7 @@ export const coordinatorRoutes: FastifyPluginAsync = async (app) => {
         eventId,
         result.assignment.id,
       );
+      publishMyEventsUpdated(eventId, [result.assignment.userId], getAuthContext(request).user.id);
       return reply
         .code(201)
         .send(coordinatorAssignmentCreateResponseSchema.parse(result));

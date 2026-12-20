@@ -25,6 +25,10 @@ import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import {
+  listMyEventsAffectedUserIds,
+  publishMyEventsUpdated,
+} from '../../../modules/my-events/my-events.service.js';
 import { getLeadDocumentFile } from '../../../modules/crm/crm-documents.service.js';
 import {
   assertCanViewEvent,
@@ -97,7 +101,17 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
     const { id } = parseInput(idParamSchema, request.params);
     const input = parseInput(eventUpdateRequestSchema, request.body);
     const metadata = getRequestMetadata(request);
+    const affectsMyEvents =
+      input.name !== undefined ||
+      input.eventStartAt !== undefined ||
+      input.eventEndAt !== undefined;
+    const affectedBefore = affectsMyEvents
+      ? await listMyEventsAffectedUserIds(id)
+      : [];
     const event = await updateEvent(id, input, actorFrom(request));
+    const affectedAfter = affectsMyEvents
+      ? await listMyEventsAffectedUserIds(id)
+      : [];
 
     await recordAudit(
       {
@@ -117,6 +131,11 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       eventId: id,
       actorUserId: auth.user.id,
     });
+    publishMyEventsUpdated(
+      id,
+      [...affectedBefore, ...affectedAfter],
+      auth.user.id,
+    );
     return eventResponseSchema.parse({ event });
   });
 
@@ -203,7 +222,9 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
     const { id } = parseInput(idParamSchema, request.params);
     const input = parseInput(eventStatusChangeRequestSchema, request.body);
     const metadata = getRequestMetadata(request);
+    const affectedBefore = await listMyEventsAffectedUserIds(id);
     const event = await changeEventStatus(id, input, actorFrom(request));
+    const affectedAfter = await listMyEventsAffectedUserIds(id);
 
     await recordAudit(
       {
@@ -223,6 +244,11 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       eventId: id,
       actorUserId: auth.user.id,
     });
+    publishMyEventsUpdated(
+      id,
+      [...affectedBefore, ...affectedAfter],
+      auth.user.id,
+    );
     return eventResponseSchema.parse({ event });
   });
 
@@ -313,6 +339,8 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       const auth = getAuthContext(request);
       const { id } = parseInput(idParamSchema, request.params);
       const metadata = getRequestMetadata(request);
+      // Coleta antes: a exclusão remove atribuições em cascata.
+      const affectedBefore = await listMyEventsAffectedUserIds(id);
       await deleteEvent(id, actorFrom(request), {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
@@ -323,6 +351,7 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         eventId: id,
         actorUserId: auth.user.id,
       });
+      publishMyEventsUpdated(id, affectedBefore, auth.user.id);
       return successResponseSchema.parse({ success: true });
     },
   );

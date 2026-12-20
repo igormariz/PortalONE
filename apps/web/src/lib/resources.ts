@@ -59,6 +59,7 @@ import {
   logisticsKitsResponseSchema,
   logisticsKpiSummaryResponseSchema,
   logisticsModelAvailabilityResponseSchema,
+  myEventsResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -210,6 +211,8 @@ import {
   type LogisticsKitUpdateRequest,
   type LogisticsKitsQuery,
   type LogisticsKpiSummary,
+  type MyEventsQuery,
+  type MyEventsResponse,
   type PeopleQuery,
   type PeopleResponse,
   type PermissionGroupsResponse,
@@ -2113,6 +2116,18 @@ export async function getEventStatusLogs(
 ): Promise<EventStatusLogsResponse> {
   return apiRequest(`/api/private/events/${eventId}/status-logs`, {
     schema: eventStatusLogsResponseSchema,
+  });
+}
+
+export async function getMyEvents(
+  query: Partial<MyEventsQuery> = {},
+): Promise<MyEventsResponse> {
+  const params = new URLSearchParams();
+  if (query.year !== undefined) params.set('year', String(query.year));
+  if (query.month !== undefined) params.set('month', String(query.month));
+  const suffix = params.toString();
+  return apiRequest(`/api/private/my-events${suffix ? `?${suffix}` : ''}`, {
+    schema: myEventsResponseSchema,
   });
 }
 
