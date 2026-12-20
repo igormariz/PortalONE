@@ -2,6 +2,7 @@ import type {
   MyEventsQuery,
   MyEventsResponse,
   MyEventRow,
+  MyEventStageEarning,
 } from '@portalone/shared';
 import { pool } from '../../db/client.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
@@ -13,7 +14,20 @@ type MyEventQueryRow = {
   eventId: string;
   eventDate: string;
   eventName: string;
-  totalEarnedCents: string | number;
+  isCoordinator: boolean;
+  coordinatorFeeCents: string | number;
+};
+
+type MyEventStageQueryRow = {
+  assignmentId: string;
+  eventId: string;
+  stageType: 'MONTAGEM' | 'EXECUCAO' | 'DESMONTAGEM';
+  dayNumber: number;
+  workDate: string;
+  roleLabel: string | null;
+  feeCents: string | number;
+  travelExtraCents: string | number;
+  otherExtraCents: string | number;
 };
 
 type AvailableYearRow = {
@@ -38,46 +52,92 @@ export async function getMyEvents(
   const year = query.year ?? currentYear;
   const month = query.month ?? null;
 
-  const [itemsResult, yearsResult] = await Promise.all([
+  const [itemsResult, stagesResult, yearsResult] = await Promise.all([
     pool.query<MyEventQueryRow>(
-      `WITH assignment_totals AS (
-         SELECT
-           event_id,
-           SUM(
-             COALESCE(fee_cents, 0) +
-             COALESCE(travel_extra_cents, 0) +
-             COALESCE(other_extra_cents, 0)
-           )::bigint AS amount
+      `WITH assignment_events AS (
+         SELECT DISTINCT event_id
          FROM event_team_assignments
          WHERE user_id = $1
-         GROUP BY event_id
-       ),
-       eligible AS (
-         SELECT
-           e.id,
-           e.name,
-           e.event_start_at,
-           (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date AS event_date_local,
-           COALESCE(at.amount, 0)::bigint AS assignment_amount,
-           CASE
-             WHEN e.coordinator_user_id = $1
-               THEN COALESCE(e.coordinator_fee_cents, 0)::bigint
-             ELSE 0::bigint
-           END AS coordinator_amount
-         FROM events e
-         LEFT JOIN assignment_totals at ON at.event_id = e.id
-         WHERE e.status <> 'CANCELADO'
-           AND (at.event_id IS NOT NULL OR e.coordinator_user_id = $1)
        )
        SELECT
-         id AS "eventId",
-         to_char(event_date_local, 'YYYY-MM-DD') AS "eventDate",
-         name AS "eventName",
-         (assignment_amount + coordinator_amount) AS "totalEarnedCents"
-       FROM eligible
-       WHERE EXTRACT(YEAR FROM event_date_local)::int = $2
-         AND ($3::int IS NULL OR EXTRACT(MONTH FROM event_date_local)::int = $3::int)
-       ORDER BY event_start_at ASC, id ASC`,
+         e.id AS "eventId",
+         to_char(
+           (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date,
+           'YYYY-MM-DD'
+         ) AS "eventDate",
+         e.name AS "eventName",
+         COALESCE(e.coordinator_user_id = $1, false) AS "isCoordinator",
+         CASE
+           WHEN e.coordinator_user_id = $1
+             THEN COALESCE(e.coordinator_fee_cents, 0)::bigint
+           ELSE 0::bigint
+         END AS "coordinatorFeeCents"
+       FROM events e
+       LEFT JOIN assignment_events ae ON ae.event_id = e.id
+       WHERE e.status <> 'CANCELADO'
+         AND (e.coordinator_user_id = $1 OR ae.event_id IS NOT NULL)
+         AND EXTRACT(
+           YEAR FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
+         )::int = $2
+         AND (
+           $3::int IS NULL
+           OR EXTRACT(
+             MONTH FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
+           )::int = $3::int
+         )
+       ORDER BY e.event_start_at ASC, e.id ASC`,
+      [userId, year, month],
+    ),
+    // Somente atribuições do próprio usuário autenticado, com o dia/etapa
+    // correspondente. Nenhum dado de outros integrantes é selecionado.
+    pool.query<MyEventStageQueryRow>(
+      `SELECT
+         a.id AS "assignmentId",
+         a.event_id AS "eventId",
+         d.stage_type AS "stageType",
+         d.day_number AS "dayNumber",
+         d.work_date AS "workDate",
+         COALESCE(
+           NULLIF(BTRIM(a.role_label_snapshot), ''),
+           CASE
+             WHEN jf.id IS NOT NULL AND NULLIF(BTRIM(jr.name), '') IS NOT NULL
+               THEN BTRIM(jr.name) || ' ' || jf.level::text
+             ELSE NULL
+           END
+         ) AS "roleLabel",
+         COALESCE(a.fee_cents, 0) AS "feeCents",
+         COALESCE(a.travel_extra_cents, 0) AS "travelExtraCents",
+         COALESCE(a.other_extra_cents, 0) AS "otherExtraCents"
+       FROM event_team_assignments a
+       INNER JOIN events e ON e.id = a.event_id
+       INNER JOIN event_team_days d
+         ON d.id = a.event_team_day_id
+        AND d.event_id = a.event_id
+       LEFT JOIN user_job_functions jf ON jf.id = a.job_function_id
+       LEFT JOIN user_job_roles jr ON jr.id = jf.role_id
+       WHERE a.user_id = $1
+         AND e.status <> 'CANCELADO'
+         AND EXTRACT(
+           YEAR FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
+         )::int = $2
+         AND (
+           $3::int IS NULL
+           OR EXTRACT(
+             MONTH FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
+           )::int = $3::int
+         )
+       ORDER BY
+         a.event_id ASC,
+         d.work_date ASC,
+         CASE d.stage_type
+           WHEN 'MONTAGEM' THEN 1
+           WHEN 'EXECUCAO' THEN 2
+           WHEN 'DESMONTAGEM' THEN 3
+           ELSE 99
+         END ASC,
+         d.day_number ASC,
+         a.created_at ASC,
+         a.id ASC`,
       [userId, year, month],
     ),
     pool.query<AvailableYearRow>(
@@ -96,12 +156,49 @@ export async function getMyEvents(
     ),
   ]);
 
-  const items: MyEventRow[] = itemsResult.rows.map((row) => ({
-    eventId: row.eventId,
-    eventDate: row.eventDate,
-    eventName: row.eventName,
-    totalEarnedCents: Number(row.totalEarnedCents),
-  }));
+  const stagesByEvent = new Map<string, MyEventStageEarning[]>();
+  for (const row of stagesResult.rows) {
+    const feeCents = Number(row.feeCents);
+    const travelExtraCents = Number(row.travelExtraCents);
+    const otherExtraCents = Number(row.otherExtraCents);
+    const roleLabel = row.roleLabel?.trim() ? row.roleLabel.trim() : null;
+    const stage: MyEventStageEarning = {
+      assignmentId: row.assignmentId,
+      stageType: row.stageType,
+      dayNumber: Number(row.dayNumber),
+      workDate: row.workDate,
+      roleLabel,
+      feeCents,
+      travelExtraCents,
+      otherExtraCents,
+      subtotalCents: feeCents + travelExtraCents + otherExtraCents,
+    };
+    const list = stagesByEvent.get(row.eventId) ?? [];
+    list.push(stage);
+    stagesByEvent.set(row.eventId, list);
+  }
+
+  const items: MyEventRow[] = itemsResult.rows.map((row) => {
+    const stageBreakdown = stagesByEvent.get(row.eventId) ?? [];
+    const isCoordinator = Boolean(row.isCoordinator);
+    const coordinatorFeeCents = isCoordinator
+      ? Number(row.coordinatorFeeCents)
+      : 0;
+    const stageTotalCents = stageBreakdown.reduce(
+      (total, stage) => total + stage.subtotalCents,
+      0,
+    );
+
+    return {
+      eventId: row.eventId,
+      eventDate: row.eventDate,
+      eventName: row.eventName,
+      totalEarnedCents: stageTotalCents + coordinatorFeeCents,
+      stageBreakdown,
+      isCoordinator,
+      coordinatorFeeCents,
+    };
+  });
 
   const availableYearsSet = new Set<number>([currentYear]);
   for (const row of yearsResult.rows) {

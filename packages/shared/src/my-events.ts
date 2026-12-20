@@ -20,12 +20,63 @@ export const myEventsFiltersSchema = z.object({
   month: z.number().int().min(1).max(12).nullable(),
 });
 
-export const myEventRowSchema = z.object({
-  eventId: z.string().min(1),
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD.'),
-  eventName: z.string().min(1),
-  totalEarnedCents: z.number().int().nonnegative(),
+export const myEventStageEarningSchema = z.object({
+  assignmentId: z.string().min(1),
+  stageType: z.enum(['MONTAGEM', 'EXECUCAO', 'DESMONTAGEM']),
+  dayNumber: z.number().int().positive(),
+  workDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD.'),
+  roleLabel: z.string().min(1).nullable(),
+  feeCents: z.number().int().nonnegative(),
+  travelExtraCents: z.number().int().nonnegative(),
+  otherExtraCents: z.number().int().nonnegative(),
+  subtotalCents: z.number().int().nonnegative(),
 });
+
+export const myEventRowSchema = z
+  .object({
+    eventId: z.string().min(1),
+    eventDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD.'),
+    eventName: z.string().min(1),
+    totalEarnedCents: z.number().int().nonnegative(),
+    stageBreakdown: z.array(myEventStageEarningSchema),
+    isCoordinator: z.boolean(),
+    coordinatorFeeCents: z.number().int().nonnegative(),
+  })
+  .superRefine((row, context) => {
+    let stageTotalCents = 0;
+    for (const stage of row.stageBreakdown) {
+      const expectedSubtotal =
+        stage.feeCents + stage.travelExtraCents + stage.otherExtraCents;
+      if (stage.subtotalCents !== expectedSubtotal) {
+        context.addIssue({
+          code: 'custom',
+          path: ['stageBreakdown'],
+          message: 'O subtotal da etapa não corresponde à soma dos componentes.',
+        });
+      }
+      stageTotalCents += stage.subtotalCents;
+    }
+
+    if (!row.isCoordinator && row.coordinatorFeeCents !== 0) {
+      context.addIssue({
+        code: 'custom',
+        path: ['coordinatorFeeCents'],
+        message: 'O valor de coordenação deve ser zero quando o usuário não é coordenador.',
+      });
+    }
+
+    const expectedTotal =
+      stageTotalCents + (row.isCoordinator ? row.coordinatorFeeCents : 0);
+    if (row.totalEarnedCents !== expectedTotal) {
+      context.addIssue({
+        code: 'custom',
+        path: ['totalEarnedCents'],
+        message: 'O total ganho não corresponde à soma das etapas e coordenação.',
+      });
+    }
+  });
 
 export const myEventsSummarySchema = z.object({
   eventsCount: z.number().int().nonnegative(),
@@ -42,6 +93,7 @@ export const myEventsResponseSchema = z.object({
 });
 
 export type MyEventsQuery = z.infer<typeof myEventsQuerySchema>;
+export type MyEventStageEarning = z.infer<typeof myEventStageEarningSchema>;
 export type MyEventRow = z.infer<typeof myEventRowSchema>;
 export type MyEventsSummary = z.infer<typeof myEventsSummarySchema>;
 export type MyEventsResponse = z.infer<typeof myEventsResponseSchema>;

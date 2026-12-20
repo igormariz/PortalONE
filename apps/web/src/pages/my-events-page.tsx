@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MyEventsResponse } from '@portalone/shared';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
+import { MyEventEarningsDialog } from '@/components/events/my-event-earnings-dialog';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import {
@@ -51,6 +52,7 @@ export function MyEventsPage() {
   const [result, setResult] = useState<MyEventsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const requestSequence = useRef(0);
 
   const load = useCallback(
@@ -101,6 +103,16 @@ export function MyEventsPage() {
   const items = result?.items ?? [];
   const summary = result?.summary ?? { eventsCount: 0, totalEarnedCents: 0 };
   const isInitialLoading = loading && result === null;
+  const selectedEvent =
+    items.find((item) => item.eventId === selectedEventId) ?? null;
+
+  function openEventDetails(eventId: string) {
+    setSelectedEventId(eventId);
+  }
+
+  function closeEventDetails() {
+    setSelectedEventId(null);
+  }
 
   return (
     <div className="min-w-0 space-y-5">
@@ -184,8 +196,9 @@ export function MyEventsPage() {
         </div>
       </section>
 
+      {/* Desktop: tabela com linhas clicáveis. */}
       <section
-        className="sv-surface min-w-0 overflow-hidden rounded-3xl"
+        className="sv-surface hidden min-w-0 overflow-hidden rounded-3xl md:block"
         aria-busy={loading}
       >
         <Table className="table-fixed text-xs sm:text-sm">
@@ -226,7 +239,22 @@ export function MyEventsPage() {
               </TableRow>
             ) : (
               items.map((item) => (
-                <TableRow key={item.eventId}>
+                <TableRow
+                  key={item.eventId}
+                  data-my-event-row={item.eventId}
+                  role="button"
+                  tabIndex={0}
+                  aria-haspopup="dialog"
+                  aria-label={`Abrir detalhamento de ganhos do evento ${item.eventName}`}
+                  onClick={() => openEventDetails(item.eventId)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      openEventDetails(item.eventId);
+                    }
+                  }}
+                  className="group cursor-pointer transition-colors hover:bg-amber-50/55 focus-visible:bg-amber-50/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/60 focus-visible:outline-none"
+                >
                   <TableCell className="px-2 py-3 whitespace-nowrap tabular-nums sm:px-4">
                     {formatDateBrFromIsoDate(item.eventDate)}
                   </TableCell>
@@ -234,7 +262,12 @@ export function MyEventsPage() {
                     {item.eventName}
                   </TableCell>
                   <TableCell className="px-2 py-3 text-right font-semibold whitespace-nowrap tabular-nums text-zinc-900 sm:px-4">
-                    {formatBrlCents(item.totalEarnedCents)}
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                      <span className="tabular-nums">
+                        {formatBrlCents(item.totalEarnedCents)}
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-600" />
+                    </span>
                   </TableCell>
                 </TableRow>
               ))
@@ -260,6 +293,71 @@ export function MyEventsPage() {
           </TableFooter>
         </Table>
       </section>
+
+      {/* Mobile: cards clicáveis com a mesma informação e rodapé do período. */}
+      <section className="min-w-0 space-y-2.5 md:hidden" aria-busy={loading}>
+        {isInitialLoading ? (
+          <div className="sv-surface flex min-h-40 items-center justify-center gap-2 rounded-3xl text-sm text-zinc-500">
+            <Loader2 className="size-4 animate-spin text-amber-600" />
+            Carregando eventos...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="sv-surface rounded-3xl px-4 py-10 text-center text-sm leading-6 text-zinc-500">
+            Nenhum evento encontrado para este período.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {items.map((item) => (
+              <button
+                key={item.eventId}
+                type="button"
+                data-my-event-card={item.eventId}
+                aria-haspopup="dialog"
+                aria-label={`Abrir detalhamento de ganhos do evento ${item.eventName}`}
+                onClick={() => openEventDetails(item.eventId)}
+                className="sv-surface-interactive group flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-2xl p-4 text-left hover:border-amber-200/90 hover:bg-amber-50/30 focus-visible:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400/40 focus-visible:outline-none"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-[11px] font-semibold tabular-nums text-zinc-500">
+                    {formatDateBrFromIsoDate(item.eventDate)}
+                  </p>
+                  <p className="text-sm font-semibold break-words text-zinc-900">
+                    {item.eventName}
+                  </p>
+                  <p className="text-base font-bold tabular-nums text-zinc-900">
+                    {formatBrlCents(item.totalEarnedCents)}
+                  </p>
+                </div>
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/90 bg-[#faf9f6] text-zinc-400 transition-colors group-hover:border-amber-200 group-hover:bg-amber-50 group-hover:text-amber-700">
+                  <ChevronRight className="size-4" />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="sv-surface rounded-2xl px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-xs normal-case text-zinc-500">
+                {summary.eventsCount}{' '}
+                {summary.eventsCount === 1 ? 'evento' : 'eventos'}
+              </span>
+              <span className="text-sm font-semibold normal-case text-zinc-800">
+                Total no período
+              </span>
+            </span>
+            <span className="text-sm font-bold tabular-nums text-zinc-900">
+              {formatBrlCents(summary.totalEarnedCents)}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <MyEventEarningsDialog
+        event={selectedEvent}
+        onClose={closeEventDetails}
+      />
     </div>
   );
 }
