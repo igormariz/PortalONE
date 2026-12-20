@@ -30,21 +30,44 @@ const CATEGORY_STYLES: Record<EventStatusLogCategory, string> = {
 
 const PREVIEW_LIMIT = 5;
 
+function formatShortDateTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+    .format(date)
+    .replace(',', '');
+}
+
 export function EventTimelinePanel({
   eventId,
   refreshKey = 0,
   className,
+  providedLogs,
+  onRefresh,
 }: {
   eventId: string;
   refreshKey?: number | string;
   className?: string;
+  providedLogs?: EventStatusLog[];
+  onRefresh?: () => void;
 }) {
-  const [logs, setLogs] = useState<EventStatusLog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [logs, setLogs] = useState<EventStatusLog[]>(providedLogs ?? []);
+  const [loading, setLoading] = useState(!providedLogs);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
   const load = useCallback(async (silent = false) => {
+    if (providedLogs) {
+      setLogs(providedLogs);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     if (!silent) {
       setLoading(true);
       setError(null);
@@ -57,11 +80,17 @@ export function EventTimelinePanel({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, providedLogs]);
 
   useEffect(() => {
+    if (providedLogs) {
+      setLogs(providedLogs);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     void load();
-  }, [load]);
+  }, [load, providedLogs]);
 
   const loadRef = useRef(load);
   useEffect(() => {
@@ -73,8 +102,9 @@ export function EventTimelinePanel({
       refreshMountedRef.current = true;
       return;
     }
+    if (providedLogs) return;
     void loadRef.current(true);
-  }, [refreshKey]);
+  }, [refreshKey, providedLogs]);
 
   const visibleLogs = useMemo(
     () => (expanded ? logs : logs.slice(0, PREVIEW_LIMIT)),
@@ -108,7 +138,13 @@ export function EventTimelinePanel({
           variant="outline"
           size="sm"
           className="rounded-full"
-          onClick={() => void load()}
+          onClick={() => {
+            if (providedLogs) {
+              onRefresh?.();
+            } else {
+              void load();
+            }
+          }}
           disabled={loading}
         >
           <RefreshCw
@@ -173,7 +209,7 @@ export function EventTimelinePanel({
                     ) : null}
                     {log.isManualDatetime ? (
                       <Badge variant="warning" className="text-[10px]">
-                        Data manual
+                        Horário manual
                       </Badge>
                     ) : null}
                     <span className="sv-stencil truncate text-[10px] font-semibold text-zinc-400">
@@ -188,13 +224,24 @@ export function EventTimelinePanel({
                       {log.description}
                     </p>
                   ) : null}
+                  {log.isManualDatetime ? (
+                    <p
+                      data-manual-datetime-info="true"
+                      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-amber-200/90 bg-amber-50/80 px-2 py-1 text-[11px] leading-4 font-semibold text-amber-950"
+                    >
+                      <CalendarClock className="size-3 shrink-0 text-amber-600" />
+                      <span>
+                        {`Informado: ${formatShortDateTime(log.occurredAt)} · Registrado: ${formatShortDateTime(log.recordedAt)}`}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-[11px] text-zinc-500">
                   <span className="inline-flex items-center gap-1 whitespace-nowrap">
                     <Clock3 className="size-3 text-amber-600" />
                     {formatDateTime(log.occurredAt)}
                   </span>
-                  {log.occurredAt !== log.recordedAt ? (
+                  {!log.isManualDatetime && log.occurredAt !== log.recordedAt ? (
                     <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] text-zinc-400">
                       <CalendarClock className="size-3" />
                       Registrado {formatDateTime(log.recordedAt)}

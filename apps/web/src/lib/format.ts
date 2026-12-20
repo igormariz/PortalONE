@@ -30,6 +30,7 @@ export const MODULE_LABELS: Record<string, string> = {
   contract_assets: 'Arquivos de contrato',
   equipment: 'Armazém (Equipamentos)',
   logistics: 'Logística',
+  coordinator: 'Coordenador',
   events: 'Eventos',
   reservations: 'Reservas',
   security: 'Segurança e exclusão',

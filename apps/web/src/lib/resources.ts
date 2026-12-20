@@ -8,6 +8,17 @@ import {
   contractTemplateMetaResponseSchema,
   contractTemplateResponseSchema,
   contractTemplatesResponseSchema,
+  coordinatorAssignmentCreateRequestSchema,
+  coordinatorAssignmentCreateResponseSchema,
+  coordinatorAttendanceUpdateRequestSchema,
+  coordinatorAttendanceUpdateResponseSchema,
+  coordinatorCandidatesResponseSchema,
+  coordinatorCheckpointRequestSchema,
+  coordinatorCheckpointResponseSchema,
+  coordinatorDayCreateRequestSchema,
+  coordinatorDayCreateResponseSchema,
+  coordinatorEventDetailSchema,
+  coordinatorEventsResponseSchema,
   crmBoardResponseSchema,
   crmDashboardResponseSchema,
   crmDocumentResponseSchema,
@@ -120,6 +131,19 @@ import {
   type ContractVersionCreateRequest,
   type ContractVersionUpdateRequest,
   type ContractCreateRequest,
+  type CoordinatorAssignmentCreateRequest,
+  type CoordinatorAssignmentCreateResponse,
+  type CoordinatorAttendanceUpdateRequest,
+  type CoordinatorAttendanceUpdateResponse,
+  type CoordinatorCandidate,
+  type CoordinatorCandidatesQuery,
+  type CoordinatorCheckpointRequest,
+  type CoordinatorCheckpointResponse,
+  type CoordinatorDayCreateRequest,
+  type CoordinatorDayCreateResponse,
+  type CoordinatorEventDetail,
+  type CoordinatorEventsQuery,
+  type CoordinatorEventsResponse,
   type CrmActivityCreateRequest,
   type CrmBoardQuery,
   type CrmBoardResponse,
@@ -2090,6 +2114,107 @@ export async function getEventStatusLogs(
   return apiRequest(`/api/private/events/${eventId}/status-logs`, {
     schema: eventStatusLogsResponseSchema,
   });
+}
+
+export async function listCoordinatorEvents(
+  query: Partial<CoordinatorEventsQuery> = {},
+): Promise<CoordinatorEventsResponse> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.includePast !== undefined) {
+    params.set('includePast', query.includePast ? 'true' : 'false');
+  }
+  if (query.coordinatorUserId) {
+    params.set('coordinatorUserId', query.coordinatorUserId);
+  }
+  const suffix = params.toString();
+  return apiRequest(
+    `/api/private/coordinator/events${suffix ? `?${suffix}` : ''}`,
+    { schema: coordinatorEventsResponseSchema },
+  );
+}
+
+export async function getCoordinatorEvent(
+  eventId: string,
+): Promise<CoordinatorEventDetail> {
+  return apiRequest(`/api/private/coordinator/events/${eventId}`, {
+    schema: coordinatorEventDetailSchema,
+  });
+}
+
+export async function registerCoordinatorCheckpoint(
+  eventId: string,
+  dayId: string,
+  input: CoordinatorCheckpointRequest,
+): Promise<CoordinatorCheckpointResponse> {
+  const body = coordinatorCheckpointRequestSchema.parse(input);
+  return apiRequest(
+    `/api/private/coordinator/events/${eventId}/days/${dayId}/checkpoint`,
+    {
+      method: 'POST',
+      body,
+      schema: coordinatorCheckpointResponseSchema,
+    },
+  );
+}
+
+export async function createCoordinatorDay(
+  eventId: string,
+  input: CoordinatorDayCreateRequest,
+): Promise<CoordinatorDayCreateResponse> {
+  const body = coordinatorDayCreateRequestSchema.parse(input);
+  return apiRequest(`/api/private/coordinator/events/${eventId}/days`, {
+    method: 'POST',
+    body,
+    schema: coordinatorDayCreateResponseSchema,
+  });
+}
+
+export async function getCoordinatorCandidates(
+  eventId: string,
+  query: Partial<CoordinatorCandidatesQuery> = {},
+): Promise<CoordinatorCandidate[]> {
+  const params = new URLSearchParams();
+  if (query.workDate) params.set('workDate', query.workDate);
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/coordinator/events/${eventId}/candidates${suffix ? `?${suffix}` : ''}`,
+    { schema: coordinatorCandidatesResponseSchema },
+  );
+  return response.candidates;
+}
+
+export async function createCoordinatorAssignment(
+  eventId: string,
+  dayId: string,
+  input: CoordinatorAssignmentCreateRequest,
+): Promise<CoordinatorAssignmentCreateResponse> {
+  const body = coordinatorAssignmentCreateRequestSchema.parse(input);
+  return apiRequest(
+    `/api/private/coordinator/events/${eventId}/days/${dayId}/assignments`,
+    {
+      method: 'POST',
+      body,
+      schema: coordinatorAssignmentCreateResponseSchema,
+    },
+  );
+}
+
+export async function updateCoordinatorAttendance(
+  eventId: string,
+  assignmentId: string,
+  input: CoordinatorAttendanceUpdateRequest,
+): Promise<CoordinatorAttendanceUpdateResponse> {
+  const body = coordinatorAttendanceUpdateRequestSchema.parse(input);
+  return apiRequest(
+    `/api/private/coordinator/events/${eventId}/assignments/${assignmentId}/attendance`,
+    {
+      method: 'PATCH',
+      body,
+      schema: coordinatorAttendanceUpdateResponseSchema,
+    },
+  );
 }
 
 export async function listLogisticsKits(

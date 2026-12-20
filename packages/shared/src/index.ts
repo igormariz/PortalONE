@@ -3,6 +3,7 @@ export * from './auth.js';
 export * from './brazil.js';
 export * from './common.js';
 export * from './contracts.js';
+export * from './coordinator.js';
 export * from './crm.js';
 export * from './dashboard.js';
 export * from './equipment-lists.js';

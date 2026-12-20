@@ -24,6 +24,12 @@ export const LOGISTICS_ACCESS_PERMISSIONS = [
   'logistics:manage',
 ] as const;
 
+export const COORDINATOR_ACCESS_PERMISSIONS = [
+  'coordinator:read',
+  'coordinator:manage',
+  'coordinator:view_all',
+] as const;
+
 export const CONTRACTS_ACCESS_PERMISSIONS = [
   'contracts:read',
   'contracts:manage',

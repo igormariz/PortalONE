@@ -465,6 +465,10 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       notes: row.assignment.notes,
       attendanceStatus:
         row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
+      attendanceMarkedAt:
+        row.assignment.attendanceMarkedAt?.toISOString() ?? null,
+      attendanceNotes: row.assignment.attendanceNotes,
+      addedByCoordinator: row.assignment.addedByCoordinator,
       agendaWarnings:
         warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
     };
@@ -498,6 +502,9 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
     workDate: day.workDate,
     startTime: day.startTime,
     endTime: day.endTime,
+    addedByCoordinator: day.addedByCoordinator,
+    startedAt: day.startedAt?.toISOString() ?? null,
+    finishedAt: day.finishedAt?.toISOString() ?? null,
     assignments: assignmentsByDay.get(day.id) ?? [],
   }));
 
@@ -1788,6 +1795,10 @@ export async function getEventTeamBoard(
       notes: row.assignment.notes,
       attendanceStatus:
         row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
+      attendanceMarkedAt:
+        row.assignment.attendanceMarkedAt?.toISOString() ?? null,
+      attendanceNotes: row.assignment.attendanceNotes,
+      addedByCoordinator: row.assignment.addedByCoordinator,
       agendaWarnings:
         warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
       eligibleFunctions: eligibleFunctionsByUser.get(row.assignment.userId) ?? [],
@@ -1831,6 +1842,9 @@ export async function getEventTeamBoard(
       workDate: day.workDate,
       startTime: day.startTime,
       endTime: day.endTime,
+      addedByCoordinator: day.addedByCoordinator,
+      startedAt: day.startedAt?.toISOString() ?? null,
+      finishedAt: day.finishedAt?.toISOString() ?? null,
       assignments: assignmentsByDay.get(day.id) ?? [],
     };
     const list = daysByEventId.get(day.eventId) ?? [];

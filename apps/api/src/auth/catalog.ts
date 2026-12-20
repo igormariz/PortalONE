@@ -166,6 +166,27 @@ export const PERMISSION_CATALOG = [
       'Permite gerenciar Kits, definir janela logística, montar e enviar a lista de reserva (modelos e quantidades) para o Armazém e acompanhar o status da expedição.',
   },
   {
+    code: 'coordinator:read',
+    module: 'coordinator',
+    name: 'Coordenador',
+    description:
+      'Acessa o menu Coordenador e visualiza os eventos em que o usuário está definido como coordenador.',
+  },
+  {
+    code: 'coordinator:manage',
+    module: 'coordinator',
+    name: 'Gerenciar operação em campo',
+    description:
+      'Registra status de campo, adiciona dias e pessoas em campo e marca a lista de presença nos eventos atribuídos ao coordenador.',
+  },
+  {
+    code: 'coordinator:view_all',
+    module: 'coordinator',
+    name: 'Ver todos os eventos do Coordenador',
+    description:
+      'Permite visualizar e atuar nos eventos de todos os coordenadores (supervisão/Administrador).',
+  },
+  {
     code: 'reservations:read',
     module: 'reservations',
     name: 'Ler reservas',

@@ -1222,6 +1222,29 @@ function AssignmentCard({
               {assignment.userName}
             </span>
             <AgendaWarningTags warnings={assignment.agendaWarnings} />
+            {assignment.addedByCoordinator ? (
+              <span
+                data-team-assignment-added-by-coordinator="true"
+                className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] leading-3 font-semibold text-violet-900"
+              >
+                Adicionado em campo
+              </span>
+            ) : null}
+            {assignment.attendanceStatus === 'PRESENT' ? (
+              <span
+                data-team-attendance-status="PRESENT"
+                className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-emerald-800"
+              >
+                Presente
+              </span>
+            ) : assignment.attendanceStatus === 'ABSENT' ? (
+              <span
+                data-team-attendance-status="ABSENT"
+                className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-rose-700"
+              >
+                Ausente
+              </span>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {eligibleFunctions.length > 1 ? (
@@ -1496,6 +1519,29 @@ function StageDayCard({
               >
                 {peopleCountLabel}
               </span>
+              {day.addedByCoordinator ? (
+                <span
+                  data-team-day-added-by-coordinator="true"
+                  className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] leading-3 font-semibold text-violet-900"
+                >
+                  Adicionado em campo
+                </span>
+              ) : null}
+              {day.finishedAt ? (
+                <span
+                  data-team-stage-status="FINISHED"
+                  className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-emerald-800"
+                >
+                  Finalizada
+                </span>
+              ) : day.startedAt ? (
+                <span
+                  data-team-stage-status="STARTED"
+                  className="inline-flex items-center rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-sky-800"
+                >
+                  Iniciada
+                </span>
+              ) : null}
             </div>
             <p className="flex flex-wrap items-center gap-1 text-xs font-semibold text-zinc-700">
               <Clock className="size-3.5 shrink-0" />

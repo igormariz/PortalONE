@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   CalendarCheck,
+  ClipboardCheck,
   Kanban,
   Landmark,
   MapPin,
@@ -21,6 +22,7 @@ import { StudioPageHeader } from '@/components/ui/studio-primitives';
 import { formatDateTime, initials } from '@/lib/format';
 import {
   CONTRACTS_ACCESS_PERMISSIONS,
+  COORDINATOR_ACCESS_PERMISSIONS,
   CRM_ACCESS_PERMISSIONS,
   EVENTS_ACCESS_PERMISSIONS,
   LOGISTICS_ACCESS_PERMISSIONS,
@@ -65,6 +67,14 @@ const QUICK_LINKS: QuickLink[] = [
     title: 'Logística',
     description: 'Janelas, listas de equipamentos e kits de equipamentos.',
     icon: Truck,
+  },
+  {
+    permissions: COORDINATOR_ACCESS_PERMISSIONS,
+    to: '/coordenador',
+    title: 'Coordenador',
+    description:
+      'Status de campo, etapas multi-dia e lista de presença dos eventos.',
+    icon: ClipboardCheck,
   },
   {
     permissions: CONTRACTS_ACCESS_PERMISSIONS,

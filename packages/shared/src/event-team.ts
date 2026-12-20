@@ -110,6 +110,9 @@ export const eventTeamAssignmentSchema = z.object({
   otherExtraCents: z.number().int().nonnegative().nullable(),
   notes: z.string(),
   attendanceStatus: eventTeamAttendanceStatusSchema,
+  attendanceMarkedAt: z.iso.datetime().nullable(),
+  attendanceNotes: z.string(),
+  addedByCoordinator: z.boolean(),
   agendaWarnings: z.array(eventTeamAgendaWarningSchema),
 });
 
@@ -120,6 +123,9 @@ export const eventTeamDaySchema = z.object({
   workDate: isoDateSchema,
   startTime: timeSchema.nullable(),
   endTime: timeSchema.nullable(),
+  addedByCoordinator: z.boolean(),
+  startedAt: z.iso.datetime().nullable(),
+  finishedAt: z.iso.datetime().nullable(),
   assignments: z.array(eventTeamAssignmentSchema),
 });
 
@@ -366,6 +372,9 @@ export const eventTeamBoardDaySchema = z.object({
   workDate: isoDateSchema,
   startTime: timeSchema.nullable(),
   endTime: timeSchema.nullable(),
+  addedByCoordinator: z.boolean(),
+  startedAt: z.iso.datetime().nullable(),
+  finishedAt: z.iso.datetime().nullable(),
   assignments: z.array(eventTeamBoardAssignmentSchema),
 });
 

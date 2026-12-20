@@ -14,6 +14,8 @@ import { AdmFinanceiroPage } from '@/pages/adm-financeiro-page';
 import { AuditPage } from '@/pages/audit-page';
 import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
+import { CoordinatorEventPage } from '@/pages/coordinator-event-page';
+import { CoordinatorPage } from '@/pages/coordinator-page';
 import { CrmPage } from '@/pages/crm-page';
 import { DashboardPage } from '@/pages/dashboard-page';
 import { EventDetailPage } from '@/pages/event-detail-page';
@@ -178,6 +180,34 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
                     <LogisticsEventPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="coordenador"
+                element={
+                  <RequirePermission
+                    anyOf={[
+                      'coordinator:read',
+                      'coordinator:manage',
+                      'coordinator:view_all',
+                    ]}
+                  >
+                    <CoordinatorPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="coordenador/eventos/:eventId"
+                element={
+                  <RequirePermission
+                    anyOf={[
+                      'coordinator:read',
+                      'coordinator:manage',
+                      'coordinator:view_all',
+                    ]}
+                  >
+                    <CoordinatorEventPage />
                   </RequirePermission>
                 }
               />

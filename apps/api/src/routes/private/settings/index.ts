@@ -52,6 +52,7 @@ import {
 } from '../../../modules/settings/settings.service.js';
 import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { crmSettingsRoutes } from './crm.js';
 import { warehouseSettingsRoutes } from './warehouses.js';
 
@@ -89,6 +90,12 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         },
         request.log,
       );
+
+      publishRealtime({
+        domain: 'coordinator',
+        action: 'settings.updated',
+        actorUserId: auth.user.id,
+      });
 
       return generalSettingsSchema.parse(settings);
     },

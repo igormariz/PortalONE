@@ -197,6 +197,13 @@
       "when": 1797719382358,
       "tag": "0027_equipment_list_item_units",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797724319678,
+      "tag": "0028_coordinator_field_attendance",
+      "breakpoints": true
     }
   ]
 }

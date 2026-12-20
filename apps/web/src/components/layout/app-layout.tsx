@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   CalendarCheck,
+  ClipboardCheck,
   KeyRound,
   Kanban,
   Landmark,
@@ -73,6 +74,16 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ['logistics:read', 'logistics:manage'],
       },
       {
+        label: 'Coordenador',
+        to: '/coordenador',
+        icon: ClipboardCheck,
+        permissions: [
+          'coordinator:read',
+          'coordinator:manage',
+          'coordinator:view_all',
+        ],
+      },
+      {
         label: 'Adm/Financeiro',
         to: '/adm-financeiro',
         icon: Landmark,
@@ -112,6 +123,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/eventos': 'Eventos',
   '/armazem': 'Armazém',
   '/logistica': 'Logística',
+  '/coordenador': 'Coordenador',
   '/adm-financeiro': 'Adm/Financeiro',
   '/contratos': 'Contratos',
   '/modelos-contrato': 'Modelos de Contrato',
@@ -280,7 +292,9 @@ export function AppLayout() {
                   ? 'Armazém'
                   : location.pathname.startsWith('/logistica')
                     ? 'Logística'
-                    : location.pathname.startsWith('/modelos-contrato')
+                    : location.pathname.startsWith('/coordenador')
+                      ? 'Coordenador'
+                      : location.pathname.startsWith('/modelos-contrato')
                       ? 'Modelos de Contrato'
                       : location.pathname.startsWith('/contratos')
                         ? 'Contratos'

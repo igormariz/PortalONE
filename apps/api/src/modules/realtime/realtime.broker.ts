@@ -14,6 +14,9 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'logistics:manage',
     'events:read',
     'events:manage',
+    'coordinator:read',
+    'coordinator:manage',
+    'coordinator:view_all',
   ],
   warehouse_inventory: ['equipment:read', 'equipment:manage'],
   logistics_team: [
@@ -23,6 +26,9 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'events:manage',
     'equipment:read',
     'equipment:manage',
+    'coordinator:read',
+    'coordinator:manage',
+    'coordinator:view_all',
   ],
   logistics_events: [
     'logistics:read',
@@ -39,6 +45,14 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'logistics:manage',
     'equipment:read',
     'equipment:manage',
+    'coordinator:read',
+    'coordinator:manage',
+    'coordinator:view_all',
+  ],
+  coordinator: [
+    'coordinator:read',
+    'coordinator:manage',
+    'coordinator:view_all',
   ],
   contracts: [
     'contracts:read',
