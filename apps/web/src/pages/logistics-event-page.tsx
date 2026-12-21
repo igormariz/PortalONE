@@ -19,7 +19,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Cpu,
   Edit3,
   ExternalLink,
   Eye,
@@ -102,7 +101,26 @@ import {
 import { cn } from '@/lib/utils';
 
 type TabId = 'list' | 'tracking' | 'romaneio';
-type CatalogSubTab = 'kits' | 'cases' | 'equipamentos';
+type CatalogSubTab = 'kits' | 'equipment_cases';
+
+function catalogModelQuantityKey(
+  model: Pick<LogisticsCatalogModel, 'id' | 'targetType'>,
+): string {
+  return `${model.targetType === 'CASE_MODEL' ? 'case' : 'equipment'}:${model.id}`;
+}
+
+function sortCatalogModels(
+  models: LogisticsCatalogModel[],
+): LogisticsCatalogModel[] {
+  return [...models].sort(
+    (left, right) =>
+      left.name.localeCompare(right.name, 'pt-BR', {
+        sensitivity: 'base',
+      }) ||
+      left.targetType.localeCompare(right.targetType) ||
+      left.id.localeCompare(right.id),
+  );
+}
 
 function isTerminal(event: LogisticsEventSummary): boolean {
   return event.status === 'FINALIZADO' || event.status === 'CANCELADO';
@@ -316,7 +334,7 @@ function LogisticsCatalogBuilder({
   ) => Promise<void>;
   onQuickApplyKit: (kit: LogisticsKit, multiplier: number) => Promise<void>;
 }) {
-  const [subTab, setSubTab] = useState<CatalogSubTab>('kits');
+  const [subTab, setSubTab] = useState<CatalogSubTab>('equipment_cases');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -347,13 +365,22 @@ function LogisticsCatalogBuilder({
         });
         setKits(loadedKits);
       } else {
-        const loadedModels = await listLogisticsCatalogModels(eventId, {
-          targetType: subTab === 'cases' ? 'CASE_MODEL' : 'ITEM_MODEL',
+        const sharedFilters = {
           q: debouncedSearch.trim() || undefined,
           categoryId: categoryId ?? undefined,
           limit: 40,
-        });
-        setModels(loadedModels);
+        };
+        const [itemModels, caseModels] = await Promise.all([
+          listLogisticsCatalogModels(eventId, {
+            targetType: 'ITEM_MODEL',
+            ...sharedFilters,
+          }),
+          listLogisticsCatalogModels(eventId, {
+            targetType: 'CASE_MODEL',
+            ...sharedFilters,
+          }),
+        ]);
+        setModels(sortCatalogModels([...caseModels, ...itemModels]));
       }
     } catch (caught) {
       if (!silent) setError(getErrorMessage(caught));
@@ -391,7 +418,10 @@ function LogisticsCatalogBuilder({
   }
 
   return (
-    <section className="sv-surface flex min-w-0 flex-col space-y-3.5 rounded-3xl p-4 sm:p-5">
+    <section
+      data-logistics-catalog="true"
+      className="sv-surface flex min-w-0 flex-col space-y-3.5 rounded-3xl p-4 sm:p-5"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="sv-eyebrow">CATÁLOGO DISPONÍVEL NO PERÍODO</p>
@@ -428,13 +458,16 @@ function LogisticsCatalogBuilder({
       <div
         role="tablist"
         aria-label="Tipos do catálogo de reserva"
-        className="grid grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1"
+        className="grid grid-cols-2 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1"
       >
         {(
           [
             { id: 'kits' as const, label: 'Kits de equipamentos', icon: Layers },
-            { id: 'cases' as const, label: 'Cases', icon: Briefcase },
-            { id: 'equipamentos' as const, label: 'Equipamentos', icon: Cpu },
+            {
+              id: 'equipment_cases' as const,
+              label: 'Equipamentos e Cases',
+              icon: Briefcase,
+            },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -445,6 +478,7 @@ function LogisticsCatalogBuilder({
               type="button"
               role="tab"
               aria-selected={active}
+              data-catalog-subtab={item.id}
               onClick={() => setSubTab(item.id)}
               className={cn(
                 'inline-flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-center text-[10px] leading-3 font-semibold transition-all sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs',
@@ -482,9 +516,7 @@ function LogisticsCatalogBuilder({
             placeholder={
               subTab === 'kits'
                 ? 'Buscar kit de equipamentos...'
-                : subTab === 'cases'
-                  ? 'Buscar modelo de case...'
-                  : 'Buscar equipamento...'
+                : 'Buscar equipamento ou case...'
             }
             className="rounded-xl bg-white pl-9"
             aria-label="Buscar no catálogo do período"
@@ -541,7 +573,8 @@ function LogisticsCatalogBuilder({
         ) : (
           <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
             {kits.map((kit) => {
-              const qty = getQty(kit.id);
+              const qtyKey = `kit:${kit.id}`;
+              const qty = getQty(qtyKey);
               const available =
                 kit.availableKitsInWindow ??
                 kit.availableForEvent ??
@@ -550,6 +583,7 @@ function LogisticsCatalogBuilder({
               return (
                 <div
                   key={kit.id}
+                  data-catalog-kit-row={kit.id}
                   className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -606,7 +640,7 @@ function LogisticsCatalogBuilder({
                     <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                       <button
                         type="button"
-                        onClick={() => stepQty(kit.id, -1)}
+                        onClick={() => stepQty(qtyKey, -1)}
                         className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
                         aria-label={`Diminuir multiplicador de ${kit.name}`}
                       >
@@ -617,7 +651,7 @@ function LogisticsCatalogBuilder({
                       </span>
                       <button
                         type="button"
-                        onClick={() => stepQty(kit.id, 1)}
+                        onClick={() => stepQty(qtyKey, 1)}
                         className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
                         aria-label={`Aumentar multiplicador de ${kit.name}`}
                       >
@@ -652,11 +686,14 @@ function LogisticsCatalogBuilder({
       ) : (
         <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
           {models.map((model) => {
-            const qty = getQty(model.id);
-            const actionKey = `model:${model.id}`;
+            const qtyKey = catalogModelQuantityKey(model);
+            const qty = getQty(qtyKey);
+            const actionKey = `model:${model.targetType}:${model.id}`;
             return (
               <div
-                key={model.id}
+                key={`${model.targetType}:${model.id}`}
+                data-catalog-model-row={model.id}
+                data-catalog-model-type={model.targetType}
                 className="flex flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -672,7 +709,11 @@ function LogisticsCatalogBuilder({
                         {model.name}
                       </p>
                       {model.targetType === 'CASE_MODEL' ? (
-                        <Badge variant="outline" className="text-[9px]">
+                        <Badge
+                          variant="outline"
+                          className="gap-1 text-[10px]"
+                        >
+                          <Briefcase className="size-3" />
                           Case
                         </Badge>
                       ) : null}
@@ -712,7 +753,7 @@ function LogisticsCatalogBuilder({
                   <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                     <button
                       type="button"
-                      onClick={() => stepQty(model.id, -1)}
+                      onClick={() => stepQty(qtyKey, -1)}
                       className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
                       aria-label={`Diminuir quantidade de ${model.name}`}
                     >
@@ -723,7 +764,7 @@ function LogisticsCatalogBuilder({
                     </span>
                     <button
                       type="button"
-                      onClick={() => stepQty(model.id, 1)}
+                      onClick={() => stepQty(qtyKey, 1)}
                       className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
                       aria-label={`Aumentar quantidade de ${model.name}`}
                     >
@@ -953,7 +994,7 @@ export function LogisticsEventPage() {
   ) {
     if (!eventId) return;
     await runAction(
-      `model:${model.id}`,
+      `model:${model.targetType}:${model.id}`,
       () =>
         createLogisticsDemand(eventId, {
           targetType: model.targetType,
@@ -1510,7 +1551,7 @@ export function LogisticsEventPage() {
                 <StudioEmptyState
                   icon={<PackageCheck className="size-5" />}
                   title="Lista de equipamentos vazia"
-                  description="Selecione Kits de equipamentos, Cases ou Equipamentos no catálogo ao lado para montar a lista deste evento."
+                  description="Selecione Kits de equipamentos ou itens de Equipamentos e Cases no catálogo ao lado para montar a lista deste evento."
                 />
               ) : (
                 <div className="space-y-3">
