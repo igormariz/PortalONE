@@ -49,6 +49,8 @@ import {
   eventTeamMutationResponseSchema,
   eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
+  financeEventInvoiceListResponseSchema,
+  financeEventInvoiceResponseSchema,
   generalSettingsSchema,
   logisticsActionResponseSchema,
   logisticsAvailableUnitsResponseSchema,
@@ -60,6 +62,7 @@ import {
   logisticsKpiSummaryResponseSchema,
   logisticsModelAvailabilityResponseSchema,
   myEventsResponseSchema,
+  myEventInvoiceResponseSchema,
   peopleResponseSchema,
   permissionGroupsResponseSchema,
   personCategoriesResponseSchema,
@@ -191,6 +194,9 @@ import {
   type EventTeamResponse,
   type EventTravelUpdateResponse,
   type EventUpdateRequest,
+  type FinanceEventInvoiceItem,
+  type FinanceEventInvoiceListQuery,
+  type FinanceEventInvoiceReviewRequest,
   type GeneralSettings,
   type GeneralSettingsUpdateRequest,
   type LogisticsAllocationCreateRequest,
@@ -213,6 +219,7 @@ import {
   type LogisticsKpiSummary,
   type MyEventsQuery,
   type MyEventsResponse,
+  type MyEventInvoiceResponse,
   type PeopleQuery,
   type PeopleResponse,
   type PermissionGroupsResponse,
@@ -2129,6 +2136,73 @@ export async function getMyEvents(
   return apiRequest(`/api/private/my-events${suffix ? `?${suffix}` : ''}`, {
     schema: myEventsResponseSchema,
   });
+}
+
+export async function submitMyEventInvoice(input: {
+  eventIds: string[];
+  referenceYear: number;
+  referenceMonth?: number | null;
+  file: File;
+}): Promise<MyEventInvoiceResponse> {
+  const form = new FormData();
+  form.set('file', input.file, input.file.name);
+  for (const eventId of input.eventIds) {
+    form.append('eventIds', eventId);
+  }
+  form.set('referenceYear', String(input.referenceYear));
+  if (input.referenceMonth != null) {
+    form.set('referenceMonth', String(input.referenceMonth));
+  }
+  return apiUploadFormData(
+    '/api/private/my-events/invoices',
+    form,
+    myEventInvoiceResponseSchema,
+  );
+}
+
+export async function fetchMyEventInvoicePdfBlob(
+  invoiceId: string,
+): Promise<Blob> {
+  return apiFetchBlob(`/api/private/my-events/invoices/${invoiceId}/file`);
+}
+
+export async function listFinanceEventInvoices(
+  query: Partial<FinanceEventInvoiceListQuery> = {},
+): Promise<FinanceEventInvoiceItem[]> {
+  const params = new URLSearchParams();
+  if (query.status) params.set('status', query.status);
+  if (query.year !== undefined) params.set('year', String(query.year));
+  if (query.month !== undefined) params.set('month', String(query.month));
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/finance/event-invoices${suffix ? `?${suffix}` : ''}`,
+    { schema: financeEventInvoiceListResponseSchema },
+  );
+  return response.items;
+}
+
+export async function fetchFinanceEventInvoicePdfBlob(
+  invoiceId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/finance/event-invoices/${invoiceId}/file`,
+  );
+}
+
+export async function reviewFinanceEventInvoice(
+  invoiceId: string,
+  input: FinanceEventInvoiceReviewRequest,
+): Promise<FinanceEventInvoiceItem> {
+  const response = await apiRequest(
+    `/api/private/finance/event-invoices/${invoiceId}/review`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: financeEventInvoiceResponseSchema,
+    },
+  );
+  return response.invoice;
 }
 
 export async function listCoordinatorEvents(

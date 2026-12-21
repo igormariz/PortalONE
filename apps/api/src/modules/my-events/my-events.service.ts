@@ -1,4 +1,5 @@
 import type {
+  MyEventInvoiceSummary,
   MyEventsQuery,
   MyEventsResponse,
   MyEventRow,
@@ -6,6 +7,10 @@ import type {
 } from '@portalone/shared';
 import { pool } from '../../db/client.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import {
+  getLatestInvoiceSummariesByEvent,
+  listUserInvoicesForPeriod,
+} from './my-events-invoices.service.js';
 
 const CURRENT_YEAR_MIN = 2020;
 const CURRENT_YEAR_MAX = 2100;
@@ -178,7 +183,7 @@ export async function getMyEvents(
     stagesByEvent.set(row.eventId, list);
   }
 
-  const items: MyEventRow[] = itemsResult.rows.map((row) => {
+  const baseItems = itemsResult.rows.map((row) => {
     const stageBreakdown = stagesByEvent.get(row.eventId) ?? [];
     const isCoordinator = Boolean(row.isCoordinator);
     const coordinatorFeeCents = isCoordinator
@@ -197,6 +202,24 @@ export async function getMyEvents(
       stageBreakdown,
       isCoordinator,
       coordinatorFeeCents,
+    };
+  });
+
+  const eventIds = baseItems.map((item) => item.eventId);
+  const [latestInvoiceByEvent, invoices] = await Promise.all([
+    getLatestInvoiceSummariesByEvent(userId, eventIds),
+    listUserInvoicesForPeriod(userId, year, month),
+  ]);
+
+  const items: MyEventRow[] = baseItems.map((item) => {
+    const invoice: MyEventInvoiceSummary | null =
+      latestInvoiceByEvent.get(item.eventId) ?? null;
+    return {
+      ...item,
+      invoice,
+      isLockedByInvoice:
+        invoice !== null &&
+        (invoice.status === 'IN_REVIEW' || invoice.status === 'APPROVED'),
     };
   });
 
@@ -222,6 +245,7 @@ export async function getMyEvents(
     filters: { year, month },
     availableYears,
     items,
+    invoices,
     summary: {
       eventsCount: items.length,
       totalEarnedCents,

@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  myEventInvoiceSchema,
+  myEventInvoiceSummarySchema,
+} from './finance.js';
 
 const CURRENT_YEAR_MIN = 2020;
 const CURRENT_YEAR_MAX = 2100;
@@ -43,6 +47,8 @@ export const myEventRowSchema = z
     stageBreakdown: z.array(myEventStageEarningSchema),
     isCoordinator: z.boolean(),
     coordinatorFeeCents: z.number().int().nonnegative(),
+    invoice: myEventInvoiceSummarySchema.nullable(),
+    isLockedByInvoice: z.boolean(),
   })
   .superRefine((row, context) => {
     let stageTotalCents = 0;
@@ -89,6 +95,7 @@ export const myEventsResponseSchema = z.object({
     z.number().int().min(CURRENT_YEAR_MIN).max(CURRENT_YEAR_MAX),
   ),
   items: z.array(myEventRowSchema),
+  invoices: z.array(myEventInvoiceSchema),
   summary: myEventsSummarySchema,
 });
 

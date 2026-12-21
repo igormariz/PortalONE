@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidCnpj, onlyDigits } from './brazil.js';
 
 export const slugSchema = z
   .string()
@@ -75,11 +76,39 @@ export const venueTypeResponseSchema = z.object({
   venueType: venueTypeSchema,
 });
 
+const generalCompanyCnpjInputSchema = z
+  .string()
+  .trim()
+  .max(24)
+  .transform((value) => onlyDigits(value))
+  .refine((value) => value.length === 0 || isValidCnpj(value), {
+    message: 'CNPJ inválido.',
+  });
+
 export const generalSettingsSchema = z.object({
   coordinatorAllowCustomDatetime: z.boolean(),
+  companyCnpj: z
+    .string()
+    .transform((value) => onlyDigits(value))
+    .refine((value) => value.length === 0 || isValidCnpj(value), {
+      message: 'CNPJ inválido.',
+    }),
+  companyLegalName: z.string(),
 });
 
-export const generalSettingsUpdateRequestSchema = generalSettingsSchema;
+export const generalSettingsUpdateRequestSchema = z
+  .object({
+    coordinatorAllowCustomDatetime: z.boolean().optional(),
+    companyCnpj: generalCompanyCnpjInputSchema.optional(),
+    companyLegalName: z.string().trim().max(200).optional(),
+  })
+  .refine(
+    (value) =>
+      value.coordinatorAllowCustomDatetime !== undefined ||
+      value.companyCnpj !== undefined ||
+      value.companyLegalName !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
 
 export const userJobRoleSchema = z.object({
   id: z.uuid(),

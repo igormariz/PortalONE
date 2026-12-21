@@ -1,14 +1,89 @@
+import { createReadStream } from 'node:fs';
+import { access } from 'node:fs/promises';
 import {
+  idParamSchema,
+  myEventInvoiceCreateRequestSchema,
+  myEventInvoiceResponseSchema,
   myEventsQuerySchema,
   myEventsResponseSchema,
 } from '@portalone/shared';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { getAuthContext } from '../../../auth/rbac.js';
+import { HttpError } from '../../../lib/http-error.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { getMyEvents } from '../../../modules/my-events/my-events.service.js';
+import {
+  createMyEventInvoice,
+  getMyEventInvoiceFile,
+} from '../../../modules/my-events/my-events-invoices.service.js';
+
+function sanitizeFilename(filename: string): string {
+  return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+}
+
+async function readInvoiceUpload(request: FastifyRequest): Promise<{
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType: string;
+  fields: Record<string, string>;
+  eventIds: string[];
+}> {
+  if (!request.isMultipart()) {
+    throw new HttpError(
+      400,
+      'MULTIPART_REQUIRED',
+      'Envie a NF-e usando multipart/form-data.',
+    );
+  }
+
+  const fields: Record<string, string> = {};
+  const eventIds: string[] = [];
+  let fileData:
+    | { buffer: Buffer; originalFilename: string; mimeType: string }
+    | null = null;
+
+  for await (const part of request.parts()) {
+    if (part.type === 'file') {
+      if (part.fieldname !== 'file' || fileData) {
+        part.file.resume();
+        continue;
+      }
+      const buffer = await part.toBuffer();
+      fileData = {
+        buffer,
+        originalFilename: part.filename,
+        mimeType: part.mimetype,
+      };
+    } else if (
+      part.fieldname === 'eventIds' ||
+      part.fieldname === 'eventIds[]'
+    ) {
+      eventIds.push(
+        ...String(part.value)
+          .split(',')
+          .map((value) => value.trim())
+          .filter(Boolean),
+      );
+    } else {
+      fields[part.fieldname] = String(part.value);
+    }
+  }
+
+  if (!fileData) {
+    throw new HttpError(
+      400,
+      'INVALID_FILE_TYPE',
+      'Selecione um arquivo PDF para enviar a NF-e.',
+    );
+  }
+
+  return { ...fileData, fields, eventIds };
+}
 
 /**
- * Rota pessoal: exige apenas sessão autenticada (herdada de privateRoutes).
+ * Rotas pessoais: exigem apenas sessão autenticada (herdada de privateRoutes).
  * O usuário é sempre resolvido pelo token, nunca por parâmetro de entrada.
  */
 export const myEventsRoutes: FastifyPluginAsync = async (app) => {
@@ -18,5 +93,80 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
     return myEventsResponseSchema.parse(
       await getMyEvents(auth.user.id, query),
     );
+  });
+
+  app.post('/invoices', async (request, reply) => {
+    const auth = getAuthContext(request);
+    const upload = await readInvoiceUpload(request);
+    const input = parseInput(myEventInvoiceCreateRequestSchema, {
+      eventIds: upload.eventIds,
+      referenceYear: upload.fields.referenceYear,
+      referenceMonth: upload.fields.referenceMonth,
+    });
+
+    const invoice = await createMyEventInvoice(auth.user.id, {
+      eventIds: input.eventIds,
+      referenceYear: input.referenceYear,
+      referenceMonth: input.referenceMonth,
+      buffer: upload.buffer,
+      originalFilename: upload.originalFilename,
+      mimeType: upload.mimeType,
+    });
+
+    publishRealtime({
+      domain: 'my_events',
+      action: 'my_events.updated',
+      entityId: invoice.id,
+      actorUserId: auth.user.id,
+      targetUserIds: [auth.user.id],
+    });
+    publishRealtime({
+      domain: 'finance',
+      action: 'invoice.submitted',
+      entityId: invoice.id,
+      actorUserId: auth.user.id,
+    });
+
+    return reply.code(201).send(
+      myEventInvoiceResponseSchema.parse({
+        success: true,
+        invoice,
+        invoiceId: invoice.id,
+        ...invoice,
+      }),
+    );
+  });
+
+  app.get('/invoices/:invoiceId/file', async (request, reply) => {
+    const auth = getAuthContext(request);
+    const { invoiceId } = parseInput(
+      z.object({ invoiceId: idParamSchema.shape.id }),
+      request.params,
+    );
+    const file = await getMyEventInvoiceFile(invoiceId, auth.user.id);
+
+    try {
+      await access(file.absolutePath);
+    } catch {
+      throw new HttpError(
+        404,
+        'INVOICE_FILE_NOT_FOUND',
+        'Arquivo da NF-e não encontrado.',
+      );
+    }
+
+    const asciiName = sanitizeFilename(file.fileName);
+    reply
+      .header('Content-Type', 'application/pdf')
+      .header(
+        'Content-Disposition',
+        `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(
+          file.fileName,
+        )}`,
+      )
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff');
+
+    return reply.send(createReadStream(file.absolutePath));
   });
 };

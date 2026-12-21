@@ -223,6 +223,8 @@ export function App() {
                       'contracts:view_all',
                       'settings:read',
                       'settings:manage',
+                      'finance:read',
+                      'finance:manage',
                     ]}
                   >
                     <AdmFinanceiroPage />

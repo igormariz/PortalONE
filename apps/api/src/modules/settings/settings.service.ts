@@ -124,6 +124,8 @@ export async function getGeneralSettings(): Promise<GeneralSettings> {
   const [row] = await db
     .select({
       coordinatorAllowCustomDatetime: systemSettings.coordinatorAllowCustomDatetime,
+      companyCnpj: systemSettings.companyCnpj,
+      companyLegalName: systemSettings.companyLegalName,
     })
     .from(systemSettings)
     .where(eq(systemSettings.id, 1))
@@ -131,6 +133,8 @@ export async function getGeneralSettings(): Promise<GeneralSettings> {
 
   return {
     coordinatorAllowCustomDatetime: row?.coordinatorAllowCustomDatetime ?? true,
+    companyCnpj: row?.companyCnpj ?? '',
+    companyLegalName: row?.companyLegalName ?? '',
   };
 }
 
@@ -140,13 +144,23 @@ export async function updateGeneralSettings(
 ): Promise<GeneralSettings> {
   await db.transaction(async (tx) => {
     await tx.insert(systemSettings).values({ id: 1 }).onConflictDoNothing();
+    const updates: Partial<typeof systemSettings.$inferInsert> = {
+      updatedAt: new Date(),
+      updatedByUserId: actorUserId,
+    };
+    if (input.coordinatorAllowCustomDatetime !== undefined) {
+      updates.coordinatorAllowCustomDatetime =
+        input.coordinatorAllowCustomDatetime;
+    }
+    if (input.companyCnpj !== undefined) {
+      updates.companyCnpj = input.companyCnpj;
+    }
+    if (input.companyLegalName !== undefined) {
+      updates.companyLegalName = input.companyLegalName;
+    }
     await tx
       .update(systemSettings)
-      .set({
-        coordinatorAllowCustomDatetime: input.coordinatorAllowCustomDatetime,
-        updatedAt: new Date(),
-        updatedByUserId: actorUserId,
-      })
+      .set(updates)
       .where(eq(systemSettings.id, 1));
   });
 

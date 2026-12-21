@@ -116,6 +116,8 @@ const NAV_GROUPS: NavGroup[] = [
           'contracts:read',
           'contracts:manage',
           'contracts:view_all',
+          'finance:read',
+          'finance:manage',
         ],
       },
       { label: 'Pessoas', to: '/pessoas', icon: UsersRound, permission: 'people:read' },

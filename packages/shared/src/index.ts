@@ -10,6 +10,7 @@ export * from './equipment-lists.js';
 export * from './equipment-status.js';
 export * from './event-team.js';
 export * from './events.js';
+export * from './finance.js';
 export * from './health.js';
 export * from './locations.js';
 export * from './logistics.js';

@@ -85,6 +85,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
           resourceId: 'general',
           metadata: {
             coordinatorAllowCustomDatetime: settings.coordinatorAllowCustomDatetime,
+            companyCnpj: settings.companyCnpj || null,
+            companyLegalName: settings.companyLegalName || null,
           },
           ipAddress: metadata.ipAddress,
         },

@@ -187,6 +187,19 @@ export const PERMISSION_CATALOG = [
       'Permite visualizar e atuar nos eventos de todos os coordenadores (supervisão/Administrador).',
   },
   {
+    code: 'finance:read',
+    module: 'finance',
+    name: 'Adm/Financeiro',
+    description:
+      'Consulta NF-es enviadas pelos colaboradores e documentos financeiros.',
+  },
+  {
+    code: 'finance:manage',
+    module: 'finance',
+    name: 'Revisar NF-es de colaboradores',
+    description: 'Aprova ou recusa NF-es enviadas pelos colaboradores.',
+  },
+  {
     code: 'reservations:read',
     module: 'reservations',
     name: 'Ler reservas',
@@ -255,6 +268,8 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'contracts:read',
       'contracts:manage',
       'contracts:view_all',
+      'finance:read',
+      'finance:manage',
     ],
   },
   {

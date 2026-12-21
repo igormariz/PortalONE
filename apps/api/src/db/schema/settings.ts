@@ -19,6 +19,8 @@ export const systemSettings = pgTable(
     coordinatorAllowCustomDatetime: boolean('coordinator_allow_custom_datetime')
       .notNull()
       .default(true),
+    companyCnpj: text('company_cnpj').notNull().default(''),
+    companyLegalName: text('company_legal_name').notNull().default(''),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

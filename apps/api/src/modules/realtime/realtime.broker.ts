@@ -64,6 +64,7 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'logistics:manage',
   ],
   crm: ['crm:read', 'crm:manage', 'crm:view_all'],
+  finance: ['finance:read', 'finance:manage'],
   // Todo usuário autenticado pode acompanhar os próprios eventos; a entrega é
   // sempre direcionada por `targetUserIds` no broker.
   my_events: [],
