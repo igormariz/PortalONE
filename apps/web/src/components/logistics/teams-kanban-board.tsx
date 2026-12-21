@@ -216,6 +216,11 @@ function formatDateBr(workDate: string): string {
   return year && month && day ? `${day}/${month}/${year}` : workDate;
 }
 
+function formatShortDateBr(workDate: string): string {
+  const [year, month, day] = workDate.split('-');
+  return year && month && day ? `${day}/${month}` : workDate;
+}
+
 function formatWeekdayDate(isoDateTime: string): string {
   const date = new Date(isoDateTime);
   if (Number.isNaN(date.getTime())) return 'Data inválida';
@@ -1469,6 +1474,85 @@ function ExecutionTeamDialog({
     }
   }
 
+  const selectedPeopleCount = Object.values(selections).filter(
+    (selection) => selection.dayIds.length > 0,
+  ).length;
+
+  function toggleRoleFilter(roleId: string) {
+    if (saving) return;
+    setSelectedRoleFilter((current) =>
+      current.includes(roleId)
+        ? current.filter((id) => id !== roleId)
+        : [...current, roleId],
+    );
+  }
+
+  function renderExecutionDayOption(
+    user: EventTeamTechnicalExecutionUser,
+    day: EventTeamBoardDay,
+    selectedDayIds: string[],
+    compact: boolean,
+  ) {
+    const key = `${user.userId}|${day.id}`;
+    const occupiedRegular = regularOccupiedPairs.has(key);
+    const checked = selectedDayIds.includes(day.id);
+    const label = compact
+      ? `Dia ${day.dayNumber} · ${formatShortDateBr(day.workDate)}`
+      : `Execução · Dia ${day.dayNumber} · ${formatDateBr(day.workDate)}`;
+
+    return (
+      <button
+        key={day.id}
+        type="button"
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={`${user.name} em Execução dia ${day.dayNumber} (${formatDateBr(day.workDate)})${
+          occupiedRegular ? ' — já está na equipe regular' : ''
+        }`}
+        data-execution-team-day-option={key}
+        data-regular-occupied={occupiedRegular ? 'true' : undefined}
+        disabled={!canEdit || saving || occupiedRegular}
+        onClick={() => toggleUserDay(user, day.id, !checked)}
+        className={cn(
+          'inline-flex min-w-0 items-center gap-2 rounded-xl border text-left text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-blue-400/60 focus-visible:outline-none disabled:cursor-not-allowed',
+          compact
+            ? 'min-h-10 flex-1 basis-[calc(50%-0.25rem)] px-2.5 py-1.5 sm:flex-none sm:basis-auto sm:px-3'
+            : 'min-h-11 w-full justify-center px-3 sm:w-auto sm:shrink-0 sm:justify-start',
+          occupiedRegular
+            ? 'border-zinc-200/80 bg-zinc-50 text-zinc-500'
+            : checked
+              ? 'border-blue-300 bg-blue-50 text-blue-950'
+              : 'border-zinc-200/90 bg-white text-zinc-700 hover:border-blue-200 hover:bg-blue-50/40',
+        )}
+      >
+        <span
+          data-slot="checkbox"
+          className={cn(
+            'flex size-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
+            checked
+              ? 'border-blue-600 bg-blue-600 text-white'
+              : 'border-zinc-300 bg-white text-transparent',
+          )}
+        >
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+        <span className="min-w-0">
+          <span className="block leading-4 font-semibold break-words">
+            {label}
+          </span>
+          {occupiedRegular ? (
+            <span
+              data-execution-team-regular-occupied="true"
+              className="mt-0.5 block text-[10px] leading-3 font-medium text-zinc-500"
+            >
+              Já está na equipe regular
+            </span>
+          ) : null}
+        </span>
+      </button>
+    );
+  }
+
   return (
     <Dialog
       open={open}
@@ -1478,18 +1562,19 @@ function ExecutionTeamDialog({
       }}
     >
       <DialogContent className="max-w-2xl" data-execution-team-dialog="true">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Wrench className="size-4 text-blue-700" />
+        <DialogHeader className="px-5 py-3.5 sm:px-6">
+          <DialogTitle className="flex items-center gap-2 text-base font-bold tracking-tight text-zinc-900">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-blue-200/80 bg-blue-50 text-blue-700">
+              <Wrench className="size-4" />
+            </span>
             Equipe de execução
           </DialogTitle>
-          <DialogDescription>
-            {event.code} · {event.name} — selecione pessoas com cargo técnico de
-            execução para os dias da etapa Execução.
+          <DialogDescription className="text-xs text-zinc-500">
+            {event.code} · {event.name}
           </DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="space-y-3">
+        <DialogBody className="space-y-3.5">
           {error ? (
             <div
               role="alert"
@@ -1502,7 +1587,7 @@ function ExecutionTeamDialog({
           {executionDays.length === 0 ? (
             <div
               data-execution-team-empty="true"
-              className="space-y-3 rounded-2xl border border-dashed border-blue-200 bg-blue-50/50 p-4"
+              className="space-y-3 rounded-2xl border border-dashed border-blue-200/80 bg-blue-50/40 p-4"
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-blue-200/80 bg-white text-blue-800">
@@ -1566,66 +1651,95 @@ function ExecutionTeamDialog({
             </div>
           ) : (
             <>
-              <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
-                <div className="relative min-w-0 self-start">
+              <div className="min-w-0 space-y-2.5">
+                <div className="relative min-w-0">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
                   <Input
                     value={search}
                     onChange={(eventInput) =>
                       setSearch(eventInput.target.value)
                     }
-                    placeholder="Buscar por nome, e-mail ou cargo..."
+                    placeholder="Buscar por nome ou cargo..."
                     aria-label="Buscar pessoa na equipe de execução"
-                    className="bg-white pl-9"
+                    className="h-10 bg-white pr-10 pl-9 text-sm"
                   />
+                  {search ? (
+                    <button
+                      type="button"
+                      aria-label="Limpar busca"
+                      title="Limpar busca"
+                      data-execution-team-search-clear="true"
+                      onClick={() => setSearch('')}
+                      className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-lg leading-none text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 focus-visible:ring-2 focus-visible:ring-blue-400/50 focus-visible:outline-none"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  ) : null}
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <Label
-                    htmlFor={`execution-team-roles-${event.eventId}`}
-                    className="text-[11px] text-zinc-600"
-                  >
-                    Cargos técnicos (seleção múltipla)
-                  </Label>
-                  <Select
-                    id={`execution-team-roles-${event.eventId}`}
-                    multiple
-                    value={selectedRoleFilter}
-                    onChange={(eventInput) =>
-                      setSelectedRoleFilter(
-                        Array.from(
-                          eventInput.target.selectedOptions,
-                          (option) => option.value,
-                        ),
-                      )
-                    }
-                    disabled={saving}
-                    data-execution-team-role-filter="true"
-                    aria-label="Filtrar por cargos técnicos"
-                    className="py-1.5 text-xs"
-                    style={{ height: 'auto', minHeight: '5rem' }}
-                  >
-                    {roleOptions.map((role) => (
-                      <option key={role.id} value={role.id}>
-                        {role.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <p className="text-[10px] leading-4 text-zinc-500">
-                    Sem seleção exibe todos. Use Ctrl/Cmd para escolher mais de
-                    um cargo.
+
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-zinc-500">
+                    Filtrar por cargo
                   </p>
+                  <div
+                    data-execution-team-role-filter="true"
+                    role="group"
+                    aria-label="Filtrar por cargo"
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <button
+                      type="button"
+                      data-execution-team-role-chip="ALL"
+                      data-active={
+                        selectedRoleFilter.length === 0 ? 'true' : 'false'
+                      }
+                      aria-pressed={selectedRoleFilter.length === 0}
+                      aria-label={`Todos os cargos (${users.length})`}
+                      disabled={saving}
+                      onClick={() => setSelectedRoleFilter([])}
+                      className={cn(
+                        'inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-blue-400/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+                        selectedRoleFilter.length === 0
+                          ? 'border-blue-600 bg-blue-600 text-white shadow-[0_4px_12px_-4px_rgba(37,99,235,0.45)]'
+                          : 'border-zinc-200/90 bg-white text-zinc-600 hover:border-blue-200 hover:bg-blue-50/40 hover:text-blue-800',
+                      )}
+                    >
+                      {selectedRoleFilter.length === 0 ? (
+                        <Check className="size-3.5 shrink-0" />
+                      ) : null}
+                      Todos ({users.length})
+                    </button>
+
+                    {roleOptions.map((role) => {
+                      const active = selectedRoleFilter.includes(role.id);
+                      return (
+                        <button
+                          key={role.id}
+                          type="button"
+                          data-execution-team-role-chip={role.id}
+                          data-active={active ? 'true' : 'false'}
+                          aria-pressed={active}
+                          disabled={saving}
+                          onClick={() => toggleRoleFilter(role.id)}
+                          className={cn(
+                            'inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-blue-400/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+                            active
+                              ? 'border-blue-300 bg-blue-50 text-blue-800'
+                              : 'border-zinc-200/90 bg-white text-zinc-600 hover:border-blue-200 hover:bg-blue-50/40 hover:text-blue-800',
+                          )}
+                        >
+                          {active ? (
+                            <Check className="size-3.5 shrink-0" />
+                          ) : null}
+                          <span className="min-w-0 break-words">
+                            {role.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-
-              {selectedRoleFilter.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setSelectedRoleFilter([])}
-                  className="min-h-8 rounded-lg text-left text-[11px] font-semibold text-blue-800 underline"
-                >
-                  Limpar filtro de cargos
-                </button>
-              ) : null}
 
               {usersError ? (
                 <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
@@ -1654,164 +1768,132 @@ function ExecutionTeamDialog({
                   Nenhuma pessoa encontrada para esta busca ou filtro de cargos.
                 </p>
               ) : (
-                <div className="max-h-[46dvh] space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+                <div className="sv-subtle-scroll max-h-[46dvh] space-y-2.5 overflow-y-auto overscroll-contain pr-1.5">
                   {filteredUsers.map((user) => {
                     const selection = selections[user.userId];
                     const selectedDayIds = selection?.dayIds ?? [];
                     const chosenRoleId = resolveChosenRole(user, selection);
                     const isSelected = selectedDayIds.length > 0;
+                    const singleExecutionDay = executionDays.length === 1;
+                    const onlyExecutionDay = singleExecutionDay
+                      ? (executionDays[0] ?? null)
+                      : null;
+
                     return (
                       <article
                         key={user.userId}
                         data-execution-team-user={user.userId}
                         data-selected={isSelected ? 'true' : 'false'}
+                        data-execution-team-selected-count={
+                          selectedDayIds.length
+                        }
                         className={cn(
-                          'min-w-0 space-y-2.5 rounded-2xl border p-3 shadow-2xs transition-colors',
+                          'min-w-0 rounded-2xl border p-3 transition-colors',
                           isSelected
-                            ? 'border-blue-300/80 bg-blue-50/55'
-                            : 'border-zinc-200/80 bg-white',
+                            ? 'border-blue-300 bg-blue-50/40 shadow-[0_2px_10px_-6px_rgba(37,99,235,0.35)]'
+                            : 'border-zinc-200/80 bg-white hover:border-blue-200/80',
                         )}
                       >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <span
-                            className={cn(
-                              'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                              isSelected
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-blue-100 text-blue-900',
-                            )}
-                          >
-                            {initials(user.name)}
-                          </span>
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-semibold break-words text-zinc-900">
+                        <div
+                          className={cn(
+                            'flex min-w-0 gap-2.5',
+                            singleExecutionDay
+                              ? 'flex-col sm:flex-row sm:items-center sm:justify-between'
+                              : 'items-start',
+                          )}
+                        >
+                          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                            <span
+                              className={cn(
+                                'flex size-8 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition-colors',
+                                isSelected
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-blue-200/80 bg-blue-50 text-blue-800',
+                              )}
+                            >
+                              {initials(user.name)}
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <span className="block text-sm leading-4 font-bold break-words text-zinc-900">
                                 {user.name}
                               </span>
-                              {isSelected ? (
-                                <span
-                                  data-execution-team-selected-count={
-                                    selectedDayIds.length
-                                  }
-                                  className="inline-flex items-center rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold text-blue-950"
-                                >
-                                  {selectedDayIds.length}{' '}
-                                  {selectedDayIds.length === 1
-                                    ? 'dia'
-                                    : 'dias'}
-                                </span>
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                {user.technicalJobRoles.map((role) => (
+                                  <span
+                                    key={role.id}
+                                    data-execution-team-role-tag={role.id}
+                                    data-selected-role={
+                                      role.id === chosenRoleId
+                                        ? 'true'
+                                        : 'false'
+                                    }
+                                    className={cn(
+                                      'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-4 font-semibold',
+                                      role.id === chosenRoleId
+                                        ? 'border-blue-300/90 bg-blue-100/70 text-blue-800'
+                                        : 'border-blue-200/80 bg-blue-50 text-blue-700',
+                                    )}
+                                  >
+                                    <Wrench className="size-3 shrink-0" />
+                                    <span className="min-w-0 break-words">
+                                      {role.name}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                              {user.technicalJobRoles.length > 1 ? (
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5 pt-0.5">
+                                  <span className="shrink-0 text-[10px] font-semibold tracking-wide text-zinc-400 uppercase">
+                                    Cargo
+                                  </span>
+                                  <div className="min-w-0 max-w-[220px] flex-1 sm:flex-none">
+                                    <Select
+                                      id={`execution-role-${user.userId}`}
+                                      value={chosenRoleId}
+                                      onChange={(eventInput) =>
+                                        changeUserRole(
+                                          user,
+                                          eventInput.target.value,
+                                        )
+                                      }
+                                      disabled={!canEdit || saving}
+                                      aria-label={`Cargo de ${user.name} na equipe de execução`}
+                                      className="h-8 min-h-8 w-full rounded-lg py-0 pr-7 text-[11px] md:h-8 md:text-[11px]"
+                                    >
+                                      {user.technicalJobRoles.map((role) => (
+                                        <option key={role.id} value={role.id}>
+                                          {role.name}
+                                        </option>
+                                      ))}
+                                    </Select>
+                                  </div>
+                                </div>
                               ) : null}
                             </div>
-                            <p className="text-[11px] break-all text-zinc-500">
-                              {user.email}
-                            </p>
-                            <div className="flex min-w-0 flex-wrap gap-1">
-                              {user.technicalJobRoles.map((role) => (
-                                <span
-                                  key={role.id}
-                                  data-execution-team-role-tag={role.id}
-                                  data-selected-role={
-                                    role.id === chosenRoleId
-                                      ? 'true'
-                                      : 'false'
-                                  }
-                                  className={cn(
-                                    'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-normal',
-                                    role.id === chosenRoleId
-                                      ? 'border-blue-300/80 bg-blue-100/75 text-blue-950'
-                                      : 'border-zinc-200 bg-white text-zinc-600',
-                                  )}
-                                >
-                                  <Wrench className="size-2.5 shrink-0" />
-                                  {role.name}
-                                </span>
-                              ))}
-                            </div>
-                            {user.technicalJobRoles.length > 1 ? (
-                              <div className="min-w-0 space-y-1 pt-0.5">
-                                <Label
-                                  htmlFor={`execution-role-${user.userId}`}
-                                  className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
-                                >
-                                  Cargo no vínculo
-                                </Label>
-                                <Select
-                                  id={`execution-role-${user.userId}`}
-                                  value={chosenRoleId}
-                                  onChange={(eventInput) =>
-                                    changeUserRole(user, eventInput.target.value)
-                                  }
-                                  disabled={!canEdit || saving}
-                                  aria-label={`Cargo de ${user.name} na equipe de execução`}
-                                  className="h-9 min-h-9 text-xs"
-                                >
-                                  {user.technicalJobRoles.map((role) => (
-                                    <option key={role.id} value={role.id}>
-                                      {role.name}
-                                    </option>
-                                  ))}
-                                </Select>
-                              </div>
-                            ) : null}
                           </div>
+
+                          {singleExecutionDay && onlyExecutionDay
+                            ? renderExecutionDayOption(
+                                user,
+                                onlyExecutionDay,
+                                selectedDayIds,
+                                false,
+                              )
+                            : null}
                         </div>
 
-                        <div className="grid min-w-0 gap-1.5 sm:grid-cols-2">
-                          {executionDays.map((day) => {
-                            const key = `${user.userId}|${day.id}`;
-                            const occupiedRegular =
-                              regularOccupiedPairs.has(key);
-                            const checked = selectedDayIds.includes(day.id);
-                            return (
-                              <label
-                                key={day.id}
-                                data-execution-team-day-option={key}
-                                data-regular-occupied={
-                                  occupiedRegular ? 'true' : undefined
-                                }
-                                className={cn(
-                                  'flex min-h-11 min-w-0 items-start gap-2 rounded-xl border px-2.5 py-2 transition-colors',
-                                  occupiedRegular
-                                    ? 'cursor-default border-zinc-200/80 bg-zinc-50 text-zinc-500'
-                                    : checked
-                                      ? 'cursor-pointer border-blue-300 bg-white text-blue-950'
-                                      : 'cursor-pointer border-zinc-200/80 bg-white/80 text-zinc-700 hover:border-blue-200',
-                                )}
-                              >
-                                <Checkbox
-                                  checked={checked}
-                                  disabled={
-                                    !canEdit || saving || occupiedRegular
-                                  }
-                                  onCheckedChange={(next) =>
-                                    toggleUserDay(user, day.id, next === true)
-                                  }
-                                  aria-label={`${user.name} em Execução dia ${day.dayNumber} (${formatDateBr(day.workDate)})`}
-                                  className="mt-0.5"
-                                />
-                                <span className="min-w-0 flex-1">
-                                  <span className="block text-xs leading-4 font-semibold break-words">
-                                    Execução · Dia {day.dayNumber}
-                                  </span>
-                                  <span className="block text-[11px] leading-4 text-zinc-500">
-                                    {formatDateBr(day.workDate)}
-                                    {day.startTime
-                                      ? ` · ${day.startTime}`
-                                      : ''}
-                                  </span>
-                                  {occupiedRegular ? (
-                                    <span
-                                      data-execution-team-regular-occupied="true"
-                                      className="mt-1 inline-flex max-w-full items-center rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-normal text-zinc-600"
-                                    >
-                                      Já está na equipe regular
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
+                        {!singleExecutionDay ? (
+                          <div className="mt-2.5 flex flex-wrap gap-2">
+                            {executionDays.map((day) =>
+                              renderExecutionDayOption(
+                                user,
+                                day,
+                                selectedDayIds,
+                                true,
+                              ),
+                            )}
+                          </div>
+                        ) : null}
                       </article>
                     );
                   })}
@@ -1821,32 +1903,44 @@ function ExecutionTeamDialog({
           )}
         </DialogBody>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => onOpenChange(false)}
-            disabled={saving}
+        <DialogFooter className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p
+            data-execution-team-selected-summary="true"
+            className="min-w-0 text-xs font-semibold text-zinc-500"
           >
-            Cancelar
-          </Button>
-          {executionDays.length > 0 ? (
+            {selectedPeopleCount === 0
+              ? 'Nenhuma pessoa selecionada'
+              : `${selectedPeopleCount} pessoa(s) selecionada(s)`}
+          </p>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <Button
               type="button"
-              data-execution-team-save="true"
-              className="min-h-11 bg-blue-600 text-white hover:bg-blue-700"
-              disabled={!canEdit || saving || loadingUsers || users.length === 0}
-              onClick={() => void handleSave()}
+              variant="outline"
+              className="min-h-11 w-full sm:w-auto"
+              onClick={() => onOpenChange(false)}
+              disabled={saving}
             >
-              {saving ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Check className="size-4" />
-              )}
-              Salvar equipe de execução
+              Cancelar
             </Button>
-          ) : null}
+            {executionDays.length > 0 ? (
+              <Button
+                type="button"
+                data-execution-team-save="true"
+                className="min-h-11 w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto"
+                disabled={
+                  !canEdit || saving || loadingUsers || users.length === 0
+                }
+                onClick={() => void handleSave()}
+              >
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Check className="size-4" />
+                )}
+                Salvar equipe de execução
+              </Button>
+            ) : null}
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
