@@ -25,6 +25,10 @@ import {
   listFinanceEventInvoices,
   reviewFinanceEventInvoice,
 } from '../../../modules/finance/finance-event-invoices.service.js';
+import {
+  INVOICE_FILE_REMOVED_CODE,
+  INVOICE_FILE_REMOVED_MESSAGE,
+} from '../../../modules/my-events/my-events-invoices.service.js';
 
 const readPermission = requireAnyPermission([
   'finance:read',
@@ -66,8 +70,8 @@ export const financeRoutes: FastifyPluginAsync = async (app) => {
       } catch {
         throw new HttpError(
           404,
-          'INVOICE_FILE_NOT_FOUND',
-          'Arquivo da NF-e não encontrado.',
+          INVOICE_FILE_REMOVED_CODE,
+          INVOICE_FILE_REMOVED_MESSAGE,
         );
       }
 

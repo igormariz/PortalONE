@@ -6,6 +6,7 @@ import {
   type NfeAutoCheckStatus,
   type NfeInvoiceStatus,
 } from '@portalone/shared';
+import { unlink } from 'node:fs/promises';
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
@@ -17,6 +18,7 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import {
   eventInvoiceAbsolutePath,
+  invoiceHasFile,
   loadInvoiceEventsMap,
 } from '../my-events/my-events-invoices.service.js';
 
@@ -111,6 +113,7 @@ function toFinanceItem(
     fileName: row.invoice.fileName,
     fileSizeBytes: row.invoice.fileSizeBytes,
     fileSha256: row.invoice.fileSha256,
+    hasFile: invoiceHasFile(row.invoice.status, row.invoice.fileSizeBytes),
     checks: row.invoice.checksJson,
     events,
     submittedAt: row.invoice.submittedAt.toISOString(),
@@ -183,6 +186,8 @@ export async function reviewFinanceEventInvoice(
     );
   }
 
+  const removeFile = input.decision === 'REJECTED';
+
   await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({ id: userEventInvoices.id })
@@ -202,9 +207,23 @@ export async function reviewFinanceEventInvoice(
         reviewedAt: new Date(),
         reviewedByUserId: actorUserId,
         reviewNotes,
+        ...(removeFile ? { fileSizeBytes: 0 } : {}),
       })
       .where(eq(userEventInvoices.id, invoiceId));
   });
+
+  if (removeFile) {
+    await unlink(eventInvoiceAbsolutePath(invoiceId)).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error?.code !== 'ENOENT') {
+          console.error(
+            '[finance] Falha ao remover PDF da NF-e recusada',
+            { invoiceId, error },
+          );
+        }
+      },
+    );
+  }
 
   return getFinanceEventInvoiceById(invoiceId);
 }
@@ -220,6 +239,8 @@ export async function getFinanceEventInvoiceFile(invoiceId: string): Promise<{
       id: userEventInvoices.id,
       userId: userEventInvoices.userId,
       fileName: userEventInvoices.fileName,
+      status: userEventInvoices.status,
+      fileSizeBytes: userEventInvoices.fileSizeBytes,
     })
     .from(userEventInvoices)
     .where(eq(userEventInvoices.id, invoiceId))
@@ -227,6 +248,14 @@ export async function getFinanceEventInvoiceFile(invoiceId: string): Promise<{
 
   if (!row) {
     throw new HttpError(404, 'INVOICE_NOT_FOUND', 'NF-e não encontrada.');
+  }
+
+  if (!invoiceHasFile(row.status, row.fileSizeBytes)) {
+    throw new HttpError(
+      404,
+      'INVOICE_FILE_REMOVED',
+      'O arquivo PDF desta NF-e foi removido após a recusa.',
+    );
   }
 
   return {

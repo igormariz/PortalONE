@@ -2160,6 +2160,19 @@ export async function submitMyEventInvoice(input: {
   );
 }
 
+export async function resubmitMyEventInvoice(
+  invoiceId: string,
+  input: { file: File },
+): Promise<MyEventInvoiceResponse> {
+  const form = new FormData();
+  form.set('file', input.file, input.file.name);
+  return apiUploadFormData(
+    `/api/private/my-events/invoices/${invoiceId}/resubmit`,
+    form,
+    myEventInvoiceResponseSchema,
+  );
+}
+
 export async function fetchMyEventInvoicePdfBlob(
   invoiceId: string,
 ): Promise<Blob> {

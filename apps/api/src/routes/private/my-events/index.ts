@@ -9,14 +9,19 @@ import {
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { recordAudit } from '../../../auth/audit.js';
 import { getAuthContext } from '../../../auth/rbac.js';
 import { HttpError } from '../../../lib/http-error.js';
+import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { getMyEvents } from '../../../modules/my-events/my-events.service.js';
 import {
   createMyEventInvoice,
   getMyEventInvoiceFile,
+  INVOICE_FILE_REMOVED_CODE,
+  INVOICE_FILE_REMOVED_MESSAGE,
+  resubmitMyEventInvoice,
 } from '../../../modules/my-events/my-events-invoices.service.js';
 
 function sanitizeFilename(filename: string): string {
@@ -137,6 +142,60 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
     );
   });
 
+  app.post('/invoices/:invoiceId/resubmit', async (request, reply) => {
+    const auth = getAuthContext(request);
+    const { invoiceId } = parseInput(
+      z.object({ invoiceId: idParamSchema.shape.id }),
+      request.params,
+    );
+    const upload = await readInvoiceUpload(request);
+    const invoice = await resubmitMyEventInvoice(auth.user.id, invoiceId, {
+      buffer: upload.buffer,
+      originalFilename: upload.originalFilename,
+      mimeType: upload.mimeType,
+    });
+    const metadata = getRequestMetadata(request);
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'my_events.invoice.resubmitted',
+        resource: 'my_events',
+        resourceId: invoice.id,
+        metadata: {
+          oldInvoiceId: invoiceId,
+          newInvoiceId: invoice.id,
+          autoCheckStatus: invoice.autoCheckStatus,
+        },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    publishRealtime({
+      domain: 'my_events',
+      action: 'my_events.updated',
+      entityId: invoice.id,
+      actorUserId: auth.user.id,
+      targetUserIds: [auth.user.id],
+    });
+    publishRealtime({
+      domain: 'finance',
+      action: 'invoice.resubmitted',
+      entityId: invoice.id,
+      actorUserId: auth.user.id,
+    });
+
+    return reply.code(201).send(
+      myEventInvoiceResponseSchema.parse({
+        success: true,
+        invoice,
+        invoiceId: invoice.id,
+        ...invoice,
+      }),
+    );
+  });
+
   app.get('/invoices/:invoiceId/file', async (request, reply) => {
     const auth = getAuthContext(request);
     const { invoiceId } = parseInput(
@@ -150,8 +209,8 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
     } catch {
       throw new HttpError(
         404,
-        'INVOICE_FILE_NOT_FOUND',
-        'Arquivo da NF-e não encontrado.',
+        INVOICE_FILE_REMOVED_CODE,
+        INVOICE_FILE_REMOVED_MESSAGE,
       );
     }
 

@@ -544,22 +544,32 @@ export function AdminEventInvoicesPanel() {
                 ) : null}
 
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-200/70 pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-finance-open-pdf={item.id}
-                    className="min-h-11 rounded-xl bg-white"
-                    onClick={() => void handleOpenPdf(item)}
-                    disabled={fileBusyId === item.id}
-                  >
-                    {fileBusyId === item.id ? (
-                      <Loader2 className="size-4 animate-spin text-amber-600" />
-                    ) : (
-                      <Eye className="size-4" />
-                    )}
-                    Abrir PDF
-                  </Button>
+                  {item.hasFile ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-finance-open-pdf={item.id}
+                      className="min-h-11 rounded-xl bg-white"
+                      onClick={() => void handleOpenPdf(item)}
+                      disabled={fileBusyId === item.id}
+                    >
+                      {fileBusyId === item.id ? (
+                        <Loader2 className="size-4 animate-spin text-amber-600" />
+                      ) : (
+                        <Eye className="size-4" />
+                      )}
+                      Abrir PDF
+                    </Button>
+                  ) : (
+                    <span
+                      data-pdf-removed-badge="true"
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-zinc-100/90 px-3 py-1 text-[11px] font-semibold text-zinc-600"
+                    >
+                      <FileText className="size-3.5" />
+                      PDF removido após recusa
+                    </span>
+                  )}
                   {canManage && isInReview ? (
                     <>
                       <Button
