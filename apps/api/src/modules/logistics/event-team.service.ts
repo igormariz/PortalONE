@@ -222,6 +222,85 @@ async function loadEligibleFunctions(
     );
 }
 
+async function listAllActiveJobFunctions(
+  executor: EventTeamDb,
+): Promise<EventTeamEligibleFunction[]> {
+  const rows = await executor
+    .select({
+      id: userJobFunctions.id,
+      roleName: userJobRoles.name,
+      roleSlug: userJobRoles.slug,
+      level: userJobFunctions.level,
+      fixedFeeCents: userJobFunctions.fixedFeeCents,
+      travelExtraCents: userJobFunctions.travelExtraCents,
+    })
+    .from(userJobFunctions)
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+    .where(
+      and(
+        eq(userJobFunctions.isActive, true),
+        eq(userJobRoles.isActive, true),
+      ),
+    );
+
+  return rows
+    .map((row) => ({
+      id: row.id,
+      roleName: row.roleName,
+      roleSlug: row.roleSlug,
+      level: row.level,
+      label: formatJobFunctionLabel(row.roleName, row.level),
+      fixedFeeCents: row.fixedFeeCents,
+      travelExtraCents: row.travelExtraCents,
+    }))
+    .sort(
+      (left, right) =>
+        compareCatalogReferenceNamesPtBr(
+          { name: left.roleName },
+          { name: right.roleName },
+        ) ||
+        left.level - right.level ||
+        left.id.localeCompare(right.id),
+    );
+}
+
+async function findActiveJobFunction(
+  executor: EventTeamDb,
+  jobFunctionId: string,
+): Promise<EventTeamEligibleFunction | null> {
+  const [row] = await executor
+    .select({
+      id: userJobFunctions.id,
+      roleName: userJobRoles.name,
+      roleSlug: userJobRoles.slug,
+      level: userJobFunctions.level,
+      fixedFeeCents: userJobFunctions.fixedFeeCents,
+      travelExtraCents: userJobFunctions.travelExtraCents,
+    })
+    .from(userJobFunctions)
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+    .where(
+      and(
+        eq(userJobFunctions.id, jobFunctionId),
+        eq(userJobFunctions.isActive, true),
+        eq(userJobRoles.isActive, true),
+      ),
+    )
+    .limit(1);
+
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    roleName: row.roleName,
+    roleSlug: row.roleSlug,
+    level: row.level,
+    label: formatJobFunctionLabel(row.roleName, row.level),
+    fixedFeeCents: row.fixedFeeCents,
+    travelExtraCents: row.travelExtraCents,
+  };
+}
+
 type EligibleUser = {
   userId: string;
   email: string;
@@ -1071,7 +1150,7 @@ export async function updateEventTeamAssignment(
   assignmentId: string,
   input: EventTeamAssignmentUpdateRequest,
 ): Promise<{ team: EventTeamResponse; assignment: EventTeamAssignment }> {
-  await withMutableEvent(eventId, async (tx) => {
+  await withMutableEvent(eventId, async (tx, event) => {
     const [existing] = await tx
       .select({
         assignment: eventTeamAssignments,
@@ -1107,23 +1186,34 @@ export async function updateEventTeamAssignment(
       if (input.jobFunctionId === null) {
         updates.jobFunctionId = null;
       } else {
-        const user = await requireEligibleUser(
+        const selectedFunction = await findActiveJobFunction(
           tx,
-          existing.assignment.userId,
-          'STAGE',
-          false,
+          input.jobFunctionId,
         );
-        const selectedFunction =
-          user.functions.find((fn) => fn.id === input.jobFunctionId) ?? null;
         if (!selectedFunction) {
           throw new HttpError(
             400,
             'INVALID_TEAM_FUNCTION',
-            'A função selecionada não é elegível para este usuário nesta etapa.',
+            'A função selecionada não está ativa no sistema.',
           );
         }
+        const functionChanged =
+          input.jobFunctionId !== existing.assignment.jobFunctionId;
         updates.jobFunctionId = selectedFunction.id;
         updates.roleLabelSnapshot = selectedFunction.label;
+
+        // Ao trocar a função, aplica os valores padrão da nova função quando
+        // o campo não foi enviado explicitamente (preservando ajustes manuais).
+        if (functionChanged) {
+          if (input.feeCents === undefined) {
+            updates.feeCents = selectedFunction.fixedFeeCents;
+          }
+          if (input.travelExtraCents === undefined) {
+            updates.travelExtraCents = event.isTravel
+              ? selectedFunction.travelExtraCents
+              : null;
+          }
+        }
       }
     }
 
@@ -1671,7 +1761,12 @@ export async function getEventTeamBoard(
     .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
 
   if (rows.length === 0) {
-    return { events: [], items: [], total: 0 };
+    return {
+      events: [],
+      items: [],
+      total: 0,
+      allJobFunctions: await listAllActiveJobFunctions(db),
+    };
   }
 
   const eventIds = [...new Set(rows.map((row) => row.event.id))];
@@ -1960,7 +2055,12 @@ export async function getEventTeamBoard(
     };
   });
 
-  return { events: boardEvents, items: boardEvents, total: boardEvents.length };
+  return {
+    events: boardEvents,
+    items: boardEvents,
+    total: boardEvents.length,
+    allJobFunctions: await listAllActiveJobFunctions(db),
+  };
 }
 
 export async function listEventTeamEventLines(): Promise<

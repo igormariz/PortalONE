@@ -177,8 +177,8 @@ import {
   type EventStatusLogsResponse,
   type EventTeamAssignmentCreateRequest,
   type EventTeamAssignmentUpdateRequest,
-  type EventTeamBoardEvent,
   type EventTeamBoardQuery,
+  type EventTeamBoardResponse,
   type EventTeamCandidate,
   type EventTeamCandidatesQuery,
   type EventTeamCoordinatorUpdateRequest,
@@ -1686,7 +1686,7 @@ export async function updateLogisticsEventTravel(
 
 export async function getEventTeamBoard(
   query: Partial<EventTeamBoardQuery> = {},
-): Promise<EventTeamBoardEvent[]> {
+): Promise<EventTeamBoardResponse> {
   const params = new URLSearchParams();
   if (query.search?.trim()) params.set('search', query.search.trim());
   if (query.dateFrom) params.set('dateFrom', query.dateFrom);
@@ -1703,7 +1703,7 @@ export async function getEventTeamBoard(
     `/api/private/logistics/team-board${suffix ? `?${suffix}` : ''}`,
     { schema: eventTeamBoardResponseSchema },
   );
-  return response.events;
+  return response;
 }
 
 export async function getLogisticsEventLines(): Promise<

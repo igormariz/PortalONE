@@ -88,6 +88,7 @@ import {
   updateEventTeamDay,
   updateLogisticsEventTravel,
 } from '@/lib/resources';
+import { TeamFunctionPickerDialog } from './team-function-picker-dialog';
 import { cn } from '@/lib/utils';
 
 type QuickFilter = 'ALL' | 'NO_TEAM' | 'TRAVEL';
@@ -1169,7 +1170,7 @@ function AssignmentCard({
   isTravel,
   canEdit,
   onUpdate,
-  onChangeFunction,
+  onOpenFunctionPicker,
   onRemove,
 }: {
   assignment: EventTeamBoardAssignment;
@@ -1179,31 +1180,15 @@ function AssignmentCard({
     assignment: EventTeamBoardAssignment,
     patch: EventTeamAssignmentUpdateRequest,
   ) => Promise<boolean>;
-  onChangeFunction: (
-    assignment: EventTeamBoardAssignment,
-    fn: EventTeamEligibleFunction,
-  ) => Promise<boolean>;
+  onOpenFunctionPicker: () => void;
   onRemove: (assignment: EventTeamBoardAssignment) => void;
 }) {
-  const eligibleFunctions = assignment.eligibleFunctions;
   const currentFunction =
-    eligibleFunctions.find((fn) => fn.id === assignment.jobFunctionId) ?? null;
+    assignment.eligibleFunctions.find(
+      (fn) => fn.id === assignment.jobFunctionId,
+    ) ?? null;
   const roleLabel =
     assignment.roleLabel || currentFunction?.label || 'Sem função';
-  const canCycleFunction = canEdit && eligibleFunctions.length > 1;
-
-  function handleCycleFunction() {
-    if (!canCycleFunction) return;
-    const currentIndex = currentFunction
-      ? eligibleFunctions.findIndex((fn) => fn.id === currentFunction.id)
-      : -1;
-    const next =
-      eligibleFunctions[(currentIndex + 1) % eligibleFunctions.length] ??
-      eligibleFunctions[0];
-    if (next) {
-      void onChangeFunction(assignment, next);
-    }
-  }
 
   return (
     <div
@@ -1247,26 +1232,18 @@ function AssignmentCard({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1">
-            {eligibleFunctions.length > 1 ? (
+            {canEdit ? (
               <button
                 type="button"
-                onClick={handleCycleFunction}
-                disabled={!canCycleFunction}
-                title={
-                  canCycleFunction
-                    ? 'Clique para alternar a função elegível'
-                    : roleLabel
-                }
+                onClick={onOpenFunctionPicker}
+                title="Clique para selecionar a função"
+                aria-label={`Alterar função de ${assignment.userName}`}
+                aria-haspopup="dialog"
                 data-team-role-label="true"
-                className={cn(
-                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold tracking-wide uppercase transition-colors',
-                  canCycleFunction
-                    ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                    : 'cursor-default border-zinc-200 bg-white text-zinc-600',
-                )}
+                className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] leading-3 font-bold tracking-wide text-amber-950 uppercase transition-colors hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none"
               >
                 {roleLabel.toUpperCase()}
-                {canCycleFunction ? <RefreshCw className="size-2.5" /> : null}
+                <RefreshCw className="size-2.5" />
               </button>
             ) : (
               <span
@@ -1372,7 +1349,7 @@ function StageDayCard({
   onSaveDay,
   onDeleteDay,
   onUpdateAssignment,
-  onChangeAssignmentFunction,
+  onOpenAssignmentFunctionPicker,
   onRemoveAssignment,
 }: {
   day: EventTeamBoardDay;
@@ -1387,10 +1364,9 @@ function StageDayCard({
     assignment: EventTeamBoardAssignment,
     patch: EventTeamAssignmentUpdateRequest,
   ) => Promise<boolean>;
-  onChangeAssignmentFunction: (
+  onOpenAssignmentFunctionPicker: (
     assignment: EventTeamBoardAssignment,
-    fn: EventTeamEligibleFunction,
-  ) => Promise<boolean>;
+  ) => void;
   onRemoveAssignment: (assignment: EventTeamBoardAssignment) => Promise<boolean>;
 }) {
   const { showValidationAlert } = useValidationAlert();
@@ -1701,7 +1677,9 @@ function StageDayCard({
               isTravel={isTravel}
               canEdit={canEdit}
               onUpdate={onUpdateAssignment}
-              onChangeFunction={onChangeAssignmentFunction}
+              onOpenFunctionPicker={() =>
+                onOpenAssignmentFunctionPicker(assignment)
+              }
               onRemove={(item) => void onRemoveAssignment(item)}
             />
           ))}
@@ -1741,7 +1719,7 @@ function EventTeamColumn({
   onDeleteDay,
   onOpenTeamPicker,
   onUpdateAssignment,
-  onChangeAssignmentFunction,
+  onOpenAssignmentFunctionPicker,
   onRemoveAssignment,
 }: {
   event: EventTeamBoardEvent;
@@ -1771,11 +1749,11 @@ function EventTeamColumn({
     assignment: EventTeamBoardAssignment,
     patch: EventTeamAssignmentUpdateRequest,
   ) => Promise<boolean>;
-  onChangeAssignmentFunction: (
+  onOpenAssignmentFunctionPicker: (
     event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
     assignment: EventTeamBoardAssignment,
-    fn: EventTeamEligibleFunction,
-  ) => Promise<boolean>;
+  ) => void;
   onRemoveAssignment: (
     event: EventTeamBoardEvent,
     assignment: EventTeamBoardAssignment,
@@ -2131,8 +2109,8 @@ function EventTeamColumn({
                 onUpdateAssignment={(assignment, patch) =>
                   onUpdateAssignment(event, assignment, patch)
                 }
-                onChangeAssignmentFunction={(assignment, fn) =>
-                  onChangeAssignmentFunction(event, assignment, fn)
+                onOpenAssignmentFunctionPicker={(assignment) =>
+                  onOpenAssignmentFunctionPicker(event, day, assignment)
                 }
                 onRemoveAssignment={(assignment) =>
                   onRemoveAssignment(event, assignment)
@@ -2196,6 +2174,14 @@ export function TeamsKanbanBoard({
   const [teamPickerEventId, setTeamPickerEventId] = useState<string | null>(
     null,
   );
+  const [allJobFunctions, setAllJobFunctions] = useState<
+    EventTeamEligibleFunction[]
+  >([]);
+  const [functionPickerTarget, setFunctionPickerTarget] = useState<{
+    eventId: string;
+    dayId: string;
+    assignmentId: string;
+  } | null>(null);
   const [pendingTravel, setPendingTravel] = useState<{
     eventId: string;
     nextIsTravel: boolean;
@@ -2246,7 +2232,7 @@ export function TeamsKanbanBoard({
         setError(null);
       }
       try {
-        const events = await getEventTeamBoard({
+        const response = await getEventTeamBoard({
           search: debouncedSearch.trim() || undefined,
           includePast,
           eventId: focusEventId || undefined,
@@ -2254,7 +2240,8 @@ export function TeamsKanbanBoard({
             selectedEventLineIds.length > 0 ? selectedEventLineIds : undefined,
         });
         if (requestId !== boardRequestIdRef.current) return;
-        setBoardEvents(events);
+        setBoardEvents(response.events);
+        setAllJobFunctions(response.allJobFunctions);
       } catch (caught) {
         if (requestId !== boardRequestIdRef.current) return;
         const message = getErrorMessage(caught);
@@ -2553,6 +2540,37 @@ export function TeamsKanbanBoard({
         (event) => event.eventId === pendingTravel.eventId,
       ) ?? null)
     : null;
+  const functionPickerEvent = functionPickerTarget
+    ? (boardEvents?.find(
+        (event) => event.eventId === functionPickerTarget.eventId,
+      ) ?? null)
+    : null;
+  const functionPickerDay =
+    functionPickerEvent && functionPickerTarget
+      ? (functionPickerEvent.days.find(
+          (day) => day.id === functionPickerTarget.dayId,
+        ) ?? null)
+      : null;
+  const functionPickerAssignment =
+    functionPickerDay && functionPickerTarget
+      ? (functionPickerDay.assignments.find(
+          (assignment) =>
+            assignment.id === functionPickerTarget.assignmentId,
+        ) ?? null)
+      : null;
+
+  useEffect(() => {
+    if (!functionPickerTarget || !boardEvents) return;
+    const event = boardEvents.find(
+      (item) => item.eventId === functionPickerTarget.eventId,
+    );
+    const assignment = event?.days
+      .find((day) => day.id === functionPickerTarget.dayId)
+      ?.assignments.find(
+        (item) => item.id === functionPickerTarget.assignmentId,
+      );
+    if (!assignment) setFunctionPickerTarget(null);
+  }, [boardEvents, functionPickerTarget]);
 
   function handleOpenCoordinator(event: EventTeamBoardEvent) {
     if (!canEdit) return;
@@ -2698,19 +2716,49 @@ export function TeamsKanbanBoard({
     );
   }
 
+  function handleOpenAssignmentFunctionPicker(
+    event: EventTeamBoardEvent,
+    day: EventTeamBoardDay,
+    assignment: EventTeamBoardAssignment,
+  ) {
+    if (!canEdit) return;
+    setFunctionPickerTarget({
+      eventId: event.eventId,
+      dayId: day.id,
+      assignmentId: assignment.id,
+    });
+  }
+
   async function handleChangeAssignmentFunction(
     event: EventTeamBoardEvent,
     assignment: EventTeamBoardAssignment,
     fn: EventTeamEligibleFunction,
   ): Promise<boolean> {
     if (!canEdit) return false;
-    return executeMutation(() =>
+    const boardElement = kanbanBoardRef.current;
+    const previousScrollLeft = boardElement?.scrollLeft ?? 0;
+    const verticalScroller = boardElement
+      ? findVerticalScrollElement(boardElement)
+      : null;
+    const previousScrollTop = verticalScroller?.scrollTop ?? 0;
+
+    const ok = await executeMutation(() =>
       updateEventTeamAssignment(event.eventId, assignment.id, {
         jobFunctionId: fn.id,
         feeCents: fn.fixedFeeCents,
         travelExtraCents: event.isTravel ? fn.travelExtraCents : null,
       }),
     );
+
+    if (ok) {
+      const restoreScroll = () => {
+        if (boardElement) boardElement.scrollLeft = previousScrollLeft;
+        if (verticalScroller) verticalScroller.scrollTop = previousScrollTop;
+      };
+      restoreScroll();
+      window.requestAnimationFrame(restoreScroll);
+    }
+    return ok;
   }
 
   async function handleRemoveAssignment(
@@ -3097,7 +3145,9 @@ export function TeamsKanbanBoard({
                     onDeleteDay={handleDeleteDay}
                     onOpenTeamPicker={handleOpenTeamPicker}
                     onUpdateAssignment={handleUpdateAssignment}
-                    onChangeAssignmentFunction={handleChangeAssignmentFunction}
+                    onOpenAssignmentFunctionPicker={
+                      handleOpenAssignmentFunctionPicker
+                    }
                     onRemoveAssignment={handleRemoveAssignment}
                   />
                 ))}
@@ -3146,6 +3196,26 @@ export function TeamsKanbanBoard({
           canEdit={canEdit}
           onAssign={handleAssignFromPicker}
           onUnassign={handleUnassignFromPicker}
+        />
+      ) : null}
+
+      {functionPickerTarget &&
+      functionPickerEvent &&
+      functionPickerDay &&
+      functionPickerAssignment ? (
+        <TeamFunctionPickerDialog
+          open={Boolean(functionPickerTarget)}
+          onOpenChange={(open) => {
+            if (!open) setFunctionPickerTarget(null);
+          }}
+          assignment={functionPickerAssignment}
+          stageType={functionPickerDay.stageType}
+          workDate={functionPickerDay.workDate}
+          isTravel={functionPickerEvent.isTravel}
+          allJobFunctions={allJobFunctions}
+          onSelect={(assignment, fn) =>
+            handleChangeAssignmentFunction(functionPickerEvent, assignment, fn)
+          }
         />
       ) : null}
     </div>

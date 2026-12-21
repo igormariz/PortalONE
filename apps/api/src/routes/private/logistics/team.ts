@@ -324,6 +324,13 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         },
       );
       await publishTeamUpdated(request, eventId, [assignment.userId]);
+      publishRealtime({
+        domain: 'coordinator',
+        action: 'field.assignment.updated',
+        eventId,
+        entityId: assignment.id,
+        actorUserId: getAuthContext(request).user.id,
+      });
       return eventTeamAssignmentResponseSchema.parse({
         success: true,
         team,

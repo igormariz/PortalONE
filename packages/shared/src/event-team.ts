@@ -400,6 +400,7 @@ export const eventTeamBoardResponseSchema = z.object({
   events: z.array(eventTeamBoardEventSchema),
   items: z.array(eventTeamBoardEventSchema),
   total: z.number().int().nonnegative(),
+  allJobFunctions: z.array(eventTeamEligibleFunctionSchema),
 });
 
 export const eventTeamEventLineOptionSchema = z.object({
