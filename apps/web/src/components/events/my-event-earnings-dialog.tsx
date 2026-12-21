@@ -11,6 +11,7 @@ import {
   Hammer,
   PackageOpen,
   Play,
+  Wrench,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -110,16 +111,31 @@ function StageEarningCard({ stage }: { stage: MyEventStageEarning }) {
             {formatDateBrFromIsoDate(stage.workDate)}
           </h3>
         </div>
-        {stage.roleLabel ? (
-          <span
-            className={cn(
-              'inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold break-words',
-              theme.badge,
-            )}
-          >
-            {stage.roleLabel}
-          </span>
-        ) : null}
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          {stage.roleLabel ? (
+            <span
+              data-my-event-role-tag="true"
+              className={cn(
+                'inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold break-words',
+                theme.badge,
+              )}
+            >
+              {stage.roleLabel}
+            </span>
+          ) : null}
+          {stage.isTechnicalExecution ? (
+            <span
+              data-my-event-technical-role-tag="true"
+              data-technical-job-role-name={
+                stage.technicalJobRoleName ?? 'Técnico de execução'
+              }
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/75 px-2.5 py-0.5 text-[11px] font-semibold break-words text-blue-950"
+            >
+              <Wrench className="size-3 shrink-0" />
+              {stage.technicalJobRoleName ?? 'Técnico de execução'}
+            </span>
+          ) : null}
+        </div>
       </header>
 
       <div className={cn('space-y-1.5 px-3.5 py-3 text-sm', theme.body)}>
@@ -168,6 +184,11 @@ export function MyEventEarningsDialog({
   event: MyEventRow | null;
   onClose: () => void;
 }) {
+  const regularStages =
+    event?.stageBreakdown.filter((stage) => !stage.isTechnicalExecution) ?? [];
+  const technicalStages =
+    event?.stageBreakdown.filter((stage) => stage.isTechnicalExecution) ?? [];
+
   return (
     <Dialog
       open={event !== null}
@@ -211,13 +232,39 @@ export function MyEventEarningsDialog({
                   </span>
                 </div>
                 <div className="space-y-3">
-                  {event.stageBreakdown.map((stage) => (
+                  {regularStages.map((stage) => (
                     <StageEarningCard
                       key={stage.assignmentId}
                       stage={stage}
                     />
                   ))}
                 </div>
+                {technicalStages.length > 0 ? (
+                  <div
+                    data-my-event-technical-section="true"
+                    className="space-y-2.5 border-t border-blue-200/80 pt-3"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-bold tracking-wide text-blue-950">
+                        Equipe técnica de execução
+                      </h3>
+                      <span
+                        data-my-event-technical-count={technicalStages.length}
+                        className="sv-stencil inline-flex items-center rounded-full border border-blue-200/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold text-blue-900"
+                      >
+                        {technicalStages.length}
+                      </span>
+                    </div>
+                    <div className="space-y-3">
+                      {technicalStages.map((stage) => (
+                        <StageEarningCard
+                          key={stage.assignmentId}
+                          stage={stage}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </section>
             ) : null}
 

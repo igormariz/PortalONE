@@ -30,6 +30,9 @@ type MyEventStageQueryRow = {
   dayNumber: number;
   workDate: string;
   roleLabel: string | null;
+  isTechnicalExecution: boolean;
+  technicalJobRoleId: string | null;
+  technicalJobRoleName: string | null;
   feeCents: string | number;
   travelExtraCents: string | number;
   otherExtraCents: string | number;
@@ -110,6 +113,9 @@ export async function getMyEvents(
              ELSE NULL
            END
          ) AS "roleLabel",
+         a.is_technical_execution AS "isTechnicalExecution",
+         a.technical_job_role_id AS "technicalJobRoleId",
+         technical_role.name AS "technicalJobRoleName",
          COALESCE(a.fee_cents, 0) AS "feeCents",
          COALESCE(a.travel_extra_cents, 0) AS "travelExtraCents",
          COALESCE(a.other_extra_cents, 0) AS "otherExtraCents"
@@ -120,6 +126,8 @@ export async function getMyEvents(
         AND d.event_id = a.event_id
        LEFT JOIN user_job_functions jf ON jf.id = a.job_function_id
        LEFT JOIN user_job_roles jr ON jr.id = jf.role_id
+       LEFT JOIN user_job_roles technical_role
+         ON technical_role.id = a.technical_job_role_id
        WHERE a.user_id = $1
          AND e.status <> 'CANCELADO'
          AND EXTRACT(
@@ -167,12 +175,18 @@ export async function getMyEvents(
     const travelExtraCents = Number(row.travelExtraCents);
     const otherExtraCents = Number(row.otherExtraCents);
     const roleLabel = row.roleLabel?.trim() ? row.roleLabel.trim() : null;
+    const technicalJobRoleName = row.technicalJobRoleName?.trim()
+      ? row.technicalJobRoleName.trim()
+      : null;
     const stage: MyEventStageEarning = {
       assignmentId: row.assignmentId,
       stageType: row.stageType,
       dayNumber: Number(row.dayNumber),
       workDate: row.workDate,
       roleLabel,
+      isTechnicalExecution: Boolean(row.isTechnicalExecution),
+      technicalJobRoleId: row.technicalJobRoleId ?? null,
+      technicalJobRoleName,
       feeCents,
       travelExtraCents,
       otherExtraCents,

@@ -16,6 +16,7 @@ import {
   Save,
   UserCheck,
   UserX,
+  Wrench,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -119,7 +120,15 @@ function CoordinatorAssignmentCard({
       data-coordinator-assignment-card={assignment.id}
       data-assignment-id={assignment.id}
       data-attendance-status={assignment.attendanceStatus}
-      className="min-w-0 space-y-3 rounded-2xl border border-zinc-200/85 bg-white p-3.5 shadow-2xs md:space-y-2 md:p-3"
+      data-coordinator-technical-assignment={
+        assignment.isTechnicalExecution ? 'true' : undefined
+      }
+      className={cn(
+        'min-w-0 space-y-3 rounded-2xl border p-3.5 shadow-2xs md:space-y-2 md:p-3',
+        assignment.isTechnicalExecution
+          ? 'border-blue-200/80 bg-blue-50/40'
+          : 'border-zinc-200/85 bg-white',
+      )}
     >
       <div className="flex min-w-0 items-start gap-2.5 md:gap-2">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[11px] font-bold text-amber-900 md:h-8 md:w-8 md:text-xs">
@@ -146,9 +155,23 @@ function CoordinatorAssignmentCard({
               className="min-w-0 max-w-full flex-wrap"
             />
           </div>
-          <p className="text-xs leading-4 break-words text-zinc-500">
-            {assignment.roleLabel || 'Sem função'}
-          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <p className="text-xs leading-4 break-words text-zinc-500">
+              {assignment.roleLabel || 'Sem função'}
+            </p>
+            {assignment.isTechnicalExecution ? (
+              <span
+                data-coordinator-technical-role-tag="true"
+                data-technical-job-role-name={
+                  assignment.technicalJobRoleName ?? 'Técnico de execução'
+                }
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold whitespace-normal text-blue-950"
+              >
+                <Wrench className="h-2.5 w-2.5 shrink-0" />
+                {assignment.technicalJobRoleName ?? 'Técnico de execução'}
+              </span>
+            ) : null}
+          </div>
           {assignment.notes ? (
             <p className="text-[11px] leading-4 break-words text-zinc-400">
               Obs. logística: {assignment.notes}
@@ -293,6 +316,14 @@ export function CoordinatorDayCard({
 }) {
   const theme = COORDINATOR_STAGE_THEME[day.stageType];
   const stageLabel = EVENT_TEAM_STAGE_LABELS[day.stageType];
+  const regularAssignments = useMemo(
+    () => day.assignments.filter((assignment) => !assignment.isTechnicalExecution),
+    [day.assignments],
+  );
+  const technicalAssignments = useMemo(
+    () => day.assignments.filter((assignment) => assignment.isTechnicalExecution),
+    [day.assignments],
+  );
 
   const counts = useMemo(() => {
     let present = 0;
@@ -502,15 +533,51 @@ export function CoordinatorDayCard({
               Nenhuma pessoa vinculada nesta etapa.
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-              {day.assignments.map((assignment) => (
-                <CoordinatorAssignmentCard
-                  key={assignment.id}
-                  assignment={assignment}
-                  canManage={canManage}
-                  onUpdateAttendance={onUpdateAttendance}
-                />
-              ))}
+            <div className="min-w-0 space-y-3">
+              {regularAssignments.length > 0 ? (
+                <div
+                  data-coordinator-regular-section={day.id}
+                  className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+                >
+                  {regularAssignments.map((assignment) => (
+                    <CoordinatorAssignmentCard
+                      key={assignment.id}
+                      assignment={assignment}
+                      canManage={canManage}
+                      onUpdateAttendance={onUpdateAttendance}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {technicalAssignments.length > 0 ? (
+                <section
+                  data-coordinator-technical-section={day.id}
+                  className="min-w-0 space-y-2.5 border-t border-blue-200/70 pt-3"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h4 className="text-xs font-bold tracking-wide text-blue-950">
+                      Equipe técnica de execução
+                    </h4>
+                    <span
+                      data-coordinator-technical-count={technicalAssignments.length}
+                      className="sv-stencil inline-flex items-center rounded-full border border-blue-200/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold text-blue-900"
+                    >
+                      {technicalAssignments.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                    {technicalAssignments.map((assignment) => (
+                      <CoordinatorAssignmentCard
+                        key={assignment.id}
+                        assignment={assignment}
+                        canManage={canManage}
+                        onUpdateAttendance={onUpdateAttendance}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </div>
           )}
         </section>

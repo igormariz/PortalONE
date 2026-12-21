@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Trash2,
   UserCog,
+  Wrench,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
@@ -61,6 +62,7 @@ import {
   updateUserJobFunction,
   updateUserJobRole,
 } from '@/lib/resources';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import { cn } from '@/lib/utils';
 
 type UsersSettingsTab = 'job-roles' | 'job-functions';
@@ -125,6 +127,7 @@ function JobRoleFormDialog({
   onCreated: (role: UserJobRole) => void;
 }) {
   const [name, setName] = useState('');
+  const [isTechnicalExecution, setIsTechnicalExecution] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -134,6 +137,7 @@ function JobRoleFormDialog({
     }
 
     setName('');
+    setIsTechnicalExecution(false);
     setError(null);
     setSubmitting(false);
   }, [open]);
@@ -155,7 +159,10 @@ function JobRoleFormDialog({
     setSubmitting(true);
 
     try {
-      const created = await createUserJobRole({ name: trimmed });
+      const created = await createUserJobRole({
+        name: trimmed,
+        isTechnicalExecution,
+      });
       onCreated(created);
       onOpenChange(false);
     } catch (caught) {
@@ -171,8 +178,8 @@ function JobRoleFormDialog({
         <DialogHeader>
           <DialogTitle>Novo cargo</DialogTitle>
           <DialogDescription>
-            Informe apenas o nome. O cadastro será criado ativo e organizado em
-            ordem alfabética.
+            Informe o nome e defina se o cargo compõe a Equipe de execução. O
+            cadastro será criado ativo e organizado em ordem alfabética.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -198,6 +205,29 @@ function JobRoleFormDialog({
                 required
                 autoFocus
                 disabled={submitting}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+              <div className="min-w-0">
+                <Label
+                  htmlFor="job-role-technical"
+                  className="text-sm font-medium"
+                >
+                  Técnico de execução
+                </Label>
+                <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                  Habilita este cargo para ser vinculado na Equipe de execução
+                  dos eventos.
+                </p>
+              </div>
+              <Switch
+                id="job-role-technical"
+                checked={isTechnicalExecution}
+                onCheckedChange={setIsTechnicalExecution}
+                disabled={submitting}
+                data-job-role-technical-switch="true"
+                aria-label="Técnico de execução"
               />
             </div>
           </DialogBody>
@@ -586,6 +616,7 @@ export function UserJobFunctionsPanel({
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [editingRoleName, setEditingRoleName] = useState('');
+  const [editingRoleTechnical, setEditingRoleTechnical] = useState(false);
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
   const [togglingRoleId, setTogglingRoleId] = useState<string | null>(null);
   const [roleDeleteTarget, setRoleDeleteTarget] = useState<UserJobRole | null>(
@@ -602,8 +633,10 @@ export function UserJobFunctionsPanel({
     null,
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
 
     try {
@@ -616,13 +649,23 @@ export function UserJobFunctionsPanel({
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: ['settings'],
+    debounceMs: 200,
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   useEffect(() => {
     if (!editingRoleId) {
@@ -641,6 +684,7 @@ export function UserJobFunctionsPanel({
   useEffect(() => {
     setEditingRoleId(null);
     setEditingRoleName('');
+    setEditingRoleTechnical(false);
   }, [activeTab]);
 
   async function refreshFunctions() {
@@ -652,7 +696,12 @@ export function UserJobFunctionsPanel({
   }
 
   function handleRoleCreated(created: UserJobRole) {
-    setRoles((current) => sortByPtBrName([...current, created]));
+    setRoles((current) =>
+      sortByPtBrName([
+        ...current.filter((item) => item.id !== created.id),
+        created,
+      ]),
+    );
     setError(null);
     showValidationAlert({
       tone: 'success',
@@ -668,11 +717,13 @@ export function UserJobFunctionsPanel({
 
     setEditingRoleId(role.id);
     setEditingRoleName(role.name);
+    setEditingRoleTechnical(role.isTechnicalExecution);
   }
 
   function cancelEditingRole() {
     setEditingRoleId(null);
     setEditingRoleName('');
+    setEditingRoleTechnical(false);
   }
 
   async function saveRoleEditing(role: UserJobRole) {
@@ -681,6 +732,9 @@ export function UserJobFunctionsPanel({
     }
 
     const trimmed = editingRoleName.trim();
+    const nameChanged = trimmed !== role.name;
+    const technicalChanged =
+      editingRoleTechnical !== role.isTechnicalExecution;
 
     if (trimmed.length < 2) {
       showValidationAlert({
@@ -691,7 +745,7 @@ export function UserJobFunctionsPanel({
       return;
     }
 
-    if (trimmed === role.name) {
+    if (!nameChanged && !technicalChanged) {
       cancelEditingRole();
       return;
     }
@@ -700,7 +754,12 @@ export function UserJobFunctionsPanel({
     setError(null);
 
     try {
-      const updated = await updateUserJobRole(role.id, { name: trimmed });
+      const updated = await updateUserJobRole(role.id, {
+        ...(nameChanged ? { name: trimmed } : {}),
+        ...(technicalChanged
+          ? { isTechnicalExecution: editingRoleTechnical }
+          : {}),
+      });
       setRoles((current) =>
         sortByPtBrName(
           current.map((item) => (item.id === updated.id ? updated : item)),
@@ -724,12 +783,18 @@ export function UserJobFunctionsPanel({
       showValidationAlert({
         tone: 'success',
         title: 'Cargo atualizado',
-        messages: [`O nome foi alterado para "${updated.name}".`],
+        messages: [
+          nameChanged
+            ? `O nome foi alterado para "${updated.name}".`
+            : updated.isTechnicalExecution
+              ? `"${updated.name}" foi marcado como Técnico de execução.`
+              : `"${updated.name}" deixou de ser Técnico de execução.`,
+        ],
       });
     } catch (caught) {
       showValidationAlert({
         tone: 'error',
-        title: 'Não foi possível salvar o nome',
+        title: 'Não foi possível salvar o cargo',
         messages: [getErrorMessage(caught)],
       });
     } finally {
@@ -970,6 +1035,31 @@ export function UserJobFunctionsPanel({
             onSaveEdit={(role) => void saveRoleEditing(role)}
             onToggle={(role, checked) => void toggleRole(role, checked)}
             onDelete={setRoleDeleteTarget}
+            renderBadge={(role) =>
+              role.isTechnicalExecution ? (
+                <span
+                  data-job-role-technical-badge="true"
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] leading-4 font-semibold whitespace-normal text-sky-900"
+                >
+                  <Wrench className="size-3 shrink-0" />
+                  Técnico de execução
+                </span>
+              ) : null
+            }
+            renderEditExtra={(role) => (
+              <div className="flex shrink-0 items-center gap-2 rounded-xl border border-sky-200/80 bg-sky-50/70 px-2.5 py-1.5">
+                <span className="text-[11px] font-medium text-sky-950">
+                  Técnico de execução
+                </span>
+                <Switch
+                  checked={editingRoleTechnical}
+                  onCheckedChange={setEditingRoleTechnical}
+                  disabled={savingRoleId === role.id}
+                  data-job-role-technical-switch="true"
+                  aria-label="Técnico de execução"
+                />
+              </div>
+            )}
           />
         )
       ) : loading && jobFunctions.length === 0 ? (

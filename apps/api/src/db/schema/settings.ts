@@ -43,6 +43,9 @@ export const userJobRoles = pgTable('user_job_roles', {
   sortOrder: integer('sort_order').notNull().default(0),
   isSystem: boolean('is_system').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
+  isTechnicalExecution: boolean('is_technical_execution')
+    .notNull()
+    .default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

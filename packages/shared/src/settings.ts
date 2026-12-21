@@ -117,6 +117,7 @@ export const userJobRoleSchema = z.object({
   sortOrder: z.number().int(),
   isSystem: z.boolean(),
   isActive: z.boolean(),
+  isTechnicalExecution: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -139,15 +140,20 @@ export const userJobRolesQuerySchema = z.object({
 export const userJobRoleCreateRequestSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome.').max(120),
   isActive: z.boolean().optional(),
+  isTechnicalExecution: z.boolean().optional(),
 });
 
 export const userJobRoleUpdateRequestSchema = z
   .object({
     name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
     isActive: z.boolean().optional(),
+    isTechnicalExecution: z.boolean().optional(),
   })
   .refine(
-    (value) => value.name !== undefined || value.isActive !== undefined,
+    (value) =>
+      value.name !== undefined ||
+      value.isActive !== undefined ||
+      value.isTechnicalExecution !== undefined,
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 

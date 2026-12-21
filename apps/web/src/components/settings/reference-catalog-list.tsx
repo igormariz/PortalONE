@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import {
   Check,
   Loader2,
@@ -45,6 +45,8 @@ type ReferenceCatalogListProps<T extends ReferenceCatalogItem> = {
   canEdit?: (item: T) => boolean;
   canDelete?: (item: T) => boolean;
   getToggleDisabledTitle?: (item: T) => string | undefined;
+  renderBadge?: (item: T) => ReactNode;
+  renderEditExtra?: (item: T) => ReactNode;
 };
 
 export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
@@ -71,6 +73,8 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
   canEdit,
   canDelete,
   getToggleDisabledTitle,
+  renderBadge,
+  renderEditExtra,
 }: ReferenceCatalogListProps<T>) {
   const isEventTypes = kind === 'event-types';
 
@@ -119,47 +123,50 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
           >
             {isEditing ? (
               <>
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span
-                    className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
-                      item.isActive
-                        ? 'border-amber-200/70 bg-amber-50 text-amber-700'
-                        : 'border-zinc-200 bg-zinc-100 text-neutral-400',
-                    )}
-                  >
-                    <Icon className="size-4" />
-                  </span>
-                  <Input
-                    ref={inputRef}
-                    id={
-                      isEventTypes
-                        ? `event-type-inline-${item.id}`
-                        : `reference-inline-${item.id}`
-                    }
-                    data-reference-inline="true"
-                    value={editingName}
-                    onChange={(event) =>
-                      onEditingNameChange(event.target.value)
-                    }
-                    onFocus={(event) => event.currentTarget.select()}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onSaveEdit(item);
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onCancelEdit();
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <div className="flex min-w-[8rem] flex-1 items-center gap-3">
+                    <span
+                      className={cn(
+                        'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
+                        item.isActive
+                          ? 'border-amber-200/70 bg-amber-50 text-amber-700'
+                          : 'border-zinc-200 bg-zinc-100 text-neutral-400',
+                      )}
+                    >
+                      <Icon className="size-4" />
+                    </span>
+                    <Input
+                      ref={inputRef}
+                      id={
+                        isEventTypes
+                          ? `event-type-inline-${item.id}`
+                          : `reference-inline-${item.id}`
                       }
-                    }}
-                    autoFocus
-                    maxLength={120}
-                    disabled={isSaving}
-                    aria-label={`Nome de ${item.name}`}
-                    className="min-w-0 flex-1"
-                  />
+                      data-reference-inline="true"
+                      value={editingName}
+                      onChange={(event) =>
+                        onEditingNameChange(event.target.value)
+                      }
+                      onFocus={(event) => event.currentTarget.select()}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onSaveEdit(item);
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onCancelEdit();
+                        }
+                      }}
+                      autoFocus
+                      maxLength={120}
+                      disabled={isSaving}
+                      aria-label={`Nome de ${item.name}`}
+                      className="min-w-0 flex-1"
+                    />
+                  </div>
+                  {renderEditExtra?.(item)}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
@@ -189,7 +196,7 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
               </>
             ) : (
               <>
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
                   <span
                     className={cn(
                       'flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.02)]',
@@ -221,6 +228,7 @@ export function ReferenceCatalogList<T extends ReferenceCatalogItem>({
                       Padrão
                     </Badge>
                   ) : null}
+                  {renderBadge?.(item)}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">

@@ -17,6 +17,8 @@ import {
   eventTeamPickerQuerySchema,
   eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
+  eventTeamTechnicalExecutionSyncRequestSchema,
+  eventTeamTechnicalExecutionUsersResponseSchema,
   idParamSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -42,8 +44,10 @@ import {
   getEventTeam,
   getEventTeamBoard,
   getEventTeamPicker,
+  getEventTechnicalExecutionUsers,
   listEventTeamCandidates,
   listEventTeamEventLines,
+  syncEventTechnicalExecutionTeam,
   updateEventTeamAssignment,
   updateEventTeamCoordinator,
   updateEventTeamDay,
@@ -62,12 +66,14 @@ async function publishTeamUpdated(
   affectedUserIds: Iterable<string>,
 ): Promise<void> {
   const actorUserId = getAuthContext(request).user.id;
-  publishRealtime({
-    domain: 'logistics_team',
-    action: 'team.updated',
-    eventId,
-    actorUserId,
-  });
+  for (const domain of ['logistics_team', 'coordinator'] as const) {
+    publishRealtime({
+      domain,
+      action: 'team.updated',
+      eventId,
+      actorUserId,
+    });
+  }
   publishMyEventsUpdated(eventId, affectedUserIds, actorUserId);
 }
 
@@ -125,6 +131,18 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
       eventLines: await listEventTeamEventLines(),
     });
   });
+
+  app.get(
+    '/team/technical-execution-users',
+    { preHandler: readPermission },
+    async () => {
+      const users = await getEventTechnicalExecutionUsers();
+      return eventTeamTechnicalExecutionUsersResponseSchema.parse({
+        users,
+        items: users,
+      });
+    },
+  );
 
   app.get('/team-board', { preHandler: readPermission }, async (request) => {
     const query = parseInput(eventTeamBoardQuerySchema, request.query);
@@ -232,7 +250,11 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
     async (request) => {
       const { eventId, dayId } = eventDayParams(request);
       const input = parseInput(eventTeamDayUpdateRequestSchema, request.body);
-      const { team, day } = await updateEventTeamDay(eventId, dayId, input);
+      const { team, day, affectedUserIds } = await updateEventTeamDay(
+        eventId,
+        dayId,
+        input,
+      );
       await audit(request, 'logistics.team.day.update', dayId, {
         eventId,
         fields: Object.keys(input),
@@ -240,7 +262,7 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         startTime: day.startTime,
         endTime: day.endTime,
       });
-      await publishTeamUpdated(request, eventId, []);
+      await publishTeamUpdated(request, eventId, affectedUserIds);
       return eventTeamDayResponseSchema.parse({ success: true, team, day });
     },
   );
@@ -259,6 +281,30 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
       return eventTeamMutationResponseSchema.parse({ success: true, team });
     },
   );
+
+  app.route({
+    method: ['PUT', 'POST'],
+    url: '/events/:eventId/team/technical-execution',
+    preHandler: managePermission,
+    handler: async (request) => {
+      const { eventId } = eventIdParam(request);
+      const input = parseInput(
+        eventTeamTechnicalExecutionSyncRequestSchema,
+        request.body,
+      );
+      const { team, affectedUserIds } = await syncEventTechnicalExecutionTeam(
+        eventId,
+        input,
+      );
+      await audit(request, 'logistics.team.technical_execution.sync', eventId, {
+        itemCount: input.items.length,
+        dayIds: [...new Set(input.items.map((item) => item.dayId))],
+        userIds: [...new Set(input.items.map((item) => item.userId))],
+      });
+      await publishTeamUpdated(request, eventId, affectedUserIds);
+      return eventTeamMutationResponseSchema.parse({ success: true, team });
+    },
+  });
 
   app.post(
     '/events/:eventId/team/days/:dayId/assignments',

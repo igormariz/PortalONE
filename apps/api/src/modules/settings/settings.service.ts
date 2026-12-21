@@ -71,6 +71,7 @@ function toUserJobRole(row: typeof userJobRoles.$inferSelect): UserJobRole {
     sortOrder: row.sortOrder,
     isSystem: row.isSystem,
     isActive: row.isActive,
+    isTechnicalExecution: row.isTechnicalExecution,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -516,6 +517,7 @@ export async function createUserJobRole(
           name: input.name,
           isSystem: false,
           isActive: input.isActive ?? true,
+          isTechnicalExecution: input.isTechnicalExecution ?? false,
           sortOrder: nextSortOrder,
         })
         .returning();
@@ -583,6 +585,10 @@ export async function updateUserJobRole(
 
       if (input.isActive !== undefined) {
         updates.isActive = input.isActive;
+      }
+
+      if (input.isTechnicalExecution !== undefined) {
+        updates.isTechnicalExecution = input.isTechnicalExecution;
       }
 
       if (nameChanged && input.name !== undefined && !existing.isSystem) {

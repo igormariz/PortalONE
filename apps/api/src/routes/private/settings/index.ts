@@ -22,7 +22,7 @@ import {
   venueTypesResponseSchema,
   venueTypeUpdateRequestSchema,
 } from '@portalone/shared';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
@@ -55,6 +55,22 @@ import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { crmSettingsRoutes } from './crm.js';
 import { warehouseSettingsRoutes } from './warehouses.js';
+
+function publishSettingsCatalogUpdated(
+  request: FastifyRequest,
+  action: string,
+  entityId: string,
+): void {
+  const actorUserId = getAuthContext(request).user.id;
+  for (const domain of ['settings', 'logistics_team'] as const) {
+    publishRealtime({
+      domain,
+      action,
+      entityId,
+      actorUserId,
+    });
+  }
+}
 
 export const settingsRoutes: FastifyPluginAsync = async (app) => {
   await app.register(crmSettingsRoutes, { prefix: '/crm' });
@@ -135,10 +151,20 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
           action: 'user_job_role.create',
           resource: 'settings',
           resourceId: jobRole.id,
-          metadata: { slug: jobRole.slug, name: jobRole.name },
+          metadata: {
+            slug: jobRole.slug,
+            name: jobRole.name,
+            isTechnicalExecution: jobRole.isTechnicalExecution,
+          },
           ipAddress: metadata.ipAddress,
         },
         request.log,
+      );
+
+      publishSettingsCatalogUpdated(
+        request,
+        'user_job_role.created',
+        jobRole.id,
       );
 
       return reply
@@ -168,10 +194,17 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
             slug: jobRole.slug,
             name: jobRole.name,
             isActive: jobRole.isActive,
+            isTechnicalExecution: jobRole.isTechnicalExecution,
           },
           ipAddress: metadata.ipAddress,
         },
         request.log,
+      );
+
+      publishSettingsCatalogUpdated(
+        request,
+        'user_job_role.updated',
+        jobRole.id,
       );
 
       return userJobRoleResponseSchema.parse({ jobRole });
@@ -192,6 +225,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+
+      publishSettingsCatalogUpdated(request, 'user_job_role.deleted', id);
 
       return successResponseSchema.parse({ success: true });
     },
@@ -241,6 +276,12 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishSettingsCatalogUpdated(
+        request,
+        'user_job_function.created',
+        jobFunction.id,
+      );
+
       return reply
         .code(201)
         .send(userJobFunctionResponseSchema.parse({ jobFunction }));
@@ -275,6 +316,12 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         request.log,
       );
 
+      publishSettingsCatalogUpdated(
+        request,
+        'user_job_function.updated',
+        jobFunction.id,
+      );
+
       return userJobFunctionResponseSchema.parse({ jobFunction });
     },
   );
@@ -293,6 +340,8 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+
+      publishSettingsCatalogUpdated(request, 'user_job_function.deleted', id);
 
       return successResponseSchema.parse({ success: true });
     },

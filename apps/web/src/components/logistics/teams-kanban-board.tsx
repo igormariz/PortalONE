@@ -24,6 +24,7 @@ import {
   type EventTeamPickerResponse,
   type EventTeamPickerStageStatus,
   type EventTeamStageType,
+  type EventTeamTechnicalExecutionUser,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -44,6 +45,7 @@ import {
   Trash2,
   UserRound,
   UsersRound,
+  Wrench,
   X,
 } from 'lucide-react';
 import { usePermission } from '@/auth/use-permission';
@@ -62,6 +64,7 @@ import {
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { StudioEmptyState } from '@/components/warehouse/studio-primitives';
@@ -82,7 +85,9 @@ import {
   getEventTeamBoard,
   getEventTeamCandidates,
   getEventTeamPicker,
+  getEventTeamTechnicalExecutionUsers,
   getLogisticsEventLines,
+  syncEventTechnicalExecutionTeam,
   updateEventTeamAssignment,
   updateEventTeamCoordinator,
   updateEventTeamDay,
@@ -869,6 +874,17 @@ function TeamPickerDialog({
   const [search, setSearch] = useState('');
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [togglingKeys, setTogglingKeys] = useState<string[]>([]);
+  const technicalOccupiedPairs = useMemo(() => {
+    const pairs = new Set<string>();
+    for (const day of event.days) {
+      for (const assignment of day.assignments) {
+        if (assignment.isTechnicalExecution) {
+          pairs.add(`${assignment.userId}|${day.id}`);
+        }
+      }
+    }
+    return pairs;
+  }, [event.days]);
 
   const loadPicker = useCallback(
     async (silent = false) => {
@@ -1084,6 +1100,9 @@ function TeamPickerDialog({
                             {candidate.stageStatuses.map((status) => {
                               const key = `${candidate.userId}|${status.dayId}`;
                               const busy = togglingKeys.includes(key);
+                              const occupiedByTechnical = technicalOccupiedPairs.has(
+                                key,
+                              );
                               const stageLabel =
                                 EVENT_TEAM_STAGE_LABELS[status.stageType];
                               const label = `${stageLabel} / ${formatDateBr(
@@ -1094,16 +1113,23 @@ function TeamPickerDialog({
                                   key={status.dayId}
                                   data-team-picker-stage={status.dayId}
                                   data-picker-stage-label={label}
+                                  data-team-picker-technical-occupied={
+                                    occupiedByTechnical ? 'true' : undefined
+                                  }
                                   className={cn(
-                                    'flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
-                                    status.isAssigned
-                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                                      : 'border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
+                                    'flex min-h-11 items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
+                                    occupiedByTechnical
+                                      ? 'cursor-default border-blue-200/80 bg-blue-50/60 text-blue-950'
+                                      : status.isAssigned
+                                        ? 'cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-950'
+                                        : 'cursor-pointer border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
                                   )}
                                 >
                                   <Checkbox
                                     checked={status.isAssigned}
-                                    disabled={!canEdit || busy}
+                                    disabled={
+                                      !canEdit || busy || occupiedByTechnical
+                                    }
                                     onCheckedChange={(checked) =>
                                       void handleToggle(
                                         candidate,
@@ -1133,6 +1159,15 @@ function TeamPickerDialog({
                                       <AgendaWarningTags
                                         warnings={status.warnings}
                                       />
+                                      {occupiedByTechnical ? (
+                                        <span
+                                          data-team-picker-technical-occupied-tag="true"
+                                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-semibold text-blue-950"
+                                        >
+                                          <Wrench className="size-2.5 shrink-0" />
+                                          Equipe técnica de execução
+                                        </span>
+                                      ) : null}
                                     </span>
                                   </span>
                                   {busy ? (
@@ -1165,6 +1200,659 @@ function TeamPickerDialog({
   );
 }
 
+function ExecutionTeamDialog({
+  open,
+  onOpenChange,
+  event,
+  canEdit,
+  onCreateDay,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  event: EventTeamBoardEvent;
+  canEdit: boolean;
+  onCreateDay: (
+    event: EventTeamBoardEvent,
+    input: EventTeamDayCreateRequest,
+  ) => Promise<boolean>;
+  onSave: (
+    event: EventTeamBoardEvent,
+    members: Array<{
+      userId: string;
+      dayIds: string[];
+      technicalJobRoleId?: string | null;
+    }>,
+  ) => Promise<boolean>;
+}) {
+  const [users, setUsers] = useState<EventTeamTechnicalExecutionUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<string[]>([]);
+  const [selections, setSelections] = useState<
+    Record<string, { dayIds: string[]; technicalJobRoleId: string }>
+  >({});
+  const [roleChoices, setRoleChoices] = useState<Record<string, string>>({});
+  const [quickDate, setQuickDate] = useState(() =>
+    isoDateSaoPaulo(event.eventDate),
+  );
+  const [creatingDay, setCreatingDay] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadUsers = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingUsers(true);
+      setUsersError(null);
+    }
+    try {
+      const list = await getEventTeamTechnicalExecutionUsers();
+      setUsers(list);
+    } catch (caught) {
+      if (!silent) setUsersError(getErrorMessage(caught));
+    } finally {
+      if (!silent) setLoadingUsers(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    setSearch('');
+    setSelectedRoleFilter([]);
+    setError(null);
+    setSaving(false);
+    setQuickDate(isoDateSaoPaulo(event.eventDate));
+
+    const initialSelections: Record<
+      string,
+      { dayIds: string[]; technicalJobRoleId: string }
+    > = {};
+    const initialRoleChoices: Record<string, string> = {};
+    for (const day of event.days) {
+      if (day.stageType !== 'EXECUCAO') continue;
+      for (const assignment of day.assignments) {
+        if (!assignment.isTechnicalExecution) continue;
+        const existing = initialSelections[assignment.userId] ?? {
+          dayIds: [],
+          technicalJobRoleId: assignment.technicalJobRoleId ?? '',
+        };
+        if (!existing.dayIds.includes(day.id)) {
+          existing.dayIds.push(day.id);
+        }
+        if (
+          !existing.technicalJobRoleId &&
+          assignment.technicalJobRoleId
+        ) {
+          existing.technicalJobRoleId = assignment.technicalJobRoleId;
+        }
+        initialSelections[assignment.userId] = existing;
+        if (assignment.technicalJobRoleId) {
+          initialRoleChoices[assignment.userId] =
+            assignment.technicalJobRoleId;
+        }
+      }
+    }
+    setSelections(initialSelections);
+    setRoleChoices(initialRoleChoices);
+    void loadUsers(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, event.eventId]);
+
+  useRealtimeSubscription({
+    domains: ['logistics_team'],
+    debounceMs: 200,
+    onEvent: () => {
+      if (open) void loadUsers(true);
+    },
+  });
+
+  const executionDays = useMemo(
+    () => event.days.filter((day) => day.stageType === 'EXECUCAO'),
+    [event.days],
+  );
+
+  const regularOccupiedPairs = useMemo(() => {
+    const pairs = new Set<string>();
+    for (const day of event.days) {
+      for (const assignment of day.assignments) {
+        if (!assignment.isTechnicalExecution) {
+          pairs.add(`${assignment.userId}|${day.id}`);
+        }
+      }
+    }
+    return pairs;
+  }, [event.days]);
+
+  const roleOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const user of users) {
+      for (const role of user.technicalJobRoles) {
+        if (!byId.has(role.id)) byId.set(role.id, role.name);
+      }
+    }
+    return [...byId.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((left, right) =>
+        left.name.localeCompare(right.name, 'pt-BR', {
+          sensitivity: 'base',
+        }),
+      );
+  }, [users]);
+
+  const filteredUsers = useMemo(() => {
+    const normalizedSearch = normalizeText(search);
+    return users.filter((user) => {
+      if (
+        selectedRoleFilter.length > 0 &&
+        !user.technicalJobRoles.some((role) =>
+          selectedRoleFilter.includes(role.id),
+        )
+      ) {
+        return false;
+      }
+      if (!normalizedSearch) return true;
+      return normalizeText(
+        `${user.name} ${user.email} ${user.technicalJobRoles
+          .map((role) => role.name)
+          .join(' ')}`,
+      ).includes(normalizedSearch);
+    });
+  }, [users, search, selectedRoleFilter]);
+
+  function resolveChosenRole(
+    user: EventTeamTechnicalExecutionUser,
+    selection?: { technicalJobRoleId: string },
+  ): string {
+    const requested =
+      selection?.technicalJobRoleId || roleChoices[user.userId] || '';
+    if (requested && user.technicalJobRoles.some((role) => role.id === requested)) {
+      return requested;
+    }
+    return user.technicalJobRoleId;
+  }
+
+  function toggleUserDay(
+    user: EventTeamTechnicalExecutionUser,
+    dayId: string,
+    checked: boolean,
+  ) {
+    if (!canEdit || saving) return;
+    setSelections((current) => {
+      const existing = current[user.userId] ?? {
+        dayIds: [],
+        technicalJobRoleId: resolveChosenRole(user, current[user.userId]),
+      };
+      const nextDays = checked
+        ? [...new Set([...existing.dayIds, dayId])]
+        : existing.dayIds.filter((id) => id !== dayId);
+      if (nextDays.length === 0) {
+        const next = { ...current };
+        delete next[user.userId];
+        return next;
+      }
+      return {
+        ...current,
+        [user.userId]: {
+          ...existing,
+          dayIds: nextDays,
+          technicalJobRoleId: existing.technicalJobRoleId || user.technicalJobRoleId,
+        },
+      };
+    });
+  }
+
+  function changeUserRole(
+    user: EventTeamTechnicalExecutionUser,
+    roleId: string,
+  ) {
+    if (!canEdit || saving) return;
+    setRoleChoices((current) => ({ ...current, [user.userId]: roleId }));
+    setSelections((current) => {
+      const existing = current[user.userId];
+      if (!existing) return current;
+      return {
+        ...current,
+        [user.userId]: {
+          ...existing,
+          technicalJobRoleId: roleId,
+        },
+      };
+    });
+  }
+
+  async function handleQuickCreateDay() {
+    if (!canEdit || creatingDay) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(quickDate)) {
+      setError('Informe a data do dia de Execução.');
+      return;
+    }
+    setCreatingDay(true);
+    setError(null);
+    try {
+      const ok = await onCreateDay(event, {
+        stageType: 'EXECUCAO',
+        workDate: quickDate,
+        startTime: null,
+        endTime: null,
+      });
+      if (!ok) {
+        setError('Não foi possível criar o dia de Execução.');
+      }
+    } finally {
+      setCreatingDay(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!canEdit || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const members = Object.entries(selections)
+        .filter(([, selection]) => selection.dayIds.length > 0)
+        .map(([userId, selection]) => {
+          const user = users.find((item) => item.userId === userId);
+          return {
+            userId,
+            dayIds: selection.dayIds,
+            technicalJobRoleId: user
+              ? resolveChosenRole(user, selection)
+              : selection.technicalJobRoleId || null,
+          };
+        });
+      const ok = await onSave(event, members);
+      if (ok) onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && saving) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="max-w-2xl" data-execution-team-dialog="true">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Wrench className="size-4 text-blue-700" />
+            Equipe de execução
+          </DialogTitle>
+          <DialogDescription>
+            {event.code} · {event.name} — selecione pessoas com cargo técnico de
+            execução para os dias da etapa Execução.
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogBody className="space-y-3">
+          {error ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+            >
+              {error}
+            </div>
+          ) : null}
+
+          {executionDays.length === 0 ? (
+            <div
+              data-execution-team-empty="true"
+              className="space-y-3 rounded-2xl border border-dashed border-blue-200 bg-blue-50/50 p-4"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-blue-200/80 bg-white text-blue-800">
+                  <CalendarDays className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold break-words text-blue-950">
+                    Nenhum dia de Execução neste evento
+                  </p>
+                  <p className="mt-0.5 text-xs leading-5 break-words text-blue-900/75">
+                    Crie o primeiro dia da etapa Execução para montar a Equipe
+                    técnica de execução deste evento.
+                  </p>
+                </div>
+              </div>
+
+              {canEdit ? (
+                <div className="space-y-2.5 rounded-2xl border border-blue-200/70 bg-white/85 p-3">
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor={`execution-quick-date-${event.eventId}`}
+                      className="text-[11px] text-zinc-600"
+                    >
+                      Data do dia de Execução *
+                    </Label>
+                    <DatePicker
+                      id={`execution-quick-date-${event.eventId}`}
+                      value={quickDate}
+                      onChange={setQuickDate}
+                      placeholder="Selecionar data"
+                      allowClear={false}
+                      disabled={creatingDay}
+                      aria-label="Data do dia de Execução"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    data-execution-quick-create="true"
+                    className="min-h-11 w-full rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700"
+                    disabled={creatingDay}
+                    onClick={() => void handleQuickCreateDay()}
+                  >
+                    {creatingDay ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Plus className="size-4" />
+                    )}
+                    Criar dia de Execução
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs text-blue-900/75">
+                  Peça à Logística para cadastrar um dia de Execução.
+                </p>
+              )}
+            </div>
+          ) : loadingUsers && users.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-8 text-xs text-zinc-500">
+              <Loader2 className="size-4 animate-spin text-blue-600" />
+              Carregando pessoas com cargo técnico de execução...
+            </div>
+          ) : (
+            <>
+              <div className="grid min-w-0 gap-2.5 sm:grid-cols-2">
+                <div className="relative min-w-0 self-start">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                  <Input
+                    value={search}
+                    onChange={(eventInput) =>
+                      setSearch(eventInput.target.value)
+                    }
+                    placeholder="Buscar por nome, e-mail ou cargo..."
+                    aria-label="Buscar pessoa na equipe de execução"
+                    className="bg-white pl-9"
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label
+                    htmlFor={`execution-team-roles-${event.eventId}`}
+                    className="text-[11px] text-zinc-600"
+                  >
+                    Cargos técnicos (seleção múltipla)
+                  </Label>
+                  <Select
+                    id={`execution-team-roles-${event.eventId}`}
+                    multiple
+                    value={selectedRoleFilter}
+                    onChange={(eventInput) =>
+                      setSelectedRoleFilter(
+                        Array.from(
+                          eventInput.target.selectedOptions,
+                          (option) => option.value,
+                        ),
+                      )
+                    }
+                    disabled={saving}
+                    data-execution-team-role-filter="true"
+                    aria-label="Filtrar por cargos técnicos"
+                    className="py-1.5 text-xs"
+                    style={{ height: 'auto', minHeight: '5rem' }}
+                  >
+                    {roleOptions.map((role) => (
+                      <option key={role.id} value={role.id}>
+                        {role.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <p className="text-[10px] leading-4 text-zinc-500">
+                    Sem seleção exibe todos. Use Ctrl/Cmd para escolher mais de
+                    um cargo.
+                  </p>
+                </div>
+              </div>
+
+              {selectedRoleFilter.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRoleFilter([])}
+                  className="min-h-8 rounded-lg text-left text-[11px] font-semibold text-blue-800 underline"
+                >
+                  Limpar filtro de cargos
+                </button>
+              ) : null}
+
+              {usersError ? (
+                <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+                  <span>{usersError}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-xl"
+                    onClick={() => void loadUsers(false)}
+                  >
+                    Tentar novamente
+                  </Button>
+                </div>
+              ) : users.length === 0 ? (
+                <p
+                  data-execution-team-no-users="true"
+                  className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-5 text-center text-xs leading-5 text-zinc-500"
+                >
+                  Nenhum usuário ativo possui cargo técnico de execução. Marque a
+                  opção “Técnico de execução” em Configurações → Usuários →
+                  Cargos e vincule a função a um usuário.
+                </p>
+              ) : filteredUsers.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-5 text-center text-xs text-zinc-500">
+                  Nenhuma pessoa encontrada para esta busca ou filtro de cargos.
+                </p>
+              ) : (
+                <div className="max-h-[46dvh] space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+                  {filteredUsers.map((user) => {
+                    const selection = selections[user.userId];
+                    const selectedDayIds = selection?.dayIds ?? [];
+                    const chosenRoleId = resolveChosenRole(user, selection);
+                    const isSelected = selectedDayIds.length > 0;
+                    return (
+                      <article
+                        key={user.userId}
+                        data-execution-team-user={user.userId}
+                        data-selected={isSelected ? 'true' : 'false'}
+                        className={cn(
+                          'min-w-0 space-y-2.5 rounded-2xl border p-3 shadow-2xs transition-colors',
+                          isSelected
+                            ? 'border-blue-300/80 bg-blue-50/55'
+                            : 'border-zinc-200/80 bg-white',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            className={cn(
+                              'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                              isSelected
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-blue-100 text-blue-900',
+                            )}
+                          >
+                            {initials(user.name)}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold break-words text-zinc-900">
+                                {user.name}
+                              </span>
+                              {isSelected ? (
+                                <span
+                                  data-execution-team-selected-count={
+                                    selectedDayIds.length
+                                  }
+                                  className="inline-flex items-center rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold text-blue-950"
+                                >
+                                  {selectedDayIds.length}{' '}
+                                  {selectedDayIds.length === 1
+                                    ? 'dia'
+                                    : 'dias'}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="text-[11px] break-all text-zinc-500">
+                              {user.email}
+                            </p>
+                            <div className="flex min-w-0 flex-wrap gap-1">
+                              {user.technicalJobRoles.map((role) => (
+                                <span
+                                  key={role.id}
+                                  data-execution-team-role-tag={role.id}
+                                  data-selected-role={
+                                    role.id === chosenRoleId
+                                      ? 'true'
+                                      : 'false'
+                                  }
+                                  className={cn(
+                                    'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-normal',
+                                    role.id === chosenRoleId
+                                      ? 'border-blue-300/80 bg-blue-100/75 text-blue-950'
+                                      : 'border-zinc-200 bg-white text-zinc-600',
+                                  )}
+                                >
+                                  <Wrench className="size-2.5 shrink-0" />
+                                  {role.name}
+                                </span>
+                              ))}
+                            </div>
+                            {user.technicalJobRoles.length > 1 ? (
+                              <div className="min-w-0 space-y-1 pt-0.5">
+                                <Label
+                                  htmlFor={`execution-role-${user.userId}`}
+                                  className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+                                >
+                                  Cargo no vínculo
+                                </Label>
+                                <Select
+                                  id={`execution-role-${user.userId}`}
+                                  value={chosenRoleId}
+                                  onChange={(eventInput) =>
+                                    changeUserRole(user, eventInput.target.value)
+                                  }
+                                  disabled={!canEdit || saving}
+                                  aria-label={`Cargo de ${user.name} na equipe de execução`}
+                                  className="h-9 min-h-9 text-xs"
+                                >
+                                  {user.technicalJobRoles.map((role) => (
+                                    <option key={role.id} value={role.id}>
+                                      {role.name}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="grid min-w-0 gap-1.5 sm:grid-cols-2">
+                          {executionDays.map((day) => {
+                            const key = `${user.userId}|${day.id}`;
+                            const occupiedRegular =
+                              regularOccupiedPairs.has(key);
+                            const checked = selectedDayIds.includes(day.id);
+                            return (
+                              <label
+                                key={day.id}
+                                data-execution-team-day-option={key}
+                                data-regular-occupied={
+                                  occupiedRegular ? 'true' : undefined
+                                }
+                                className={cn(
+                                  'flex min-h-11 min-w-0 items-start gap-2 rounded-xl border px-2.5 py-2 transition-colors',
+                                  occupiedRegular
+                                    ? 'cursor-default border-zinc-200/80 bg-zinc-50 text-zinc-500'
+                                    : checked
+                                      ? 'cursor-pointer border-blue-300 bg-white text-blue-950'
+                                      : 'cursor-pointer border-zinc-200/80 bg-white/80 text-zinc-700 hover:border-blue-200',
+                                )}
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  disabled={
+                                    !canEdit || saving || occupiedRegular
+                                  }
+                                  onCheckedChange={(next) =>
+                                    toggleUserDay(user, day.id, next === true)
+                                  }
+                                  aria-label={`${user.name} em Execução dia ${day.dayNumber} (${formatDateBr(day.workDate)})`}
+                                  className="mt-0.5"
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-xs leading-4 font-semibold break-words">
+                                    Execução · Dia {day.dayNumber}
+                                  </span>
+                                  <span className="block text-[11px] leading-4 text-zinc-500">
+                                    {formatDateBr(day.workDate)}
+                                    {day.startTime
+                                      ? ` · ${day.startTime}`
+                                      : ''}
+                                  </span>
+                                  {occupiedRegular ? (
+                                    <span
+                                      data-execution-team-regular-occupied="true"
+                                      className="mt-1 inline-flex max-w-full items-center rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-normal text-zinc-600"
+                                    >
+                                      Já está na equipe regular
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </DialogBody>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={() => onOpenChange(false)}
+            disabled={saving}
+          >
+            Cancelar
+          </Button>
+          {executionDays.length > 0 ? (
+            <Button
+              type="button"
+              data-execution-team-save="true"
+              className="min-h-11 bg-blue-600 text-white hover:bg-blue-700"
+              disabled={!canEdit || saving || loadingUsers || users.length === 0}
+              onClick={() => void handleSave()}
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Check className="size-4" />
+              )}
+              Salvar equipe de execução
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function AssignmentCard({
   assignment,
   isTravel,
@@ -1189,13 +1877,23 @@ function AssignmentCard({
     ) ?? null;
   const roleLabel =
     assignment.roleLabel || currentFunction?.label || 'Sem função';
+  const technicalRoleLabel =
+    assignment.technicalJobRoleName ?? 'Técnico de execução';
 
   return (
     <div
       data-team-person-card={assignment.id}
       data-assignment-id={assignment.id}
       data-user-id={assignment.userId}
-      className="min-w-0 rounded-2xl border border-black/[0.08] bg-white p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+      data-team-technical-assignment={
+        assignment.isTechnicalExecution ? 'true' : undefined
+      }
+      className={cn(
+        'min-w-0 rounded-2xl border p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]',
+        assignment.isTechnicalExecution
+          ? 'border-blue-200/80 bg-blue-50/40'
+          : 'border-black/[0.08] bg-white',
+      )}
     >
       <div className="flex min-w-0 items-start gap-2">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[10px] font-bold text-amber-900">
@@ -1253,6 +1951,16 @@ function AssignmentCard({
                 {roleLabel.toUpperCase()}
               </span>
             )}
+            {assignment.isTechnicalExecution ? (
+              <span
+                data-team-technical-role-tag="true"
+                data-technical-job-role-name={technicalRoleLabel}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold whitespace-normal text-blue-950"
+              >
+                <Wrench className="size-2.5 shrink-0" />
+                {technicalRoleLabel}
+              </span>
+            ) : null}
           </div>
         </div>
         {canEdit ? (
@@ -1441,6 +2149,12 @@ function StageDayCard({
   const peopleCountLabel = `${day.assignments.length} ${
     day.assignments.length === 1 ? 'pessoa' : 'pessoas'
   }`;
+  const regularAssignments = day.assignments.filter(
+    (assignment) => !assignment.isTechnicalExecution,
+  );
+  const technicalAssignments = day.assignments.filter(
+    (assignment) => assignment.isTechnicalExecution,
+  );
   const stageSubtotalCents = day.assignments.reduce(
     (sum, assignment) =>
       sum +
@@ -1670,19 +2384,58 @@ function StageDayCard({
         </p>
       ) : (
         <div className="space-y-2.5">
-          {day.assignments.map((assignment) => (
-            <AssignmentCard
-              key={assignment.id}
-              assignment={assignment}
-              isTravel={isTravel}
-              canEdit={canEdit}
-              onUpdate={onUpdateAssignment}
-              onOpenFunctionPicker={() =>
-                onOpenAssignmentFunctionPicker(assignment)
-              }
-              onRemove={(item) => void onRemoveAssignment(item)}
-            />
-          ))}
+          {regularAssignments.length > 0 ? (
+            <div
+              data-team-regular-section={day.id}
+              className="space-y-2.5"
+            >
+              {regularAssignments.map((assignment) => (
+                <AssignmentCard
+                  key={assignment.id}
+                  assignment={assignment}
+                  isTravel={isTravel}
+                  canEdit={canEdit}
+                  onUpdate={onUpdateAssignment}
+                  onOpenFunctionPicker={() =>
+                    onOpenAssignmentFunctionPicker(assignment)
+                  }
+                  onRemove={(item) => void onRemoveAssignment(item)}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {technicalAssignments.length > 0 ? (
+            <section
+              data-team-technical-section={day.id}
+              className="space-y-2.5 border-t border-black/[0.08] pt-2.5"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h4 className="text-[11px] font-bold tracking-wide text-blue-950">
+                  Equipe técnica de execução
+                </h4>
+                <span
+                  data-team-technical-count={technicalAssignments.length}
+                  className="sv-stencil inline-flex items-center rounded-full border border-blue-200/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-bold text-blue-900"
+                >
+                  {technicalAssignments.length}
+                </span>
+              </div>
+              {technicalAssignments.map((assignment) => (
+                <AssignmentCard
+                  key={assignment.id}
+                  assignment={assignment}
+                  isTravel={isTravel}
+                  canEdit={canEdit}
+                  onUpdate={onUpdateAssignment}
+                  onOpenFunctionPicker={() =>
+                    onOpenAssignmentFunctionPicker(assignment)
+                  }
+                  onRemove={(item) => void onRemoveAssignment(item)}
+                />
+              ))}
+            </section>
+          ) : null}
         </div>
       )}
       </div>
@@ -1718,6 +2471,7 @@ function EventTeamColumn({
   onUpdateDay,
   onDeleteDay,
   onOpenTeamPicker,
+  onOpenExecutionTeam,
   onUpdateAssignment,
   onOpenAssignmentFunctionPicker,
   onRemoveAssignment,
@@ -1744,6 +2498,7 @@ function EventTeamColumn({
     day: EventTeamBoardDay,
   ) => Promise<boolean>;
   onOpenTeamPicker: (event: EventTeamBoardEvent) => void;
+  onOpenExecutionTeam: (event: EventTeamBoardEvent) => void;
   onUpdateAssignment: (
     event: EventTeamBoardEvent,
     assignment: EventTeamBoardAssignment,
@@ -2071,7 +2826,7 @@ function EventTeamColumn({
           ) : null}
         </section>
 
-        <div className="flex min-w-0 items-center justify-between gap-2 border-t border-zinc-100 pt-1">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-1">
           <div className="flex items-center gap-1.5">
             <h3 className="text-sm font-bold text-zinc-900">Etapas</h3>
             <span className="sv-stencil rounded-full bg-[#efede7] px-2 py-0.5 text-[10px] font-bold text-zinc-700">
@@ -2079,16 +2834,29 @@ function EventTeamColumn({
             </span>
           </div>
           {canEdit ? (
-            <Button
-              type="button"
-              size="sm"
-              data-define-team-button={event.eventId}
-              className="rounded-xl bg-amber-500 text-amber-950 shadow-xs hover:bg-amber-400"
-              onClick={() => onOpenTeamPicker(event)}
-            >
-              <UsersRound className="size-3.5" />
-              Definir equipe
-            </Button>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                data-define-team-button={event.eventId}
+                className="min-h-10 rounded-xl bg-amber-500 text-amber-950 shadow-xs hover:bg-amber-400 md:min-h-8"
+                onClick={() => onOpenTeamPicker(event)}
+              >
+                <UsersRound className="size-3.5" />
+                Definir equipe
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-open-execution-team={event.eventId}
+                className="min-h-10 rounded-xl border-blue-300 bg-blue-50 text-blue-950 hover:bg-blue-100 md:min-h-8"
+                onClick={() => onOpenExecutionTeam(event)}
+              >
+                <Wrench className="size-3.5" />
+                Equipe de execução
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -2174,6 +2942,9 @@ export function TeamsKanbanBoard({
   const [teamPickerEventId, setTeamPickerEventId] = useState<string | null>(
     null,
   );
+  const [executionTeamEventId, setExecutionTeamEventId] = useState<
+    string | null
+  >(null);
   const [allJobFunctions, setAllJobFunctions] = useState<
     EventTeamEligibleFunction[]
   >([]);
@@ -2535,6 +3306,9 @@ export function TeamsKanbanBoard({
     null;
   const teamPickerEvent =
     boardEvents?.find((event) => event.eventId === teamPickerEventId) ?? null;
+  const executionTeamEvent =
+    boardEvents?.find((event) => event.eventId === executionTeamEventId) ??
+    null;
   const pendingTravelEvent = pendingTravel
     ? (boardEvents?.find(
         (event) => event.eventId === pendingTravel.eventId,
@@ -2677,6 +3451,11 @@ export function TeamsKanbanBoard({
     setTeamPickerEventId(event.eventId);
   }
 
+  function handleOpenExecutionTeam(event: EventTeamBoardEvent) {
+    if (!canEdit) return;
+    setExecutionTeamEventId(event.eventId);
+  }
+
   async function handleCreateDay(
     event: EventTeamBoardEvent,
     input: EventTeamDayCreateRequest,
@@ -2797,11 +3576,49 @@ export function TeamsKanbanBoard({
       boardEvents?.find((item) => item.eventId === event.eventId) ?? event;
     const assignment = currentEvent.days
       .find((day) => day.id === dayId)
-      ?.assignments.find((item) => item.userId === userId);
+      ?.assignments.find(
+        (item) => item.userId === userId && !item.isTechnicalExecution,
+      );
     if (!assignment) return false;
     return executeMutation(() =>
       deleteEventTeamAssignment(event.eventId, assignment.id),
     );
+  }
+
+  async function handleSyncTechnicalTeam(
+    event: EventTeamBoardEvent,
+    members: Array<{
+      userId: string;
+      dayIds: string[];
+      technicalJobRoleId?: string | null;
+    }>,
+  ): Promise<boolean> {
+    if (!canEdit) return false;
+    const boardElement = kanbanBoardRef.current;
+    const previousScrollLeft = boardElement?.scrollLeft ?? 0;
+    const verticalScroller = boardElement
+      ? findVerticalScrollElement(boardElement)
+      : null;
+    const previousScrollTop = verticalScroller?.scrollTop ?? 0;
+
+    const ok = await executeMutation(
+      () =>
+        syncEventTechnicalExecutionTeam(event.eventId, {
+          members,
+        }),
+      'Equipe técnica de execução atualizada.',
+    );
+
+    if (ok) {
+      const restoreScroll = () => {
+        if (boardElement) boardElement.scrollLeft = previousScrollLeft;
+        if (verticalScroller) verticalScroller.scrollTop = previousScrollTop;
+      };
+      restoreScroll();
+      window.requestAnimationFrame(restoreScroll);
+      window.setTimeout(restoreScroll, 60);
+    }
+    return ok;
   }
 
   return (
@@ -3144,6 +3961,7 @@ export function TeamsKanbanBoard({
                     onUpdateDay={handleUpdateDay}
                     onDeleteDay={handleDeleteDay}
                     onOpenTeamPicker={handleOpenTeamPicker}
+                    onOpenExecutionTeam={handleOpenExecutionTeam}
                     onUpdateAssignment={handleUpdateAssignment}
                     onOpenAssignmentFunctionPicker={
                       handleOpenAssignmentFunctionPicker
@@ -3196,6 +4014,19 @@ export function TeamsKanbanBoard({
           canEdit={canEdit}
           onAssign={handleAssignFromPicker}
           onUnassign={handleUnassignFromPicker}
+        />
+      ) : null}
+
+      {executionTeamEvent ? (
+        <ExecutionTeamDialog
+          open={Boolean(executionTeamEventId)}
+          onOpenChange={(open) => {
+            if (!open) setExecutionTeamEventId(null);
+          }}
+          event={executionTeamEvent}
+          canEdit={canEdit}
+          onCreateDay={handleCreateDay}
+          onSave={handleSyncTechnicalTeam}
         />
       ) : null}
 

@@ -28,6 +28,8 @@ import {
   type EventTeamResponse,
   type EventTeamStageType,
   type EventTeamSummary,
+  type EventTeamTechnicalExecutionSyncPayload,
+  type EventTeamTechnicalExecutionUser,
 } from '@portalone/shared';
 import {
   and,
@@ -264,13 +266,20 @@ async function listAllActiveJobFunctions(
     );
 }
 
+type ActiveJobFunctionWithRole = EventTeamEligibleFunction & {
+  roleId: string;
+  roleIsTechnicalExecution: boolean;
+};
+
 async function findActiveJobFunction(
   executor: EventTeamDb,
   jobFunctionId: string,
-): Promise<EventTeamEligibleFunction | null> {
+): Promise<ActiveJobFunctionWithRole | null> {
   const [row] = await executor
     .select({
       id: userJobFunctions.id,
+      roleId: userJobRoles.id,
+      roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
       roleName: userJobRoles.name,
       roleSlug: userJobRoles.slug,
       level: userJobFunctions.level,
@@ -292,6 +301,8 @@ async function findActiveJobFunction(
 
   return {
     id: row.id,
+    roleId: row.roleId,
+    roleIsTechnicalExecution: row.roleIsTechnicalExecution,
     roleName: row.roleName,
     roleSlug: row.roleSlug,
     level: row.level,
@@ -443,6 +454,10 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
   const coordinatorPerson = alias(people, 'team_coordinator_person');
   const coordinatorFunction = alias(userJobFunctions, 'team_coordinator_function');
   const coordinatorRole = alias(userJobRoles, 'team_coordinator_role');
+  const technicalJobRole = alias(
+    userJobRoles,
+    'team_assignment_technical_role',
+  );
 
   const [eventRow] = await db
     .select({
@@ -501,6 +516,7 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       userLegalName: people.legalName,
       userIsPf: people.isPf,
       userIsPj: people.isPj,
+      technicalJobRoleName: technicalJobRole.name,
     })
     .from(eventTeamAssignments)
     .innerJoin(
@@ -509,6 +525,10 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
     )
     .innerJoin(users, eq(users.id, eventTeamAssignments.userId))
     .innerJoin(people, eq(people.id, users.personId))
+    .leftJoin(
+      technicalJobRole,
+      eq(technicalJobRole.id, eventTeamAssignments.technicalJobRoleId),
+    )
     .where(eq(eventTeamAssignments.eventId, eventId));
 
   const warningMap = await computeAgendaWarningsForTargets(
@@ -548,6 +568,9 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
         row.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceNotes: row.assignment.attendanceNotes,
       addedByCoordinator: row.assignment.addedByCoordinator,
+      isTechnicalExecution: row.assignment.isTechnicalExecution,
+      technicalJobRoleId: row.assignment.technicalJobRoleId,
+      technicalJobRoleName: row.technicalJobRoleName ?? null,
       agendaWarnings:
         warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
     };
@@ -946,8 +969,13 @@ export async function updateEventTeamDay(
   eventId: string,
   dayId: string,
   input: EventTeamDayUpdateRequest,
-): Promise<{ team: EventTeamResponse; day: EventTeamDay }> {
+): Promise<{
+  team: EventTeamResponse;
+  day: EventTeamDay;
+  affectedUserIds: string[];
+}> {
   let updatedStageType: EventTeamStageType | undefined;
+  let affectedUserIds: string[] = [];
 
   await withMutableEvent(eventId, async (tx) => {
     const [existing] = await tx
@@ -965,6 +993,17 @@ export async function updateEventTeamDay(
         'Dia da equipe não encontrado.',
       );
     }
+
+    const assignmentRows = await tx
+      .select({ userId: eventTeamAssignments.userId })
+      .from(eventTeamAssignments)
+      .where(
+        and(
+          eq(eventTeamAssignments.eventTeamDayId, dayId),
+          eq(eventTeamAssignments.eventId, eventId),
+        ),
+      );
+    affectedUserIds = [...new Set(assignmentRows.map((row) => row.userId))];
 
     updatedStageType = existing.stageType as EventTeamStageType;
     const updates: Partial<typeof eventTeamDays.$inferInsert> = {
@@ -989,7 +1028,7 @@ export async function updateEventTeamDay(
   if (!day) {
     throw new Error('Updated event team day could not be loaded');
   }
-  return { team, day };
+  return { team, day, affectedUserIds };
 }
 
 export async function deleteEventTeamDay(
@@ -1107,6 +1146,8 @@ export async function createEventTeamAssignment(
           notes,
           attendanceStatus: 'PENDING',
           addedByCoordinator: false,
+          isTechnicalExecution: false,
+          technicalJobRoleId: null,
           updatedAt: new Date(),
         })
         .returning({ id: eventTeamAssignments.id });
@@ -1197,10 +1238,23 @@ export async function updateEventTeamAssignment(
             'A função selecionada não está ativa no sistema.',
           );
         }
+        if (
+          existing.assignment.isTechnicalExecution &&
+          !selectedFunction.roleIsTechnicalExecution
+        ) {
+          throw new HttpError(
+            400,
+            'USER_NOT_TECHNICAL_EXECUTION',
+            'A função selecionada não pertence a um cargo técnico de execução ativo.',
+          );
+        }
         const functionChanged =
           input.jobFunctionId !== existing.assignment.jobFunctionId;
         updates.jobFunctionId = selectedFunction.id;
         updates.roleLabelSnapshot = selectedFunction.label;
+        if (existing.assignment.isTechnicalExecution) {
+          updates.technicalJobRoleId = selectedFunction.roleId;
+        }
 
         // Ao trocar a função, aplica os valores padrão da nova função quando
         // o campo não foi enviado explicitamente (preservando ajustes manuais).
@@ -1631,6 +1685,448 @@ async function loadActiveEligibleUsers(
     );
 }
 
+type TechnicalExecutionRoleOption = {
+  roleId: string;
+  roleName: string;
+  roleSlug: string;
+  functions: Array<{
+    id: string;
+    level: number;
+    label: string;
+    fixedFeeCents: number;
+    travelExtraCents: number;
+  }>;
+};
+
+async function loadUserTechnicalExecutionRoles(
+  executor: EventTeamDb,
+  userId: string,
+): Promise<TechnicalExecutionRoleOption[]> {
+  const rows = await executor
+    .select({
+      roleId: userJobRoles.id,
+      roleName: userJobRoles.name,
+      roleSlug: userJobRoles.slug,
+      functionId: userJobFunctions.id,
+      level: userJobFunctions.level,
+      fixedFeeCents: userJobFunctions.fixedFeeCents,
+      travelExtraCents: userJobFunctions.travelExtraCents,
+    })
+    .from(userJobFunctionAssignments)
+    .innerJoin(
+      userJobFunctions,
+      eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
+    )
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+    .where(
+      and(
+        eq(userJobFunctionAssignments.userId, userId),
+        eq(userJobFunctions.isActive, true),
+        eq(userJobRoles.isActive, true),
+        eq(userJobRoles.isTechnicalExecution, true),
+      ),
+    )
+    .orderBy(asc(userJobRoles.name), asc(userJobFunctions.level));
+
+  const rolesById = new Map<string, TechnicalExecutionRoleOption>();
+  for (const row of rows) {
+    const role = rolesById.get(row.roleId) ?? {
+      roleId: row.roleId,
+      roleName: row.roleName,
+      roleSlug: row.roleSlug,
+      functions: [],
+    };
+    if (!role.functions.some((fn) => fn.id === row.functionId)) {
+      role.functions.push({
+        id: row.functionId,
+        level: row.level,
+        label: formatJobFunctionLabel(row.roleName, row.level),
+        fixedFeeCents: row.fixedFeeCents,
+        travelExtraCents: row.travelExtraCents,
+      });
+    }
+    rolesById.set(row.roleId, role);
+  }
+
+  return [...rolesById.values()]
+    .map((role) => ({
+      ...role,
+      functions: [...role.functions].sort(
+        (left, right) =>
+          left.level - right.level || left.id.localeCompare(right.id),
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        compareCatalogReferenceNamesPtBr(
+          { name: left.roleName },
+          { name: right.roleName },
+        ) ||
+        left.roleId.localeCompare(right.roleId),
+    );
+}
+
+export async function listTechnicalExecutionUsers(
+  executor: EventTeamDb = db,
+): Promise<EventTeamTechnicalExecutionUser[]> {
+  const rows = await executor
+    .select({
+      userId: users.id,
+      email: users.email,
+      personName: people.name,
+      personTradeName: people.tradeName,
+      personLegalName: people.legalName,
+      personIsPf: people.isPf,
+      personIsPj: people.isPj,
+      roleId: userJobRoles.id,
+      roleName: userJobRoles.name,
+      roleSlug: userJobRoles.slug,
+      functionId: userJobFunctions.id,
+      level: userJobFunctions.level,
+    })
+    .from(users)
+    .innerJoin(people, eq(people.id, users.personId))
+    .innerJoin(
+      userJobFunctionAssignments,
+      eq(userJobFunctionAssignments.userId, users.id),
+    )
+    .innerJoin(
+      userJobFunctions,
+      eq(userJobFunctions.id, userJobFunctionAssignments.jobFunctionId),
+    )
+    .innerJoin(userJobRoles, eq(userJobRoles.id, userJobFunctions.roleId))
+    .where(
+      and(
+        eq(users.isActive, true),
+        eq(userJobFunctions.isActive, true),
+        eq(userJobRoles.isActive, true),
+        eq(userJobRoles.isTechnicalExecution, true),
+      ),
+    )
+    .orderBy(asc(userJobRoles.name), asc(userJobFunctions.level));
+
+  const usersById = new Map<
+    string,
+    {
+      userId: string;
+      email: string;
+      name: string;
+      roles: Map<
+        string,
+        {
+          id: string;
+          name: string;
+          slug: string;
+          functionId: string;
+          level: number;
+        }
+      >;
+    }
+  >();
+
+  for (const row of rows) {
+    const existing = usersById.get(row.userId) ?? {
+      userId: row.userId,
+      email: row.email,
+      name: getPersonDisplayName({
+        isPf: row.personIsPf,
+        isPj: row.personIsPj,
+        name: row.personName,
+        tradeName: row.personTradeName,
+        legalName: row.personLegalName,
+      }),
+      roles: new Map(),
+    };
+    const currentRole = existing.roles.get(row.roleId);
+    if (!currentRole || row.level < currentRole.level) {
+      existing.roles.set(row.roleId, {
+        id: row.roleId,
+        name: row.roleName,
+        slug: row.roleSlug,
+        functionId: row.functionId,
+        level: row.level,
+      });
+    }
+    usersById.set(row.userId, existing);
+  }
+
+  return [...usersById.values()]
+    .map((user): EventTeamTechnicalExecutionUser | null => {
+      const roles = [...user.roles.values()].sort(
+        (left, right) =>
+          compareCatalogReferenceNamesPtBr(
+            { name: left.name },
+            { name: right.name },
+          ) || left.id.localeCompare(right.id),
+      );
+      const primaryRole = roles[0];
+      if (!primaryRole) {
+        return null;
+      }
+      return {
+        userId: user.userId,
+        name: user.name,
+        email: user.email,
+        technicalJobRoleId: primaryRole.id,
+        technicalJobRoleName: primaryRole.name,
+        technicalJobRoles: roles.map((role) => ({
+          id: role.id,
+          name: role.name,
+          slug: role.slug,
+        })),
+        defaultJobFunctionId: primaryRole.functionId,
+      };
+    })
+    .filter(
+      (user): user is EventTeamTechnicalExecutionUser => user !== null,
+    )
+    .sort(
+      (left, right) =>
+        compareCatalogReferenceNamesPtBr(
+          { name: left.name },
+          { name: right.name },
+        ) || left.email.localeCompare(right.email),
+    );
+}
+
+export async function getEventTechnicalExecutionUsers(): Promise<
+  EventTeamTechnicalExecutionUser[]
+> {
+  return listTechnicalExecutionUsers(db);
+}
+
+export async function syncEventTechnicalExecutionTeam(
+  eventId: string,
+  payload: EventTeamTechnicalExecutionSyncPayload,
+): Promise<{ team: EventTeamResponse; affectedUserIds: string[] }> {
+  const affectedUserIds = new Set<string>();
+
+  try {
+    await withMutableEvent(eventId, async (tx, event) => {
+      const eventDayRows = await tx
+        .select()
+        .from(eventTeamDays)
+        .where(eq(eventTeamDays.eventId, eventId));
+      const dayMap = new Map(eventDayRows.map((day) => [day.id, day]));
+
+      for (const item of payload.items) {
+        const day = dayMap.get(item.dayId);
+        if (!day) {
+          throw new HttpError(
+            400,
+            'TEAM_DAY_NOT_FOUND',
+            'Dia da equipe não encontrado neste evento.',
+          );
+        }
+        if (day.stageType !== 'EXECUCAO') {
+          throw new HttpError(
+            400,
+            'TEAM_DAY_NOT_EXECUTION',
+            'A Equipe de execução só pode ser vinculada em dias da etapa Execução.',
+          );
+        }
+      }
+
+      const desired = new Map<
+        string,
+        {
+          userId: string;
+          dayId: string;
+          technicalJobRoleId?: string | null;
+        }
+      >();
+      for (const item of payload.items) {
+        const key = `${item.dayId}|${item.userId}`;
+        const existingDesired = desired.get(key);
+        if (existingDesired) {
+          if (
+            (existingDesired.technicalJobRoleId ?? null) !==
+            (item.technicalJobRoleId ?? null)
+          ) {
+            throw new HttpError(
+              400,
+              'DUPLICATE_TECHNICAL_ASSIGNMENT',
+              'Há mais de um cargo técnico informado para a mesma pessoa no mesmo dia.',
+            );
+          }
+          continue;
+        }
+        desired.set(key, item);
+      }
+
+      const existingRows = await tx
+        .select()
+        .from(eventTeamAssignments)
+        .where(eq(eventTeamAssignments.eventId, eventId));
+      const existingByPair = new Map(
+        existingRows.map((row) => [
+          `${row.eventTeamDayId}|${row.userId}`,
+          row,
+        ]),
+      );
+
+      for (const key of desired.keys()) {
+        const existing = existingByPair.get(key);
+        if (existing && !existing.isTechnicalExecution) {
+          throw new HttpError(
+            409,
+            'TEAM_ASSIGNMENT_DUPLICATE',
+            'Este usuário já está na equipe regular neste mesmo dia e etapa do evento.',
+          );
+        }
+      }
+
+      const desiredUserIds = [
+        ...new Set([...desired.values()].map((item) => item.userId)),
+      ];
+      const rolesByUser = new Map<string, TechnicalExecutionRoleOption[]>();
+      for (const userId of desiredUserIds) {
+        const userRow = await loadUserWithPerson(tx, userId);
+        if (!userRow) {
+          throw new HttpError(
+            400,
+            'TEAM_USER_NOT_FOUND',
+            'Usuário informado não existe.',
+          );
+        }
+        if (!userRow.isActive) {
+          throw new HttpError(
+            400,
+            'TEAM_USER_INACTIVE',
+            'Usuário informado está inativo.',
+          );
+        }
+        const roles = await loadUserTechnicalExecutionRoles(tx, userId);
+        if (roles.length === 0) {
+          throw new HttpError(
+            400,
+            'USER_NOT_TECHNICAL_EXECUTION',
+            'Usuário selecionado não possui cargo técnico de execução ativo.',
+          );
+        }
+        rolesByUser.set(userId, roles);
+      }
+
+      for (const want of desired.values()) {
+        const roles = rolesByUser.get(want.userId) ?? [];
+        const requestedRoleId = want.technicalJobRoleId ?? null;
+        const selectedRole = requestedRoleId
+          ? roles.find((role) => role.roleId === requestedRoleId) ?? null
+          : roles[0] ?? null;
+        if (!selectedRole) {
+          throw new HttpError(
+            400,
+            'USER_NOT_TECHNICAL_EXECUTION',
+            'O cargo técnico selecionado não está ativo ou não pertence ao usuário.',
+          );
+        }
+        const defaultFunction = selectedRole.functions[0];
+        if (!defaultFunction) {
+          throw new HttpError(
+            400,
+            'USER_NOT_TECHNICAL_EXECUTION',
+            'Usuário selecionado não possui função ativa no cargo técnico.',
+          );
+        }
+
+        const key = `${want.dayId}|${want.userId}`;
+        const existing = existingByPair.get(key);
+        if (existing) {
+          const updates: Partial<typeof eventTeamAssignments.$inferInsert> = {};
+          let changed = false;
+          if (!existing.isTechnicalExecution) {
+            updates.isTechnicalExecution = true;
+            changed = true;
+          }
+          if (existing.technicalJobRoleId !== selectedRole.roleId) {
+            updates.technicalJobRoleId = selectedRole.roleId;
+            changed = true;
+          }
+          const existingFunction =
+            selectedRole.functions.find(
+              (fn) => fn.id === existing.jobFunctionId,
+            ) ?? null;
+          if (!existingFunction) {
+            if (existing.jobFunctionId !== defaultFunction.id) {
+              updates.jobFunctionId = defaultFunction.id;
+              changed = true;
+            }
+            if (existing.roleLabelSnapshot !== defaultFunction.label) {
+              updates.roleLabelSnapshot = defaultFunction.label;
+              changed = true;
+            }
+          }
+          if (changed) {
+            updates.updatedAt = new Date();
+            await tx
+              .update(eventTeamAssignments)
+              .set(updates)
+              .where(eq(eventTeamAssignments.id, existing.id));
+          }
+          affectedUserIds.add(existing.userId);
+          continue;
+        }
+
+        const [created] = await tx
+          .insert(eventTeamAssignments)
+          .values({
+            eventId,
+            eventTeamDayId: want.dayId,
+            userId: want.userId,
+            jobFunctionId: defaultFunction.id,
+            roleLabelSnapshot: defaultFunction.label,
+            feeCents: defaultFunction.fixedFeeCents,
+            travelExtraCents: event.isTravel
+              ? defaultFunction.travelExtraCents
+              : null,
+            otherExtraCents: null,
+            notes: '',
+            attendanceStatus: 'PENDING',
+            addedByCoordinator: false,
+            isTechnicalExecution: true,
+            technicalJobRoleId: selectedRole.roleId,
+            updatedAt: new Date(),
+          })
+          .returning({ id: eventTeamAssignments.id });
+
+        if (!created) {
+          throw new Error('Unable to create technical event team assignment');
+        }
+        affectedUserIds.add(want.userId);
+      }
+
+      for (const existing of existingRows) {
+        if (!existing.isTechnicalExecution) continue;
+        const key = `${existing.eventTeamDayId}|${existing.userId}`;
+        if (desired.has(key)) continue;
+        await tx
+          .delete(eventTeamAssignments)
+          .where(eq(eventTeamAssignments.id, existing.id));
+        affectedUserIds.add(existing.userId);
+      }
+    });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+
+    if (getPostgresErrorCode(error) === '23505') {
+      throw new HttpError(
+        409,
+        'TEAM_ASSIGNMENT_DUPLICATE',
+        'Este usuário já está vinculado neste mesmo dia e etapa do evento.',
+      );
+    }
+
+    throw error;
+  }
+
+  return {
+    team: await getEventTeam(eventId),
+    affectedUserIds: [...affectedUserIds],
+  };
+}
+
 export async function getEventTeamBoard(
   query: EventTeamBoardQuery,
 ): Promise<EventTeamBoardResponse> {
@@ -1643,6 +2139,10 @@ export async function getEventTeamBoard(
     'board_coordinator_function',
   );
   const coordinatorRole = alias(userJobRoles, 'board_coordinator_role');
+  const boardTechnicalJobRole = alias(
+    userJobRoles,
+    'board_assignment_technical_role',
+  );
 
   const conditions: SQL[] = [ne(events.status, 'CANCELADO')];
 
@@ -1761,11 +2261,16 @@ export async function getEventTeamBoard(
     .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
 
   if (rows.length === 0) {
+    const [allJobFunctions, technicalExecutionUsers] = await Promise.all([
+      listAllActiveJobFunctions(db),
+      listTechnicalExecutionUsers(db),
+    ]);
     return {
       events: [],
       items: [],
       total: 0,
-      allJobFunctions: await listAllActiveJobFunctions(db),
+      allJobFunctions,
+      technicalExecutionUsers,
     };
   }
 
@@ -1787,6 +2292,7 @@ export async function getEventTeamBoard(
         userLegalName: people.legalName,
         userIsPf: people.isPf,
         userIsPj: people.isPj,
+        technicalJobRoleName: boardTechnicalJobRole.name,
       })
       .from(eventTeamAssignments)
       .innerJoin(
@@ -1795,6 +2301,10 @@ export async function getEventTeamBoard(
       )
       .innerJoin(users, eq(users.id, eventTeamAssignments.userId))
       .innerJoin(people, eq(people.id, users.personId))
+      .leftJoin(
+        boardTechnicalJobRole,
+        eq(boardTechnicalJobRole.id, eventTeamAssignments.technicalJobRoleId),
+      )
       .where(inArray(eventTeamAssignments.eventId, eventIds)),
     db
       .select({
@@ -1915,6 +2425,9 @@ export async function getEventTeamBoard(
         row.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceNotes: row.assignment.attendanceNotes,
       addedByCoordinator: row.assignment.addedByCoordinator,
+      isTechnicalExecution: row.assignment.isTechnicalExecution,
+      technicalJobRoleId: row.assignment.technicalJobRoleId,
+      technicalJobRoleName: row.technicalJobRoleName ?? null,
       agendaWarnings:
         warningMap.get(`${row.assignment.userId}|${row.dayId}`) ?? [],
       eligibleFunctions: eligibleFunctionsByUser.get(row.assignment.userId) ?? [],
@@ -2055,11 +2568,16 @@ export async function getEventTeamBoard(
     };
   });
 
+  const [allJobFunctions, technicalExecutionUsers] = await Promise.all([
+    listAllActiveJobFunctions(db),
+    listTechnicalExecutionUsers(db),
+  ]);
   return {
     events: boardEvents,
     items: boardEvents,
     total: boardEvents.length,
-    allJobFunctions: await listAllActiveJobFunctions(db),
+    allJobFunctions,
+    technicalExecutionUsers,
   };
 }
 
@@ -2097,7 +2615,12 @@ export async function getEventTeamPicker(
         dayId: eventTeamAssignments.eventTeamDayId,
       })
       .from(eventTeamAssignments)
-      .where(eq(eventTeamAssignments.eventId, eventId)),
+      .where(
+        and(
+          eq(eventTeamAssignments.eventId, eventId),
+          eq(eventTeamAssignments.isTechnicalExecution, false),
+        ),
+      ),
   ]);
 
   const sortedDays = [...dayRows].sort((left, right) => {

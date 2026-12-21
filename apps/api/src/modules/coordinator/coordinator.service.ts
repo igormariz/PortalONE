@@ -140,6 +140,10 @@ const attendanceMarkedByPerson = alias(
   people,
   'coord_attendance_marked_person',
 );
+const coordinatorTechnicalJobRole = alias(
+  userJobRoles,
+  'coord_assignment_technical_role',
+);
 
 function stageOrder(stageType: string): number {
   return STAGE_ORDER[stageType as EventTeamStageType] ?? 99;
@@ -901,6 +905,7 @@ async function buildCoordinatorEventDetail(
         markedByLegalName: attendanceMarkedByPerson.legalName,
         markedByIsPf: attendanceMarkedByPerson.isPf,
         markedByIsPj: attendanceMarkedByPerson.isPj,
+        technicalJobRoleName: coordinatorTechnicalJobRole.name,
       })
       .from(eventTeamAssignments)
       .innerJoin(
@@ -916,6 +921,13 @@ async function buildCoordinatorEventDetail(
       .leftJoin(
         attendanceMarkedByPerson,
         eq(attendanceMarkedByPerson.id, attendanceMarkedByUser.personId),
+      )
+      .leftJoin(
+        coordinatorTechnicalJobRole,
+        eq(
+          coordinatorTechnicalJobRole.id,
+          eventTeamAssignments.technicalJobRoleId,
+        ),
       )
       .where(eq(eventTeamAssignments.eventId, eventId)),
     listEventStatusLogs(eventId),
@@ -967,6 +979,9 @@ async function buildCoordinatorEventDetail(
         assignmentRow.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceMarkedByName,
       attendanceNotes: assignmentRow.assignment.attendanceNotes,
+      isTechnicalExecution: assignmentRow.assignment.isTechnicalExecution,
+      technicalJobRoleId: assignmentRow.assignment.technicalJobRoleId,
+      technicalJobRoleName: assignmentRow.technicalJobRoleName ?? null,
       agendaWarnings:
         warningMap.get(`${assignmentRow.assignment.userId}|${assignmentRow.dayId}`) ??
         ([] as EventTeamAgendaWarning[]),
@@ -1749,6 +1764,8 @@ export async function createCoordinatorAssignment(
           notes,
           attendanceStatus: 'PENDING',
           addedByCoordinator: true,
+          isTechnicalExecution: false,
+          technicalJobRoleId: null,
           attendanceMarkedAt: null,
           attendanceMarkedByUserId: null,
           attendanceNotes: '',

@@ -16,7 +16,7 @@ import {
 import { users } from './auth.js';
 import { crmEventComplexities, crmEventLines, crmEventTypes, crmLeads } from './crm.js';
 import { people } from './people.js';
-import { userJobFunctions } from './settings.js';
+import { userJobFunctions, userJobRoles } from './settings.js';
 import { venues } from './venues.js';
 
 export const eventsEventNumberSequence = pgSequence('events_event_number_seq', {
@@ -297,6 +297,13 @@ export const eventTeamAssignments = pgTable(
     notes: text('notes').notNull().default(''),
     attendanceStatus: text('attendance_status').notNull().default('PENDING'),
     addedByCoordinator: boolean('added_by_coordinator').notNull().default(false),
+    isTechnicalExecution: boolean('is_technical_execution')
+      .notNull()
+      .default(false),
+    technicalJobRoleId: uuid('technical_job_role_id').references(
+      () => userJobRoles.id,
+      { onDelete: 'set null' },
+    ),
     attendanceMarkedAt: timestamp('attendance_marked_at', { withTimezone: true }),
     attendanceMarkedByUserId: uuid('attendance_marked_by_user_id').references(
       () => users.id,
@@ -329,6 +336,9 @@ export const eventTeamAssignments = pgTable(
     ),
     index('event_team_assignments_user_event_idx').on(table.userId, table.eventId),
     index('event_team_assignments_event_id_idx').on(table.eventId),
+    index('event_team_assignments_technical_job_role_id_idx').on(
+      table.technicalJobRoleId,
+    ),
   ],
 );
 

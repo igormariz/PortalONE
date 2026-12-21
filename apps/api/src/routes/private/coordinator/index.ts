@@ -269,6 +269,11 @@ export const coordinatorRoutes: FastifyPluginAsync = async (app) => {
         eventId,
         result.assignment.id,
       );
+      publishMyEventsUpdated(
+        eventId,
+        [result.assignment.userId],
+        getAuthContext(request).user.id,
+      );
       return coordinatorAttendanceUpdateResponseSchema.parse(result);
     },
   );

@@ -113,6 +113,9 @@ export const eventTeamAssignmentSchema = z.object({
   attendanceMarkedAt: z.iso.datetime().nullable(),
   attendanceNotes: z.string(),
   addedByCoordinator: z.boolean(),
+  isTechnicalExecution: z.boolean(),
+  technicalJobRoleId: z.uuid().nullable(),
+  technicalJobRoleName: z.string().min(1).nullable(),
   agendaWarnings: z.array(eventTeamAgendaWarningSchema),
 });
 
@@ -396,12 +399,87 @@ export const eventTeamBoardEventSchema = z.object({
   summary: eventTeamSummarySchema,
 });
 
+export const eventTeamTechnicalRoleSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  slug: z.string().min(1),
+});
+
+export const eventTeamTechnicalExecutionUserSchema = z.object({
+  userId: z.uuid(),
+  name: z.string().min(1),
+  email: z.string().min(1),
+  technicalJobRoleId: z.uuid(),
+  technicalJobRoleName: z.string().min(1),
+  technicalJobRoles: z.array(eventTeamTechnicalRoleSchema).min(1),
+  defaultJobFunctionId: z.uuid().nullable(),
+});
+
+export const eventTeamTechnicalExecutionUsersResponseSchema = z.object({
+  users: z.array(eventTeamTechnicalExecutionUserSchema),
+  items: z.array(eventTeamTechnicalExecutionUserSchema),
+});
+
 export const eventTeamBoardResponseSchema = z.object({
   events: z.array(eventTeamBoardEventSchema),
   items: z.array(eventTeamBoardEventSchema),
   total: z.number().int().nonnegative(),
   allJobFunctions: z.array(eventTeamEligibleFunctionSchema),
+  technicalExecutionUsers: z.array(eventTeamTechnicalExecutionUserSchema),
 });
+
+const eventTeamTechnicalExecutionSyncMemberSchema = z.object({
+  userId: z.uuid(),
+  dayIds: z.array(z.uuid()).max(200).default([]),
+  technicalJobRoleId: z.uuid().nullable().optional(),
+});
+
+const eventTeamTechnicalExecutionSyncAssignmentSchema = z.object({
+  userId: z.uuid(),
+  dayId: z.uuid(),
+  technicalJobRoleId: z.uuid().nullable().optional(),
+});
+
+export const eventTeamTechnicalExecutionSyncRequestSchema = z
+  .union([
+    z.object({
+      members: z.array(eventTeamTechnicalExecutionSyncMemberSchema),
+    }),
+    z.object({
+      assignments: z.array(
+        eventTeamTechnicalExecutionSyncAssignmentSchema,
+      ),
+    }),
+  ])
+  .transform((value) => {
+    const items: Array<{
+      userId: string;
+      dayId: string;
+      technicalJobRoleId?: string | null;
+    }> = [];
+
+    if ('members' in value) {
+      for (const member of value.members) {
+        for (const dayId of member.dayIds) {
+          items.push({
+            userId: member.userId,
+            dayId,
+            technicalJobRoleId: member.technicalJobRoleId,
+          });
+        }
+      }
+    } else {
+      for (const assignment of value.assignments) {
+        items.push({
+          userId: assignment.userId,
+          dayId: assignment.dayId,
+          technicalJobRoleId: assignment.technicalJobRoleId,
+        });
+      }
+    }
+
+    return { items };
+  });
 
 export const eventTeamEventLineOptionSchema = z.object({
   id: z.uuid(),
@@ -509,6 +587,21 @@ export type EventTeamBoardDay = z.infer<typeof eventTeamBoardDaySchema>;
 export type EventTeamBoardEvent = z.infer<typeof eventTeamBoardEventSchema>;
 export type EventTeamBoardResponse = z.infer<
   typeof eventTeamBoardResponseSchema
+>;
+export type EventTeamTechnicalRole = z.infer<
+  typeof eventTeamTechnicalRoleSchema
+>;
+export type EventTeamTechnicalExecutionUser = z.infer<
+  typeof eventTeamTechnicalExecutionUserSchema
+>;
+export type EventTeamTechnicalExecutionUsersResponse = z.infer<
+  typeof eventTeamTechnicalExecutionUsersResponseSchema
+>;
+export type EventTeamTechnicalExecutionSyncRequest = z.input<
+  typeof eventTeamTechnicalExecutionSyncRequestSchema
+>;
+export type EventTeamTechnicalExecutionSyncPayload = z.output<
+  typeof eventTeamTechnicalExecutionSyncRequestSchema
 >;
 export type EventTeamEventLineOption = z.infer<
   typeof eventTeamEventLineOptionSchema

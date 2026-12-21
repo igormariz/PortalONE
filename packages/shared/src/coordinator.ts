@@ -138,6 +138,9 @@ export const coordinatorAssignmentSchema = z.object({
   attendanceMarkedAt: z.iso.datetime().nullable(),
   attendanceMarkedByName: z.string().min(1).nullable(),
   attendanceNotes: z.string(),
+  isTechnicalExecution: z.boolean(),
+  technicalJobRoleId: z.uuid().nullable(),
+  technicalJobRoleName: z.string().min(1).nullable(),
   agendaWarnings: z.array(eventTeamAgendaWarningSchema),
 });
 export type CoordinatorAssignment = z.infer<

@@ -51,6 +51,7 @@ import {
   eventTeamMutationResponseSchema,
   eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
+  eventTeamTechnicalExecutionUsersResponseSchema,
   financeEventInvoiceListResponseSchema,
   financeEventInvoiceResponseSchema,
   generalSettingsSchema,
@@ -197,6 +198,8 @@ import {
   type EventTeamPickerQuery,
   type EventTeamPickerResponse,
   type EventTeamResponse,
+  type EventTeamTechnicalExecutionSyncRequest,
+  type EventTeamTechnicalExecutionUser,
   type EventTravelUpdateResponse,
   type EventUpdateRequest,
   type FinanceEventInvoiceItem,
@@ -1924,6 +1927,31 @@ export async function deleteEventTeamAssignment(
     `/api/private/logistics/events/${eventId}/team/assignments/${assignmentId}`,
     {
       method: 'DELETE',
+      schema: eventTeamMutationResponseSchema,
+    },
+  );
+  return response.team;
+}
+
+export async function getEventTeamTechnicalExecutionUsers(): Promise<
+  EventTeamTechnicalExecutionUser[]
+> {
+  const response = await apiRequest(
+    '/api/private/logistics/team/technical-execution-users',
+    { schema: eventTeamTechnicalExecutionUsersResponseSchema },
+  );
+  return response.users;
+}
+
+export async function syncEventTechnicalExecutionTeam(
+  eventId: string,
+  input: EventTeamTechnicalExecutionSyncRequest,
+): Promise<EventTeamResponse> {
+  const response = await apiRequest(
+    `/api/private/logistics/events/${eventId}/team/technical-execution`,
+    {
+      method: 'POST',
+      body: input,
       schema: eventTeamMutationResponseSchema,
     },
   );
