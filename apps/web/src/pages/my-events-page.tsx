@@ -76,18 +76,6 @@ function formatBrlCents(value: number): string {
   return formatCurrencyCents(value).replace(/\u00a0/g, ' ');
 }
 
-function todaySaoPauloIso(): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -231,6 +219,7 @@ export function MyEventsPage() {
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const requestSequence = useRef(0);
+  const manualDeselectedIdsRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(
     async (options: { silent?: boolean } = {}) => {
@@ -297,17 +286,26 @@ export function MyEventsPage() {
     return pickActiveInvoice(result.invoices);
   }, [pendingInvoice, result, activeInvoiceId]);
 
-  // Pré-seleciona automaticamente todos os eventos elegíveis já realizados.
+  // Pré-seleciona todos os eventos não enviados (passados, hoje, futuros e
+  // recusados), respeitando apenas desmarcações manuais do período atual.
   useEffect(() => {
     if (!result) return;
-    const today = todaySaoPauloIso();
-    setSelectedIds(
-      result.items
-        .filter(
-          (item) => !item.isLockedByInvoice && item.eventDate <= today,
-        )
-        .map((item) => item.eventId),
-    );
+    const nextIds = result.items
+      .filter(
+        (item) =>
+          !item.isLockedByInvoice &&
+          !manualDeselectedIdsRef.current.has(item.eventId),
+      )
+      .map((item) => item.eventId);
+    setSelectedIds((current) => {
+      if (
+        nextIds.length === current.length &&
+        nextIds.every((id, index) => id === current[index])
+      ) {
+        return current;
+      }
+      return nextIds;
+    });
   }, [result]);
 
   const yearOptions = useMemo(() => {
@@ -357,17 +355,35 @@ export function MyEventsPage() {
   }
 
   function toggleSelected(eventId: string, checked: boolean) {
-    setSelectedIds((current) =>
-      checked
-        ? [...new Set([...current, eventId])]
-        : current.filter((id) => id !== eventId),
-    );
+    if (checked) {
+      manualDeselectedIdsRef.current.delete(eventId);
+      setSelectedIds((current) => [...new Set([...current, eventId])]);
+      return;
+    }
+    manualDeselectedIdsRef.current.add(eventId);
+    setSelectedIds((current) => current.filter((id) => id !== eventId));
   }
 
   function handleSelectAll(checked: boolean) {
-    setSelectedIds(
-      checked ? availableItems.map((item) => item.eventId) : [],
-    );
+    const availableIds = availableItems.map((item) => item.eventId);
+    if (checked) {
+      for (const id of availableIds) {
+        manualDeselectedIdsRef.current.delete(id);
+      }
+      setSelectedIds(availableIds);
+      return;
+    }
+    for (const id of availableIds) {
+      manualDeselectedIdsRef.current.add(id);
+    }
+    setSelectedIds([]);
+  }
+
+  function handleClearSelection() {
+    for (const item of availableItems) {
+      manualDeselectedIdsRef.current.add(item.eventId);
+    }
+    setSelectedIds([]);
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -443,6 +459,8 @@ export function MyEventsPage() {
   }
 
   function handleYearChange(nextYear: number) {
+    manualDeselectedIdsRef.current.clear();
+    setSelectedIds([]);
     setActiveInvoiceId(null);
     setPendingInvoice(null);
     setInvoiceFileError(null);
@@ -451,6 +469,8 @@ export function MyEventsPage() {
   }
 
   function handleMonthChange(nextMonth: number | null) {
+    manualDeselectedIdsRef.current.clear();
+    setSelectedIds([]);
     setActiveInvoiceId(null);
     setPendingInvoice(null);
     setInvoiceFileError(null);
@@ -571,7 +591,7 @@ export function MyEventsPage() {
             variant="outline"
             size="sm"
             className="min-h-11 rounded-xl bg-white"
-            onClick={() => setSelectedIds([])}
+            onClick={handleClearSelection}
             disabled={selectedIds.length === 0 || submitting}
           >
             Limpar seleção
@@ -991,7 +1011,7 @@ export function MyEventsPage() {
             variant="outline"
             size="sm"
             className="min-h-11 rounded-xl bg-white"
-            onClick={() => setSelectedIds([])}
+            onClick={handleClearSelection}
             disabled={selectedIds.length === 0 || submitting}
           >
             Limpar seleção
