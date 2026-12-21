@@ -786,7 +786,19 @@ export function EventDetailPage() {
       </div>
 
       <Card className="gap-0 p-4">
-        <h2 className="text-base font-semibold">Dados operacionais</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Dados operacionais</h2>
+          {event.eventComplexity ? (
+            <Badge
+              variant="outline"
+              data-event-complexity="true"
+              className="gap-1 border-amber-200/80 bg-amber-50/60 text-amber-950"
+            >
+              Complexidade do evento:
+              <span className="font-semibold">{event.eventComplexity.name}</span>
+            </Badge>
+          ) : null}
+        </div>
         <form
           className="mt-4 space-y-4"
           noValidate

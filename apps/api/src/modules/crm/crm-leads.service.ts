@@ -11,6 +11,7 @@ import {
   type CrmBoardStageColumn,
   type CrmContractReadiness,
   type CrmContractReadinessItem,
+  type CrmEventComplexity,
   type CrmLead,
   type CrmLeadActivity,
   type CrmLeadCreateRequest,
@@ -47,6 +48,7 @@ import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.j
 import { db } from '../../db/client.js';
 import {
   contracts,
+  crmEventComplexities,
   crmEventLines,
   crmEventTypes,
   crmLeadActivities,
@@ -69,6 +71,7 @@ import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import {
   compareCrmReferenceNamesPtBr,
+  toCrmEventComplexity,
   toCrmStage,
 } from './crm-settings.service.js';
 import { getLeadAccess } from './crm-access.service.js';
@@ -347,6 +350,35 @@ async function assertEventTypeExists(id: string): Promise<void> {
 
   if (!row) {
     throw new HttpError(400, 'INVALID_EVENT_TYPE', 'Tipo de evento inválido.');
+  }
+}
+
+async function assertEventComplexityAssignable(
+  id: string | null | undefined,
+  currentId: string | null = null,
+): Promise<void> {
+  if (!id) return;
+
+  const [row] = await db
+    .select({ id: crmEventComplexities.id, isActive: crmEventComplexities.isActive })
+    .from(crmEventComplexities)
+    .where(eq(crmEventComplexities.id, id))
+    .limit(1);
+
+  if (!row) {
+    throw new HttpError(
+      400,
+      'INVALID_EVENT_COMPLEXITY',
+      'Complexidade do evento inválida.',
+    );
+  }
+
+  if (!row.isActive && id !== currentId) {
+    throw new HttpError(
+      400,
+      'INVALID_EVENT_COMPLEXITY',
+      'Complexidade do evento inativa não pode ser atribuída.',
+    );
   }
 }
 
@@ -1420,6 +1452,18 @@ async function loadReference(
   return row ? toRef(row) : null;
 }
 
+async function loadEventComplexity(
+  id: string | null,
+): Promise<CrmEventComplexity | null> {
+  if (!id) return null;
+  const [row] = await db
+    .select()
+    .from(crmEventComplexities)
+    .where(eq(crmEventComplexities.id, id))
+    .limit(1);
+  return row ? toCrmEventComplexity(row) : null;
+}
+
 async function loadEventLines(leadId: string): Promise<CrmReferenceItem[]> {
   const rows = await db
     .select({ line: crmEventLines })
@@ -1513,12 +1557,14 @@ export async function getLeadDetail(
   const collaboratorMap = await getLeadCollaborators([row.id]);
   const collaborators = collaboratorMap.get(row.id) ?? [];
 
-  const [leadSource, eventType, lossReason, venue] = await Promise.all([
-    loadReference(crmLeadSources, row.leadSourceId),
-    loadReference(crmEventTypes, row.eventTypeId),
-    loadReference(crmLossReasons, row.lossReasonId),
-    loadVenueSummary(row.venueId),
-  ]);
+  const [leadSource, eventType, eventComplexity, lossReason, venue] =
+    await Promise.all([
+      loadReference(crmLeadSources, row.leadSourceId),
+      loadReference(crmEventTypes, row.eventTypeId),
+      loadEventComplexity(row.eventComplexityId),
+      loadReference(crmLossReasons, row.lossReasonId),
+      loadVenueSummary(row.venueId),
+    ]);
 
   const hasProject = documents.some((document) => document.kind === 'PROJECT');
   const hasApprovedBudget = documents.some(
@@ -1547,6 +1593,8 @@ export async function getLeadDetail(
     eventName: row.eventName,
     leadSource,
     eventType,
+    eventComplexityId: row.eventComplexityId,
+    eventComplexity,
     agency: agency ? toPersonSummary(agency) : null,
     client: client ? toPersonSummary(client) : null,
     clientPendingViaAgency: row.clientPendingViaAgency,
@@ -1595,6 +1643,7 @@ type BoardLeadRow = {
   stageId: string;
   ownerUserId: string | null;
   eventName: string;
+  eventComplexityId: string | null;
   clientPersonId: string | null;
   agencyPersonId: string | null;
   clientPendingViaAgency: boolean;
@@ -1652,6 +1701,7 @@ async function loadBoardCards(
   const [
     personMap,
     ownerMap,
+    complexityRows,
     documentSummaries,
     stageTasks,
     activeContracts,
@@ -1664,6 +1714,20 @@ async function loadBoardCards(
         .map((row) => row.ownerUserId)
         .filter((id): id is string => Boolean(id)),
     ),
+    (() => {
+      const ids = [
+        ...new Set(
+          rows
+            .map((row) => row.eventComplexityId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      if (ids.length === 0) return Promise.resolve([]);
+      return db
+        .select({ id: crmEventComplexities.id, name: crmEventComplexities.name })
+        .from(crmEventComplexities)
+        .where(inArray(crmEventComplexities.id, ids));
+    })(),
     leadIds.length > 0
       ? db
           .select({
@@ -1700,6 +1764,9 @@ async function loadBoardCards(
     getLinkedEventSummaries(leadIds),
   ]);
 
+  const complexityNameById = new Map(
+    complexityRows.map((row) => [row.id, row.name]),
+  );
   const documentsByLead = new Map<string, DocumentSummary[]>();
   for (const document of documentSummaries) {
     const list = documentsByLead.get(document.leadId) ?? [];
@@ -1775,6 +1842,10 @@ async function loadBoardCards(
       leadCode: formatLeadCode(row.leadNumber),
       stageId: row.stageId,
       eventName: row.eventName,
+      eventComplexityId: row.eventComplexityId,
+      eventComplexityName: row.eventComplexityId
+        ? (complexityNameById.get(row.eventComplexityId) ?? null)
+        : null,
       client: client ? toPersonSummary(client) : null,
       tempClientName: row.tempClientName,
       tempClientPhone: row.tempClientPhone,
@@ -1979,6 +2050,7 @@ export async function getCrmBoard(
           stageId: crmLeads.stageId,
           ownerUserId: crmLeads.ownerUserId,
           eventName: crmLeads.eventName,
+          eventComplexityId: crmLeads.eventComplexityId,
           clientPersonId: crmLeads.clientPersonId,
           agencyPersonId: crmLeads.agencyPersonId,
           clientPendingViaAgency: crmLeads.clientPendingViaAgency,
@@ -2046,35 +2118,45 @@ export async function getCrmBoard(
 }
 
 export async function getCrmOptions(): Promise<CrmOptionsResponse> {
-  const [stageRows, sources, lines, types, losses, owners] = await Promise.all([
-    db
-      .select()
-      .from(crmStages)
-      .orderBy(asc(crmStages.sortOrder), asc(crmStages.name)),
-    db
-      .select()
-      .from(crmLeadSources)
-      .orderBy(asc(crmLeadSources.sortOrder), asc(crmLeadSources.name)),
-    db
-      .select()
-      .from(crmEventLines)
-      .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name)),
-    db
-      .select()
-      .from(crmEventTypes)
-      .orderBy(asc(crmEventTypes.sortOrder), asc(crmEventTypes.name)),
-    db
-      .select()
-      .from(crmLossReasons)
-      .orderBy(asc(crmLossReasons.sortOrder), asc(crmLossReasons.name)),
-    listOwnerSummaries(),
-  ]);
+  const [stageRows, sources, lines, types, complexities, losses, owners] =
+    await Promise.all([
+      db
+        .select()
+        .from(crmStages)
+        .orderBy(asc(crmStages.sortOrder), asc(crmStages.name)),
+      db
+        .select()
+        .from(crmLeadSources)
+        .orderBy(asc(crmLeadSources.sortOrder), asc(crmLeadSources.name)),
+      db
+        .select()
+        .from(crmEventLines)
+        .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name)),
+      db
+        .select()
+        .from(crmEventTypes)
+        .orderBy(asc(crmEventTypes.sortOrder), asc(crmEventTypes.name)),
+      db
+        .select()
+        .from(crmEventComplexities)
+        .where(eq(crmEventComplexities.isActive, true))
+        .orderBy(
+          asc(crmEventComplexities.sortOrder),
+          asc(crmEventComplexities.name),
+        ),
+      db
+        .select()
+        .from(crmLossReasons)
+        .orderBy(asc(crmLossReasons.sortOrder), asc(crmLossReasons.name)),
+      listOwnerSummaries(),
+    ]);
 
   return {
     stages: stageRows.map(toCrmStage),
     leadSources: sources.map(toRef).sort(compareCrmReferenceNamesPtBr),
     eventLines: lines.map(toRef).sort(compareCrmReferenceNamesPtBr),
     eventTypes: types.map(toRef).sort(compareCrmReferenceNamesPtBr),
+    eventComplexities: complexities.map(toCrmEventComplexity),
     lossReasons: losses.map(toRef).sort(compareCrmReferenceNamesPtBr),
     owners,
   };
@@ -2106,6 +2188,7 @@ export async function createLead(
 
   if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
   await assertEventTypeExists(input.eventTypeId);
+  await assertEventComplexityAssignable(input.eventComplexityId);
   if (input.venueId) await assertVenueExists(input.venueId);
   await assertEventLinesExist(input.eventLineIds);
 
@@ -2162,6 +2245,7 @@ export async function createLead(
         eventName: input.eventName,
         leadSourceId: input.leadSourceId,
         eventTypeId: input.eventTypeId,
+        eventComplexityId: input.eventComplexityId,
         agencyPersonId: input.agencyPersonId,
         clientPersonId: input.clientPersonId,
         clientPendingViaAgency: input.clientPendingViaAgency,
@@ -2233,6 +2317,12 @@ export async function updateLead(
   if (input.ownerUserId) await assertUserExists(input.ownerUserId);
   if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
   if (input.eventTypeId) await assertEventTypeExists(input.eventTypeId);
+  if (input.eventComplexityId !== undefined) {
+    await assertEventComplexityAssignable(
+      input.eventComplexityId,
+      existing.eventComplexityId,
+    );
+  }
   if (input.venueId) await assertVenueExists(input.venueId);
   if (input.eventLineIds) await assertEventLinesExist(input.eventLineIds);
 
@@ -2313,6 +2403,9 @@ export async function updateLead(
   if (input.eventName !== undefined) updates.eventName = input.eventName;
   if (input.leadSourceId !== undefined) updates.leadSourceId = input.leadSourceId;
   if (input.eventTypeId !== undefined) updates.eventTypeId = input.eventTypeId;
+  if (input.eventComplexityId !== undefined) {
+    updates.eventComplexityId = input.eventComplexityId;
+  }
   if (input.agencyPersonId !== undefined) {
     updates.agencyPersonId = input.agencyPersonId;
   }

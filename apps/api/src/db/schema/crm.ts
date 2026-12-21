@@ -109,6 +109,24 @@ export const crmEventTypes = pgTable(
   (table) => [index('crm_event_types_sort_order_idx').on(table.sortOrder)],
 );
 
+export const crmEventComplexities = pgTable(
+  'crm_event_complexities',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('crm_event_complexities_name_lower_unique').on(
+      sql`lower(${table.name})`,
+    ),
+    index('crm_event_complexities_sort_order_idx').on(table.sortOrder),
+  ],
+);
+
 export const crmLossReasons = pgTable(
   'crm_loss_reasons',
   {
@@ -146,6 +164,10 @@ export const crmLeads = pgTable(
     eventTypeId: uuid('event_type_id').references(() => crmEventTypes.id, {
       onDelete: 'set null',
     }),
+    eventComplexityId: uuid('event_complexity_id').references(
+      () => crmEventComplexities.id,
+      { onDelete: 'set null' },
+    ),
     agencyPersonId: uuid('agency_person_id').references(() => people.id, {
       onDelete: 'set null',
     }),
@@ -189,6 +211,7 @@ export const crmLeads = pgTable(
     index('crm_leads_stage_id_idx').on(table.stageId),
     uniqueIndex('crm_leads_lead_number_unique').on(table.leadNumber),
     index('crm_leads_owner_user_id_idx').on(table.ownerUserId),
+    index('crm_leads_event_complexity_id_idx').on(table.eventComplexityId),
     index('crm_leads_expected_event_at_idx').on(table.expectedEventAt),
     index('crm_leads_client_person_id_idx').on(table.clientPersonId),
     index('crm_leads_agency_person_id_idx').on(table.agencyPersonId),
@@ -323,6 +346,7 @@ export type CrmStage = typeof crmStages.$inferSelect;
 export type CrmLeadSource = typeof crmLeadSources.$inferSelect;
 export type CrmEventLine = typeof crmEventLines.$inferSelect;
 export type CrmEventType = typeof crmEventTypes.$inferSelect;
+export type CrmEventComplexity = typeof crmEventComplexities.$inferSelect;
 export type CrmLossReason = typeof crmLossReasons.$inferSelect;
 export type CrmLead = typeof crmLeads.$inferSelect;
 export type CrmLeadCollaborator = typeof crmLeadCollaborators.$inferSelect;

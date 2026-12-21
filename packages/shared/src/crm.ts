@@ -180,6 +180,42 @@ export const crmEventTypeUpdateRequestSchema = z
     { message: 'Informe ao menos um campo para atualizar.' },
   );
 
+export const crmEventComplexitySchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  sortOrder: z.number().int(),
+  isActive: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const crmEventComplexityCreateRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome.').max(120),
+  isActive: z.boolean().optional(),
+});
+
+export const crmEventComplexityUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe o nome.').max(120).optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.sortOrder !== undefined ||
+      value.isActive !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export const crmEventComplexitiesResponseSchema = z.object({
+  eventComplexities: z.array(crmEventComplexitySchema),
+});
+
+export const crmEventComplexityResponseSchema = z.object({
+  eventComplexity: crmEventComplexitySchema,
+});
+
 export const crmStagesResponseSchema = z.object({
   stages: z.array(crmStageSchema),
 });
@@ -311,6 +347,8 @@ export const crmBoardCardSchema = z.object({
   leadCode: z.string().min(1),
   stageId: z.uuid(),
   eventName: z.string().min(1),
+  eventComplexityId: z.uuid().nullable(),
+  eventComplexityName: z.string().min(1).nullable(),
   client: crmPersonSummarySchema.nullable(),
   tempClientName: z.string().nullable(),
   tempClientPhone: z.string().nullable(),
@@ -356,6 +394,7 @@ export const crmOptionsResponseSchema = z.object({
   leadSources: z.array(crmReferenceItemSchema),
   eventLines: z.array(crmReferenceItemSchema),
   eventTypes: z.array(crmReferenceItemSchema),
+  eventComplexities: z.array(crmEventComplexitySchema),
   lossReasons: z.array(crmReferenceItemSchema),
   owners: z.array(crmUserSummarySchema),
 });
@@ -425,6 +464,8 @@ export const crmLeadSchema = z.object({
   eventName: z.string().min(1),
   leadSource: crmReferenceItemSchema.nullable(),
   eventType: crmReferenceItemSchema.nullable(),
+  eventComplexityId: z.uuid().nullable(),
+  eventComplexity: crmEventComplexitySchema.nullable(),
   agency: crmPersonSummarySchema.nullable(),
   client: crmPersonSummarySchema.nullable(),
   clientPendingViaAgency: z.boolean(),
@@ -466,6 +507,7 @@ export const crmLeadCreateRequestSchema = z
     eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200),
     leadSourceId: z.uuid().nullable().default(null),
     eventTypeId: z.uuid('Informe o tipo do evento.'),
+    eventComplexityId: z.uuid().nullable().default(null),
     agencyPersonId: z.uuid().nullable().default(null),
     clientPersonId: z.uuid().nullable().default(null),
     clientPendingViaAgency: z.boolean().default(false),
@@ -514,6 +556,7 @@ export const crmLeadUpdateRequestSchema = z
     eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200).optional(),
     leadSourceId: z.uuid().nullable().optional(),
     eventTypeId: z.uuid().optional(),
+    eventComplexityId: z.uuid().nullable().optional(),
     agencyPersonId: z.uuid().nullable().optional(),
     clientPersonId: z.uuid().nullable().optional(),
     clientPendingViaAgency: z.boolean().optional(),
@@ -620,6 +663,13 @@ export type CrmEventTypeCreateRequest = z.infer<
 >;
 export type CrmEventTypeUpdateRequest = z.infer<
   typeof crmEventTypeUpdateRequestSchema
+>;
+export type CrmEventComplexity = z.infer<typeof crmEventComplexitySchema>;
+export type CrmEventComplexityCreateRequest = z.infer<
+  typeof crmEventComplexityCreateRequestSchema
+>;
+export type CrmEventComplexityUpdateRequest = z.infer<
+  typeof crmEventComplexityUpdateRequestSchema
 >;
 export type CrmStageRef = z.infer<typeof crmStageRefSchema>;
 export type CrmPersonSummary = z.infer<typeof crmPersonSummarySchema>;

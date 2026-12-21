@@ -125,6 +125,7 @@ type LeadFormState = {
   ownerUserId: string;
   leadSourceId: string;
   eventTypeId: string;
+  eventComplexityId: string;
   agencyPersonId: string;
   clientPersonId: string;
   clientPendingViaAgency: boolean;
@@ -146,6 +147,7 @@ function buildForm(lead: CrmLead): LeadFormState {
     ownerUserId: lead.owner?.id ?? '',
     leadSourceId: lead.leadSource?.id ?? '',
     eventTypeId: lead.eventType?.id ?? '',
+    eventComplexityId: lead.eventComplexityId ?? lead.eventComplexity?.id ?? '',
     agencyPersonId: lead.agency?.id ?? '',
     clientPersonId: lead.client?.id ?? '',
     clientPendingViaAgency: lead.clientPendingViaAgency,
@@ -1209,6 +1211,7 @@ export function LeadDetailModal({
         ownerUserId: form.ownerUserId || null,
         leadSourceId: form.leadSourceId || null,
         eventTypeId: form.eventTypeId || undefined,
+        eventComplexityId: form.eventComplexityId || null,
         agencyPersonId: form.agencyPersonId || null,
         clientPersonId: form.clientPersonId || null,
         clientPendingViaAgency: form.clientPendingViaAgency,
@@ -1238,6 +1241,7 @@ export function LeadDetailModal({
         fieldLabels: {
           eventName: 'Nome do evento',
           eventTypeId: 'Tipo do evento',
+          eventComplexityId: 'Complexidade do evento',
           ownerUserId: 'Produtor responsável',
           clientPersonId: 'Cliente',
           agencyPersonId: 'Assessoria',
@@ -1609,6 +1613,16 @@ export function LeadDetailModal({
     </Badge>
   ) : (
     <Badge variant="muted">Não vinculado</Badge>
+  );
+
+  const activeComplexityIds = new Set(
+    options.eventComplexities
+      .filter((complexity) => complexity.isActive)
+      .map((complexity) => complexity.id),
+  );
+  const savedEventComplexity = lead?.eventComplexity ?? null;
+  const savedComplexityIsInactive = Boolean(
+    savedEventComplexity && !activeComplexityIds.has(savedEventComplexity.id),
   );
 
   const orderedActivities = useMemo(() => {
@@ -2048,8 +2062,9 @@ export function LeadDetailModal({
 
                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div className="min-w-0 space-y-2">
-                              <Label>Tipo do evento</Label>
+                              <Label htmlFor="crm-lead-event-type">Tipo do evento</Label>
                               <Select
+                                id="crm-lead-event-type"
                                 value={form.eventTypeId}
                                 onChange={(event) =>
                                   patchForm({ eventTypeId: event.target.value })
@@ -2067,6 +2082,41 @@ export function LeadDetailModal({
                             </div>
 
                             <div className="min-w-0 space-y-2">
+                              <Label htmlFor="crm-lead-event-complexity">
+                                Complexidade do evento
+                              </Label>
+                              <Select
+                                id="crm-lead-event-complexity"
+                                value={form.eventComplexityId}
+                                onChange={(event) =>
+                                  patchForm({
+                                    eventComplexityId: event.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">Não informada</option>
+                                {options.eventComplexities
+                                  .filter((complexity) => complexity.isActive)
+                                  .map((complexity) => (
+                                    <option
+                                      key={complexity.id}
+                                      value={complexity.id}
+                                    >
+                                      {complexity.name}
+                                    </option>
+                                  ))}
+                                {savedComplexityIsInactive &&
+                                savedEventComplexity &&
+                                form.eventComplexityId ===
+                                  savedEventComplexity.id ? (
+                                  <option value={savedEventComplexity.id}>
+                                    {savedEventComplexity.name} (inativa)
+                                  </option>
+                                ) : null}
+                              </Select>
+                            </div>
+
+                            <div className="min-w-0 space-y-2">
                               <Label htmlFor="crm-lead-date">Data e hora prevista</Label>
                               <DateTimePicker
                                 id="crm-lead-date"
@@ -2077,48 +2127,48 @@ export function LeadDetailModal({
                                 placeholder="Selecione data e hora"
                               />
                             </div>
-                          </div>
 
-                          <div className="space-y-2">
-                            <Label>Duração do evento</Label>
-                            <div className="grid grid-cols-2 gap-3">
-                              <div className="relative min-w-0">
-                                <Input
-                                  id="crm-lead-duration-hours"
-                                  value={form.durationHours}
-                                  onChange={(event) =>
-                                    patchForm({
-                                      durationHours: digitsOnly(
-                                        event.target.value,
-                                      ).slice(0, 3),
-                                    })
-                                  }
-                                  inputMode="numeric"
-                                  placeholder="Horas"
-                                  aria-label="Horas de duração"
-                                />
-                                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-                                  h
-                                </span>
-                              </div>
-                              <div className="relative min-w-0">
-                                <Input
-                                  id="crm-lead-duration-minutes"
-                                  value={form.durationMinutes}
-                                  onChange={(event) =>
-                                    patchForm({
-                                      durationMinutes: digitsOnly(
-                                        event.target.value,
-                                      ).slice(0, 2),
-                                    })
-                                  }
-                                  inputMode="numeric"
-                                  placeholder="Minutos"
-                                  aria-label="Minutos de duração"
-                                />
-                                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-                                  min
-                                </span>
+                            <div className="min-w-0 space-y-2">
+                              <Label>Duração do evento</Label>
+                              <div className="grid grid-cols-2 gap-3">
+                                <div className="relative min-w-0">
+                                  <Input
+                                    id="crm-lead-duration-hours"
+                                    value={form.durationHours}
+                                    onChange={(event) =>
+                                      patchForm({
+                                        durationHours: digitsOnly(
+                                          event.target.value,
+                                        ).slice(0, 3),
+                                      })
+                                    }
+                                    inputMode="numeric"
+                                    placeholder="Horas"
+                                    aria-label="Horas de duração"
+                                  />
+                                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                                    h
+                                  </span>
+                                </div>
+                                <div className="relative min-w-0">
+                                  <Input
+                                    id="crm-lead-duration-minutes"
+                                    value={form.durationMinutes}
+                                    onChange={(event) =>
+                                      patchForm({
+                                        durationMinutes: digitsOnly(
+                                          event.target.value,
+                                        ).slice(0, 2),
+                                      })
+                                    }
+                                    inputMode="numeric"
+                                    placeholder="Minutos"
+                                    aria-label="Minutos de duração"
+                                  />
+                                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
+                                    min
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           </div>

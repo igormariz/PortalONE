@@ -881,8 +881,13 @@ function CrmWorkspacePage() {
 
   useRealtimeSubscription({
     domains: ['crm', 'events', 'contracts'],
-    onEvent: () => {
+    onEvent: (event) => {
       void loadBoard(true);
+      if (event.domain === 'crm') {
+        void loadOptions().catch((caughtError) =>
+          setActionError(getErrorMessage(caughtError)),
+        );
+      }
     },
   });
 

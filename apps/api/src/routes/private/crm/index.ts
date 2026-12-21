@@ -224,6 +224,7 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
           metadata: {
             eventName: lead.eventName,
             stageId: lead.stage.id,
+            eventComplexityId: lead.eventComplexityId,
             ownerUserId: lead.owner?.id ?? null,
             clientPersonId: lead.client?.id ?? null,
             agencyPersonId: lead.agency?.id ?? null,

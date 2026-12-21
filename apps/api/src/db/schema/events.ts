@@ -14,7 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
-import { crmEventLines, crmEventTypes, crmLeads } from './crm.js';
+import { crmEventComplexities, crmEventLines, crmEventTypes, crmLeads } from './crm.js';
 import { people } from './people.js';
 import { userJobFunctions } from './settings.js';
 import { venues } from './venues.js';
@@ -48,6 +48,10 @@ export const events = pgTable(
     eventTypeId: uuid('event_type_id')
       .notNull()
       .references(() => crmEventTypes.id, { onDelete: 'restrict' }),
+    eventComplexityId: uuid('event_complexity_id').references(
+      () => crmEventComplexities.id,
+      { onDelete: 'set null' },
+    ),
     clientPersonId: uuid('client_person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'restrict' }),
@@ -144,6 +148,7 @@ export const events = pgTable(
     index('events_equipment_status_idx').on(table.equipmentStatus),
     index('events_logistics_list_status_idx').on(table.logisticsListStatus),
     index('events_owner_user_id_idx').on(table.ownerUserId),
+    index('events_event_complexity_id_idx').on(table.eventComplexityId),
     index('events_coordinator_user_id_idx').on(table.coordinatorUserId),
     index('events_event_start_at_idx').on(table.eventStartAt),
     index('events_logistics_departure_at_idx').on(table.logisticsDepartureAt),

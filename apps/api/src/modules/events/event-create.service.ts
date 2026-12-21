@@ -30,6 +30,7 @@ export async function createEventFromWonLead(
     | 'leadNumber'
     | 'eventName'
     | 'eventTypeId'
+    | 'eventComplexityId'
     | 'clientPersonId'
     | 'agencyPersonId'
     | 'venueId'
@@ -106,6 +107,7 @@ export async function createEventFromWonLead(
       status: 'PLANEJAMENTO',
       name: lead.eventName,
       eventTypeId,
+      eventComplexityId: lead.eventComplexityId,
       clientPersonId: lead.clientPersonId,
       agencyPersonId: lead.agencyPersonId,
       venueId: lead.venueId,

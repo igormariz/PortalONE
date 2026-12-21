@@ -22,6 +22,8 @@ import {
   crmBoardResponseSchema,
   crmDashboardResponseSchema,
   crmDocumentResponseSchema,
+  crmEventComplexitiesResponseSchema,
+  crmEventComplexityResponseSchema,
   crmEventLineResponseSchema,
   crmEventLinesResponseSchema,
   crmEventTypeResponseSchema,
@@ -154,6 +156,9 @@ import {
   type CrmDashboardQuery,
   type CrmDashboardResponse,
   type CrmDocumentKind,
+  type CrmEventComplexity,
+  type CrmEventComplexityCreateRequest,
+  type CrmEventComplexityUpdateRequest,
   type CrmEventTypeCreateRequest,
   type CrmEventTypeUpdateRequest,
   type CrmLead,
@@ -903,6 +908,51 @@ export async function updateCrmEventType(
 
 export async function deleteCrmEventType(id: string): Promise<void> {
   await apiRequest(`/api/private/settings/crm/event-types/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function listCrmEventComplexitiesSettings(): Promise<
+  CrmEventComplexity[]
+> {
+  const response = await apiRequest('/api/private/settings/crm/event-complexities', {
+    schema: crmEventComplexitiesResponseSchema,
+  });
+
+  return response.eventComplexities;
+}
+
+export async function createCrmEventComplexity(
+  input: CrmEventComplexityCreateRequest,
+): Promise<CrmEventComplexity> {
+  const response = await apiRequest('/api/private/settings/crm/event-complexities', {
+    method: 'POST',
+    body: input,
+    schema: crmEventComplexityResponseSchema,
+  });
+
+  return response.eventComplexity;
+}
+
+export async function updateCrmEventComplexity(
+  id: string,
+  input: CrmEventComplexityUpdateRequest,
+): Promise<CrmEventComplexity> {
+  const response = await apiRequest(
+    `/api/private/settings/crm/event-complexities/${id}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: crmEventComplexityResponseSchema,
+    },
+  );
+
+  return response.eventComplexity;
+}
+
+export async function deleteCrmEventComplexity(id: string): Promise<void> {
+  await apiRequest(`/api/private/settings/crm/event-complexities/${id}`, {
     method: 'DELETE',
     schema: successResponseSchema,
   });

@@ -104,6 +104,7 @@ export const eventListItemSchema = z.object({
   owner: crmUserSummarySchema,
   collaborators: z.array(crmUserSummarySchema),
   eventTypeName: z.string().min(1),
+  eventComplexityName: z.string().min(1).nullable(),
   eventLines: z.array(
     z.object({
       id: z.uuid(),
@@ -221,6 +222,9 @@ export const eventDetailSchema = z.object({
   owner: crmUserSummarySchema,
   collaborators: z.array(crmUserSummarySchema),
   eventType: z.object({ id: z.uuid(), name: z.string().min(1) }),
+  eventComplexity: z
+    .object({ id: z.uuid(), name: z.string().min(1) })
+    .nullable(),
   eventLines: z.array(
     z.object({
       id: z.uuid(),
@@ -250,6 +254,7 @@ export const eventUpdateRequestSchema = z
     venueId: z.uuid().optional(),
     isTravel: z.boolean().optional(),
     eventTypeId: z.uuid().optional(),
+    eventComplexityId: z.uuid().nullable().optional(),
     eventLineIds: z
       .array(z.uuid())
       .transform((ids) => [...new Set(ids)])

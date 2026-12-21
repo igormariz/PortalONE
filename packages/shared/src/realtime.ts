@@ -11,6 +11,7 @@ export const REALTIME_DOMAINS = [
   'coordinator',
   'my_events',
   'finance',
+  'settings',
 ] as const;
 
 export const realtimeDomainSchema = z.enum(REALTIME_DOMAINS);

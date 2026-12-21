@@ -1,4 +1,8 @@
 import {
+  crmEventComplexitiesResponseSchema,
+  crmEventComplexityCreateRequestSchema,
+  crmEventComplexityResponseSchema,
+  crmEventComplexityUpdateRequestSchema,
   crmEventLineResponseSchema,
   crmEventLinesResponseSchema,
   crmEventTypeCreateRequestSchema,
@@ -28,28 +32,33 @@ import {
   requirePermission,
 } from '../../../auth/rbac.js';
 import {
+  createCrmEventComplexity,
   createCrmEventLine,
   createCrmEventType,
   createCrmLeadSource,
   createCrmLossReason,
   createCrmStage,
+  deleteCrmEventComplexity,
   deleteCrmEventLine,
   deleteCrmEventType,
   deleteCrmLeadSource,
   deleteCrmLossReason,
   deleteCrmStage,
+  listCrmEventComplexities,
   listCrmEventLines,
   listCrmEventTypes,
   listCrmLeadSources,
   listCrmLossReasons,
   listCrmStages,
   reorderCrmStages,
+  updateCrmEventComplexity,
   updateCrmEventLine,
   updateCrmEventType,
   updateCrmLeadSource,
   updateCrmLossReason,
   updateCrmStage,
 } from '../../../modules/crm/crm-settings.service.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 
@@ -73,6 +82,28 @@ async function audit(
     },
     request.log,
   );
+}
+
+function publishEventComplexityChanged(
+  request: FastifyRequest,
+  action: 'created' | 'updated' | 'deleted',
+  complexityId: string,
+): void {
+  const actorUserId = getAuthContext(request).user.id;
+  const eventAction = `crm.event_complexity.${action}`;
+
+  publishRealtime({
+    domain: 'settings',
+    action: eventAction,
+    entityId: complexityId,
+    actorUserId,
+  });
+  publishRealtime({
+    domain: 'crm',
+    action: eventAction,
+    entityId: complexityId,
+    actorUserId,
+  });
 }
 
 const readPermission = requireAnyPermission(['settings:read', 'settings:manage']);
@@ -319,6 +350,62 @@ export const crmSettingsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+      return successResponseSchema.parse({ success: true });
+    },
+  );
+
+  // Event complexities -----------------------------------------------------
+  app.get('/event-complexities', { preHandler: readPermission }, async () => {
+    return crmEventComplexitiesResponseSchema.parse({
+      eventComplexities: await listCrmEventComplexities(),
+    });
+  });
+
+  app.post(
+    '/event-complexities',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const input = parseInput(crmEventComplexityCreateRequestSchema, request.body);
+      const eventComplexity = await createCrmEventComplexity(input);
+      await audit(request, 'crm_event_complexity.create', eventComplexity.id, {
+        name: eventComplexity.name,
+        sortOrder: eventComplexity.sortOrder,
+        isActive: eventComplexity.isActive,
+      });
+      publishEventComplexityChanged(request, 'created', eventComplexity.id);
+      return reply
+        .code(201)
+        .send(crmEventComplexityResponseSchema.parse({ eventComplexity }));
+    },
+  );
+
+  app.patch(
+    '/event-complexities/:id',
+    { preHandler: managePermission },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(crmEventComplexityUpdateRequestSchema, request.body);
+      const eventComplexity = await updateCrmEventComplexity(id, input);
+      await audit(request, 'crm_event_complexity.update', id, {
+        fields: Object.keys(input),
+      });
+      publishEventComplexityChanged(request, 'updated', id);
+      return crmEventComplexityResponseSchema.parse({ eventComplexity });
+    },
+  );
+
+  app.delete(
+    '/event-complexities/:id',
+    { preHandler: deletePermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const metadata = getRequestMetadata(request);
+      await deleteCrmEventComplexity(id, {
+        actorUserId: auth.user.id,
+        ipAddress: metadata.ipAddress,
+      });
+      publishEventComplexityChanged(request, 'deleted', id);
       return successResponseSchema.parse({ success: true });
     },
   );

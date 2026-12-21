@@ -40,6 +40,7 @@ import { db } from '../../db/client.js';
 import {
   cities,
   contracts,
+  crmEventComplexities,
   crmEventLines,
   crmEventTypes,
   crmLeadDocuments,
@@ -369,6 +370,7 @@ export async function listEvents(
         cityName: cities.name,
         stateUf: states.uf,
         eventTypeName: crmEventTypes.name,
+        eventComplexityName: crmEventComplexities.name,
         owner: {
           id: ownerUser.id,
           email: ownerUser.email,
@@ -389,6 +391,10 @@ export async function listEvents(
       .innerJoin(cities, eq(cities.id, venues.addressCityId))
       .innerJoin(states, eq(states.id, venues.addressStateId))
       .innerJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+      .leftJoin(
+        crmEventComplexities,
+        eq(crmEventComplexities.id, events.eventComplexityId),
+      )
       .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
       .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
       .leftJoin(
@@ -487,6 +493,7 @@ export async function listEvents(
       owner: toUserSummary(row.owner),
       collaborators: collaboratorsByEvent.get(row.event.id) ?? [],
       eventTypeName: row.eventTypeName,
+      eventComplexityName: row.eventComplexityName ?? null,
       eventLines: linesByEvent.get(row.event.id) ?? [],
       contractSummary: toContractSummary(contract),
       hasTeam: teamSummary?.hasTeam ?? false,
@@ -584,6 +591,7 @@ export async function getEventDetail(
       cityName: cities.name,
       stateUf: states.uf,
       eventType: crmEventTypes,
+      eventComplexity: crmEventComplexities,
       leadNumber: crmLeads.leadNumber,
       leadWonAt: crmLeads.wonAt,
       leadContractPartyType: crmLeads.contractPartyType,
@@ -617,6 +625,10 @@ export async function getEventDetail(
     .innerJoin(cities, eq(cities.id, venues.addressCityId))
     .innerJoin(states, eq(states.id, venues.addressStateId))
     .innerJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+    .leftJoin(
+      crmEventComplexities,
+      eq(crmEventComplexities.id, events.eventComplexityId),
+    )
     .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
     .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
     .leftJoin(updaterUser, eq(updaterUser.id, events.logisticsWindowUpdatedBy))
@@ -751,6 +763,9 @@ export async function getEventDetail(
     owner: toUserSummary(row.owner),
     collaborators: collaboratorsByEvent.get(eventId) ?? [],
     eventType: { id: row.eventType.id, name: row.eventType.name },
+    eventComplexity: row.eventComplexity
+      ? { id: row.eventComplexity.id, name: row.eventComplexity.name }
+      : null,
     eventLines: linesByEvent.get(eventId) ?? [],
     leadSummary: {
       id: row.event.leadId,
@@ -885,6 +900,29 @@ export async function updateEvent(
     }
   }
 
+  if (input.eventComplexityId !== undefined && input.eventComplexityId !== null) {
+    const sameAsCurrent = input.eventComplexityId === access.event.eventComplexityId;
+    const [complexity] = await db
+      .select({ id: crmEventComplexities.id, isActive: crmEventComplexities.isActive })
+      .from(crmEventComplexities)
+      .where(eq(crmEventComplexities.id, input.eventComplexityId))
+      .limit(1);
+    if (!complexity) {
+      throw new HttpError(
+        400,
+        'EVENT_COMPLEXITY_INVALID',
+        'Complexidade do evento inválida.',
+      );
+    }
+    if (!complexity.isActive && !sameAsCurrent) {
+      throw new HttpError(
+        400,
+        'EVENT_COMPLEXITY_INVALID',
+        'Complexidade do evento inativa não pode ser atribuída.',
+      );
+    }
+  }
+
   if (input.ownerUserId) {
     const [owner] = await db
       .select({ id: users.id })
@@ -932,6 +970,12 @@ export async function updateEvent(
     changes.push('viagem');
   }
   if (input.eventTypeId) changes.push('tipo');
+  if (
+    input.eventComplexityId !== undefined &&
+    input.eventComplexityId !== (access.event.eventComplexityId ?? null)
+  ) {
+    changes.push('complexidade');
+  }
   if (input.eventLineIds) changes.push('linhas do evento');
   if (input.ownerUserId) changes.push('produtor');
   if (input.collaboratorUserIds) changes.push('colaboradores');
@@ -951,6 +995,9 @@ export async function updateEvent(
         ...(input.venueId ? { venueId: input.venueId } : {}),
         ...(nextIsTravel !== undefined ? { isTravel: nextIsTravel } : {}),
         ...(input.eventTypeId ? { eventTypeId: input.eventTypeId } : {}),
+        ...(input.eventComplexityId !== undefined
+          ? { eventComplexityId: input.eventComplexityId }
+          : {}),
         ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}),
         ...(input.operationalNotes !== undefined
           ? { operationalNotes: input.operationalNotes }

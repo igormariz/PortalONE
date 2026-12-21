@@ -7,7 +7,6 @@ import {
 } from 'react';
 import type {
   CrmReferenceCreateRequest,
-  CrmReferenceItem,
   CrmReferenceUpdateRequest,
   CrmStage,
   CrmStageCreateRequest,
@@ -16,6 +15,7 @@ import type {
 import {
   ArrowDown,
   ArrowUp,
+  Gauge,
   Kanban,
   Layers,
   Loader2,
@@ -52,23 +52,28 @@ import { SettingsDomainShell } from '@/components/settings/settings-domain-shell
 import { getErrorMessage, slugify, sortByPtBrName } from '@/lib/format';
 import { collectFormIssues } from '@/lib/form-validation';
 import { useFormValidation } from '@/hooks/use-form-validation';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
+  createCrmEventComplexity,
   createCrmEventLine,
   createCrmEventType,
   createCrmLeadSource,
   createCrmLossReason,
   createCrmStage,
+  deleteCrmEventComplexity,
   deleteCrmEventLine,
   deleteCrmEventType,
   deleteCrmLeadSource,
   deleteCrmLossReason,
   deleteCrmStage,
+  listCrmEventComplexitiesSettings,
   listCrmEventLinesSettings,
   listCrmEventTypesSettings,
   listCrmLeadSourcesSettings,
   listCrmLossReasonsSettings,
   listCrmStagesSettings,
   reorderCrmStages,
+  updateCrmEventComplexity,
   updateCrmEventLine,
   updateCrmEventType,
   updateCrmLeadSource,
@@ -76,8 +81,35 @@ import {
   updateCrmStage,
 } from '@/lib/resources';
 
-type RefKind = 'lead-sources' | 'event-lines' | 'event-types' | 'loss-reasons';
+type RefKind =
+  | 'lead-sources'
+  | 'event-lines'
+  | 'event-types'
+  | 'event-complexities'
+  | 'loss-reasons';
 type SectionId = 'stages' | RefKind;
+
+type ReferenceEntry = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  sortOrder: number;
+  slug?: string;
+  isSystem?: boolean;
+};
+
+function sortReferenceEntries(
+  kind: RefKind,
+  items: ReferenceEntry[],
+): ReferenceEntry[] {
+  if (kind === 'event-complexities') {
+    return [...items].sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-BR'),
+    );
+  }
+  return sortByPtBrName(items);
+}
 
 const SECTION_CONFIG: Record<
   RefKind,
@@ -147,6 +179,23 @@ const SECTION_CONFIG: Record<
     placeholder: 'Ex.: Workshop Técnico',
     icon: Tag,
   },
+  'event-complexities': {
+    title: 'Complexidade do evento',
+    singular: 'complexidade',
+    plural: 'complexidades',
+    createLabel: 'Nova complexidade',
+    createTitle: 'Nova complexidade',
+    createdTitle: 'Complexidade criada',
+    createdMessage: (name) => `"${name}" foi adicionada.`,
+    updatedTitle: 'Complexidade atualizada',
+    updateErrorTitle: 'Não foi possível salvar o nome',
+    toggleErrorTitle: 'Não foi possível atualizar a complexidade',
+    invalidNameMessage:
+      'O nome da complexidade deve ter pelo menos 2 caracteres.',
+    emptyMessage: 'Nenhuma complexidade cadastrada.',
+    placeholder: 'Ex.: Alta',
+    icon: Gauge,
+  },
   'loss-reasons': {
     title: 'Motivos de Perda',
     singular: 'motivo',
@@ -170,6 +219,7 @@ const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'lead-sources', label: 'Origens' },
   { id: 'event-lines', label: 'Linhas do evento' },
   { id: 'event-types', label: 'Tipos de evento' },
+  { id: 'event-complexities', label: 'Complexidade do evento' },
   { id: 'loss-reasons', label: 'Motivos de perda' },
 ];
 
@@ -661,11 +711,15 @@ function ReferenceCreateDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   kind: RefKind;
-  onCreated: (item: CrmReferenceItem) => void;
+  onCreated: (item: ReferenceEntry) => void;
 }) {
   const config = SECTION_CONFIG[kind];
   const nameInputId =
-    kind === 'event-types' ? 'event-type-name' : 'reference-name';
+    kind === 'event-types'
+      ? 'event-type-name'
+      : kind === 'event-complexities'
+        ? 'event-complexity-name'
+        : 'reference-name';
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -759,7 +813,7 @@ function ReferenceCreateDialog({
 async function createReference(
   kind: RefKind,
   input: CrmReferenceCreateRequest,
-): Promise<CrmReferenceItem> {
+): Promise<ReferenceEntry> {
   switch (kind) {
     case 'lead-sources':
       return createCrmLeadSource(input);
@@ -767,6 +821,8 @@ async function createReference(
       return createCrmEventLine(input);
     case 'event-types':
       return createCrmEventType(input);
+    case 'event-complexities':
+      return createCrmEventComplexity(input);
     case 'loss-reasons':
       return createCrmLossReason(input);
   }
@@ -776,7 +832,7 @@ async function updateReference(
   kind: RefKind,
   id: string,
   input: CrmReferenceUpdateRequest,
-): Promise<CrmReferenceItem> {
+): Promise<ReferenceEntry> {
   switch (kind) {
     case 'lead-sources':
       return updateCrmLeadSource(id, input);
@@ -784,6 +840,8 @@ async function updateReference(
       return updateCrmEventLine(id, input);
     case 'event-types':
       return updateCrmEventType(id, input);
+    case 'event-complexities':
+      return updateCrmEventComplexity(id, input);
     case 'loss-reasons':
       return updateCrmLossReason(id, input);
   }
@@ -800,6 +858,9 @@ async function deleteReference(kind: RefKind, id: string): Promise<void> {
     case 'event-types':
       await deleteCrmEventType(id);
       return;
+    case 'event-complexities':
+      await deleteCrmEventComplexity(id);
+      return;
     case 'loss-reasons':
       await deleteCrmLossReason(id);
       return;
@@ -811,10 +872,13 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const { showValidationAlert } = useValidationAlert();
   const [section, setSection] = useState<SectionId>('stages');
   const [stages, setStages] = useState<CrmStage[]>([]);
-  const [leadSources, setLeadSources] = useState<CrmReferenceItem[]>([]);
-  const [eventLines, setEventLines] = useState<CrmReferenceItem[]>([]);
-  const [eventTypes, setEventTypes] = useState<CrmReferenceItem[]>([]);
-  const [lossReasons, setLossReasons] = useState<CrmReferenceItem[]>([]);
+  const [leadSources, setLeadSources] = useState<ReferenceEntry[]>([]);
+  const [eventLines, setEventLines] = useState<ReferenceEntry[]>([]);
+  const [eventTypes, setEventTypes] = useState<ReferenceEntry[]>([]);
+  const [eventComplexities, setEventComplexities] = useState<ReferenceEntry[]>(
+    [],
+  );
+  const [lossReasons, setLossReasons] = useState<ReferenceEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -835,38 +899,57 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const referenceInputRef = useRef<HTMLInputElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<
     | { type: 'stage'; stage: CrmStage }
-    | { type: 'reference'; kind: RefKind; item: CrmReferenceItem }
+    | { type: 'reference'; kind: RefKind; item: ReferenceEntry }
     | null
   >(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     try {
-      const [stageList, sourceList, lineList, typeList, reasonList] =
-        await Promise.all([
-          listCrmStagesSettings(),
-          listCrmLeadSourcesSettings(),
-          listCrmEventLinesSettings(),
-          listCrmEventTypesSettings(),
-          listCrmLossReasonsSettings(),
-        ]);
+      const [
+        stageList,
+        sourceList,
+        lineList,
+        typeList,
+        complexityList,
+        reasonList,
+      ] = await Promise.all([
+        listCrmStagesSettings(),
+        listCrmLeadSourcesSettings(),
+        listCrmEventLinesSettings(),
+        listCrmEventTypesSettings(),
+        listCrmEventComplexitiesSettings(),
+        listCrmLossReasonsSettings(),
+      ]);
       setStages(stageList);
-      setLeadSources(sortByPtBrName(sourceList));
-      setEventLines(sortByPtBrName(lineList));
-      setEventTypes(sortByPtBrName(typeList));
-      setLossReasons(sortByPtBrName(reasonList));
+      setLeadSources(sortReferenceEntries('lead-sources', sourceList));
+      setEventLines(sortReferenceEntries('event-lines', lineList));
+      setEventTypes(sortReferenceEntries('event-types', typeList));
+      setEventComplexities(
+        sortReferenceEntries('event-complexities', complexityList),
+      );
+      setLossReasons(sortReferenceEntries('loss-reasons', reasonList));
     } catch (caughtError) {
-      setError(getErrorMessage(caughtError));
+      if (!silent) setError(getErrorMessage(caughtError));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSubscription({
+    domains: ['crm', 'settings'],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   useEffect(() => {
     if (!editingReferenceId) {
@@ -944,7 +1027,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     }
   }
 
-  function getReferenceItems(kind: RefKind): CrmReferenceItem[] {
+  function getReferenceItems(kind: RefKind): ReferenceEntry[] {
     switch (kind) {
       case 'lead-sources':
         return leadSources;
@@ -952,6 +1035,8 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
         return eventLines;
       case 'event-types':
         return eventTypes;
+      case 'event-complexities':
+        return eventComplexities;
       case 'loss-reasons':
         return lossReasons;
     }
@@ -959,10 +1044,10 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
 
   function updateReferenceItems(
     kind: RefKind,
-    updater: (current: CrmReferenceItem[]) => CrmReferenceItem[],
+    updater: (current: ReferenceEntry[]) => ReferenceEntry[],
   ) {
-    const apply = (current: CrmReferenceItem[]) =>
-      sortByPtBrName(updater(current));
+    const apply = (current: ReferenceEntry[]) =>
+      sortReferenceEntries(kind, updater(current));
 
     switch (kind) {
       case 'lead-sources':
@@ -974,17 +1059,20 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
       case 'event-types':
         setEventTypes(apply);
         break;
+      case 'event-complexities':
+        setEventComplexities(apply);
+        break;
       case 'loss-reasons':
         setLossReasons(apply);
         break;
     }
   }
 
-  function replaceReferenceItems(kind: RefKind, items: CrmReferenceItem[]) {
+  function replaceReferenceItems(kind: RefKind, items: ReferenceEntry[]) {
     updateReferenceItems(kind, () => items);
   }
 
-  function handleReferenceCreated(kind: RefKind, created: CrmReferenceItem) {
+  function handleReferenceCreated(kind: RefKind, created: ReferenceEntry) {
     const config = SECTION_CONFIG[kind];
     updateReferenceItems(kind, (current) => [
       ...current.filter((item) => item.id !== created.id),
@@ -1003,7 +1091,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
 
   async function handleToggleReference(
     kind: RefKind,
-    item: CrmReferenceItem,
+    item: ReferenceEntry,
     checked: boolean,
   ) {
     if (!canManage) {
@@ -1043,7 +1131,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     }
   }
 
-  function startEditingReference(item: CrmReferenceItem) {
+  function startEditingReference(item: ReferenceEntry) {
     if (!canManage) {
       return;
     }
@@ -1057,7 +1145,7 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
     setEditingReferenceName('');
   }
 
-  async function saveEditingReference(kind: RefKind, item: CrmReferenceItem) {
+  async function saveEditingReference(kind: RefKind, item: ReferenceEntry) {
     if (!canManage || savingReferenceId) {
       return;
     }
@@ -1126,7 +1214,9 @@ export function CrmSettingsPanel({ canManage }: { canManage: boolean }) {
   const activeRefKind: RefKind | null =
     section === 'stages' ? null : section;
   const refs = activeRefKind ? getReferenceItems(activeRefKind) : [];
-  const sortedRefs = sortByPtBrName(refs);
+  const sortedRefs = activeRefKind
+    ? sortReferenceEntries(activeRefKind, refs)
+    : [];
   const refConfig = activeRefKind ? SECTION_CONFIG[activeRefKind] : null;
   const nextStageOrder =
     stages.reduce((max, stage) => Math.max(max, stage.sortOrder), 0) + 10;

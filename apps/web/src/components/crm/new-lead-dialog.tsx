@@ -98,6 +98,7 @@ export function NewLeadDialog({
   const [ownerUserId, setOwnerUserId] = useState('');
   const [leadSourceId, setLeadSourceId] = useState('');
   const [eventTypeId, setEventTypeId] = useState('');
+  const [eventComplexityId, setEventComplexityId] = useState('');
   const [expectedEventAt, setExpectedEventAt] = useState('');
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
   const [clientMode, setClientMode] = useState<ClientMode>('EXISTING');
@@ -138,6 +139,7 @@ export function NewLeadDialog({
     );
     setLeadSourceId('');
     setEventTypeId('');
+    setEventComplexityId('');
     setExpectedEventAt('');
     setCollaboratorIds([]);
     setClientMode('EXISTING');
@@ -247,6 +249,7 @@ export function NewLeadDialog({
         eventName: eventName.trim(),
         leadSourceId: leadSourceId || null,
         eventTypeId,
+        eventComplexityId: eventComplexityId || null,
         agencyPersonId: pendingViaAgency
           ? (agencySelected?.id ?? null)
           : (agencySelected?.id ?? null),
@@ -273,6 +276,7 @@ export function NewLeadDialog({
         fieldLabels: {
           eventName: 'Nome do evento',
           eventTypeId: 'Tipo do evento',
+          eventComplexityId: 'Complexidade do evento',
           agencyPersonId: 'Assessoria',
           clientPersonId: 'Cliente',
           tempClientName: 'Nome do cliente',
@@ -337,6 +341,28 @@ export function NewLeadDialog({
                       .map((eventType) => (
                         <option key={eventType.id} value={eventType.id}>
                           {eventType.name}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="crm-new-complexity">
+                    Complexidade do evento
+                  </Label>
+                  <Select
+                    id="crm-new-complexity"
+                    value={eventComplexityId}
+                    onChange={(event) =>
+                      setEventComplexityId(event.target.value)
+                    }
+                  >
+                    <option value="">Não informada</option>
+                    {options.eventComplexities
+                      .filter((complexity) => complexity.isActive)
+                      .map((complexity) => (
+                        <option key={complexity.id} value={complexity.id}>
+                          {complexity.name}
                         </option>
                       ))}
                   </Select>

@@ -1,4 +1,7 @@
 import type {
+  CrmEventComplexity,
+  CrmEventComplexityCreateRequest,
+  CrmEventComplexityUpdateRequest,
   CrmEventTypeCreateRequest,
   CrmEventTypeUpdateRequest,
   CrmReferenceCreateRequest,
@@ -9,12 +12,13 @@ import type {
   CrmStageReorderRequest,
   CrmStageUpdateRequest,
 } from '@portalone/shared';
-import { asc, count, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   contractTemplateEventLines,
   contractTemplateEventTypes,
+  crmEventComplexities,
   crmEventLines,
   crmLeadEventLines,
   crmLeadSources,
@@ -69,6 +73,19 @@ function toReference(
     name: row.name,
     isActive: row.isActive,
     sortOrder: row.sortOrder,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function toCrmEventComplexity(
+  row: typeof crmEventComplexities.$inferSelect,
+): CrmEventComplexity {
+  return {
+    id: row.id,
+    name: row.name,
+    sortOrder: row.sortOrder,
+    isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -1100,4 +1117,191 @@ export async function deleteCrmLossReason(
     }
     throw error;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Event complexities
+// ---------------------------------------------------------------------------
+
+function eventComplexityDuplicateError(): HttpError {
+  return new HttpError(
+    409,
+    'CRM_EVENT_COMPLEXITY_DUPLICATE',
+    'Já existe uma complexidade de evento com este nome.',
+  );
+}
+
+async function assertEventComplexityNameAvailable(
+  executor: Pick<typeof db, 'select'>,
+  name: string,
+  excludeId?: string,
+): Promise<void> {
+  const conditions = [sql`lower(${crmEventComplexities.name}) = lower(${name})`];
+  if (excludeId) {
+    conditions.push(ne(crmEventComplexities.id, excludeId));
+  }
+
+  const [existing] = await executor
+    .select({ id: crmEventComplexities.id })
+    .from(crmEventComplexities)
+    .where(and(...conditions))
+    .limit(1);
+
+  if (existing) {
+    throw eventComplexityDuplicateError();
+  }
+}
+
+export async function listCrmEventComplexities(): Promise<CrmEventComplexity[]> {
+  const rows = await db
+    .select()
+    .from(crmEventComplexities)
+    .orderBy(asc(crmEventComplexities.sortOrder), asc(crmEventComplexities.name));
+
+  return rows.map(toCrmEventComplexity);
+}
+
+export async function listActiveCrmEventComplexities(): Promise<
+  CrmEventComplexity[]
+> {
+  const rows = await db
+    .select()
+    .from(crmEventComplexities)
+    .where(eq(crmEventComplexities.isActive, true))
+    .orderBy(asc(crmEventComplexities.sortOrder), asc(crmEventComplexities.name));
+
+  return rows.map(toCrmEventComplexity);
+}
+
+export async function createCrmEventComplexity(
+  input: CrmEventComplexityCreateRequest,
+): Promise<CrmEventComplexity> {
+  try {
+    return await db.transaction(async (tx) => {
+      await assertEventComplexityNameAvailable(tx, input.name);
+
+      const existing = await tx
+        .select({ sortOrder: crmEventComplexities.sortOrder })
+        .from(crmEventComplexities);
+      const nextSortOrder =
+        existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
+
+      const [created] = await tx
+        .insert(crmEventComplexities)
+        .values({
+          name: input.name,
+          sortOrder: nextSortOrder,
+          isActive: input.isActive ?? true,
+        })
+        .returning();
+
+      if (!created) {
+        throw new Error('Unable to create event complexity');
+      }
+
+      return toCrmEventComplexity(created);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (getPostgresErrorCode(error) === '23505') {
+      throw eventComplexityDuplicateError();
+    }
+    throw error;
+  }
+}
+
+export async function updateCrmEventComplexity(
+  id: string,
+  input: CrmEventComplexityUpdateRequest,
+): Promise<CrmEventComplexity> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(crmEventComplexities)
+        .where(eq(crmEventComplexities.id, id))
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpError(
+          404,
+          'CRM_EVENT_COMPLEXITY_NOT_FOUND',
+          'Complexidade do evento não encontrada.',
+        );
+      }
+
+      if (
+        input.name !== undefined &&
+        input.name.trim().toLowerCase() !== existing.name.trim().toLowerCase()
+      ) {
+        await assertEventComplexityNameAvailable(tx, input.name, id);
+      }
+
+      const updates: Partial<typeof crmEventComplexities.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+
+      if (input.name !== undefined) updates.name = input.name;
+      if (input.sortOrder !== undefined) updates.sortOrder = input.sortOrder;
+      if (input.isActive !== undefined) updates.isActive = input.isActive;
+
+      const [updated] = await tx
+        .update(crmEventComplexities)
+        .set(updates)
+        .where(eq(crmEventComplexities.id, id))
+        .returning();
+
+      if (!updated) {
+        throw new HttpError(
+          404,
+          'CRM_EVENT_COMPLEXITY_NOT_FOUND',
+          'Complexidade do evento não encontrada.',
+        );
+      }
+
+      return toCrmEventComplexity(updated);
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (getPostgresErrorCode(error) === '23505') {
+      throw eventComplexityDuplicateError();
+    }
+    throw error;
+  }
+}
+
+export async function deleteCrmEventComplexity(
+  id: string,
+  auditContext: DeleteAuditContext,
+): Promise<void> {
+  const [target] = await db
+    .select()
+    .from(crmEventComplexities)
+    .where(eq(crmEventComplexities.id, id))
+    .limit(1);
+
+  if (!target) {
+    throw new HttpError(
+      404,
+      'CRM_EVENT_COMPLEXITY_NOT_FOUND',
+      'Complexidade do evento não encontrada.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(crmEventComplexities).where(eq(crmEventComplexities.id, id));
+    await recordDeleteAuditTx(tx, {
+      actorUserId: auditContext.actorUserId,
+      ipAddress: auditContext.ipAddress,
+      module: 'crm_settings',
+      entityType: 'crm_event_complexity',
+      entityId: target.id,
+      snapshot: {
+        id: target.id,
+        name: target.name,
+        sortOrder: target.sortOrder,
+        isActive: target.isActive,
+      },
+    });
+  });
 }
