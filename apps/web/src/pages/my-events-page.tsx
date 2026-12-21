@@ -16,7 +16,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  Clock3,
   FileText,
   Loader2,
   Lock,
@@ -28,7 +27,6 @@ import { PageHeader } from '@/components/page-header';
 import { NfeChecksList } from '@/components/events/nfe-checks-list';
 import { NfeResubmitDialog } from '@/components/events/nfe-resubmit-dialog';
 import { MyEventEarningsDialog } from '@/components/events/my-event-earnings-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -96,17 +94,8 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 }
 
-function formatDateTimeBr(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
+const SELECTION_CHECKBOX_CLASS =
+  'size-5 rounded-md border-amber-400/90 bg-white shadow-xs data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-zinc-950';
 
 function openPdfBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -198,6 +187,23 @@ function rejectedReason(item: MyEventRow): string | null {
   return null;
 }
 
+function pickActiveInvoice(
+  invoices: MyEventInvoice[],
+): MyEventInvoice | null {
+  if (invoices.length === 0) return null;
+  const inReview = invoices.filter(
+    (invoice) => invoice.status === 'IN_REVIEW',
+  );
+  const reviewWithIssue = inReview.find(
+    (invoice) =>
+      invoice.autoCheckStatus === 'DIVERGENT' ||
+      invoice.autoCheckStatus === 'UNREADABLE',
+  );
+  if (reviewWithIssue) return reviewWithIssue;
+  if (inReview[0]) return inReview[0];
+  return invoices[0] ?? null;
+}
+
 export function MyEventsPage() {
   const [currentYear] = useState(() => new Date().getFullYear());
   const [currentMonth] = useState(() => new Date().getMonth() + 1);
@@ -212,7 +218,8 @@ export function MyEventsPage() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [lastSubmission, setLastSubmission] = useState<MyEventInvoice | null>(
+  const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
+  const [pendingInvoice, setPendingInvoice] = useState<MyEventInvoice | null>(
     null,
   );
   const [invoiceFileBusyId, setInvoiceFileBusyId] = useState<string | null>(
@@ -240,12 +247,13 @@ export function MyEventsPage() {
         });
         if (sequence !== requestSequence.current) return;
         setResult(response);
-        setLastSubmission((current) => {
+        setPendingInvoice((current) => {
           if (!current) return current;
-          const updated = response.invoices.find(
+          return response.invoices.some(
             (invoice) => invoice.id === current.id,
-          );
-          return updated ?? current;
+          )
+            ? null
+            : current;
         });
       } catch (caughtError) {
         if (sequence !== requestSequence.current) return;
@@ -271,7 +279,23 @@ export function MyEventsPage() {
   });
 
   const items = result?.items ?? [];
-  const invoices = result?.invoices ?? [];
+
+  const activeInvoice = useMemo(() => {
+    if (pendingInvoice) {
+      const serverInvoice = result?.invoices.find(
+        (invoice) => invoice.id === pendingInvoice.id,
+      );
+      return serverInvoice ?? pendingInvoice;
+    }
+    if (!result) return null;
+    if (activeInvoiceId) {
+      const explicit = result.invoices.find(
+        (invoice) => invoice.id === activeInvoiceId,
+      );
+      if (explicit) return explicit;
+    }
+    return pickActiveInvoice(result.invoices);
+  }, [pendingInvoice, result, activeInvoiceId]);
 
   // Pré-seleciona automaticamente todos os eventos elegíveis já realizados.
   useEffect(() => {
@@ -382,7 +406,9 @@ export function MyEventsPage() {
         referenceMonth: month,
         file: selectedFile,
       });
-      setLastSubmission(response.invoice);
+      setActiveInvoiceId(response.invoice.id);
+      setPendingInvoice(response.invoice);
+      setInvoiceFileError(null);
       setSelectedFile(null);
       setFileError(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -409,20 +435,25 @@ export function MyEventsPage() {
   }
 
   function handleResubmitted(invoice: MyEventInvoice) {
-    setLastSubmission(invoice);
+    setActiveInvoiceId(invoice.id);
+    setPendingInvoice(invoice);
     setResubmitTarget(null);
     setInvoiceFileError(null);
     void load({ silent: true });
   }
 
   function handleYearChange(nextYear: number) {
-    setLastSubmission(null);
+    setActiveInvoiceId(null);
+    setPendingInvoice(null);
+    setInvoiceFileError(null);
     setSubmitError(null);
     setYear(nextYear);
   }
 
   function handleMonthChange(nextMonth: number | null) {
-    setLastSubmission(null);
+    setActiveInvoiceId(null);
+    setPendingInvoice(null);
+    setInvoiceFileError(null);
     setSubmitError(null);
     setMonth(nextMonth);
   }
@@ -619,28 +650,28 @@ export function MyEventsPage() {
           ) : null}
         </div>
 
-        {lastSubmission ? (
+        {activeInvoice ? (
           <div
-            data-nfe-submission-result={lastSubmission.id}
-            data-auto-check-status={lastSubmission.autoCheckStatus}
-            data-submission-status={lastSubmission.status}
+            data-nfe-submission-result={activeInvoice.id}
+            data-auto-check-status={activeInvoice.autoCheckStatus}
+            data-submission-status={activeInvoice.status}
             className={cn(
               'min-w-0 space-y-3 rounded-2xl border p-3.5',
-              lastSubmission.status === 'REJECTED' ||
-                (lastSubmission.status === 'IN_REVIEW' &&
-                  lastSubmission.autoCheckStatus === 'DIVERGENT')
+              activeInvoice.status === 'REJECTED' ||
+                (activeInvoice.status === 'IN_REVIEW' &&
+                  activeInvoice.autoCheckStatus === 'DIVERGENT')
                 ? 'border-rose-300/90 bg-rose-50/60'
-                : lastSubmission.status === 'IN_REVIEW' &&
-                    lastSubmission.autoCheckStatus === 'UNREADABLE'
+                : activeInvoice.status === 'IN_REVIEW' &&
+                    activeInvoice.autoCheckStatus === 'UNREADABLE'
                   ? 'border-amber-300/90 bg-amber-50/60'
                   : 'border-emerald-300/90 bg-emerald-50/60',
             )}
           >
             <div className="flex flex-wrap items-center gap-2">
-              {lastSubmission.status === 'REJECTED' ? (
+              {activeInvoice.status === 'REJECTED' ? (
                 <AlertTriangle className="size-5 shrink-0 text-rose-600" />
-              ) : lastSubmission.status === 'IN_REVIEW' &&
-                lastSubmission.autoCheckStatus !== 'MATCHED' ? (
+              ) : activeInvoice.status === 'IN_REVIEW' &&
+                activeInvoice.autoCheckStatus !== 'MATCHED' ? (
                 <AlertTriangle className="size-5 shrink-0 text-amber-600" />
               ) : (
                 <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
@@ -648,29 +679,41 @@ export function MyEventsPage() {
               <h3 className="text-sm font-bold text-zinc-900">
                 Resultado da conferência da NF-e
               </h3>
-              <InvoiceStatusBadge invoice={lastSubmission} />
+              <InvoiceStatusBadge invoice={activeInvoice} />
             </div>
             <p
               data-nfe-result-headline="true"
               className="text-xs leading-5 font-semibold text-zinc-800"
             >
-              {autoStatusHeadline(lastSubmission)}
+              {autoStatusHeadline(activeInvoice)}
             </p>
-            <NfeChecksList checks={lastSubmission.checks} />
+            {activeInvoice.status === 'REJECTED' &&
+            activeInvoice.reviewNotes.trim() ? (
+              <div
+                data-nfe-result-reject-reason="true"
+                className="rounded-xl border border-rose-200/80 bg-rose-50/80 px-3 py-2 text-xs text-rose-800"
+              >
+                <p className="font-semibold">Motivo da recusa</p>
+                <p className="mt-0.5 break-words">
+                  {activeInvoice.reviewNotes}
+                </p>
+              </div>
+            ) : null}
+            <NfeChecksList checks={activeInvoice.checks} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="min-w-0 text-[11px] leading-5 text-zinc-600">
-                Arquivo {lastSubmission.fileName}
-                {lastSubmission.hasFile
-                  ? ` · ${formatFileSize(lastSubmission.fileSizeBytes)}`
+                Arquivo {activeInvoice.fileName}
+                {activeInvoice.hasFile
+                  ? ` · ${formatFileSize(activeInvoice.fileSizeBytes)}`
                   : ''}{' '}
                 ·{' '}
-                {lastSubmission.status === 'REJECTED'
+                {activeInvoice.status === 'REJECTED'
                   ? 'A NF-e foi recusada. Os eventos foram desbloqueados para um novo envio.'
-                  : lastSubmission.status === 'APPROVED'
+                  : activeInvoice.status === 'APPROVED'
                     ? 'A NF-e foi aprovada pelo Adm/Financeiro e os eventos seguem vinculados a ela.'
                     : 'A NF-e foi registrada e está em análise pelo Adm/Financeiro.'}
               </p>
-              {!lastSubmission.hasFile ? (
+              {!activeInvoice.hasFile ? (
                 <span
                   data-pdf-removed-badge="true"
                   className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200/90 bg-zinc-100/90 px-2.5 py-1 text-[10px] font-semibold text-zinc-600"
@@ -680,19 +723,48 @@ export function MyEventsPage() {
                 </span>
               ) : null}
             </div>
-            {lastSubmission.canResubmit ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  data-nfe-result-resubmit={lastSubmission.id}
-                  className="min-h-11 rounded-xl bg-amber-500 text-zinc-950 hover:bg-amber-400"
-                  onClick={() => setResubmitTarget(lastSubmission)}
-                >
-                  <RefreshCw className="size-4" />
-                  Reenviar NF-e
-                </Button>
+            {activeInvoice.canResubmit || activeInvoice.hasFile ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {activeInvoice.canResubmit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-nfe-result-resubmit={activeInvoice.id}
+                    className="min-h-11 rounded-xl bg-amber-500 text-zinc-950 hover:bg-amber-400"
+                    onClick={() => setResubmitTarget(activeInvoice)}
+                  >
+                    <RefreshCw className="size-4" />
+                    Reenviar NF-e
+                  </Button>
+                ) : null}
+                {activeInvoice.hasFile ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-nfe-result-ver-pdf={activeInvoice.id}
+                    className="min-h-11 rounded-xl border-amber-200/90 bg-white text-zinc-900 hover:border-amber-300 hover:bg-amber-50"
+                    onClick={() => void handleOpenMyInvoicePdf(activeInvoice)}
+                    disabled={invoiceFileBusyId === activeInvoice.id}
+                  >
+                    {invoiceFileBusyId === activeInvoice.id ? (
+                      <Loader2 className="size-4 animate-spin text-amber-600" />
+                    ) : (
+                      <FileText className="size-4" />
+                    )}
+                    Ver NF-e
+                  </Button>
+                ) : null}
               </div>
+            ) : null}
+            {invoiceFileError ? (
+              <p
+                role="alert"
+                data-nfe-result-file-error="true"
+                className="rounded-xl border border-rose-200 bg-white/80 px-3 py-2 text-[11px] text-rose-700"
+              >
+                {invoiceFileError}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -706,7 +778,7 @@ export function MyEventsPage() {
         <Table className="table-fixed text-xs sm:text-sm">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-10 px-2 py-3 sm:px-3">
+              <TableHead className="w-[60px] min-w-[52px] px-2 py-3 sm:px-3">
                 <Checkbox
                   checked={allSelectedCheckboxState}
                   disabled={availableItems.length === 0}
@@ -768,8 +840,24 @@ export function MyEventsPage() {
                     tabIndex={0}
                     aria-haspopup="dialog"
                     aria-label={`Abrir detalhamento de ganhos do evento ${item.eventName}`}
-                    onClick={() => openEventDetails(item.eventId)}
+                    onClick={(event) => {
+                      if (
+                        (event.target as HTMLElement).closest(
+                          '[data-checkbox-cell="true"]',
+                        )
+                      ) {
+                        return;
+                      }
+                      openEventDetails(item.eventId);
+                    }}
                     onKeyDown={(event) => {
+                      if (
+                        (event.target as HTMLElement).closest(
+                          '[data-checkbox-cell="true"]',
+                        )
+                      ) {
+                        return;
+                      }
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
                         openEventDetails(item.eventId);
@@ -784,11 +872,38 @@ export function MyEventsPage() {
                           : 'hover:bg-amber-50/55',
                     )}
                   >
-                    <TableCell className="px-2 py-3 align-top sm:px-3">
+                    <TableCell
+                      data-checkbox-cell="true"
+                      className={cn(
+                        'min-w-[52px] px-2 py-1.5 align-middle sm:px-3',
+                        item.isLockedByInvoice
+                          ? 'cursor-not-allowed'
+                          : 'cursor-pointer',
+                      )}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (item.isLockedByInvoice) return;
+                        if (
+                          (event.target as HTMLElement).closest(
+                            '[data-slot="checkbox"]',
+                          )
+                        ) {
+                          return;
+                        }
+                        toggleSelected(
+                          item.eventId,
+                          !selectedIdSet.has(item.eventId),
+                        );
+                      }}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
                       <div
-                        className="flex items-center gap-1"
-                        onClick={(event) => event.stopPropagation()}
-                        onKeyDown={(event) => event.stopPropagation()}
+                        className={cn(
+                          'flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl transition-colors',
+                          item.isLockedByInvoice
+                            ? 'bg-zinc-50/70'
+                            : 'hover:bg-amber-100/60',
+                        )}
                       >
                         <Checkbox
                           checked={selectedIdSet.has(item.eventId)}
@@ -797,6 +912,7 @@ export function MyEventsPage() {
                             toggleSelected(item.eventId, checked === true)
                           }
                           aria-label={`Selecionar evento ${item.eventName}`}
+                          className={SELECTION_CHECKBOX_CLASS}
                         />
                         {item.isLockedByInvoice ? (
                           <Lock
@@ -910,8 +1026,24 @@ export function MyEventsPage() {
                   tabIndex={0}
                   aria-haspopup="dialog"
                   aria-label={`Abrir detalhamento de ganhos do evento ${item.eventName}`}
-                  onClick={() => openEventDetails(item.eventId)}
+                  onClick={(event) => {
+                    if (
+                      (event.target as HTMLElement).closest(
+                        '[data-checkbox-cell="true"]',
+                      )
+                    ) {
+                      return;
+                    }
+                    openEventDetails(item.eventId);
+                  }}
                   onKeyDown={(event) => {
+                    if (
+                      (event.target as HTMLElement).closest(
+                        '[data-checkbox-cell="true"]',
+                      )
+                    ) {
+                      return;
+                    }
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       openEventDetails(item.eventId);
@@ -927,24 +1059,54 @@ export function MyEventsPage() {
                   )}
                 >
                   <div
-                    className="flex shrink-0 items-center gap-1 pt-0.5"
-                    onClick={(event) => event.stopPropagation()}
+                    data-checkbox-cell="true"
+                    className={cn(
+                      'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center self-start',
+                      item.isLockedByInvoice
+                        ? 'cursor-not-allowed'
+                        : 'cursor-pointer',
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (item.isLockedByInvoice) return;
+                      if (
+                        (event.target as HTMLElement).closest(
+                          '[data-slot="checkbox"]',
+                        )
+                      ) {
+                        return;
+                      }
+                      toggleSelected(
+                        item.eventId,
+                        !selectedIdSet.has(item.eventId),
+                      );
+                    }}
                     onKeyDown={(event) => event.stopPropagation()}
                   >
-                    <Checkbox
-                      checked={selectedIdSet.has(item.eventId)}
-                      disabled={item.isLockedByInvoice}
-                      onCheckedChange={(checked) =>
-                        toggleSelected(item.eventId, checked === true)
-                      }
-                      aria-label={`Selecionar evento ${item.eventName}`}
-                    />
-                    {item.isLockedByInvoice ? (
-                      <Lock
-                        className="size-3.5 shrink-0 text-zinc-400"
-                        aria-hidden="true"
+                    <span
+                      className={cn(
+                        'flex size-10 items-center justify-center gap-1 rounded-xl border transition-colors',
+                        item.isLockedByInvoice
+                          ? 'border-zinc-200/80 bg-zinc-50/80'
+                          : 'border-amber-200/80 bg-amber-50/70 active:border-amber-300 active:bg-amber-100/80',
+                      )}
+                    >
+                      <Checkbox
+                        checked={selectedIdSet.has(item.eventId)}
+                        disabled={item.isLockedByInvoice}
+                        onCheckedChange={(checked) =>
+                          toggleSelected(item.eventId, checked === true)
+                        }
+                        aria-label={`Selecionar evento ${item.eventName}`}
+                        className={SELECTION_CHECKBOX_CLASS}
                       />
-                    ) : null}
+                      {item.isLockedByInvoice ? (
+                        <Lock
+                          className="size-3.5 shrink-0 text-zinc-400"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </span>
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="text-[11px] font-semibold tabular-nums text-zinc-500">
@@ -992,180 +1154,6 @@ export function MyEventsPage() {
             </span>
           </div>
         </div>
-      </section>
-
-      <section
-        className="min-w-0 space-y-3"
-        data-my-nfe-invoices-section="true"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FileText className="size-4 text-amber-600" />
-            <h2 className="text-base font-bold tracking-tight text-zinc-900">
-              Minhas NF-es enviadas
-            </h2>
-          </div>
-          <Badge variant="muted">{invoices.length}</Badge>
-        </div>
-
-        {invoiceFileError ? (
-          <p
-            role="alert"
-            className="rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
-          >
-            {invoiceFileError}
-          </p>
-        ) : null}
-
-        {invoices.length === 0 ? (
-          <div className="sv-surface rounded-2xl px-4 py-6 text-center text-sm text-zinc-500">
-            Nenhuma NF-e enviada neste período.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {invoices.map((invoice) => (
-              <article
-                key={invoice.id}
-                data-my-invoice-card={invoice.id}
-                data-my-invoice-status={invoice.status}
-                data-my-invoice-auto-check={invoice.autoCheckStatus}
-                className={cn(
-                  'min-w-0 rounded-2xl border p-4 shadow-2xs',
-                  invoice.status === 'APPROVED'
-                    ? 'border-emerald-200/90 bg-emerald-50/45'
-                    : invoice.status === 'REJECTED'
-                      ? 'border-rose-200/80 bg-rose-50/30'
-                      : 'border-sky-200/85 bg-sky-50/35',
-                )}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold break-words text-zinc-900">
-                        {invoice.fileName}
-                      </h3>
-                      <InvoiceStatusBadge invoice={invoice} />
-                    </div>
-                    <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                      <Clock3 className="size-3.5 shrink-0" />
-                      Enviada em {formatDateTimeBr(invoice.submittedAt)}
-                    </p>
-                    <p className="text-xs font-medium text-zinc-700">
-                      {autoStatusHeadline(invoice)}
-                    </p>
-                  </div>
-                  <div className="text-left sm:text-right">
-                    <p className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase">
-                      Esperado
-                    </p>
-                    <p className="text-base font-bold tabular-nums text-zinc-900">
-                      {formatBrlCents(invoice.expectedTotalCents)}
-                    </p>
-                    {invoice.extractedTotalCents !== null ? (
-                      <p className="text-[11px] text-zinc-600">
-                        Lido no PDF:{' '}
-                        {formatBrlCents(invoice.extractedTotalCents)}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-
-                {invoice.status === 'REJECTED' && invoice.reviewNotes ? (
-                  <div className="mt-3 rounded-xl border border-rose-200/80 bg-rose-50/80 px-3 py-2 text-xs text-rose-800">
-                    <p className="font-semibold">Motivo da recusa</p>
-                    <p className="mt-0.5 break-words">{invoice.reviewNotes}</p>
-                  </div>
-                ) : null}
-
-                {invoice.reviewedAt && invoice.status !== 'REJECTED' ? (
-                  <p className="mt-2 text-[11px] text-zinc-500">
-                    Revisada em {formatDateTimeBr(invoice.reviewedAt)}
-                    {invoice.reviewNotes ? ` · ${invoice.reviewNotes}` : ''}
-                  </p>
-                ) : null}
-
-                <div className="mt-3 min-w-0 rounded-2xl border border-zinc-200/80 bg-white/80 px-3 py-2.5">
-                  <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-                    Eventos cobertos ({invoice.events.length})
-                  </p>
-                  <ul className="mt-1.5 space-y-1">
-                    {invoice.events.map((event) => (
-                      <li
-                        key={event.eventId}
-                        className="flex min-w-0 items-start justify-between gap-2 text-[11px]"
-                      >
-                        <span className="min-w-0 break-words text-zinc-700">
-                          {event.eventName}
-                          <span className="ml-1 text-zinc-500">
-                            ({formatDateBrFromIsoDate(event.eventDate)})
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-semibold tabular-nums text-zinc-800">
-                          {formatBrlCents(event.eventEarnedCents)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="mt-3">
-                  <NfeChecksList checks={invoice.checks} compact />
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-3">
-                  <span className="min-w-0 text-[11px] text-zinc-500">
-                    {invoice.events.length}{' '}
-                    {invoice.events.length === 1 ? 'evento' : 'eventos'}
-                    {invoice.hasFile
-                      ? ` · ${formatFileSize(invoice.fileSizeBytes)}`
-                      : ''}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {invoice.canResubmit ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-my-invoice-resubmit={invoice.id}
-                        className="min-h-11 rounded-xl border-amber-300/90 bg-amber-50 text-amber-950 hover:bg-amber-100"
-                        onClick={() => setResubmitTarget(invoice)}
-                      >
-                        <RefreshCw className="size-4" />
-                        Reenviar NF-e
-                      </Button>
-                    ) : null}
-                    {invoice.hasFile ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-my-invoice-ver-pdf={invoice.id}
-                        className="min-h-11 rounded-xl bg-white"
-                        onClick={() => void handleOpenMyInvoicePdf(invoice)}
-                        disabled={invoiceFileBusyId === invoice.id}
-                      >
-                        {invoiceFileBusyId === invoice.id ? (
-                          <Loader2 className="size-4 animate-spin text-amber-600" />
-                        ) : (
-                          <FileText className="size-4" />
-                        )}
-                        Ver PDF
-                      </Button>
-                    ) : (
-                      <span
-                        data-pdf-removed-badge="true"
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-zinc-100/90 px-3 py-1 text-[11px] font-semibold text-zinc-600"
-                      >
-                        <FileText className="size-3.5" />
-                        PDF removido após recusa
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
       </section>
 
       <NfeResubmitDialog
