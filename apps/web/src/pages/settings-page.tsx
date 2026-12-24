@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Settings2,
   Tag,
+  Truck,
   UserCog,
   Users,
   Warehouse as WarehouseIcon,
@@ -18,6 +19,7 @@ import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
 import { GeneralSettingsPanel } from '@/components/settings/general-settings-panel';
+import { LogisticsSettingsPanel } from '@/components/settings/logistics-settings-panel';
 import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
 import {
   SettingFormModal,
@@ -46,7 +48,8 @@ type DomainTabId =
   | 'users'
   | 'locations'
   | 'warehouse'
-  | 'crm';
+  | 'crm'
+  | 'logistics';
 type SettingItem = PersonCategory | VenueType;
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
@@ -82,6 +85,12 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
   armazem: 'warehouse',
   crm: 'crm',
   'crm-kanban': 'crm',
+  logistics: 'logistics',
+  logistica: 'logistics',
+  'equipe-sugerida': 'logistics',
+  'team-templates': 'logistics',
+  'logistics-team': 'logistics',
+  equipes: 'logistics',
 };
 
 const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
@@ -91,6 +100,7 @@ const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
   locations: 'venue-types',
   warehouse: 'warehouses',
   crm: 'stages',
+  logistics: 'team-templates',
 };
 
 function normalizeTabKey(value: string | null): string {
@@ -510,6 +520,11 @@ export function SettingsPage() {
             label: 'CRM / Kanban',
             icon: <Kanban className="size-4" />,
           },
+          {
+            id: 'logistics',
+            label: 'Logística',
+            icon: <Truck className="size-4" />,
+          },
         ]}
       />
 
@@ -519,6 +534,8 @@ export function SettingsPage() {
         <UserJobFunctionsPanel canManage={canManage} />
       ) : tab === 'crm' ? (
         <CrmSettingsPanel canManage={canManage} />
+      ) : tab === 'logistics' ? (
+        <LogisticsSettingsPanel canManage={canManage} />
       ) : tab === 'warehouse' ? (
         <WarehousesSettingsPanel canManage={canManage} />
       ) : catalogDomain ? (

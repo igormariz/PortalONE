@@ -30,6 +30,7 @@ import {
   type EventTeamSummary,
   type EventTeamTechnicalExecutionSyncPayload,
   type EventTeamTechnicalExecutionUser,
+  type LogisticsTeamSuggestedTeam,
 } from '@portalone/shared';
 import {
   and,
@@ -49,6 +50,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
   cities,
+  crmEventComplexities,
   crmEventLines,
   crmEventTypes,
   eventEventLines,
@@ -67,6 +69,7 @@ import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { listLogisticsTeamTemplates } from '../settings/logistics-team-templates.service.js';
 import { assertEventLogisticsMutable } from './logistics-shared.service.js';
 import { computeAgendaWarningsForTargets } from './event-team-agenda.service.js';
 
@@ -181,8 +184,10 @@ async function loadEligibleFunctions(
   const rows = await executor
     .select({
       id: userJobFunctions.id,
+      roleId: userJobRoles.id,
       roleName: userJobRoles.name,
       roleSlug: userJobRoles.slug,
+      roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
       level: userJobFunctions.level,
       fixedFeeCents: userJobFunctions.fixedFeeCents,
       travelExtraCents: userJobFunctions.travelExtraCents,
@@ -208,8 +213,10 @@ async function loadEligibleFunctions(
   return rows
     .map((row) => ({
       id: row.id,
+      roleId: row.roleId,
       roleName: row.roleName,
       roleSlug: row.roleSlug,
+      roleIsTechnicalExecution: row.roleIsTechnicalExecution,
       level: row.level,
       label: formatJobFunctionLabel(row.roleName, row.level),
       fixedFeeCents: row.fixedFeeCents,
@@ -230,8 +237,10 @@ async function listAllActiveJobFunctions(
   const rows = await executor
     .select({
       id: userJobFunctions.id,
+      roleId: userJobRoles.id,
       roleName: userJobRoles.name,
       roleSlug: userJobRoles.slug,
+      roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
       level: userJobFunctions.level,
       fixedFeeCents: userJobFunctions.fixedFeeCents,
       travelExtraCents: userJobFunctions.travelExtraCents,
@@ -248,8 +257,10 @@ async function listAllActiveJobFunctions(
   return rows
     .map((row) => ({
       id: row.id,
+      roleId: row.roleId,
       roleName: row.roleName,
       roleSlug: row.roleSlug,
+      roleIsTechnicalExecution: row.roleIsTechnicalExecution,
       level: row.level,
       label: formatJobFunctionLabel(row.roleName, row.level),
       fixedFeeCents: row.fixedFeeCents,
@@ -1369,8 +1380,10 @@ export async function listEventTeamCandidates(
       personIsPf: people.isPf,
       personIsPj: people.isPj,
       functionId: userJobFunctions.id,
+      roleId: userJobRoles.id,
       roleName: userJobRoles.name,
       roleSlug: userJobRoles.slug,
+      roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
       level: userJobFunctions.level,
       fixedFeeCents: userJobFunctions.fixedFeeCents,
       travelExtraCents: userJobFunctions.travelExtraCents,
@@ -1423,8 +1436,10 @@ export async function listEventTeamCandidates(
     };
     existing.functions.push({
       id: row.functionId,
+      roleId: row.roleId,
       roleName: row.roleName,
       roleSlug: row.roleSlug,
+      roleIsTechnicalExecution: row.roleIsTechnicalExecution,
       level: row.level,
       label: formatJobFunctionLabel(row.roleName, row.level),
       fixedFeeCents: row.fixedFeeCents,
@@ -1600,8 +1615,10 @@ async function loadActiveEligibleUsers(
       personIsPf: people.isPf,
       personIsPj: people.isPj,
       functionId: userJobFunctions.id,
+      roleId: userJobRoles.id,
       roleName: userJobRoles.name,
       roleSlug: userJobRoles.slug,
+      roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
       level: userJobFunctions.level,
       fixedFeeCents: userJobFunctions.fixedFeeCents,
       travelExtraCents: userJobFunctions.travelExtraCents,
@@ -1646,8 +1663,10 @@ async function loadActiveEligibleUsers(
     ) {
       existing.functions.push({
         id: row.functionId,
+        roleId: row.roleId,
         roleName: row.roleName,
         roleSlug: row.roleSlug,
+        roleIsTechnicalExecution: row.roleIsTechnicalExecution,
         level: row.level,
         label: formatJobFunctionLabel(row.roleName, row.level),
         fixedFeeCents: row.fixedFeeCents,
@@ -1850,6 +1869,11 @@ export async function listTechnicalExecutionUsers(
     usersById.set(row.userId, existing);
   }
 
+  const activeEligibleUsers = await loadActiveEligibleUsers(executor);
+  const eligibleFunctionsByUser = new Map(
+    activeEligibleUsers.map((user) => [user.userId, user.functions]),
+  );
+
   return [...usersById.values()]
     .map((user): EventTeamTechnicalExecutionUser | null => {
       const roles = [...user.roles.values()].sort(
@@ -1875,6 +1899,7 @@ export async function listTechnicalExecutionUsers(
           slug: role.slug,
         })),
         defaultJobFunctionId: primaryRole.functionId,
+        eligibleFunctions: eligibleFunctionsByUser.get(user.userId) ?? [],
       };
     })
     .filter(
@@ -2211,6 +2236,7 @@ export async function getEventTeamBoard(
     .select({
       event: events,
       eventTypeName: crmEventTypes.name,
+      eventComplexityName: crmEventComplexities.name,
       venueId: venues.id,
       venueName: venues.name,
       venueIsTravel: venues.isTravel,
@@ -2236,6 +2262,10 @@ export async function getEventTeamBoard(
     })
     .from(events)
     .leftJoin(crmEventTypes, eq(crmEventTypes.id, events.eventTypeId))
+    .leftJoin(
+      crmEventComplexities,
+      eq(crmEventComplexities.id, events.eventComplexityId),
+    )
     .leftJoin(venues, eq(venues.id, events.venueId))
     .leftJoin(cities, eq(cities.id, venues.addressCityId))
     .leftJoin(states, eq(states.id, venues.addressStateId))
@@ -2261,22 +2291,26 @@ export async function getEventTeamBoard(
     .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
 
   if (rows.length === 0) {
-    const [allJobFunctions, technicalExecutionUsers] = await Promise.all([
-      listAllActiveJobFunctions(db),
-      listTechnicalExecutionUsers(db),
-    ]);
+    const [allJobFunctions, technicalExecutionUsers, teamTemplates] =
+      await Promise.all([
+        listAllActiveJobFunctions(db),
+        listTechnicalExecutionUsers(db),
+        listLogisticsTeamTemplates(db),
+      ]);
     return {
       events: [],
       items: [],
       total: 0,
       allJobFunctions,
       technicalExecutionUsers,
+      teamTemplates,
     };
   }
 
   const eventIds = [...new Set(rows.map((row) => row.event.id))];
 
-  const [dayRows, assignmentRows, eventLineRows] = await Promise.all([
+  const [dayRows, assignmentRows, eventLineRows, teamTemplates] =
+    await Promise.all([
     db
       .select()
       .from(eventTeamDays)
@@ -2316,6 +2350,7 @@ export async function getEventTeamBoard(
       .innerJoin(crmEventLines, eq(crmEventLines.id, eventEventLines.eventLineId))
       .where(inArray(eventEventLines.eventId, eventIds))
       .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name)),
+    listLogisticsTeamTemplates(db),
   ]);
 
   const primaryEventLineByEventId = new Map<string, EventTeamEventLineOption>();
@@ -2340,8 +2375,10 @@ export async function getEventTeamBoard(
       .select({
         userId: userJobFunctionAssignments.userId,
         functionId: userJobFunctions.id,
+        roleId: userJobRoles.id,
         roleName: userJobRoles.name,
         roleSlug: userJobRoles.slug,
+        roleIsTechnicalExecution: userJobRoles.isTechnicalExecution,
         level: userJobFunctions.level,
         fixedFeeCents: userJobFunctions.fixedFeeCents,
         travelExtraCents: userJobFunctions.travelExtraCents,
@@ -2367,8 +2404,10 @@ export async function getEventTeamBoard(
       if (!list.some((fn) => fn.id === row.functionId)) {
         list.push({
           id: row.functionId,
+          roleId: row.roleId,
           roleName: row.roleName,
           roleSlug: row.roleSlug,
+          roleIsTechnicalExecution: row.roleIsTechnicalExecution,
           level: row.level,
           label: formatJobFunctionLabel(row.roleName, row.level),
           fixedFeeCents: row.fixedFeeCents,
@@ -2481,6 +2520,13 @@ export async function getEventTeamBoard(
     daysByEventId.set(day.eventId, list);
   }
 
+  const teamTemplateByPair = new Map(
+    teamTemplates.map((template) => [
+      `${template.eventTypeId}:${template.eventComplexityId}`,
+      template,
+    ]),
+  );
+
   const boardEvents: EventTeamBoardEvent[] = rows.map((row) => {
     const days = daysByEventId.get(row.event.id) ?? [];
     const assignments = days.flatMap((day) => day.assignments);
@@ -2549,12 +2595,36 @@ export async function getEventTeamBoard(
         }
       : null;
 
+    const eventTemplate = row.event.eventComplexityId
+      ? teamTemplateByPair.get(
+          `${row.event.eventTypeId}:${row.event.eventComplexityId}`,
+        ) ?? null
+      : null;
+    const suggestedTeam: LogisticsTeamSuggestedTeam | null = eventTemplate
+      ? {
+          templateId: eventTemplate.id,
+          eventTypeId: eventTemplate.eventTypeId,
+          eventTypeName: eventTemplate.eventTypeName,
+          eventComplexityId: eventTemplate.eventComplexityId,
+          eventComplexityName: eventTemplate.eventComplexityName,
+          regularItems: eventTemplate.items.filter(
+            (item) => item.scope === 'REGULAR',
+          ),
+          technicalExecutionItems: eventTemplate.items.filter(
+            (item) => item.scope === 'TECHNICAL_EXECUTION',
+          ),
+        }
+      : null;
+
     return {
       eventId: row.event.id,
       code: formatEventCode(row.event.eventNumber),
       eventDate: row.event.eventStartAt.toISOString(),
       name: row.event.name,
+      eventTypeId: row.event.eventTypeId,
       eventTypeName: row.eventTypeName ?? 'Evento',
+      eventComplexityId: row.event.eventComplexityId,
+      eventComplexityName: row.eventComplexityName ?? null,
       eventLineId: primaryEventLine?.id ?? null,
       eventLineName: primaryEventLine?.name ?? null,
       venue,
@@ -2563,6 +2633,7 @@ export async function getEventTeamBoard(
       coordinator,
       loadingAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
       unloadingAt: row.event.logisticsReturnAt?.toISOString() ?? null,
+      suggestedTeam,
       days,
       summary,
     };
@@ -2578,6 +2649,7 @@ export async function getEventTeamBoard(
     total: boardEvents.length,
     allJobFunctions,
     technicalExecutionUsers,
+    teamTemplates,
   };
 }
 

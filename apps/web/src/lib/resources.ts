@@ -64,6 +64,9 @@ import {
   logisticsKitsResponseSchema,
   logisticsKpiSummaryResponseSchema,
   logisticsModelAvailabilityResponseSchema,
+  logisticsTeamTemplateResponseSchema,
+  logisticsTeamTemplateUpsertRequestSchema,
+  logisticsTeamTemplatesCatalogResponseSchema,
   myEventsResponseSchema,
   myEventInvoiceResponseSchema,
   peopleResponseSchema,
@@ -225,6 +228,9 @@ import {
   type LogisticsKitUpdateRequest,
   type LogisticsKitsQuery,
   type LogisticsKpiSummary,
+  type LogisticsTeamTemplate,
+  type LogisticsTeamTemplateUpsertRequest,
+  type LogisticsTeamTemplatesCatalogResponse,
   type MyEventsQuery,
   type MyEventsResponse,
   type MyEventInvoiceResponse,
@@ -524,6 +530,39 @@ export async function updateGeneralSettings(
     body: input,
     schema: generalSettingsSchema,
   });
+}
+
+export async function getLogisticsTeamTemplatesCatalog(): Promise<LogisticsTeamTemplatesCatalogResponse> {
+  return apiRequest('/api/private/settings/logistics/team-templates', {
+    schema: logisticsTeamTemplatesCatalogResponseSchema,
+  });
+}
+
+export async function upsertLogisticsTeamTemplate(
+  input: LogisticsTeamTemplateUpsertRequest,
+): Promise<LogisticsTeamTemplate> {
+  const body = logisticsTeamTemplateUpsertRequestSchema.parse(input);
+  const response = await apiRequest(
+    '/api/private/settings/logistics/team-templates',
+    {
+      method: 'PUT',
+      body,
+      schema: logisticsTeamTemplateResponseSchema,
+    },
+  );
+  return response.template;
+}
+
+export async function deleteLogisticsTeamTemplate(
+  templateId: string,
+): Promise<void> {
+  await apiRequest(
+    `/api/private/settings/logistics/team-templates/${templateId}`,
+    {
+      method: 'DELETE',
+      schema: successResponseSchema,
+    },
+  );
 }
 
 export async function listUserJobRoles(

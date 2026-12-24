@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  logisticsTeamSuggestedTeamSchema,
+  logisticsTeamTemplateSchema,
+} from './logistics-team-planning.js';
 
 export const EVENT_TEAM_STAGE_TYPES = [
   'MONTAGEM',
@@ -156,8 +160,10 @@ export const eventTeamResponseSchema = z.object({
 
 export const eventTeamEligibleFunctionSchema = z.object({
   id: z.uuid(),
+  roleId: z.uuid(),
   roleName: z.string().min(1),
   roleSlug: z.string().min(1),
+  roleIsTechnicalExecution: z.boolean(),
   level: z.number().int().positive(),
   label: z.string().min(1),
   fixedFeeCents: z.number().int().nonnegative(),
@@ -386,7 +392,10 @@ export const eventTeamBoardEventSchema = z.object({
   code: z.string().min(1),
   eventDate: z.iso.datetime(),
   name: z.string().min(1),
+  eventTypeId: z.uuid(),
   eventTypeName: z.string().min(1),
+  eventComplexityId: z.uuid().nullable(),
+  eventComplexityName: z.string().min(1).nullable(),
   eventLineId: z.uuid().nullable(),
   eventLineName: z.string().min(1).nullable(),
   venue: eventTeamBoardVenueSchema.nullable(),
@@ -395,6 +404,7 @@ export const eventTeamBoardEventSchema = z.object({
   coordinator: eventTeamCoordinatorSchema.nullable(),
   loadingAt: z.iso.datetime().nullable(),
   unloadingAt: z.iso.datetime().nullable(),
+  suggestedTeam: logisticsTeamSuggestedTeamSchema.nullable(),
   days: z.array(eventTeamBoardDaySchema),
   summary: eventTeamSummarySchema,
 });
@@ -413,6 +423,7 @@ export const eventTeamTechnicalExecutionUserSchema = z.object({
   technicalJobRoleName: z.string().min(1),
   technicalJobRoles: z.array(eventTeamTechnicalRoleSchema).min(1),
   defaultJobFunctionId: z.uuid().nullable(),
+  eligibleFunctions: z.array(eventTeamEligibleFunctionSchema),
 });
 
 export const eventTeamTechnicalExecutionUsersResponseSchema = z.object({
@@ -426,6 +437,7 @@ export const eventTeamBoardResponseSchema = z.object({
   total: z.number().int().nonnegative(),
   allJobFunctions: z.array(eventTeamEligibleFunctionSchema),
   technicalExecutionUsers: z.array(eventTeamTechnicalExecutionUserSchema),
+  teamTemplates: z.array(logisticsTeamTemplateSchema),
 });
 
 const eventTeamTechnicalExecutionSyncMemberSchema = z.object({

@@ -9,6 +9,7 @@ import {
 import {
   EVENT_TEAM_STAGE_LABELS,
   EVENT_TEAM_STAGE_TYPES,
+  evaluateLogisticsTeamPlan,
   type EventTeamAgendaWarning,
   type EventTeamAssignmentUpdateRequest,
   type EventTeamBoardAssignment,
@@ -25,6 +26,8 @@ import {
   type EventTeamPickerStageStatus,
   type EventTeamStageType,
   type EventTeamTechnicalExecutionUser,
+  type LogisticsTeamPlanEvaluation,
+  type LogisticsTeamPlanSelectedPerson,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -94,6 +97,10 @@ import {
   updateLogisticsEventTravel,
 } from '@/lib/resources';
 import { TeamFunctionPickerDialog } from './team-function-picker-dialog';
+import {
+  TeamPlanConfirmDialog,
+  TeamSuggestedPlanBox,
+} from './team-suggested-plan';
 import { cn } from '@/lib/utils';
 
 type QuickFilter = 'ALL' | 'NO_TEAM' | 'TRAVEL';
@@ -219,6 +226,62 @@ function formatDateBr(workDate: string): string {
 function formatShortDateBr(workDate: string): string {
   const [year, month, day] = workDate.split('-');
   return year && month && day ? `${day}/${month}` : workDate;
+}
+
+function planPersonFromFunctions(
+  userId: string,
+  name: string,
+  functions: EventTeamEligibleFunction[],
+  selectedTechnicalJobRoleId?: string | null,
+): LogisticsTeamPlanSelectedPerson {
+  return {
+    userId,
+    name,
+    selectedTechnicalJobRoleId: selectedTechnicalJobRoleId ?? null,
+    functions: functions.map((fn) => ({
+      jobFunctionId: fn.id,
+      roleId: fn.roleId,
+      roleName: fn.roleName,
+      isTechnicalExecution: fn.roleIsTechnicalExecution,
+      level: fn.level,
+    })),
+  };
+}
+
+function mergePlanEvaluations(
+  evaluations: LogisticsTeamPlanEvaluation[],
+): LogisticsTeamPlanEvaluation {
+  return {
+    items: [],
+    selectedPeopleCount: evaluations.reduce(
+      (total, evaluation) => total + evaluation.selectedPeopleCount,
+      0,
+    ),
+    plannedPeopleCount: Math.max(
+      0,
+      ...evaluations.map((evaluation) => evaluation.plannedPeopleCount),
+    ),
+    fulfilledCount: evaluations.reduce(
+      (total, evaluation) => total + evaluation.fulfilledCount,
+      0,
+    ),
+    pendingCount: evaluations.reduce(
+      (total, evaluation) => total + evaluation.pendingCount,
+      0,
+    ),
+    isBelowPlannedLevel: evaluations.some(
+      (evaluation) => evaluation.isBelowPlannedLevel,
+    ),
+    isAbovePlannedCount: evaluations.some(
+      (evaluation) => evaluation.isAbovePlannedCount,
+    ),
+    belowPlannedLevelDetails: evaluations.flatMap(
+      (evaluation) => evaluation.belowPlannedLevelDetails,
+    ),
+    abovePlannedCountDetails: evaluations.flatMap(
+      (evaluation) => evaluation.abovePlannedCountDetails,
+    ),
+  };
 }
 
 function formatWeekdayDate(isoDateTime: string): string {
@@ -878,7 +941,11 @@ function TeamPickerDialog({
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
-  const [togglingKeys, setTogglingKeys] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [activePlanDayId, setActivePlanDayId] = useState<string | null>(null);
+  const [pendingConfirmEvaluation, setPendingConfirmEvaluation] =
+    useState<LogisticsTeamPlanEvaluation | null>(null);
+  const initialAssignedRef = useRef<Record<string, string[]>>({});
   const technicalOccupiedPairs = useMemo(() => {
     const pairs = new Set<string>();
     for (const day of event.days) {
@@ -899,6 +966,14 @@ function TeamPickerDialog({
       }
       try {
         const response = await getEventTeamPicker(event.eventId);
+        if (!silent) {
+          initialAssignedRef.current = Object.fromEntries(
+            response.candidates.map((candidate) => [
+              candidate.userId,
+              [...candidate.assignedDayIds],
+            ]),
+          );
+        }
         setData(response);
       } catch (caught) {
         if (!silent) setError(getErrorMessage(caught));
@@ -913,9 +988,12 @@ function TeamPickerDialog({
     if (!open) return;
     setSearch('');
     setExpandedUserId(null);
-    setTogglingKeys([]);
     setError(null);
     setData(null);
+    setSaving(false);
+    setPendingConfirmEvaluation(null);
+    setActivePlanDayId(event.days[0]?.id ?? null);
+    initialAssignedRef.current = {};
     void loadPicker(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, event.eventId]);
@@ -933,275 +1011,456 @@ function TeamPickerDialog({
     );
   }, [data, search]);
 
-  async function handleToggle(
+  const regularPlanItems = event.suggestedTeam?.regularItems ?? [];
+  const planDayOptions = useMemo(
+    () =>
+      event.days.map((day) => ({
+        id: day.id,
+        label: `${EVENT_TEAM_STAGE_LABELS[day.stageType]} · Dia ${day.dayNumber} · ${formatShortDateBr(day.workDate)}`,
+      })),
+    [event.days],
+  );
+  const effectivePlanDayId =
+    activePlanDayId && event.days.some((day) => day.id === activePlanDayId)
+      ? activePlanDayId
+      : event.days[0]?.id ?? null;
+
+  function buildSelectedPeopleForDay(
+    source: EventTeamPickerResponse | null,
+    dayId: string,
+  ): LogisticsTeamPlanSelectedPerson[] {
+    if (!source) return [];
+    const people: LogisticsTeamPlanSelectedPerson[] = [];
+    for (const candidate of source.candidates) {
+      const status = candidate.stageStatuses.find(
+        (item) => item.dayId === dayId,
+      );
+      if (status?.isAssigned) {
+        people.push(
+          planPersonFromFunctions(
+            candidate.userId,
+            candidate.name,
+            candidate.eligibleFunctions,
+          ),
+        );
+      }
+    }
+    return people;
+  }
+
+  const activePlanEvaluation = useMemo(
+    () =>
+      evaluateLogisticsTeamPlan({
+        items: regularPlanItems,
+        people: effectivePlanDayId
+          ? buildSelectedPeopleForDay(data, effectivePlanDayId)
+          : [],
+      }),
+    [data, effectivePlanDayId, regularPlanItems],
+  );
+
+  function handleToggle(
     candidate: EventTeamPickerCandidate,
     status: EventTeamPickerStageStatus,
     checked: boolean,
   ) {
-    if (!canEdit) return;
-    const key = `${candidate.userId}|${status.dayId}`;
-    if (togglingKeys.includes(key)) return;
+    if (!canEdit || saving) return;
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            candidates: current.candidates.map((item) =>
+              item.userId === candidate.userId
+                ? {
+                    ...item,
+                    assignedDayIds: checked
+                      ? [...new Set([...item.assignedDayIds, status.dayId])]
+                      : item.assignedDayIds.filter(
+                          (dayId) => dayId !== status.dayId,
+                        ),
+                    stageStatuses: item.stageStatuses.map((stage) =>
+                      stage.dayId === status.dayId
+                        ? { ...stage, isAssigned: checked }
+                        : stage,
+                    ),
+                  }
+                : item,
+            ),
+          }
+        : current,
+    );
+  }
 
-    setTogglingKeys((current) => [...current, key]);
-    try {
-      const ok = checked
-        ? await onAssign(event, candidate, status.dayId)
-        : await onUnassign(event, status.dayId, candidate.userId);
-      if (!ok) return;
-
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              candidates: current.candidates.map((item) =>
-                item.userId === candidate.userId
-                  ? {
-                      ...item,
-                      assignedDayIds: checked
-                        ? [...new Set([...item.assignedDayIds, status.dayId])]
-                        : item.assignedDayIds.filter(
-                            (dayId) => dayId !== status.dayId,
-                          ),
-                      stageStatuses: item.stageStatuses.map((stage) =>
-                        stage.dayId === status.dayId
-                          ? { ...stage, isAssigned: checked }
-                          : stage,
-                      ),
-                    }
-                  : item,
-              ),
-            }
-          : current,
+  function buildPendingDiffs(source: EventTeamPickerResponse | null) {
+    const creates: Array<{
+      candidate: EventTeamPickerCandidate;
+      dayId: string;
+    }> = [];
+    const removes: Array<{ dayId: string; userId: string }> = [];
+    if (!source) return { creates, removes };
+    for (const candidate of source.candidates) {
+      const initial = new Set(
+        initialAssignedRef.current[candidate.userId] ?? [],
       );
-      void loadPicker(true);
+      for (const status of candidate.stageStatuses) {
+        const wasAssigned = initial.has(status.dayId);
+        const nowAssigned = status.isAssigned;
+        if (!wasAssigned && nowAssigned) {
+          creates.push({ candidate, dayId: status.dayId });
+        } else if (wasAssigned && !nowAssigned) {
+          removes.push({ dayId: status.dayId, userId: candidate.userId });
+        }
+      }
+    }
+    return { creates, removes };
+  }
+
+  async function applyPendingDiffs(diffs: {
+    creates: Array<{ candidate: EventTeamPickerCandidate; dayId: string }>;
+    removes: Array<{ dayId: string; userId: string }>;
+  }) {
+    setSaving(true);
+    setError(null);
+    try {
+      for (const remove of diffs.removes) {
+        const ok = await onUnassign(
+          event,
+          remove.dayId,
+          remove.userId,
+        );
+        if (!ok) {
+          setError('Não foi possível salvar a equipe. Tente novamente.');
+          return;
+        }
+      }
+      for (const create of diffs.creates) {
+        const ok = await onAssign(event, create.candidate, create.dayId);
+        if (!ok) {
+          setError('Não foi possível salvar a equipe. Tente novamente.');
+          return;
+        }
+      }
+      onOpenChange(false);
     } finally {
-      setTogglingKeys((current) => current.filter((item) => item !== key));
+      setSaving(false);
     }
   }
 
+  async function handleSaveClick() {
+    if (!canEdit || saving || !data) return;
+    const diffs = buildPendingDiffs(data);
+    if (diffs.creates.length === 0 && diffs.removes.length === 0) {
+      onOpenChange(false);
+      return;
+    }
+    if (regularPlanItems.length > 0) {
+      const modifiedDayIds = [
+        ...new Set([
+          ...diffs.creates.map((item) => item.dayId),
+          ...diffs.removes.map((item) => item.dayId),
+        ]),
+      ];
+      const evaluations = modifiedDayIds.map((dayId) =>
+        evaluateLogisticsTeamPlan({
+          items: regularPlanItems,
+          people: buildSelectedPeopleForDay(data, dayId),
+        }),
+      );
+      const merged = mergePlanEvaluations(evaluations);
+      if (merged.isBelowPlannedLevel || merged.isAbovePlannedCount) {
+        setPendingConfirmEvaluation(merged);
+        return;
+      }
+    }
+    await applyPendingDiffs(diffs);
+  }
+
+  async function handleConfirmPlanSave() {
+    if (saving) return;
+    const diffs = buildPendingDiffs(data);
+    setPendingConfirmEvaluation(null);
+    await applyPendingDiffs(diffs);
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl" data-team-picker-dialog="true">
-        <DialogHeader>
-          <DialogTitle>Definir equipe</DialogTitle>
-          <DialogDescription>
-            {event.code} · {event.name} — marque as etapas de cada pessoa. Os
-            avisos de agenda são apenas informativos e nunca bloqueiam o vínculo.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody className="space-y-3">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-            <Input
-              value={search}
-              onChange={(eventInput) => setSearch(eventInput.target.value)}
-              placeholder="Buscar por nome ou função..."
-              aria-label="Buscar pessoa na equipe"
-              className="bg-white pl-9"
-            />
-          </div>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && saving) return;
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent className="max-w-3xl" data-team-picker-dialog="true">
+          <DialogHeader>
+            <DialogTitle>Definir equipe</DialogTitle>
+            <DialogDescription>
+              {event.code} · {event.name} — marque as etapas de cada pessoa. Os
+              avisos de agenda são apenas informativos e nunca bloqueiam o vínculo.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            {regularPlanItems.length > 0 ? (
+              <TeamSuggestedPlanBox
+                items={regularPlanItems}
+                evaluation={activePlanEvaluation}
+                days={planDayOptions}
+                activeDayId={effectivePlanDayId}
+                onSelectDay={setActivePlanDayId}
+                contextLabel={`${event.eventTypeName}${
+                  event.eventComplexityName
+                    ? ` · ${event.eventComplexityName}`
+                    : ''
+                }`}
+              />
+            ) : null}
 
-          {event.days.length === 0 ? (
-            <div className="flex items-start gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/80 p-3 text-xs leading-5 text-amber-950">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
-              <p>
-                Crie ao menos uma etapa antes de definir a equipe. Feche este
-                popup e use os botões Montagem, Execução ou Desmontagem na
-                coluna do evento.
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={search}
+                onChange={(eventInput) => setSearch(eventInput.target.value)}
+                placeholder="Buscar por nome ou função..."
+                aria-label="Buscar pessoa na equipe"
+                className="bg-white pl-9"
+              />
+            </div>
+
+            {event.days.length === 0 ? (
+              <div className="flex items-start gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/80 p-3 text-xs leading-5 text-amber-950">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                <p>
+                  Crie ao menos uma etapa antes de definir a equipe. Feche este
+                  popup e use os botões Montagem, Execução ou Desmontagem na
+                  coluna do evento.
+                </p>
+              </div>
+            ) : null}
+
+            {error ? (
+              <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+                <span>{error}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl"
+                  onClick={() => void loadPicker(false)}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
+            ) : null}
+
+            {loading && !data ? (
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-8 text-xs text-zinc-500">
+                <Loader2 className="size-4 animate-spin text-amber-600" />
+                Carregando pessoas elegíveis...
+              </div>
+            ) : filteredCandidates.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
+                Nenhuma pessoa elegível encontrada para esta busca.
               </p>
-            </div>
-          ) : null}
-
-          {error ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 sm:flex-row sm:items-center sm:justify-between">
-              <span>{error}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-xl"
-                onClick={() => void loadPicker(false)}
-              >
-                Tentar novamente
-              </Button>
-            </div>
-          ) : null}
-
-          {loading && !data ? (
-            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-8 text-xs text-zinc-500">
-              <Loader2 className="size-4 animate-spin text-amber-600" />
-              Carregando pessoas elegíveis...
-            </div>
-          ) : filteredCandidates.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-6 text-center text-xs text-zinc-500">
-              Nenhuma pessoa elegível encontrada para esta busca.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {filteredCandidates.map((candidate) => {
-                const assigned = candidate.assignedDayIds.length > 0;
-                const expanded = expandedUserId === candidate.userId;
-                return (
-                  <div
-                    key={candidate.userId}
-                    data-team-picker-person={candidate.userId}
-                    data-assigned={assigned ? 'true' : 'false'}
-                    className={cn(
-                      'min-w-0 overflow-hidden rounded-2xl border shadow-2xs transition-colors',
-                      assigned
-                        ? 'border-emerald-300/80 bg-emerald-50/70'
-                        : 'border-zinc-200/80 bg-white',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() =>
-                        setExpandedUserId(expanded ? null : candidate.userId)
-                      }
-                      className="flex min-h-14 w-full items-start gap-2.5 px-3 py-2.5 text-left"
-                    >
-                      <span
-                        className={cn(
-                          'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                          assigned
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-amber-100 text-amber-900',
-                        )}
-                      >
-                        {initials(candidate.name)}
-                      </span>
-                      <span className="min-w-0 flex-1 space-y-0.5">
-                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold break-words text-zinc-900">
-                            {candidate.name}
-                          </span>
-                          <AgendaWarningTags
-                            warnings={candidate.overallWarnings}
-                          />
-                        </span>
-                        <span className="block text-[11px] leading-4 text-zinc-500">
-                          {candidate.eligibleFunctions
-                            .map((fn) => fn.label)
-                            .join(' · ') || 'Sem função elegível'}
-                        </span>
-                      </span>
-                      {expanded ? (
-                        <ChevronUp className="mt-1 size-4 shrink-0 text-zinc-500" />
-                      ) : (
-                        <ChevronDown className="mt-1 size-4 shrink-0 text-zinc-500" />
+            ) : (
+              <div className="space-y-2">
+                {filteredCandidates.map((candidate) => {
+                  const assigned = candidate.assignedDayIds.length > 0;
+                  const expanded = expandedUserId === candidate.userId;
+                  return (
+                    <div
+                      key={candidate.userId}
+                      data-team-picker-person={candidate.userId}
+                      data-assigned={assigned ? 'true' : 'false'}
+                      className={cn(
+                        'min-w-0 overflow-hidden rounded-2xl border shadow-2xs transition-colors',
+                        assigned
+                          ? 'border-emerald-300/80 bg-emerald-50/70'
+                          : 'border-zinc-200/80 bg-white',
                       )}
-                    </button>
-
-                    {expanded ? (
-                      <div className="space-y-1.5 border-t border-zinc-200/70 bg-white/85 px-3 py-3">
-                        {candidate.stageStatuses.length === 0 ? (
-                          <p className="rounded-xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-3 text-xs text-zinc-500">
-                            Crie uma etapa no evento antes de vincular esta
-                            pessoa.
-                          </p>
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() =>
+                          setExpandedUserId(expanded ? null : candidate.userId)
+                        }
+                        className="flex min-h-14 w-full items-start gap-2.5 px-3 py-2.5 text-left"
+                      >
+                        <span
+                          className={cn(
+                            'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                            assigned
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-100 text-amber-900',
+                          )}
+                        >
+                          {initials(candidate.name)}
+                        </span>
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-semibold break-words text-zinc-900">
+                              {candidate.name}
+                            </span>
+                            <AgendaWarningTags
+                              warnings={candidate.overallWarnings}
+                            />
+                          </span>
+                          <span className="block text-[11px] leading-4 text-zinc-500">
+                            {candidate.eligibleFunctions
+                              .map((fn) => fn.label)
+                              .join(' · ') || 'Sem função elegível'}
+                          </span>
+                        </span>
+                        {expanded ? (
+                          <ChevronUp className="mt-1 size-4 shrink-0 text-zinc-500" />
                         ) : (
-                          <div className="space-y-1.5">
-                            {candidate.stageStatuses.map((status) => {
-                              const key = `${candidate.userId}|${status.dayId}`;
-                              const busy = togglingKeys.includes(key);
-                              const occupiedByTechnical = technicalOccupiedPairs.has(
-                                key,
-                              );
-                              const stageLabel =
-                                EVENT_TEAM_STAGE_LABELS[status.stageType];
-                              const label = `${stageLabel} / ${formatDateBr(
-                                status.workDate,
-                              )}`;
-                              return (
-                                <label
-                                  key={status.dayId}
-                                  data-team-picker-stage={status.dayId}
-                                  data-picker-stage-label={label}
-                                  data-team-picker-technical-occupied={
-                                    occupiedByTechnical ? 'true' : undefined
-                                  }
-                                  className={cn(
-                                    'flex min-h-11 items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
-                                    occupiedByTechnical
-                                      ? 'cursor-default border-blue-200/80 bg-blue-50/60 text-blue-950'
-                                      : status.isAssigned
-                                        ? 'cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-950'
-                                        : 'cursor-pointer border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
-                                  )}
-                                >
-                                  <Checkbox
-                                    checked={status.isAssigned}
-                                    disabled={
-                                      !canEdit || busy || occupiedByTechnical
+                          <ChevronDown className="mt-1 size-4 shrink-0 text-zinc-500" />
+                        )}
+                      </button>
+
+                      {expanded ? (
+                        <div className="space-y-1.5 border-t border-zinc-200/70 bg-white/85 px-3 py-3">
+                          {candidate.stageStatuses.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-3 text-xs text-zinc-500">
+                              Crie uma etapa no evento antes de vincular esta
+                              pessoa.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {candidate.stageStatuses.map((status) => {
+                                const key = `${candidate.userId}|${status.dayId}`;
+                                const occupiedByTechnical =
+                                  technicalOccupiedPairs.has(key);
+                                const stageLabel =
+                                  EVENT_TEAM_STAGE_LABELS[status.stageType];
+                                const label = `${stageLabel} / ${formatDateBr(
+                                  status.workDate,
+                                )}`;
+                                return (
+                                  <label
+                                    key={status.dayId}
+                                    data-team-picker-stage={status.dayId}
+                                    data-picker-stage-label={label}
+                                    data-team-picker-technical-occupied={
+                                      occupiedByTechnical ? 'true' : undefined
                                     }
-                                    onCheckedChange={(checked) =>
-                                      void handleToggle(
-                                        candidate,
-                                        status,
-                                        checked === true,
-                                      )
-                                    }
-                                    aria-label={`${label}${
-                                      status.startTime
-                                        ? ` · ${status.startTime}`
-                                        : ''
-                                    }`}
-                                    className="mt-0.5"
-                                  />
-                                  <span className="min-w-0 flex-1 space-y-1">
-                                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                      <span className="text-xs font-semibold">
-                                        {stageLabel} /{' '}
-                                        {formatDateBr(status.workDate)}
-                                        {status.startTime ? (
-                                          <span className="font-normal text-zinc-500">
-                                            {' '}
-                                            · {status.startTime}
+                                    className={cn(
+                                      'flex min-h-11 items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
+                                      occupiedByTechnical
+                                        ? 'cursor-default border-blue-200/80 bg-blue-50/60 text-blue-950'
+                                        : status.isAssigned
+                                          ? 'cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-950'
+                                          : 'cursor-pointer border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
+                                    )}
+                                  >
+                                    <Checkbox
+                                      checked={status.isAssigned}
+                                      disabled={
+                                        !canEdit ||
+                                        saving ||
+                                        occupiedByTechnical
+                                      }
+                                      onCheckedChange={(checked) =>
+                                        handleToggle(
+                                          candidate,
+                                          status,
+                                          checked === true,
+                                        )
+                                      }
+                                      aria-label={`${label}${
+                                        status.startTime
+                                          ? ` · ${status.startTime}`
+                                          : ''
+                                      }`}
+                                      className="mt-0.5"
+                                    />
+                                    <span className="min-w-0 flex-1 space-y-1">
+                                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                        <span className="text-xs font-semibold">
+                                          {stageLabel} /{' '}
+                                          {formatDateBr(status.workDate)}
+                                          {status.startTime ? (
+                                            <span className="font-normal text-zinc-500">
+                                              {' '}
+                                              · {status.startTime}
+                                            </span>
+                                          ) : null}
+                                        </span>
+                                        <AgendaWarningTags
+                                          warnings={status.warnings}
+                                        />
+                                        {occupiedByTechnical ? (
+                                          <span
+                                            data-team-picker-technical-occupied-tag="true"
+                                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-semibold text-blue-950"
+                                          >
+                                            <Wrench className="size-2.5 shrink-0" />
+                                            Equipe técnica de execução
                                           </span>
                                         ) : null}
                                       </span>
-                                      <AgendaWarningTags
-                                        warnings={status.warnings}
-                                      />
-                                      {occupiedByTechnical ? (
-                                        <span
-                                          data-team-picker-technical-occupied-tag="true"
-                                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-300/80 bg-blue-100/70 px-2 py-0.5 text-[10px] leading-3 font-semibold text-blue-950"
-                                        >
-                                          <Wrench className="size-2.5 shrink-0" />
-                                          Equipe técnica de execução
-                                        </span>
-                                      ) : null}
                                     </span>
-                                  </span>
-                                  {busy ? (
-                                    <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-amber-600" />
-                                  ) : null}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </DialogBody>
+          <DialogFooter className="sm:items-center sm:justify-between">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => onOpenChange(false)}
+                disabled={saving}
+              >
+                Fechar
+              </Button>
+              <Button
+                type="button"
+                data-team-picker-save="true"
+                className="min-h-11 bg-amber-500 text-amber-950 hover:bg-amber-400"
+                onClick={() => void handleSaveClick()}
+                disabled={!canEdit || saving || loading}
+              >
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Check className="size-4" />
+                )}
+                Salvar equipe
+              </Button>
             </div>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            Fechar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <TeamPlanConfirmDialog
+        open={Boolean(pendingConfirmEvaluation)}
+        eventTypeName={
+          event.eventTypeName ||
+          event.suggestedTeam?.eventTypeName ||
+          'Tipo de evento'
+        }
+        eventComplexityName={
+          event.eventComplexityName ??
+          event.suggestedTeam?.eventComplexityName ??
+          'Não informada'
+        }
+        evaluation={pendingConfirmEvaluation}
+        saving={saving}
+        onBackToAdjust={() => setPendingConfirmEvaluation(null)}
+        onConfirmSave={() => void handleConfirmPlanSave()}
+      />
+    </>
   );
 }
 
@@ -1245,6 +1504,12 @@ function ExecutionTeamDialog({
   const [creatingDay, setCreatingDay] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activePlanDayId, setActivePlanDayId] = useState<string | null>(null);
+  const [pendingConfirmEvaluation, setPendingConfirmEvaluation] =
+    useState<LogisticsTeamPlanEvaluation | null>(null);
+  const initialSelectionsRef = useRef<
+    Record<string, { dayIds: string[]; technicalJobRoleId: string }>
+  >({});
 
   const loadUsers = useCallback(async (silent = false) => {
     if (!silent) {
@@ -1268,7 +1533,12 @@ function ExecutionTeamDialog({
     setSelectedRoleFilter([]);
     setError(null);
     setSaving(false);
+    setPendingConfirmEvaluation(null);
     setQuickDate(isoDateSaoPaulo(event.eventDate));
+    const initialExecutionDay = event.days.find(
+      (day) => day.stageType === 'EXECUCAO',
+    );
+    setActivePlanDayId(initialExecutionDay?.id ?? null);
 
     const initialSelections: Record<
       string,
@@ -1300,6 +1570,9 @@ function ExecutionTeamDialog({
       }
     }
     setSelections(initialSelections);
+    initialSelectionsRef.current = JSON.parse(
+      JSON.stringify(initialSelections),
+    ) as Record<string, { dayIds: string[]; technicalJobRoleId: string }>;
     setRoleChoices(initialRoleChoices);
     void loadUsers(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1450,28 +1723,163 @@ function ExecutionTeamDialog({
     }
   }
 
-  async function handleSave() {
+  const technicalPlanItems = event.suggestedTeam?.technicalExecutionItems ?? [];
+  const effectivePlanDayId =
+    activePlanDayId &&
+    executionDays.some((day) => day.id === activePlanDayId)
+      ? activePlanDayId
+      : executionDays[0]?.id ?? null;
+
+  function buildTechnicalPlanPeopleForDay(
+    dayId: string,
+    sourceSelections: Record<
+      string,
+      { dayIds: string[]; technicalJobRoleId: string }
+    >,
+  ): LogisticsTeamPlanSelectedPerson[] {
+    const people: LogisticsTeamPlanSelectedPerson[] = [];
+    for (const [userId, selection] of Object.entries(sourceSelections)) {
+      if (!selection.dayIds.includes(dayId)) continue;
+      const user = users.find((item) => item.userId === userId);
+      if (!user) continue;
+      const chosenRoleId =
+        selection.technicalJobRoleId ||
+        roleChoices[userId] ||
+        user.technicalJobRoleId;
+      people.push(
+        planPersonFromFunctions(
+          user.userId,
+          user.name,
+          user.eligibleFunctions,
+          chosenRoleId,
+        ),
+      );
+    }
+    return people;
+  }
+
+  const activePlanEvaluation = useMemo(
+    () =>
+      evaluateLogisticsTeamPlan({
+        items: technicalPlanItems,
+        people: effectivePlanDayId
+          ? buildTechnicalPlanPeopleForDay(
+              effectivePlanDayId,
+              selections,
+            )
+          : [],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      technicalPlanItems,
+      effectivePlanDayId,
+      selections,
+      users,
+      roleChoices,
+    ],
+  );
+
+  function buildMembers() {
+    return Object.entries(selections)
+      .filter(([, selection]) => selection.dayIds.length > 0)
+      .map(([userId, selection]) => {
+        const user = users.find((item) => item.userId === userId);
+        return {
+          userId,
+          dayIds: selection.dayIds,
+          technicalJobRoleId: user
+            ? resolveChosenRole(user, selection)
+            : selection.technicalJobRoleId || null,
+        };
+      });
+  }
+
+  function getModifiedExecutionDayIds(): string[] {
+    const initial = initialSelectionsRef.current;
+    const initialPairs = new Map<string, string>();
+    const currentPairs = new Map<string, string>();
+    for (const [userId, selection] of Object.entries(initial)) {
+      for (const dayId of selection.dayIds) {
+        initialPairs.set(`${userId}|${dayId}`, selection.technicalJobRoleId);
+      }
+    }
+    for (const [userId, selection] of Object.entries(selections)) {
+      for (const dayId of selection.dayIds) {
+        const user = users.find((item) => item.userId === userId);
+        const roleId = user
+          ? resolveChosenRole(user, selection)
+          : selection.technicalJobRoleId;
+        currentPairs.set(`${userId}|${dayId}`, roleId);
+      }
+    }
+    const modified = new Set<string>();
+    for (const day of executionDays) {
+      const prefix = `|${day.id}`;
+      const initialForDay = [...initialPairs.entries()].filter(([key]) =>
+        key.endsWith(prefix),
+      );
+      const currentForDay = [...currentPairs.entries()].filter(([key]) =>
+        key.endsWith(prefix),
+      );
+      if (initialForDay.length !== currentForDay.length) {
+        modified.add(day.id);
+        continue;
+      }
+      for (const [key, roleId] of currentForDay) {
+        if (!initialPairs.has(key) || initialPairs.get(key) !== roleId) {
+          modified.add(day.id);
+          break;
+        }
+      }
+    }
+    return [...modified];
+  }
+
+  async function performSave(
+    members: Array<{
+      userId: string;
+      dayIds: string[];
+      technicalJobRoleId?: string | null;
+    }>,
+  ) {
     if (!canEdit || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const members = Object.entries(selections)
-        .filter(([, selection]) => selection.dayIds.length > 0)
-        .map(([userId, selection]) => {
-          const user = users.find((item) => item.userId === userId);
-          return {
-            userId,
-            dayIds: selection.dayIds,
-            technicalJobRoleId: user
-              ? resolveChosenRole(user, selection)
-              : selection.technicalJobRoleId || null,
-          };
-        });
       const ok = await onSave(event, members);
       if (ok) onOpenChange(false);
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSave() {
+    if (!canEdit || saving) return;
+    const members = buildMembers();
+    if (technicalPlanItems.length > 0) {
+      const modifiedDayIds = getModifiedExecutionDayIds();
+      if (modifiedDayIds.length > 0) {
+        const evaluations = modifiedDayIds.map((dayId) =>
+          evaluateLogisticsTeamPlan({
+            items: technicalPlanItems,
+            people: buildTechnicalPlanPeopleForDay(dayId, selections),
+          }),
+        );
+        const merged = mergePlanEvaluations(evaluations);
+        if (merged.isBelowPlannedLevel || merged.isAbovePlannedCount) {
+          setPendingConfirmEvaluation(merged);
+          return;
+        }
+      }
+    }
+    await performSave(members);
+  }
+
+  async function handleConfirmPlanSave() {
+    if (saving) return;
+    const members = buildMembers();
+    setPendingConfirmEvaluation(null);
+    await performSave(members);
   }
 
   const selectedPeopleCount = Object.values(selections).filter(
@@ -1554,14 +1962,15 @@ function ExecutionTeamDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && saving) return;
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent className="max-w-2xl" data-execution-team-dialog="true">
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && saving) return;
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent className="max-w-2xl" data-execution-team-dialog="true">
         <DialogHeader className="px-5 py-3.5 sm:px-6">
           <DialogTitle className="flex items-center gap-2 text-base font-bold tracking-tight text-zinc-900">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-blue-200/80 bg-blue-50 text-blue-700">
@@ -1651,6 +2060,23 @@ function ExecutionTeamDialog({
             </div>
           ) : (
             <>
+              {technicalPlanItems.length > 0 ? (
+                <TeamSuggestedPlanBox
+                  items={technicalPlanItems}
+                  evaluation={activePlanEvaluation}
+                  days={executionDays.map((day) => ({
+                    id: day.id,
+                    label: `Dia ${day.dayNumber} · ${formatShortDateBr(day.workDate)}`,
+                  }))}
+                  activeDayId={effectivePlanDayId}
+                  onSelectDay={setActivePlanDayId}
+                  contextLabel={`${event.eventTypeName}${
+                    event.eventComplexityName
+                      ? ` · ${event.eventComplexityName}`
+                      : ''
+                  }`}
+                />
+              ) : null}
               <div className="min-w-0 space-y-2.5">
                 <div className="relative min-w-0">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
@@ -1943,7 +2369,26 @@ function ExecutionTeamDialog({
           </div>
         </DialogFooter>
       </DialogContent>
-    </Dialog>
+      </Dialog>
+
+      <TeamPlanConfirmDialog
+        open={Boolean(pendingConfirmEvaluation)}
+        eventTypeName={
+          event.eventTypeName ||
+          event.suggestedTeam?.eventTypeName ||
+          'Tipo de evento'
+        }
+        eventComplexityName={
+          event.eventComplexityName ??
+          event.suggestedTeam?.eventComplexityName ??
+          'Não informada'
+        }
+        evaluation={pendingConfirmEvaluation}
+        saving={saving}
+        onBackToAdjust={() => setPendingConfirmEvaluation(null)}
+        onConfirmSave={() => void handleConfirmPlanSave()}
+      />
+    </>
   );
 }
 
@@ -2932,16 +3377,6 @@ function EventTeamColumn({
               <Button
                 type="button"
                 size="sm"
-                data-define-team-button={event.eventId}
-                className="min-h-10 rounded-xl bg-amber-500 text-amber-950 shadow-xs hover:bg-amber-400 md:min-h-8"
-                onClick={() => onOpenTeamPicker(event)}
-              >
-                <UsersRound className="size-3.5" />
-                Definir equipe
-              </Button>
-              <Button
-                type="button"
-                size="sm"
                 variant="outline"
                 data-open-execution-team={event.eventId}
                 className="min-h-10 rounded-xl border-blue-300 bg-blue-50 text-blue-950 hover:bg-blue-100 md:min-h-8"
@@ -2949,6 +3384,16 @@ function EventTeamColumn({
               >
                 <Wrench className="size-3.5" />
                 Equipe de execução
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                data-define-team-button={event.eventId}
+                className="min-h-10 rounded-xl bg-amber-500 text-amber-950 shadow-xs hover:bg-amber-400 md:min-h-8"
+                onClick={() => onOpenTeamPicker(event)}
+              >
+                <UsersRound className="size-3.5" />
+                Definir equipe
               </Button>
             </div>
           ) : null}

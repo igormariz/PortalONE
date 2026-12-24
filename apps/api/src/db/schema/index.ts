@@ -7,6 +7,7 @@ export * from './event-equipment.js';
 export * from './finance.js';
 export * from './locations.js';
 export * from './logistics.js';
+export * from './logistics-team-templates.js';
 export * from './people.js';
 export * from './settings.js';
 export * from './venues.js';
