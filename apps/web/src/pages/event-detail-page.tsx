@@ -1100,6 +1100,7 @@ export function EventDetailPage() {
               }
               disabled={!canEdit}
               idPrefix="event"
+              personLayout="responsive"
             />
           </div>
 

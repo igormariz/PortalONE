@@ -410,8 +410,9 @@ function ProductionPersonField({
         {label}
       </Label>
       <div
+        data-production-field-control={field}
         className={cn(
-          'flex min-h-11 min-w-0 items-center gap-1.5 rounded-xl border bg-white px-2 py-1.5 shadow-2xs transition-colors',
+          'flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2.5 rounded-xl border bg-white px-3.5 py-2 shadow-2xs transition-colors',
           disabled
             ? 'border-zinc-200/70 bg-zinc-50/70'
             : 'border-zinc-200/90 hover:border-amber-300 focus-within:border-amber-400',
@@ -424,63 +425,81 @@ function ProductionPersonField({
           disabled={disabled}
           onClick={onOpen}
           aria-label={`${label}${hasValue ? `: ${name}` : `: ${placeholder}`}`}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none disabled:cursor-not-allowed"
+          className={cn(
+            'flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none disabled:cursor-not-allowed',
+            !hasValue && 'justify-between',
+          )}
         >
           {hasValue ? (
             <>
-              <span className="min-w-0 flex-1 text-sm font-semibold break-words text-zinc-900">
+              <UserRound
+                className="size-3.5 shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+              <span
+                data-production-field-name={field}
+                title={name}
+                className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-900"
+              >
                 {name}
               </span>
-              {linked && value.personType ? (
-                <Badge
-                  variant="outline"
-                  data-production-field-badge={field}
-                  data-person-type={value.personType}
-                  className={cn(
-                    'shrink-0 gap-1 text-[10px]',
-                    personTypeBadgeClass(value.personType),
-                  )}
-                >
-                  {value.personType}
-                </Badge>
-              ) : linked ? (
-                <Badge
-                  variant="outline"
-                  data-production-field-badge={field}
-                  className="shrink-0 text-[10px]"
-                >
-                  Vinculado
-                </Badge>
-              ) : (
-                <Badge
-                  variant="outline"
-                  data-production-field-badge={field}
-                  data-person-type="FREE_TEXT"
-                  className="shrink-0 border-amber-200 bg-amber-50 text-[10px] text-amber-900"
-                >
-                  Texto livre
-                </Badge>
-              )}
             </>
           ) : (
             <>
-              <Search className="size-3.5 shrink-0 text-zinc-400" />
               <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">
                 {placeholder}
               </span>
+              <Search
+                className="size-3.5 shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
             </>
           )}
         </button>
-        {hasValue && !disabled ? (
-          <button
-            type="button"
-            data-production-field-clear={field}
-            aria-label={`Limpar ${label}`}
-            onClick={onClear}
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:outline-none md:size-8"
-          >
-            <X className="size-3.5" />
-          </button>
+        {hasValue ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {linked && value.personType ? (
+              <Badge
+                variant="outline"
+                data-production-field-badge={field}
+                data-person-type={value.personType}
+                className={cn(
+                  'shrink-0 gap-1 whitespace-nowrap text-[10px]',
+                  personTypeBadgeClass(value.personType),
+                )}
+              >
+                {value.personType}
+              </Badge>
+            ) : linked ? (
+              <Badge
+                variant="outline"
+                data-production-field-badge={field}
+                className="shrink-0 whitespace-nowrap text-[10px]"
+              >
+                Vinculado
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                data-production-field-badge={field}
+                data-person-type="FREE_TEXT"
+                className="shrink-0 border-amber-200 bg-amber-50 whitespace-nowrap text-[10px] text-amber-900"
+              >
+                Texto livre
+              </Badge>
+            )}
+            {!disabled ? (
+              <button
+                type="button"
+                data-production-field-clear={field}
+                aria-label={`Limpar ${label}`}
+                onClick={onClear}
+                className="flex h-11 w-8 shrink-0 -my-2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:outline-none"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </div>
@@ -492,11 +511,13 @@ export function ProductionFieldsFields({
   onChange,
   disabled = false,
   idPrefix,
+  personLayout = 'stacked',
 }: {
   value: CrmProductionFields;
   onChange: (patch: Partial<CrmProductionFields>) => void;
   disabled?: boolean;
   idPrefix: string;
+  personLayout?: 'stacked' | 'responsive';
 }) {
   const [pickerField, setPickerField] = useState<ProductionPersonKey | null>(
     null,
@@ -555,8 +576,8 @@ export function ProductionFieldsFields({
 
   return (
     <div className="min-w-0 space-y-4" data-production-fields="true">
-      <div className="grid min-w-0 gap-3 md:grid-cols-3">
-        <div className="min-w-0 space-y-2">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="min-w-0 space-y-2 sm:col-span-2">
           <Label htmlFor={`${idPrefix}-video`} className="text-xs text-zinc-600">
             Vídeo
           </Label>
@@ -606,7 +627,12 @@ export function ProductionFieldsFields({
         </div>
       </div>
 
-      <div className="grid min-w-0 gap-3 md:grid-cols-3">
+      <div
+        className={cn(
+          'grid min-w-0 grid-cols-1 gap-3 border-t border-dashed border-zinc-200/80 pt-4',
+          personLayout === 'responsive' && 'lg:grid-cols-3',
+        )}
+      >
         {(['dj', 'vj', 'band'] as const).map((field) => (
           <ProductionPersonField
             key={field}
