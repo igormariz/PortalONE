@@ -576,8 +576,8 @@ export function ProductionFieldsFields({
 
   return (
     <div className="min-w-0 space-y-4" data-production-fields="true">
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="min-w-0 space-y-2 sm:col-span-2">
+      <div className="grid min-w-0 grid-cols-1 gap-3">
+        <div className="min-w-0 space-y-2">
           <Label htmlFor={`${idPrefix}-video`} className="text-xs text-zinc-600">
             Vídeo
           </Label>
