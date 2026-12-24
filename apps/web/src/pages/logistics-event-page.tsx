@@ -52,6 +52,7 @@ import {
   LogisticsKitApplyDialog,
   LogisticsWindowDialog,
 } from '@/components/logistics/logistics-dialogs';
+import { ActionConfirmDialog } from '@/components/ui/action-confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useValidationAlert } from '@/components/ui/floating-alert';
@@ -827,6 +828,12 @@ export function LogisticsEventPage() {
   const [kitDialog, setKitDialog] = useState(false);
   const [windowDialog, setWindowDialog] = useState(false);
   const [editDemand, setEditDemand] = useState<LogisticsDemand | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'delete-demand'; demand: LogisticsDemand }
+    | { kind: 'delete-group'; groupId: string }
+    | { kind: 'send-list'; message: string; label: string }
+    | null
+  >(null);
 
   const load = useCallback(async (silent = false) => {
     if (!eventId) return;
@@ -1031,49 +1038,54 @@ export function LogisticsEventPage() {
     );
   }
 
-  async function handleDeleteDemand(demand: LogisticsDemand) {
-    if (
-      !window.confirm(
-        `Remover a demanda de ${demand.itemModelName ?? demand.caseModelName}?`,
-      )
-    ) {
-      return;
-    }
-    await runAction(
-      `${demand.id}:delete`,
-      () => deleteLogisticsDemand(demand.id),
-      'Demanda removida.',
-    );
+  function handleDeleteDemand(demand: LogisticsDemand) {
+    setConfirmAction({ kind: 'delete-demand', demand });
   }
 
-  async function handleDeleteGroup(kitGroupId: string) {
-    if (!window.confirm('Remover todas as linhas deste kit de equipamentos?')) {
-      return;
-    }
-    await runAction(
-      `${kitGroupId}:group-delete`,
-      () => deleteLogisticsKitGroup(eventId!, kitGroupId),
-      'Kit de equipamentos removido da lista.',
-    );
+  function handleDeleteGroup(kitGroupId: string) {
+    setConfirmAction({ kind: 'delete-group', groupId: kitGroupId });
   }
 
   async function handleSendList() {
     if (!eventId) return;
     const pending = listsData?.pendingDelta;
-    const label = editingList?.listLabel ??
+    const label =
+      editingList?.listLabel ??
       formatEquipmentListLabel(pending?.nextListNumber ?? 1);
     const message = editingList
       ? `Reenviar ${label} ao Armazém com as alterações das Demandas Planejadas?`
       : `Enviar ${label} ao Armazém? O Armazém poderá iniciar a separação física dos itens.`;
-    if (!window.confirm(message)) {
+    setConfirmAction({ kind: 'send-list', message, label });
+  }
+
+  async function handleConfirmAction() {
+    const action = confirmAction;
+    if (!action || !eventId) return;
+
+    if (action.kind === 'delete-demand') {
+      await runAction(
+        `${action.demand.id}:delete`,
+        () => deleteLogisticsDemand(action.demand.id),
+        'Demanda removida.',
+      );
       return;
     }
+
+    if (action.kind === 'delete-group') {
+      await runAction(
+        `${action.groupId}:group-delete`,
+        () => deleteLogisticsKitGroup(eventId, action.groupId),
+        'Kit de equipamentos removido da lista.',
+      );
+      return;
+    }
+
     await runAction(
       'send-equipment-list',
       async () => {
         await sendEventEquipmentList(eventId);
       },
-      `${label} enviada ao Armazém.`,
+      `${action.label} enviada ao Armazém.`,
     );
   }
 
@@ -1797,6 +1809,43 @@ export function LogisticsEventPage() {
         onSaved={(message) => {
           handleSaved(message);
         }}
+      />
+
+      <ActionConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+        title={
+          confirmAction?.kind === 'delete-demand'
+            ? 'Remover demanda?'
+            : confirmAction?.kind === 'delete-group'
+              ? 'Remover kit de equipamentos?'
+              : 'Enviar lista ao Armazém?'
+        }
+        description={
+          confirmAction?.kind === 'delete-demand'
+            ? `Remover a demanda de ${
+                confirmAction.demand.itemModelName ??
+                confirmAction.demand.caseModelName
+              }?`
+            : confirmAction?.kind === 'delete-group'
+              ? 'Remover todas as linhas deste kit de equipamentos?'
+              : confirmAction?.kind === 'send-list'
+                ? confirmAction.message
+                : undefined
+        }
+        confirmLabel={
+          confirmAction?.kind === 'delete-demand'
+            ? 'Remover demanda'
+            : confirmAction?.kind === 'delete-group'
+              ? 'Remover kit'
+              : 'Enviar lista'
+        }
+        tone={
+          confirmAction?.kind === 'send-list' ? 'default' : 'destructive'
+        }
+        onConfirm={handleConfirmAction}
       />
 
       <EventTimelinePanel

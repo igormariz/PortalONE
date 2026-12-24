@@ -145,8 +145,8 @@ export function assertLeadNotWonLocked(leadStage: LeadStageLockInput): void {
   if (stageKind === 'WON') {
     throw new HttpError(
       409,
-      'CRM_LEAD_WON_LOCKED',
-      'Este lead foi concluído como Ganho e está bloqueado para edição. Faça todas as alterações no Evento correspondente.',
+      'LEAD_LOCKED_WON',
+      'Este lead já foi enviado para Ganho e está fechado para edição. Faça as alterações diretamente na tela do evento.',
     );
   }
 }

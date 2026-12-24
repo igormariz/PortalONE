@@ -52,6 +52,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePermission } from '@/auth/use-permission';
+import { ActionConfirmDialog } from '@/components/ui/action-confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -2624,6 +2625,7 @@ function StageDayCard({
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const stageLabel = EVENT_TEAM_STAGE_LABELS[day.stageType];
   const dateLabel = formatDateBr(day.workDate);
 
@@ -2666,22 +2668,23 @@ function StageDayCard({
     }
   }
 
-  async function handleDelete() {
+  async function performDelete() {
     if (!canEdit || deleting) return;
-    if (
-      day.assignments.length > 0 &&
-      !window.confirm(
-        `Excluir ${stageLabel} de ${dateLabel} e ${day.assignments.length} pessoa(s) vinculada(s)?`,
-      )
-    ) {
-      return;
-    }
     setDeleting(true);
     try {
       await onDeleteDay(day);
     } finally {
       setDeleting(false);
     }
+  }
+
+  async function handleDelete() {
+    if (!canEdit || deleting) return;
+    if (day.assignments.length > 0) {
+      setConfirmDeleteOpen(true);
+      return;
+    }
+    await performDelete();
   }
 
   const theme = STAGE_THEME[day.stageType];
@@ -2709,6 +2712,7 @@ function StageDayCard({
       : '';
 
   return (
+    <>
     <article
       data-team-day-card={day.id}
       data-stage-type={day.stageType}
@@ -2997,6 +3001,16 @@ function StageDayCard({
         </span>
       </footer>
     </article>
+    <ActionConfirmDialog
+      open={confirmDeleteOpen}
+      onOpenChange={setConfirmDeleteOpen}
+      title={`Excluir ${stageLabel} de ${dateLabel}?`}
+      description={`Esta etapa possui ${day.assignments.length} pessoa(s) vinculada(s). A exclusão remove a etapa e seus vínculos.`}
+      confirmLabel="Excluir etapa"
+      tone="destructive"
+      onConfirm={performDelete}
+    />
+    </>
   );
 }
 

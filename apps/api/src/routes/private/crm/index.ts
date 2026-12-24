@@ -11,6 +11,7 @@ import {
   crmLeadCreateRequestSchema,
   crmLeadResponseSchema,
   crmLeadUpdateRequestSchema,
+  crmLeadWinResponseSchema,
   crmLoseLeadRequestSchema,
   crmMoveStageRequestSchema,
   crmOptionsResponseSchema,
@@ -298,11 +299,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post('/leads/:id/win', async (request) => {
+  const handleWinLead = async (request: FastifyRequest) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
     const metadata = getRequestMetadata(request);
-    const lead = await winLead(id, actorFrom(request));
+    const result = await winLead(id, actorFrom(request));
+    const { lead, createdEventId, eventId } = result;
 
     await recordAudit(
       {
@@ -314,14 +316,25 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
           stageId: lead.stage.id,
           stageName: lead.stage.name,
           wonAt: lead.wonAt,
+          eventId,
+          createdEventId,
+          eventCode: lead.linkedEvent?.eventCode ?? null,
         },
         ipAddress: metadata.ipAddress,
       },
       request.log,
     );
 
-    return crmLeadResponseSchema.parse({ lead });
-  });
+    publishCrmUpdated(request, lead.id, eventId ?? lead.linkedEvent?.id ?? null);
+    return crmLeadWinResponseSchema.parse({
+      lead,
+      createdEventId,
+      eventId,
+    });
+  };
+
+  app.post('/leads/:id/win', handleWinLead);
+  app.post('/leads/:id/mark-won', handleWinLead);
 
   app.post(
     '/leads/:id/move-stage',

@@ -41,6 +41,7 @@ import {
   Save,
   ThumbsDown,
   Trash2,
+  Trophy,
   Upload,
   UserRound,
   Users,
@@ -78,6 +79,7 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   formatCurrencyCents,
   formatDateTime,
@@ -873,14 +875,18 @@ export function LeadDetailModal({
   const canAccessContracts =
     hasContractsRead || hasContractsManage || hasContractsViewAll;
   const canManageContracts = hasContractsManage;
-  const canAccessEvents =
-    usePermission('events:read') || usePermission('events:manage');
   const navigate = useNavigate();
   const validation = useFormValidation();
   const [lead, setLead] = useState<CrmLead | null>(null);
-  const isWonLocked =
-    Boolean(lead?.isLockedWon) || lead?.stage.stageKind === 'WON';
-  const canEdit = !isWonLocked && (canManage || Boolean(lead?.canEdit));
+  const isLockedForEditing =
+    Boolean(lead?.isLockedForEditing) ||
+    Boolean(lead?.isLockedWon) ||
+    lead?.stage.stageKind === 'WON';
+  const canMarkAsWon =
+    Boolean(lead?.canMarkAsWon) &&
+    !isLockedForEditing &&
+    lead?.stage.stageKind === 'CLOSING';
+  const canEdit = !isLockedForEditing && (canManage || Boolean(lead?.canEdit));
   const [form, setForm] = useState<LeadFormState | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -889,6 +895,8 @@ export function LeadDetailModal({
   const [mobileTab, setMobileTab] = useState<'data' | 'history'>('data');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmWinOpen, setConfirmWinOpen] = useState(false);
+  const [winError, setWinError] = useState<string | null>(null);
 
   const [agencySelected, setAgencySelected] = useState<
     PersonListItem | CrmPersonSummary | null
@@ -940,6 +948,10 @@ export function LeadDetailModal({
   const historySectionRef = useRef<HTMLElement | null>(null);
   const leftScrollRef = useRef<HTMLDivElement | null>(null);
   const rightScrollRef = useRef<HTMLDivElement | null>(null);
+  const openRef = useRef(open);
+  const leadIdRef = useRef(leadId);
+  openRef.current = open;
+  leadIdRef.current = leadId;
   const completionAnimation = useTaskCompletionAnimation({
     resetKey: open ? (leadId ?? '') : '',
     scrollContainerRef: rightScrollRef,
@@ -954,7 +966,11 @@ export function LeadDetailModal({
     }
   }
 
-  function applyLead(next: CrmLead, syncForm: boolean) {
+  function applyLead(
+    next: CrmLead,
+    syncForm: boolean,
+    options: { announceStageChange?: boolean } = {},
+  ) {
     const previousStageId = lead?.stage.id;
     setLead(next);
     setAgencySelected(next.agency);
@@ -966,8 +982,21 @@ export function LeadDetailModal({
       setForm(buildForm(next));
     }
 
-    if (previousStageId && previousStageId !== next.stage.id) {
+    if (
+      options.announceStageChange !== false &&
+      previousStageId &&
+      previousStageId !== next.stage.id
+    ) {
       setNotice(`Lead avançou automaticamente para ${next.stage.name}.`);
+    }
+
+    if (
+      next.isLockedForEditing ||
+      next.isLockedWon ||
+      next.stage.stageKind === 'WON'
+    ) {
+      setConfirmWinOpen(false);
+      setWinError(null);
     }
 
     onChanged(next);
@@ -986,6 +1015,8 @@ export function LeadDetailModal({
     setLinkClientOpen(false);
     setLinkClientSelected(null);
     setActivityMode(null);
+    setConfirmWinOpen(false);
+    setWinError(null);
   }, [open]);
 
   useEffect(() => {
@@ -1001,6 +1032,8 @@ export function LeadDetailModal({
     setActivityMode(null);
     setMobileTab('data');
     setActiveSection('evento');
+    setConfirmWinOpen(false);
+    setWinError(null);
 
     void getCrmLead(leadId)
       .then((loaded) => {
@@ -1030,6 +1063,22 @@ export function LeadDetailModal({
       active = false;
     };
   }, [open, leadId]);
+
+  useRealtimeSubscription({
+    domains: ['crm'],
+    entityId: open ? leadId : null,
+    debounceMs: 200,
+    onEvent: () => {
+      if (!openRef.current || !leadIdRef.current) return;
+      const targetLeadId = leadIdRef.current;
+      void getCrmLead(targetLeadId)
+        .then((refreshed) => {
+          if (!openRef.current || leadIdRef.current !== targetLeadId) return;
+          applyLead(refreshed, true, { announceStageChange: false });
+        })
+        .catch(() => undefined);
+    },
+  });
 
   const currentStage = useMemo(
     () => (lead ? options.stages.find((stage) => stage.id === lead.stage.id) : null),
@@ -1387,7 +1436,7 @@ export function LeadDetailModal({
     activity: CrmLeadActivity,
     notes: string | null,
   ) {
-    if (!lead) {
+    if (!lead || !canEdit) {
       return;
     }
 
@@ -1403,7 +1452,7 @@ export function LeadDetailModal({
   }
 
   async function handleApproveDocument(document: CrmLeadDocument) {
-    if (!lead) {
+    if (!lead || !canEdit) {
       return;
     }
 
@@ -1427,7 +1476,7 @@ export function LeadDetailModal({
   }
 
   async function handleConfirmDeleteDocument() {
-    if (!lead || !deleteDocument) {
+    if (!lead || !deleteDocument || !canEdit) {
       return;
     }
 
@@ -1471,7 +1520,7 @@ export function LeadDetailModal({
   }
 
   async function handlePartyType(partyType: 'PF' | 'PJ') {
-    if (!lead) {
+    if (!lead || !canEdit) {
       return;
     }
 
@@ -1491,10 +1540,12 @@ export function LeadDetailModal({
     }
   }
 
-  async function handleWinLead() {
-    if (!lead) return;
+  function openWinConfirmation() {
+    if (!lead || !canEdit) {
+      return;
+    }
 
-    if (!lead.contractReadiness.isReady) {
+    if (!lead.canMarkAsWon || !lead.contractReadiness.isReady) {
       validation.showIssues(
         lead.contractReadiness.items
           .filter((item) => !item.satisfied)
@@ -1504,20 +1555,36 @@ export function LeadDetailModal({
       return;
     }
 
+    setWinError(null);
+    setActionError(null);
+    setConfirmWinOpen(true);
+  }
+
+  async function handleConfirmWinLead() {
+    if (!lead || winBusy || !canEdit) {
+      return;
+    }
+
     setWinBusy(true);
+    setWinError(null);
     setActionError(null);
     setError(null);
 
     try {
       const updated = await winCrmLead(lead.id);
       triggerCompletionAnimation(lead, updated);
-      applyLead(updated, true);
+      applyLead(updated, true, { announceStageChange: false });
+      setConfirmWinOpen(false);
       setNotice(
-        'Lead concluído e enviado para Ganho. Liberado para criação de contrato no Adm/Financeiro.',
+        'Lead enviado para Ganho e fechado para edição. Evento criado com sucesso.',
       );
     } catch (caughtError) {
       const validationShown = validation.showApiValidationError(caughtError);
-      setActionError(validationShown ? null : getErrorMessage(caughtError));
+      const message = getErrorMessage(caughtError);
+      if (!validationShown) {
+        setWinError(message);
+        setActionError(message);
+      }
     } finally {
       setWinBusy(false);
     }
@@ -1653,6 +1720,7 @@ export function LeadDetailModal({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           className="h-[92dvh] max-h-[92dvh] w-[calc(100%-0.5rem)] max-w-6xl lg:h-[90dvh] lg:max-h-[90dvh]"
+          data-crm-lead-detail-dialog="true"
           showCloseButton
         >
           <DialogHeader className="shrink-0 px-4 py-3 pr-12 sm:px-6 sm:pr-12">
@@ -1767,6 +1835,92 @@ export function LeadDetailModal({
                 Histórico / Tarefas (
                 {lead.activities.filter((activity) => !activity.completedAt).length})
               </button>
+            </div>
+          ) : null}
+
+          {lead && isLockedForEditing ? (
+            <div
+              data-crm-locked-banner="true"
+              className="flex shrink-0 flex-col gap-3 border-b border-emerald-200/80 bg-emerald-50/90 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-emerald-300/80 bg-white text-emerald-700 shadow-xs">
+                  <LockKeyhole className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-emerald-950">
+                    Lead fechado para edição
+                  </p>
+                  <p className="mt-0.5 text-xs leading-5 break-words text-emerald-800">
+                    Este lead foi enviado para Ganho e está fechado para edição.
+                    Qualquer alteração futura deve ser feita diretamente na tela
+                    do evento criado.
+                  </p>
+                  {lead.linkedEvent ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-emerald-900">
+                      <CalendarCheck className="size-3.5 shrink-0" />
+                      Evento
+                      <span className="font-mono font-semibold">
+                        {lead.linkedEvent.eventCode}
+                      </span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {lead.linkedEvent.status}
+                      </Badge>
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {lead.linkedEvent ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-crm-open-created-event="true"
+                  className="min-h-11 w-full shrink-0 rounded-xl bg-emerald-600 px-4 font-semibold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-700 sm:w-auto"
+                  onClick={() =>
+                    navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
+                  }
+                >
+                  <ArrowRight className="size-4" />
+                  Abrir evento criado
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {lead && canMarkAsWon ? (
+            <div
+              data-crm-can-mark-won-card="true"
+              className="shrink-0 border-b border-emerald-200/80 bg-emerald-50/90 px-4 py-3 sm:px-6"
+            >
+              <div className="flex min-w-0 flex-col gap-3 rounded-2xl border-2 border-emerald-400/80 bg-emerald-50/90 p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-300/80 bg-white text-emerald-700 shadow-xs">
+                    <Trophy className="size-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-950">
+                      Checklist do contrato concluído
+                      <Badge variant="success" className="shrink-0">
+                        Pronto para Ganho
+                      </Badge>
+                    </p>
+                    <p className="mt-0.5 text-xs leading-5 break-words text-emerald-800">
+                      O lead está pronto para virar evento. Ao enviar para Ganho,
+                      o lead será fechado para edição e o evento será criado
+                      automaticamente.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  data-crm-send-to-won-button="true"
+                  className="min-h-[44px] w-full shrink-0 bg-emerald-600 px-5 font-semibold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-700 sm:w-auto"
+                  onClick={openWinConfirmation}
+                >
+                  <Trophy className="size-4" />
+                  Enviar para ganho
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -1904,12 +2058,6 @@ export function LeadDetailModal({
                           ? `Ganho em ${formatDateTime(lead.wonAt)}.`
                           : 'Lead concluído pelo comercial.'}
                       </p>
-                      <p className="mt-2 rounded-lg border border-emerald-200 bg-white/60 p-2 text-xs font-medium text-emerald-900">
-                        Lead concluído como Ganho — bloqueado para edição. Todas
-                        as alterações a partir de agora devem ser feitas no
-                        Evento.
-                      </p>
-
                       {lead.linkedEvent ? (
                         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white/60 p-3">
                           <CalendarCheck className="size-4 text-emerald-700" />
@@ -1917,19 +2065,6 @@ export function LeadDetailModal({
                             {lead.linkedEvent.eventCode}
                           </span>
                           <Badge variant="outline">{lead.linkedEvent.status}</Badge>
-                          {canAccessEvents ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="ml-auto"
-                              onClick={() =>
-                                navigate(`/eventos/${lead.linkedEvent?.id ?? ''}`)
-                              }
-                            >
-                              Abrir Evento ({lead.linkedEvent.eventCode})
-                              <ArrowRight className="size-4" />
-                            </Button>
-                          ) : null}
                         </div>
                       ) : null}
 
@@ -2655,7 +2790,7 @@ export function LeadDetailModal({
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {lead.stage.stageKind === 'CLOSING'
                               ? lead.contractReadiness.isReady
-                                ? 'Checklist completo. Você já pode concluir o lead e enviar para Ganho.'
+                                ? 'Checklist completo. Use o botão Enviar para ganho no topo do modal para concluir o lead.'
                                 : `${lead.contractReadiness.items.filter((item) => !item.satisfied).length} pendência(s) antes de enviar o lead ao Ganho.`
                               : lead.contractReadiness.isReady
                                 ? 'Tudo pronto para o fechamento comercial.'
@@ -2705,35 +2840,16 @@ export function LeadDetailModal({
                       </Button>
                     ) : null}
 
-                    {lead.stage.stageKind === 'CLOSING' ? (
+                    {lead.stage.stageKind === 'CLOSING' && currentStage?.autoTaskInstructions ? (
                       <div className="mt-4 space-y-3 rounded-lg border border-emerald-300 bg-white/70 p-3">
-                        {currentStage?.autoTaskInstructions ? (
-                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
-                            <p className="font-semibold">
-                              Instrução da Etapa 5 — {currentStage.name}
-                            </p>
-                            <p className="mt-1 whitespace-pre-line">
-                              {currentStage.autoTaskInstructions}
-                            </p>
-                          </div>
-                        ) : null}
-                        <Button
-                          type="button"
-                          className="min-h-11 w-full bg-emerald-600 text-white hover:bg-emerald-700"
-                          onClick={() => void handleWinLead()}
-                          disabled={winBusy}
-                        >
-                          {winBusy ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="size-4" />
-                          )}
-                          {winBusy ? 'Concluindo...' : 'Concluir lead e enviar para Ganho'}
-                        </Button>
-                        <p className="text-xs leading-5 text-muted-foreground">
-                          A ação conclui a tarefa do Fechamento e libera o lead ao setor
-                          Adm/Financeiro para elaboração do contrato.
-                        </p>
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
+                          <p className="font-semibold">
+                            Instrução da Etapa 5 — {currentStage.name}
+                          </p>
+                          <p className="mt-1 whitespace-pre-line">
+                            {currentStage.autoTaskInstructions}
+                          </p>
+                        </div>
                       </div>
                     ) : null}
 
@@ -2882,8 +2998,8 @@ export function LeadDetailModal({
                           activity.activityType === 'STAGE_TASK' &&
                           activityStage?.stageKind === 'CLOSING'
                             ? pendingChecklistLabels.length > 0
-                              ? `Checklist pendente: ${pendingChecklistLabels.join('; ')}. O lead será concluído automaticamente e enviado para Ganho assim que todos os itens forem preenchidos.`
-                              : 'Checklist completo. O lead será concluído automaticamente e enviado para Ganho.'
+                              ? `Checklist pendente: ${pendingChecklistLabels.join('; ')}. Preencha os dados obrigatórios do contrato para liberar o envio para Ganho.`
+                              : 'Checklist completo. Use o botão Enviar para ganho no topo do modal para concluir o lead e gerar o evento.'
                             : activity.activityType === 'STAGE_TASK' &&
                                 activityStage &&
                                 activityStage.autoAdvanceTrigger !== 'MANUAL_COMPLETE'
@@ -2984,6 +3100,103 @@ export function LeadDetailModal({
                 {saving ? 'Salvando...' : 'Salvar dados do lead'}
               </Button>
             ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmWinOpen && Boolean(lead)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && winBusy) return;
+          if (!nextOpen) {
+            setConfirmWinOpen(false);
+            setWinError(null);
+          }
+        }}
+      >
+        <DialogContent
+          className="max-w-lg"
+          data-crm-win-confirm-dialog="true"
+          showCloseButton={!winBusy}
+        >
+          <DialogHeader>
+            <div className="flex items-start gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-50 text-emerald-700 shadow-xs">
+                <Trophy className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <DialogTitle>Enviar lead para Ganho?</DialogTitle>
+                <DialogDescription>
+                  Confirme para concluir o lead e criar o evento correspondente.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <DialogBody className="space-y-4">
+            <p
+              data-crm-win-confirm-question="true"
+              className="text-sm leading-6 text-zinc-700"
+            >
+              Você deseja mesmo enviar o lead{' '}
+              <strong className="font-semibold text-zinc-950">
+                {lead?.eventName ?? ''}
+              </strong>{' '}
+              para <strong className="font-semibold text-zinc-950">Ganho</strong>?
+            </p>
+
+            <div
+              data-crm-win-confirm-warning="true"
+              className="flex items-start gap-2.5 rounded-2xl border border-amber-300/90 bg-amber-50/85 p-3.5 text-xs leading-5 text-amber-950 shadow-2xs"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <p>
+                Atenção: a partir deste momento, este lead ficará{' '}
+                <strong className="font-semibold">fechado para edição</strong> e
+                um novo <strong className="font-semibold">Evento</strong> será
+                criado automaticamente. Qualquer alteração futura precisará ser
+                feita diretamente na tela do evento criado.
+              </p>
+            </div>
+
+            {winError ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+              >
+                {winError}
+              </p>
+            ) : null}
+          </DialogBody>
+
+          <DialogFooter className="sm:items-center sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              data-crm-win-confirm-cancel="true"
+              className="min-h-11 w-full sm:w-auto"
+              onClick={() => {
+                setConfirmWinOpen(false);
+                setWinError(null);
+              }}
+              disabled={winBusy}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              data-crm-win-confirm-submit="true"
+              className="min-h-11 w-full bg-emerald-600 px-5 font-semibold text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-700 sm:w-auto"
+              onClick={() => void handleConfirmWinLead()}
+              disabled={winBusy}
+            >
+              {winBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Trophy className="size-4" />
+              )}
+              Confirmar e enviar para Ganho
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

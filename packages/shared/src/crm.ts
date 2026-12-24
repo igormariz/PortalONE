@@ -368,6 +368,8 @@ export const crmBoardCardSchema = z.object({
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
   isLockedWon: z.boolean(),
+  isLockedForEditing: z.boolean(),
+  canMarkAsWon: z.boolean(),
   isLost: z.boolean(),
   wonAt: z.iso.datetime().nullable(),
   updatedAt: z.iso.datetime(),
@@ -498,6 +500,8 @@ export const crmLeadSchema = z.object({
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
   isLockedWon: z.boolean(),
+  isLockedForEditing: z.boolean(),
+  canMarkAsWon: z.boolean(),
 });
 
 export const crmLeadCreateRequestSchema = z
@@ -630,6 +634,11 @@ export const crmLeadResponseSchema = z.object({
   lead: crmLeadSchema,
 });
 
+export const crmLeadWinResponseSchema = crmLeadResponseSchema.extend({
+  createdEventId: z.uuid().nullable(),
+  eventId: z.uuid().nullable(),
+});
+
 export const crmDocumentResponseSchema = z.object({
   document: crmLeadDocumentSchema,
   lead: crmLeadSchema,
@@ -689,6 +698,7 @@ export type CrmContractReadinessItem = z.infer<
   typeof crmContractReadinessItemSchema
 >;
 export type CrmLead = z.infer<typeof crmLeadSchema>;
+export type CrmLeadWinResponse = z.infer<typeof crmLeadWinResponseSchema>;
 export type CrmLeadCreateRequest = z.infer<typeof crmLeadCreateRequestSchema>;
 export type CrmLeadUpdateRequest = z.infer<typeof crmLeadUpdateRequestSchema>;
 

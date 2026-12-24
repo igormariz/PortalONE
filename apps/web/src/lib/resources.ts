@@ -29,6 +29,7 @@ import {
   crmEventTypeResponseSchema,
   crmEventTypesResponseSchema,
   crmLeadResponseSchema,
+  crmLeadWinResponseSchema,
   crmLeadSourceResponseSchema,
   crmLeadSourcesResponseSchema,
   crmLossReasonResponseSchema,
@@ -1103,9 +1104,9 @@ export async function getCrmDashboard(
 }
 
 export async function winCrmLead(id: string): Promise<CrmLead> {
-  const response = await apiRequest(`/api/private/crm/leads/${id}/win`, {
+  const response = await apiRequest(`/api/private/crm/leads/${id}/mark-won`, {
     method: 'POST',
-    schema: crmLeadResponseSchema,
+    schema: crmLeadWinResponseSchema,
   });
 
   return response.lead;
