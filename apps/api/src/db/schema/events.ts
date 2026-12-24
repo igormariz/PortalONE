@@ -100,6 +100,21 @@ export const events = pgTable(
       withTimezone: true,
     }),
     operationalNotes: text('operational_notes'),
+    video: text('video_notes').notNull().default(''),
+    pisoLightWay: text('piso_light_way').notNull().default(''),
+    pixelLine: text('pixel_line').notNull().default(''),
+    djPersonId: uuid('dj_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    djName: text('dj_name').notNull().default(''),
+    vjPersonId: uuid('vj_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    vjName: text('vj_name').notNull().default(''),
+    bandPersonId: uuid('band_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    bandName: text('band_name').notNull().default(''),
     cancellationReason: text('cancellation_reason'),
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
     canceledBy: uuid('canceled_by').references(() => users.id, {
@@ -152,6 +167,9 @@ export const events = pgTable(
     index('events_coordinator_user_id_idx').on(table.coordinatorUserId),
     index('events_event_start_at_idx').on(table.eventStartAt),
     index('events_logistics_departure_at_idx').on(table.logisticsDepartureAt),
+    index('events_dj_person_id_idx').on(table.djPersonId),
+    index('events_vj_person_id_idx').on(table.vjPersonId),
+    index('events_band_person_id_idx').on(table.bandPersonId),
   ],
 );
 

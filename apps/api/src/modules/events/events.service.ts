@@ -66,6 +66,11 @@ import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
 import {
+  normalizeProductionText,
+  productionPersonTypeFromFlags,
+  resolveProductionPersonLink,
+} from '../crm/crm-production-fields.service.js';
+import {
   assertCanEditEvent,
   assertCanViewEvent,
   canEditEvent,
@@ -565,6 +570,9 @@ export async function getEventDetail(
   const updaterPerson = alias(people, 'event_detail_updater_person');
   const listSenderUser = alias(users, 'event_detail_list_sender');
   const listSenderPerson = alias(people, 'event_detail_list_sender_person');
+  const djPerson = alias(people, 'event_detail_dj_person');
+  const vjPerson = alias(people, 'event_detail_vj_person');
+  const bandPerson = alias(people, 'event_detail_band_person');
 
   const [row] = await db
     .select({
@@ -616,6 +624,12 @@ export async function getEventDetail(
       listSenderLegalName: listSenderPerson.legalName,
       listSenderIsPf: listSenderPerson.isPf,
       listSenderIsPj: listSenderPerson.isPj,
+      djPersonIsPf: djPerson.isPf,
+      djPersonIsPj: djPerson.isPj,
+      vjPersonIsPf: vjPerson.isPf,
+      vjPersonIsPj: vjPerson.isPj,
+      bandPersonIsPf: bandPerson.isPf,
+      bandPersonIsPj: bandPerson.isPj,
     })
     .from(events)
     .innerJoin(crmLeads, eq(crmLeads.id, events.leadId))
@@ -635,6 +649,9 @@ export async function getEventDetail(
     .leftJoin(updaterPerson, eq(updaterPerson.id, updaterUser.personId))
     .leftJoin(listSenderUser, eq(listSenderUser.id, events.logisticsListSentBy))
     .leftJoin(listSenderPerson, eq(listSenderPerson.id, listSenderUser.personId))
+    .leftJoin(djPerson, eq(djPerson.id, events.djPersonId))
+    .leftJoin(vjPerson, eq(vjPerson.id, events.vjPersonId))
+    .leftJoin(bandPerson, eq(bandPerson.id, events.bandPersonId))
     .where(eq(events.id, eventId))
     .limit(1);
 
@@ -727,6 +744,39 @@ export async function getEventDetail(
     logisticsListUpdatedAt:
       row.event.logisticsListUpdatedAt?.toISOString() ?? null,
     operationalNotes: row.event.operationalNotes,
+    video: row.event.video,
+    pisoLightWay: row.event.pisoLightWay,
+    pixelLine: row.event.pixelLine,
+    djPersonId: row.event.djPersonId,
+    djName: row.event.djName,
+    djPersonType:
+      row.event.djPersonId &&
+      (row.djPersonIsPf !== null || row.djPersonIsPj !== null)
+        ? productionPersonTypeFromFlags({
+            isPf: row.djPersonIsPf ?? false,
+            isPj: row.djPersonIsPj ?? false,
+          })
+        : null,
+    vjPersonId: row.event.vjPersonId,
+    vjName: row.event.vjName,
+    vjPersonType:
+      row.event.vjPersonId &&
+      (row.vjPersonIsPf !== null || row.vjPersonIsPj !== null)
+        ? productionPersonTypeFromFlags({
+            isPf: row.vjPersonIsPf ?? false,
+            isPj: row.vjPersonIsPj ?? false,
+          })
+        : null,
+    bandPersonId: row.event.bandPersonId,
+    bandName: row.event.bandName,
+    bandPersonType:
+      row.event.bandPersonId &&
+      (row.bandPersonIsPf !== null || row.bandPersonIsPj !== null)
+        ? productionPersonTypeFromFlags({
+            isPf: row.bandPersonIsPf ?? false,
+            isPj: row.bandPersonIsPj ?? false,
+          })
+        : null,
     cancellationReason: row.event.cancellationReason,
     canceledAt: row.event.canceledAt?.toISOString() ?? null,
     finishedAt: row.event.finishedAt?.toISOString() ?? null,
@@ -960,6 +1010,72 @@ export async function updateEvent(
   }
 
   const changes: string[] = [];
+  const productionUpdates: Partial<typeof events.$inferInsert> = {};
+
+  if (input.video !== undefined) {
+    const normalized = normalizeProductionText(input.video);
+    if (normalized !== access.event.video) changes.push('vídeo');
+    productionUpdates.video = normalized;
+  }
+  if (input.pisoLightWay !== undefined) {
+    const normalized = normalizeProductionText(input.pisoLightWay);
+    if (normalized !== access.event.pisoLightWay) changes.push('piso light way');
+    productionUpdates.pisoLightWay = normalized;
+  }
+  if (input.pixelLine !== undefined) {
+    const normalized = normalizeProductionText(input.pixelLine);
+    if (normalized !== access.event.pixelLine) changes.push('pixel line');
+    productionUpdates.pixelLine = normalized;
+  }
+  if (input.djPersonId !== undefined || input.djName !== undefined) {
+    const link = await resolveProductionPersonLink(
+      db,
+      'dj',
+      { personId: input.djPersonId, name: input.djName },
+      { personId: access.event.djPersonId, name: access.event.djName },
+    );
+    if (
+      link.personId !== access.event.djPersonId ||
+      link.name !== access.event.djName
+    ) {
+      changes.push('DJ');
+    }
+    productionUpdates.djPersonId = link.personId;
+    productionUpdates.djName = link.name;
+  }
+  if (input.vjPersonId !== undefined || input.vjName !== undefined) {
+    const link = await resolveProductionPersonLink(
+      db,
+      'vj',
+      { personId: input.vjPersonId, name: input.vjName },
+      { personId: access.event.vjPersonId, name: access.event.vjName },
+    );
+    if (
+      link.personId !== access.event.vjPersonId ||
+      link.name !== access.event.vjName
+    ) {
+      changes.push('VJ');
+    }
+    productionUpdates.vjPersonId = link.personId;
+    productionUpdates.vjName = link.name;
+  }
+  if (input.bandPersonId !== undefined || input.bandName !== undefined) {
+    const link = await resolveProductionPersonLink(
+      db,
+      'band',
+      { personId: input.bandPersonId, name: input.bandName },
+      { personId: access.event.bandPersonId, name: access.event.bandName },
+    );
+    if (
+      link.personId !== access.event.bandPersonId ||
+      link.name !== access.event.bandName
+    ) {
+      changes.push('banda');
+    }
+    productionUpdates.bandPersonId = link.personId;
+    productionUpdates.bandName = link.name;
+  }
+
   if (input.name !== undefined && input.name !== access.event.name) changes.push('nome');
   if (input.eventStartAt || input.eventEndAt) changes.push('datas');
   if (input.venueId) changes.push('local');
@@ -989,6 +1105,7 @@ export async function updateEvent(
     await tx
       .update(events)
       .set({
+        ...productionUpdates,
         ...(input.name !== undefined ? { name: input.name } : {}),
         eventStartAt,
         eventEndAt,

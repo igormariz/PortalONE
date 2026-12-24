@@ -15,6 +15,8 @@ import {
   crmLoseLeadRequestSchema,
   crmMoveStageRequestSchema,
   crmOptionsResponseSchema,
+  crmPeopleSuggestionsQuerySchema,
+  crmPeopleSuggestionsResponseSchema,
   idParamSchema,
   successResponseSchema,
 } from '@portalone/shared';
@@ -53,6 +55,7 @@ import {
   getLeadDocumentFile,
   saveLeadDocument,
 } from '../../../modules/crm/crm-documents.service.js';
+import { listCrmPeopleSuggestions } from '../../../modules/crm/crm-people-suggestions.service.js';
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
@@ -194,6 +197,34 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
     async () => {
       return crmOptionsResponseSchema.parse(await getCrmOptions());
     },
+  );
+
+  const peopleSuggestionsHandler = async (request: FastifyRequest) => {
+    const query = parseInput(crmPeopleSuggestionsQuerySchema, request.query);
+    return crmPeopleSuggestionsResponseSchema.parse(
+      await listCrmPeopleSuggestions({
+        search: query.search ?? query.q ?? '',
+        limit: query.limit,
+      }),
+    );
+  };
+  const peopleSuggestionsPermission = requireAnyPermission([
+    'crm:read',
+    'crm:manage',
+    'crm:view_all',
+    'events:read',
+    'events:manage',
+  ]);
+
+  app.get(
+    '/people-suggestions',
+    { preHandler: peopleSuggestionsPermission },
+    peopleSuggestionsHandler,
+  );
+  app.get(
+    '/people/suggestions',
+    { preHandler: peopleSuggestionsPermission },
+    peopleSuggestionsHandler,
   );
 
   app.get(

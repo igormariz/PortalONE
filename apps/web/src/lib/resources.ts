@@ -32,6 +32,7 @@ import {
   crmLeadWinResponseSchema,
   crmLeadSourceResponseSchema,
   crmLeadSourcesResponseSchema,
+  crmPeopleSuggestionsResponseSchema,
   crmLossReasonResponseSchema,
   crmLossReasonsResponseSchema,
   crmOptionsResponseSchema,
@@ -172,6 +173,7 @@ import {
   type CrmLeadUpdateRequest,
   type CrmLoseLeadRequest,
   type CrmOptionsResponse,
+  type CrmPersonSuggestion,
   type CrmReferenceCreateRequest,
   type CrmReferenceItem,
   type CrmReferenceUpdateRequest,
@@ -1073,6 +1075,19 @@ export async function getCrmOptions(): Promise<CrmOptionsResponse> {
   return apiRequest('/api/private/crm/options', {
     schema: crmOptionsResponseSchema,
   });
+}
+
+export async function listCrmPeopleSuggestions(
+  search: string,
+): Promise<CrmPersonSuggestion[]> {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(
+    `/api/private/crm/people-suggestions${suffix}`,
+    { schema: crmPeopleSuggestionsResponseSchema },
+  );
+  return response.items;
 }
 
 export async function getWarehouseDashboard(): Promise<WarehouseDashboardKpi> {

@@ -456,7 +456,58 @@ export const crmContractReadinessSchema = z.object({
   items: z.array(crmContractReadinessItemSchema),
 });
 
+export const crmProductionPersonTypeSchema = z.enum(['PF', 'PJ']);
+
+export const crmProductionFieldsShape = {
+  video: z.string().max(5_000),
+  pisoLightWay: z.string().max(5_000),
+  pixelLine: z.string().max(5_000),
+  djPersonId: z.uuid().nullable(),
+  djName: z.string().max(2_000),
+  djPersonType: crmProductionPersonTypeSchema.nullable(),
+  vjPersonId: z.uuid().nullable(),
+  vjName: z.string().max(2_000),
+  vjPersonType: crmProductionPersonTypeSchema.nullable(),
+  bandPersonId: z.uuid().nullable(),
+  bandName: z.string().max(2_000),
+  bandPersonType: crmProductionPersonTypeSchema.nullable(),
+};
+
+export const crmProductionFieldsSchema = z.object(crmProductionFieldsShape);
+
+export const crmProductionFieldsInputShape = {
+  video: z.string().max(5_000).nullable().optional(),
+  pisoLightWay: z.string().max(5_000).nullable().optional(),
+  pixelLine: z.string().max(5_000).nullable().optional(),
+  djPersonId: z.uuid().nullable().optional(),
+  djName: z.string().max(2_000).nullable().optional(),
+  vjPersonId: z.uuid().nullable().optional(),
+  vjName: z.string().max(2_000).nullable().optional(),
+  bandPersonId: z.uuid().nullable().optional(),
+  bandName: z.string().max(2_000).nullable().optional(),
+};
+
+export const crmPersonSuggestionSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  secondaryName: z.string().nullable().optional(),
+  personType: crmProductionPersonTypeSchema,
+  documentMasked: z.string().nullable().optional(),
+});
+
+export const crmPeopleSuggestionsQuerySchema = z.object({
+  search: z.string().trim().max(200).optional(),
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(15),
+});
+
+export const crmPeopleSuggestionsResponseSchema = z.object({
+  items: z.array(crmPersonSuggestionSchema),
+  suggestions: z.array(crmPersonSuggestionSchema),
+});
+
 export const crmLeadSchema = z.object({
+  ...crmProductionFieldsShape,
   id: z.uuid(),
   leadNumber: z.number().int().positive(),
   leadCode: z.string().min(1),
@@ -506,6 +557,7 @@ export const crmLeadSchema = z.object({
 
 export const crmLeadCreateRequestSchema = z
   .object({
+    ...crmProductionFieldsInputShape,
     stageId: z.uuid().optional(),
     ownerUserId: z.uuid().nullable().default(null),
     eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200),
@@ -556,6 +608,7 @@ export const crmLeadCreateRequestSchema = z
 
 export const crmLeadUpdateRequestSchema = z
   .object({
+    ...crmProductionFieldsInputShape,
     ownerUserId: z.uuid().nullable().optional(),
     eventName: z.string().trim().min(2, 'Informe o nome do evento.').max(200).optional(),
     leadSourceId: z.uuid().nullable().optional(),
@@ -696,6 +749,11 @@ export type CrmLeadActivity = z.infer<typeof crmLeadActivitySchema>;
 export type CrmContractReadiness = z.infer<typeof crmContractReadinessSchema>;
 export type CrmContractReadinessItem = z.infer<
   typeof crmContractReadinessItemSchema
+>;
+export type CrmProductionFields = z.infer<typeof crmProductionFieldsSchema>;
+export type CrmPersonSuggestion = z.infer<typeof crmPersonSuggestionSchema>;
+export type CrmPeopleSuggestionsResponse = z.infer<
+  typeof crmPeopleSuggestionsResponseSchema
 >;
 export type CrmLead = z.infer<typeof crmLeadSchema>;
 export type CrmLeadWinResponse = z.infer<typeof crmLeadWinResponseSchema>;

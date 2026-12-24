@@ -185,6 +185,21 @@ export const crmLeads = pgTable(
     eventDurationMinutes: integer('event_duration_minutes'),
     estimatedValueCents: bigint('estimated_value_cents', { mode: 'number' }),
     notes: text('notes'),
+    video: text('video_notes').notNull().default(''),
+    pisoLightWay: text('piso_light_way').notNull().default(''),
+    pixelLine: text('pixel_line').notNull().default(''),
+    djPersonId: uuid('dj_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    djName: text('dj_name').notNull().default(''),
+    vjPersonId: uuid('vj_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    vjName: text('vj_name').notNull().default(''),
+    bandPersonId: uuid('band_person_id').references(() => people.id, {
+      onDelete: 'set null',
+    }),
+    bandName: text('band_name').notNull().default(''),
     wonAt: timestamp('won_at', { withTimezone: true }),
     lostAt: timestamp('lost_at', { withTimezone: true }),
     lossReasonId: uuid('loss_reason_id').references(() => crmLossReasons.id, {
@@ -215,6 +230,9 @@ export const crmLeads = pgTable(
     index('crm_leads_expected_event_at_idx').on(table.expectedEventAt),
     index('crm_leads_client_person_id_idx').on(table.clientPersonId),
     index('crm_leads_agency_person_id_idx').on(table.agencyPersonId),
+    index('crm_leads_dj_person_id_idx').on(table.djPersonId),
+    index('crm_leads_vj_person_id_idx').on(table.vjPersonId),
+    index('crm_leads_band_person_id_idx').on(table.bandPersonId),
     index('crm_leads_won_at_idx').on(table.wonAt),
   ],
 );

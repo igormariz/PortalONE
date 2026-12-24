@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type {
   CrmOptionsResponse,
+  CrmProductionFields,
   EventDetail,
   EventStatus,
   LogisticsEventSummary,
@@ -22,6 +23,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
+import { ProductionFieldsFields } from '@/components/crm/production-fields';
 import { CONTRACT_STATUS_LABELS } from '@/components/contracts/contract-status-badge';
 import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
@@ -158,6 +160,20 @@ export function EventDetailPage() {
     ownerUserId: '',
     collaboratorUserIds: [] as string[],
     operationalNotes: '',
+    production: {
+      video: '',
+      pisoLightWay: '',
+      pixelLine: '',
+      djPersonId: null,
+      djName: '',
+      djPersonType: null,
+      vjPersonId: null,
+      vjName: '',
+      vjPersonType: null,
+      bandPersonId: null,
+      bandName: '',
+      bandPersonType: null,
+    } as CrmProductionFields,
   });
   const [logisticsForm, setLogisticsForm] = useState({
     departure: '',
@@ -186,6 +202,20 @@ export function EventDetailPage() {
           ownerUserId: detail.owner.id,
           collaboratorUserIds: detail.collaborators.map((collaborator) => collaborator.id),
           operationalNotes: detail.operationalNotes ?? '',
+          production: {
+            video: detail.video ?? '',
+            pisoLightWay: detail.pisoLightWay ?? '',
+            pixelLine: detail.pixelLine ?? '',
+            djPersonId: detail.djPersonId ?? null,
+            djName: detail.djName ?? '',
+            djPersonType: detail.djPersonType ?? null,
+            vjPersonId: detail.vjPersonId ?? null,
+            vjName: detail.vjName ?? '',
+            vjPersonType: detail.vjPersonType ?? null,
+            bandPersonId: detail.bandPersonId ?? null,
+            bandName: detail.bandName ?? '',
+            bandPersonType: detail.bandPersonType ?? null,
+          },
         });
         setLogisticsForm({
           departure: toDateTimeLocal(detail.logisticsDepartureAt),
@@ -310,9 +340,35 @@ export function EventDetailPage() {
         eventLineIds: form.eventLineIds,
         collaboratorUserIds: form.collaboratorUserIds,
         operationalNotes: form.operationalNotes.trim() || null,
+        video: form.production.video.trim(),
+        pisoLightWay: form.production.pisoLightWay.trim(),
+        pixelLine: form.production.pixelLine.trim(),
+        djPersonId: form.production.djPersonId,
+        djName: form.production.djName,
+        vjPersonId: form.production.vjPersonId,
+        vjName: form.production.vjName,
+        bandPersonId: form.production.bandPersonId,
+        bandName: form.production.bandName,
         ...(canViewAll ? { ownerUserId: form.ownerUserId } : {}),
       });
       setEvent(updated);
+      setForm((current) => ({
+        ...current,
+        production: {
+          video: updated.video ?? '',
+          pisoLightWay: updated.pisoLightWay ?? '',
+          pixelLine: updated.pixelLine ?? '',
+          djPersonId: updated.djPersonId ?? null,
+          djName: updated.djName ?? '',
+          djPersonType: updated.djPersonType ?? null,
+          vjPersonId: updated.vjPersonId ?? null,
+          vjName: updated.vjName ?? '',
+          vjPersonType: updated.vjPersonType ?? null,
+          bandPersonId: updated.bandPersonId ?? null,
+          bandName: updated.bandName ?? '',
+          bandPersonType: updated.bandPersonType ?? null,
+        },
+      }));
       setNotice('Dados operacionais do evento atualizados.');
     } catch (caughtError) {
       const shown = validation.showApiValidationError(caughtError, {
@@ -1019,6 +1075,31 @@ export function EventDetailPage() {
                 setForm((current) => ({ ...current, operationalNotes: event.target.value }))
               }
               disabled={!canEdit}
+            />
+          </div>
+
+          <div
+            data-event-production-section="true"
+            className="min-w-0 space-y-3 rounded-2xl border border-amber-200/70 bg-[#faf9f6]/80 p-4"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-900">
+                Técnica &amp; Atrações
+              </p>
+              <p className="mt-0.5 text-xs leading-5 text-zinc-500">
+                Vídeo, PISO LIGHT WAY, PIXEL LINE, DJ, VJ e Banda deste evento.
+              </p>
+            </div>
+            <ProductionFieldsFields
+              value={form.production}
+              onChange={(productionPatch) =>
+                setForm((current) => ({
+                  ...current,
+                  production: { ...current.production, ...productionPatch },
+                }))
+              }
+              disabled={!canEdit}
+              idPrefix="event"
             />
           </div>
 

@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { contractStatusSchema } from './contracts.js';
-import { crmUserSummarySchema } from './crm.js';
+import {
+  crmProductionFieldsInputShape,
+  crmProductionFieldsShape,
+  crmUserSummarySchema,
+} from './crm.js';
 import {
   equipmentStatusFilterSchema,
   equipmentStatusSchema,
@@ -164,6 +168,7 @@ export const eventAddressSchema = z.object({
 });
 
 export const eventDetailSchema = z.object({
+  ...crmProductionFieldsShape,
   id: z.uuid(),
   eventNumber: z.number().int().positive(),
   eventCode: z.string().min(1),
@@ -248,6 +253,7 @@ export const eventResponseSchema = z.object({ event: eventDetailSchema });
 
 export const eventUpdateRequestSchema = z
   .object({
+    ...crmProductionFieldsInputShape,
     name: z.string().trim().min(2).max(200).optional(),
     eventStartAt: z.iso.datetime().optional(),
     eventEndAt: z.iso.datetime().optional(),

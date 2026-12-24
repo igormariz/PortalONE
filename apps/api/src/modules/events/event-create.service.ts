@@ -38,6 +38,15 @@ export async function createEventFromWonLead(
     | 'expectedEventAt'
     | 'eventDurationMinutes'
     | 'notes'
+    | 'video'
+    | 'pisoLightWay'
+    | 'pixelLine'
+    | 'djPersonId'
+    | 'djName'
+    | 'vjPersonId'
+    | 'vjName'
+    | 'bandPersonId'
+    | 'bandName'
     | 'createdBy'
   >,
   actorUserId: string,
@@ -116,6 +125,15 @@ export async function createEventFromWonLead(
       eventStartAt,
       eventEndAt,
       operationalNotes: lead.notes,
+      video: lead.video,
+      pisoLightWay: lead.pisoLightWay,
+      pixelLine: lead.pixelLine,
+      djPersonId: lead.djPersonId,
+      djName: lead.djName,
+      vjPersonId: lead.vjPersonId,
+      vjName: lead.vjName,
+      bandPersonId: lead.bandPersonId,
+      bandName: lead.bandName,
       createdBy: actorUserId,
       updatedAt: new Date(),
     })

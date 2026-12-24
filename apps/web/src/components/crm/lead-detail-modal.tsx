@@ -6,6 +6,7 @@ import {
   type CrmLeadActivity,
   type CrmLeadDocument,
   type CrmOptionsResponse,
+  type CrmProductionFields,
   type CrmPersonSummary,
   type CrmVenueSummary,
   type Person,
@@ -39,6 +40,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Sparkles,
   ThumbsDown,
   Trash2,
   Trophy,
@@ -53,6 +55,10 @@ import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
+import {
+  ProductionFieldsFields,
+  productionFieldsFromRecord,
+} from '@/components/crm/production-fields';
 import {
   useTaskCompletionAnimation,
 } from '@/components/crm/use-task-completion-animation';
@@ -139,12 +145,14 @@ type LeadFormState = {
   clientBudgetCents: number | null;
   notes: string;
   eventLineIds: string[];
+  production: CrmProductionFields;
 };
 
 function buildForm(lead: CrmLead): LeadFormState {
   const totalMinutes = lead.eventDurationMinutes ?? 0;
 
   return {
+    production: productionFieldsFromRecord(lead),
     eventName: lead.eventName,
     ownerUserId: lead.owner?.id ?? '',
     leadSourceId: lead.leadSource?.id ?? '',
@@ -1089,6 +1097,17 @@ export function LeadDetailModal({
     setForm((current) => (current ? { ...current, ...patchValue } : current));
   }
 
+  function patchProduction(patchValue: Partial<CrmProductionFields>) {
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            production: { ...current.production, ...patchValue },
+          }
+        : current,
+    );
+  }
+
   function openCreatePerson(kind: 'agency' | 'client') {
     setPersonModal({ kind, person: null });
   }
@@ -1273,6 +1292,15 @@ export function LeadDetailModal({
         expectedEventAt: isoFromDateTimeInput(form.expectedEventAt),
         eventDurationMinutes: totalMinutes > 0 ? totalMinutes : null,
         notes: form.notes.trim() || null,
+        video: form.production.video.trim(),
+        pisoLightWay: form.production.pisoLightWay.trim(),
+        pixelLine: form.production.pixelLine.trim(),
+        djPersonId: form.production.djPersonId,
+        djName: form.production.djName,
+        vjPersonId: form.production.vjPersonId,
+        vjName: form.production.vjName,
+        bandPersonId: form.production.bandPersonId,
+        bandName: form.production.bandName,
         collaboratorUserIds: collaboratorIds,
         eventLineIds: form.eventLineIds,
       });
@@ -2341,6 +2369,22 @@ export function LeadDetailModal({
                             </div>
                           </div>
                         </div>
+                      </LeadSectionCard>
+
+                      <LeadSectionCard
+                        id="lead-section-tecnica"
+                        cardKey="tecnica"
+                        icon={Sparkles}
+                        title="Técnica & Atrações"
+                        description="Vídeo, PISO LIGHT WAY, PIXEL LINE, DJ, VJ e Banda do evento."
+                        highlighted={activeSection === 'evento'}
+                      >
+                        <ProductionFieldsFields
+                          value={form.production}
+                          onChange={patchProduction}
+                          disabled={!canEdit}
+                          idPrefix="crm-lead"
+                        />
                       </LeadSectionCard>
 
                       <LeadSectionCard

@@ -83,6 +83,11 @@ import {
   getLinkedEventSummaries,
 } from '../events/event-lookup.service.js';
 import {
+  normalizeProductionText,
+  productionPersonTypeFromFlags,
+  resolveProductionPersonLink,
+} from './crm-production-fields.service.js';
+import {
   assertCanEditLead,
   canEditLead,
   getLeadCollaboratorIds,
@@ -1532,6 +1537,12 @@ export async function getLeadDetail(
       loadVenueSummary(row.venueId),
     ]);
 
+  const productionPeople = await loadPersonCores(
+    [row.djPersonId, row.vjPersonId, row.bandPersonId].filter(
+      (personId): personId is string => Boolean(personId),
+    ),
+  );
+
   const hasProject = documents.some((document) => document.kind === 'PROJECT');
   const hasApprovedBudget = documents.some(
     (document) => document.kind === 'BUDGET' && document.isApproved,
@@ -1590,6 +1601,24 @@ export async function getLeadDetail(
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    video: row.video,
+    pisoLightWay: row.pisoLightWay,
+    pixelLine: row.pixelLine,
+    djPersonId: row.djPersonId,
+    djName: row.djName,
+    djPersonType: productionPersonTypeFromFlags(
+      row.djPersonId ? productionPeople.get(row.djPersonId) : null,
+    ),
+    vjPersonId: row.vjPersonId,
+    vjName: row.vjName,
+    vjPersonType: productionPersonTypeFromFlags(
+      row.vjPersonId ? productionPeople.get(row.vjPersonId) : null,
+    ),
+    bandPersonId: row.bandPersonId,
+    bandName: row.bandName,
+    bandPersonType: productionPersonTypeFromFlags(
+      row.bandPersonId ? productionPeople.get(row.bandPersonId) : null,
+    ),
     eventLines,
     collaborators,
     canEdit: stage.stageKind !== 'WON' && canEditLead(actor, row, collaboratorIds),
@@ -2215,6 +2244,20 @@ export async function createLead(
 
   const contractPartyType = syncContractPartyType(client, input.contractPartyType);
   const clearTempClient = Boolean(input.clientPersonId) && !input.clientPendingViaAgency;
+  const [djLink, vjLink, bandLink] = await Promise.all([
+    resolveProductionPersonLink(db, 'dj', {
+      personId: input.djPersonId,
+      name: input.djName,
+    }),
+    resolveProductionPersonLink(db, 'vj', {
+      personId: input.vjPersonId,
+      name: input.vjName,
+    }),
+    resolveProductionPersonLink(db, 'band', {
+      personId: input.bandPersonId,
+      name: input.bandName,
+    }),
+  ]);
 
   let leadId: string | undefined;
 
@@ -2240,6 +2283,15 @@ export async function createLead(
         expectedEventAt: input.expectedEventAt ? new Date(input.expectedEventAt) : null,
         eventDurationMinutes: input.eventDurationMinutes,
         notes: input.notes,
+        video: normalizeProductionText(input.video),
+        pisoLightWay: normalizeProductionText(input.pisoLightWay),
+        pixelLine: normalizeProductionText(input.pixelLine),
+        djPersonId: djLink.personId,
+        djName: djLink.name,
+        vjPersonId: vjLink.personId,
+        vjName: vjLink.name,
+        bandPersonId: bandLink.personId,
+        bandName: bandLink.name,
         createdBy: actor.userId,
         updatedAt: new Date(),
       })
@@ -2421,6 +2473,45 @@ export async function updateLead(
     updates.eventDurationMinutes = input.eventDurationMinutes;
   }
   if (input.notes !== undefined) updates.notes = input.notes;
+  if (input.video !== undefined) {
+    updates.video = normalizeProductionText(input.video);
+  }
+  if (input.pisoLightWay !== undefined) {
+    updates.pisoLightWay = normalizeProductionText(input.pisoLightWay);
+  }
+  if (input.pixelLine !== undefined) {
+    updates.pixelLine = normalizeProductionText(input.pixelLine);
+  }
+  if (input.djPersonId !== undefined || input.djName !== undefined) {
+    const djLink = await resolveProductionPersonLink(
+      db,
+      'dj',
+      { personId: input.djPersonId, name: input.djName },
+      { personId: existing.djPersonId, name: existing.djName },
+    );
+    updates.djPersonId = djLink.personId;
+    updates.djName = djLink.name;
+  }
+  if (input.vjPersonId !== undefined || input.vjName !== undefined) {
+    const vjLink = await resolveProductionPersonLink(
+      db,
+      'vj',
+      { personId: input.vjPersonId, name: input.vjName },
+      { personId: existing.vjPersonId, name: existing.vjName },
+    );
+    updates.vjPersonId = vjLink.personId;
+    updates.vjName = vjLink.name;
+  }
+  if (input.bandPersonId !== undefined || input.bandName !== undefined) {
+    const bandLink = await resolveProductionPersonLink(
+      db,
+      'band',
+      { personId: input.bandPersonId, name: input.bandName },
+      { personId: existing.bandPersonId, name: existing.bandName },
+    );
+    updates.bandPersonId = bandLink.personId;
+    updates.bandName = bandLink.name;
+  }
 
   await db.transaction(async (tx) => {
     await tx.update(crmLeads).set(updates).where(eq(crmLeads.id, leadId));
