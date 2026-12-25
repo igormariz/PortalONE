@@ -101,29 +101,105 @@ const LEGEND_ITEMS: LegendItem[] = [
   },
 ];
 
-const ROW_TONE_CLASSES: Record<AgendaRowTone, string> = {
-  BLUE_BLOCKED: 'border-blue-700/40 bg-[#2563EB] text-white',
-  RED_CANCELED: 'border-red-800/40 bg-[#DC2626] text-white',
-  ORANGE_DATE_CHANGED: 'border-orange-500/50 bg-[#FB923C] text-zinc-950',
-  PINK_CLOSED: 'border-pink-800/40 bg-[#DB2777] text-white',
-  PINK_RESERVED: 'border-purple-800/40 bg-[#9333EA] text-white',
-  CENICA_CLOSED: 'border-emerald-500/50 bg-[#4ADE80] text-emerald-950',
-  CENICA_RESERVED: 'border-lime-800/50 bg-[#4D7C0F] text-white',
-  YELLOW_RESERVED: 'border-amber-300 bg-[#FEF08A] text-amber-950',
-  DEFAULT_CLOSED: 'border-zinc-200 bg-white text-zinc-900',
+type RowToneAppearance = {
+  backgroundClass: string;
+  outerBorderClass: string;
+  dividerClass: string;
+  lastOuterBorderClass: string;
+  hoverClass: string;
 };
 
-const ROW_ACTION_BG_CLASSES: Record<AgendaRowTone, string> = {
-  BLUE_BLOCKED: 'bg-[#2563EB]',
-  RED_CANCELED: 'bg-[#DC2626]',
-  ORANGE_DATE_CHANGED: 'bg-[#FB923C]',
-  PINK_CLOSED: 'bg-[#DB2777]',
-  PINK_RESERVED: 'bg-[#9333EA]',
-  CENICA_CLOSED: 'bg-[#4ADE80]',
-  CENICA_RESERVED: 'bg-[#4D7C0F]',
-  YELLOW_RESERVED: 'bg-[#FEF08A]',
-  DEFAULT_CLOSED: 'bg-white',
+const ROW_TONE_APPEARANCE: Record<AgendaRowTone, RowToneAppearance> = {
+  BLUE_BLOCKED: {
+    backgroundClass: 'bg-[#2563EB] text-white',
+    outerBorderClass: 'border-blue-700/35',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-blue-700/35',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  RED_CANCELED: {
+    backgroundClass: 'bg-[#DC2626] text-white',
+    outerBorderClass: 'border-red-800/40',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-red-800/40',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  ORANGE_DATE_CHANGED: {
+    backgroundClass: 'bg-[#FB923C] text-zinc-950',
+    outerBorderClass: 'border-orange-500/50',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-orange-500/50',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  PINK_CLOSED: {
+    backgroundClass: 'bg-[#DB2777] text-white',
+    outerBorderClass: 'border-pink-700/35',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-pink-700/35',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  PINK_RESERVED: {
+    backgroundClass: 'bg-[#9333EA] text-white',
+    outerBorderClass: 'border-purple-700/35',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-purple-700/35',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  CENICA_CLOSED: {
+    backgroundClass: 'bg-[#4ADE80] text-emerald-950',
+    outerBorderClass: 'border-emerald-700/35',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-emerald-700/35',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  CENICA_RESERVED: {
+    backgroundClass: 'bg-[#4D7C0F] text-white',
+    outerBorderClass: 'border-lime-800/40',
+    dividerClass: 'border-r-white/25',
+    lastOuterBorderClass: 'last:border-r-lime-800/40',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  YELLOW_RESERVED: {
+    backgroundClass: 'bg-[#FEF08A] text-amber-950',
+    outerBorderClass: 'border-amber-500/50',
+    dividerClass: 'border-r-slate-900/10',
+    lastOuterBorderClass: 'last:border-r-amber-500/50',
+    hoverClass: 'group-hover:brightness-[0.97]',
+  },
+  DEFAULT_CLOSED: {
+    backgroundClass: 'bg-white text-zinc-900',
+    outerBorderClass: 'border-slate-300/90',
+    dividerClass: 'border-r-slate-900/10',
+    lastOuterBorderClass: 'last:border-r-slate-300/90',
+    hoverClass: 'group-hover:bg-amber-50/50',
+  },
 };
+
+const ROW_CELL_BASE_CLASS =
+  'border-y border-r text-xs leading-4 break-words transition-[filter,background-color] duration-150 first:rounded-l-lg first:border-l last:rounded-r-lg last:border-r';
+
+function rowCellClasses(
+  row: AgendaRow,
+  rowIndex: number,
+  extraClass?: string,
+): string {
+  const tone = ROW_TONE_APPEARANCE[row.rowTone];
+  const isNeutral = row.rowTone === 'DEFAULT_CLOSED';
+  const backgroundClass =
+    isNeutral && rowIndex % 2 === 1
+      ? 'bg-slate-50/75 text-zinc-900'
+      : tone.backgroundClass;
+
+  return cn(
+    ROW_CELL_BASE_CLASS,
+    backgroundClass,
+    tone.outerBorderClass,
+    tone.dividerClass,
+    tone.lastOuterBorderClass,
+    tone.hoverClass,
+    extraClass,
+  );
+}
 
 const ACTION_COLUMN_WIDTH = 48;
 const TABLE_WEIGHT_TOTAL = 95;
@@ -611,12 +687,12 @@ export function AgendaEventsPage() {
         <div
           ref={tableScrollRef}
           data-agenda-table-scroll="true"
-          className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          className="w-full min-w-0 overflow-x-auto overscroll-x-contain bg-slate-100/75"
           onScroll={(event) => handleTableScroll(event.currentTarget.scrollLeft)}
         >
           <table
             data-agenda-table="true"
-            className="w-full min-w-[1120px] table-fixed border-separate border-spacing-0 text-left text-xs"
+            className="w-full min-w-[1120px] table-fixed border-separate border-spacing-x-0 border-spacing-y-1 text-left text-xs"
           >
             <colgroup>
               {TABLE_COLUMNS.map((column) => {
@@ -640,7 +716,7 @@ export function AgendaEventsPage() {
                     scope="col"
                     data-agenda-column={column.key}
                     className={cn(
-                      'border-r border-b border-zinc-200/80 bg-[#faf9f6] px-1.5 py-2 align-middle font-sans text-[10px] leading-3 font-bold tracking-[0.02em] break-words text-zinc-700 uppercase xl:text-[11px]',
+                      'border-r border-r-slate-300/70 border-b-2 border-b-slate-300 bg-[#faf9f6] px-1.5 py-2 align-middle font-sans text-[10px] leading-3 font-bold tracking-[0.02em] break-words text-zinc-700 uppercase xl:text-[11px]',
                       column.headerClass,
                     )}
                   >
@@ -651,7 +727,7 @@ export function AgendaEventsPage() {
                   <th
                     scope="col"
                     data-agenda-column="actions"
-                    className="sticky right-0 z-20 w-12 max-w-12 border-b border-l border-zinc-200/80 bg-[#faf9f6] p-1 text-center align-middle font-sans text-[9px] leading-3 font-bold tracking-tight whitespace-nowrap text-zinc-700 uppercase"
+                    className="sticky right-0 z-20 w-12 max-w-12 border-l border-r border-b-2 border-slate-300 bg-[#faf9f6] p-1 text-center align-middle font-sans text-[9px] leading-3 font-bold tracking-tight whitespace-nowrap text-zinc-700 uppercase"
                   >
                     AÇÕES
                   </th>
@@ -681,7 +757,7 @@ export function AgendaEventsPage() {
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => (
+                filteredRows.map((row, rowIndex) => (
                   <tr
                     key={row.rowKey}
                     data-agenda-row={row.rowKey}
@@ -689,12 +765,9 @@ export function AgendaEventsPage() {
                     data-agenda-source-type={row.sourceType}
                     data-agenda-line-category={row.lineCategory}
                     title={row.lineName ? `Linha ${row.lineName}` : undefined}
-                    className={cn(
-                      'border-b border-black/10 transition-colors',
-                      ROW_TONE_CLASSES[row.rowTone],
-                    )}
+                    className="group"
                   >
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {row.complexityName ? (
                         <span
                           data-agenda-complexity={row.complexityName}
@@ -709,59 +782,59 @@ export function AgendaEventsPage() {
                         <span className="opacity-70">—</span>
                       )}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words tabular-nums">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top font-semibold tabular-nums')}>
                       {formatAgendaDateRange(row)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top font-semibold')}>
                       {cellText(row.contractorName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.agencyName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top font-semibold')}>
                       {cellText(row.eventName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.venueName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.producerName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.coordinatorName)}
                     </td>
                     <td
                       data-agenda-cell="video"
-                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
+                      className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}
                     >
                       {cellText(row.video)}
                     </td>
                     <td
                       data-agenda-cell="pisoLightWay"
-                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
+                      className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}
                     >
                       {cellText(row.pisoLightWay)}
                     </td>
                     <td
                       data-agenda-cell="pixelLine"
-                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
+                      className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}
                     >
                       {cellText(row.pixelLine)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.djName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.vjName)}
                     </td>
-                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
+                    <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.bandName)}
                     </td>
                     {hasEditableRows ? (
                       <td
                         className={cn(
-                          'sticky right-0 z-10 w-12 max-w-12 border-l border-black/10 px-0.5 py-2 text-center align-middle shadow-[-8px_0_12px_-12px_rgba(0,0,0,0.35)]',
-                          ROW_ACTION_BG_CLASSES[row.rowTone],
+                          rowCellClasses(row, rowIndex),
+                          'sticky right-0 z-10 w-12 max-w-12 px-0.5 py-2 text-center align-middle shadow-[-8px_0_12px_-12px_rgba(0,0,0,0.35)]',
                         )}
                       >
                         {row.canEditInfo &&
