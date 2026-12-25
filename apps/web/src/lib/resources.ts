@@ -288,7 +288,6 @@ import {
   type WarehouseAssetsResponse,
   type WarehouseAutoAllocateRequest,
   type WarehouseCase,
-  type WarehouseCaseAccessoriesUpdateRequest,
   type WarehouseCaseBatchCreateRequest,
   type WarehouseCaseDetail,
   type WarehouseCaseLinkAssetsRequest,
@@ -3129,22 +3128,6 @@ export async function unlinkWarehouseCaseAsset(
   );
   return response.case;
 }
-
-export async function updateWarehouseCaseAccessories(
-  id: string,
-  input: WarehouseCaseAccessoriesUpdateRequest,
-): Promise<WarehouseCaseDetail> {
-  const response = await apiRequest(
-    `/api/private/warehouse/cases/${id}/accessories`,
-    {
-      method: 'PUT',
-      body: input,
-      schema: warehouseCaseResponseSchema,
-    },
-  );
-  return response.case;
-}
-
 
 export async function bulkCheckoutDemand(
   demandId: string,

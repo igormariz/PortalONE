@@ -109,15 +109,11 @@ export const warehouseItemModels = pgTable(
   (table) => [
     check(
       'warehouse_item_models_kind_check',
-      sql`${table.itemKind} in ('EQUIPAMENTO', 'ACESSORIO')`,
+      sql`${table.itemKind} in ('EQUIPAMENTO')`,
     ),
     check(
       'warehouse_item_models_equipment_mode_check',
       sql`${table.equipmentMode} in ('INDIVIDUAL', 'EM_CASE')`,
-    ),
-    check(
-      'warehouse_item_models_accessory_mode_check',
-      sql`${table.itemKind} <> 'ACESSORIO' or ${table.equipmentMode} = 'EM_CASE'`,
     ),
     check(
       'warehouse_item_models_case_equipment_tracked_check',
@@ -138,10 +134,6 @@ export const warehouseItemModels = pgTable(
     check(
       'warehouse_item_models_width_cm_check',
       sql`${table.widthCm} is null or ${table.widthCm} > 0`,
-    ),
-    check(
-      'warehouse_item_models_accessory_untracked_check',
-      sql`${table.itemKind} <> 'ACESSORIO' or (${table.trackByAsset} = false and ${table.bulkStockQuantity} = 0)`,
     ),
     index('warehouse_item_models_category_active_idx').on(
       table.categoryId,
@@ -313,39 +305,6 @@ export const warehouseAssets = pgTable(
   ],
 );
 
-export const warehouseCaseAccessories = pgTable(
-  'warehouse_case_accessories',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    caseId: uuid('case_id')
-      .notNull()
-      .references(() => warehouseCases.id, { onDelete: 'restrict' }),
-    itemModelId: uuid('item_model_id')
-      .notNull()
-      .references(() => warehouseItemModels.id, { onDelete: 'restrict' }),
-    currentQuantity: integer('current_quantity').notNull().default(0),
-    notes: text('notes'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    uniqueIndex('warehouse_case_accessories_case_model_unique').on(
-      table.caseId,
-      table.itemModelId,
-    ),
-    check(
-      'warehouse_case_accessories_current_quantity_check',
-      sql`${table.currentQuantity} >= 0`,
-    ),
-    index('warehouse_case_accessories_case_id_idx').on(table.caseId),
-    index('warehouse_case_accessories_item_model_id_idx').on(table.itemModelId),
-  ],
-);
-
 export const warehouseBundles = pgTable(
   'warehouse_bundles',
   {
@@ -463,7 +422,6 @@ export type WarehouseCategory = typeof warehouseCategories.$inferSelect;
 export type WarehouseItemModel = typeof warehouseItemModels.$inferSelect;
 export type WarehouseCaseModel = typeof warehouseCaseModels.$inferSelect;
 export type WarehouseCase = typeof warehouseCases.$inferSelect;
-export type WarehouseCaseAccessory = typeof warehouseCaseAccessories.$inferSelect;
 export type WarehouseAsset = typeof warehouseAssets.$inferSelect;
 export type WarehouseBundle = typeof warehouseBundles.$inferSelect;
 export type WarehouseBundleItem = typeof warehouseBundleItems.$inferSelect;

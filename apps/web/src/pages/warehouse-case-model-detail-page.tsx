@@ -16,7 +16,6 @@ import {
   Layers,
   Loader2,
   Pencil,
-  Plug,
   Plus,
   QrCode,
   RefreshCw,
@@ -93,7 +92,7 @@ const INTEGRITY_FILTERS: Array<{
 ];
 
 function contentSummary(caseItem: WarehouseCase): string {
-  return `${caseItem.linkedAssetCount}/${caseItem.expectedEquipmentCount} equip. · ${caseItem.linkedAccessoryCount}/${caseItem.expectedAccessoryCount} acess.`;
+  return `${caseItem.linkedAssetCount}/${caseItem.expectedEquipmentCount} equip.`;
 }
 
 function CaseIntegrityAlerts({
@@ -306,12 +305,7 @@ export function WarehouseCaseModelDetailPage() {
     );
   }
 
-  const equipmentItems = model.items.filter(
-    (item) => item.itemModelKind === 'EQUIPAMENTO',
-  );
-  const accessoryItems = model.items.filter(
-    (item) => item.itemModelKind === 'ACESSORIO',
-  );
+  const equipmentItems = model.items;
   const allocatedOrInField =
     model.summary.allocatedCases + model.summary.checkedOutCases;
   const integrityIssues =
@@ -547,7 +541,7 @@ export function WarehouseCaseModelDetailPage() {
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4">
           <div className="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-700">
               <Cpu className="size-4 text-amber-600" />
@@ -580,32 +574,6 @@ export function WarehouseCaseModelDetailPage() {
                     </span>
                   </span>
                 </Link>
-              ))
-            )}
-          </div>
-
-          <div className="space-y-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5">
-            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-900">
-              <Plug className="size-4 text-amber-600" />
-              Acessórios por quantidade
-            </p>
-            {accessoryItems.length === 0 ? (
-              <p className="text-xs text-amber-900/70">
-                Nenhum acessório na receita.
-              </p>
-            ) : (
-              accessoryItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2 text-xs"
-                >
-                  <span className="min-w-0 truncate font-medium text-amber-950">
-                    {item.itemModelName}
-                  </span>
-                  <span className="sv-stencil shrink-0 text-amber-900">
-                    {item.expectedQuantity}x por case
-                  </span>
-                </div>
               ))
             )}
           </div>

@@ -185,7 +185,7 @@ export async function deleteWarehouseCategory(
 
   const reasons: string[] = [];
   if (Number(itemModelsCount?.value ?? 0) > 0) {
-    reasons.push(`${Number(itemModelsCount?.value ?? 0)} modelo(s) de equipamento/acessório`);
+    reasons.push(`${Number(itemModelsCount?.value ?? 0)} modelo(s) de equipamento`);
   }
   if (Number(caseModelsCount?.value ?? 0) > 0) {
     reasons.push(`${Number(caseModelsCount?.value ?? 0)} modelo(s) de case`);

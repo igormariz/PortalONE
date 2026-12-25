@@ -260,7 +260,7 @@ export function WarehouseDashboardSection() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Link
-                to="/armazem?tab=equipamentos-acessorios"
+                to="/armazem?tab=equipamentos"
                 data-dashboard-warehouse-kpi="active-equipment"
                 className={KPI_LINK_CLASS}
               >
@@ -293,7 +293,7 @@ export function WarehouseDashboardSection() {
                 <StudioKpiCard
                   label="Cases Incompletos"
                   value={data.incompleteCasesCount}
-                  caption="Com equipamentos ou acessórios faltantes"
+                  caption="Com equipamentos faltantes"
                   icon={<Sparkles className="size-4" />}
                   tone="amber"
                 />

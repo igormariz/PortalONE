@@ -13,7 +13,7 @@ export const warehouseIntegrityStatusSchema = z.enum([
   'AVARIADO',
 ]);
 
-export const warehouseItemKindSchema = z.enum(['EQUIPAMENTO', 'ACESSORIO']);
+export const warehouseItemKindSchema = z.enum(['EQUIPAMENTO']);
 
 export const warehouseEquipmentModeSchema = z.enum(['INDIVIDUAL', 'EM_CASE']);
 
@@ -327,7 +327,6 @@ export const warehouseItemModelSchema = z.object({
   equipmentMode: warehouseEquipmentModeSchema,
   trackByAsset: z.boolean(),
   bulkStockQuantity: z.number().int().nonnegative(),
-  caseAccessoryQuantity: z.number().int().nonnegative().default(0),
   description: z.string().nullable(),
   weightKg: z.number().nullable(),
   heightCm: z.number().nullable(),
@@ -409,15 +408,6 @@ export const warehouseItemModelCreateRequestSchema = z
       .optional(),
   })
   .transform((value) => {
-    if (value.itemKind === 'ACESSORIO') {
-      return {
-        ...value,
-        equipmentMode: 'EM_CASE' as const,
-        trackByAsset: false,
-        bulkStockQuantity: 0,
-      };
-    }
-
     const equipmentMode = value.equipmentMode ?? 'INDIVIDUAL';
     const trackByAsset =
       equipmentMode === 'EM_CASE' ? true : (value.trackByAsset ?? true);
@@ -777,11 +767,9 @@ export const warehouseCaseSchema = z.object({
   imagePath: z.string().nullable(),
   thumbPath: z.string().nullable(),
   linkedAssetCount: z.number().int().nonnegative(),
-  linkedAccessoryCount: z.number().int().nonnegative().default(0),
   activeItemCount: z.number().int().nonnegative().default(0),
   expectedItemCount: z.number().int().nonnegative(),
   expectedEquipmentCount: z.number().int().nonnegative().default(0),
-  expectedAccessoryCount: z.number().int().nonnegative().default(0),
   missingItems: z.array(warehouseCaseMissingItemSchema).default([]),
   extraItems: z.array(warehouseCaseExtraItemSchema).default([]),
   createdAt: z.iso.datetime(),
@@ -877,18 +865,6 @@ export const warehouseCaseLinkAssetsRequestSchema = z.object({
   assetIds: z.array(z.uuid()).min(1).max(200),
 });
 
-export const warehouseCaseAccessoriesUpdateRequestSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        itemModelId: z.uuid(),
-        currentQuantity: z.coerce.number().int().min(0).max(9999),
-        notes: optionalText(1_000),
-      }),
-    )
-    .max(200),
-});
-
 export const warehouseBundleItemSchema = z.object({
   id: z.uuid(),
   itemModelId: z.uuid().nullable(),
@@ -937,11 +913,13 @@ export const warehouseBundleResponseSchema = z.object({
   bundle: warehouseBundleSchema,
 });
 
-const bundleItemInputSchema = z.object({
-  itemModelId: z.uuid().nullable().default(null),
-  caseModelId: z.uuid().nullable().default(null),
-  quantity: z.number().int().min(1).max(999),
-});
+const bundleItemInputSchema = z
+  .object({
+    itemModelId: z.uuid().nullable().default(null),
+    caseModelId: z.uuid().nullable().default(null),
+    quantity: z.number().int().min(1).max(999),
+  })
+  .strict();
 
 const bundleItemsInputSchema = z
   .array(bundleItemInputSchema)
@@ -981,12 +959,14 @@ const bundleItemsInputSchema = z
     }
   });
 
-export const warehouseBundleCreateRequestSchema = z.object({
-  categoryId: z.uuid().nullable().optional(),
-  name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
-  description: optionalText(3_000),
-  items: bundleItemsInputSchema.default([]),
-});
+export const warehouseBundleCreateRequestSchema = z
+  .object({
+    categoryId: z.uuid().nullable().optional(),
+    name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
+    description: optionalText(3_000),
+    items: bundleItemsInputSchema.default([]),
+  })
+  .strict();
 
 export const warehouseBundleUpdateRequestSchema = z
   .object({
@@ -995,6 +975,7 @@ export const warehouseBundleUpdateRequestSchema = z
     description: optionalText(3_000),
     items: bundleItemsInputSchema.optional(),
   })
+  .strict()
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
     message: 'Informe ao menos um campo para atualizar.',
   });
@@ -1082,9 +1063,6 @@ export type WarehouseCaseModelUpdateResponse = z.infer<
 >;
 export type WarehouseCaseModelSummary = z.infer<
   typeof warehouseCaseModelSummarySchema
->;
-export type WarehouseCaseAccessoriesUpdateRequest = z.infer<
-  typeof warehouseCaseAccessoriesUpdateRequestSchema
 >;
 export type WarehouseCategory = z.infer<typeof warehouseCategorySchema>;
 export type WarehouseItemModel = z.infer<typeof warehouseItemModelSchema>;

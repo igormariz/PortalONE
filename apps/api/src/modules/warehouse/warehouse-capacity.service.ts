@@ -118,14 +118,12 @@ export async function loadEquipmentCapacitySnapshots(
 export function computeMaxCreatableCases(
   items: Array<{
     itemModelId: string;
-    itemModelKind: 'EQUIPAMENTO' | 'ACESSORIO';
+    itemModelKind: 'EQUIPAMENTO';
     expectedQuantity: number;
   }>,
   snapshots: Map<string, EquipmentCapacitySnapshot>,
 ): number | null {
-  const equipmentLines = items.filter(
-    (item) => item.itemModelKind === 'EQUIPAMENTO',
-  );
+  const equipmentLines = items;
   if (equipmentLines.length === 0) return null;
 
   return Math.min(

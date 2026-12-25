@@ -713,9 +713,7 @@ export function RomaneioPackingSheet({
                   </span>
                 </div>
 
-                {alloc.entityType === 'CASE' &&
-                (alloc.children.length > 0 ||
-                  alloc.caseAccessories.length > 0) ? (
+                {alloc.entityType === 'CASE' && alloc.children.length > 0 ? (
                   <div className="mt-2 grid gap-1 border-t border-zinc-200/80 pt-2 pl-4 text-[11px] text-zinc-600 sm:grid-cols-2">
                     {alloc.children.map((child) => (
                       <div key={child.id} className="truncate">
@@ -724,15 +722,6 @@ export function RomaneioPackingSheet({
                           {child.entityCode}
                         </span>{' '}
                         — {child.modelName}
-                      </div>
-                    ))}
-                    {alloc.caseAccessories.map((acc) => (
-                      <div key={acc.itemModelId} className="truncate">
-                        •{' '}
-                        <span className="sv-stencil font-semibold text-amber-800">
-                          {acc.currentQuantity}/{acc.expectedQuantity}x
-                        </span>{' '}
-                        {acc.itemModelName} (Acessório)
                       </div>
                     ))}
                   </div>

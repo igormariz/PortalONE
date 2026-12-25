@@ -5,7 +5,6 @@ import {
   events,
   logisticsAllocations,
   warehouseAssets,
-  warehouseCaseAccessories,
   warehouseCaseModelItems,
   warehouseCases,
   warehouseItemModels,
@@ -130,7 +129,7 @@ export async function recalculateCaseIntegrity(
     )
     .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId));
 
-  const [linkedAssets, caseAccessories] = await Promise.all([
+  const [linkedAssets] = await Promise.all([
     executor
       .select({
         itemModelId: warehouseAssets.itemModelId,
@@ -138,13 +137,6 @@ export async function recalculateCaseIntegrity(
       })
       .from(warehouseAssets)
       .where(eq(warehouseAssets.caseId, caseId)),
-    executor
-      .select({
-        itemModelId: warehouseCaseAccessories.itemModelId,
-        currentQuantity: warehouseCaseAccessories.currentQuantity,
-      })
-      .from(warehouseCaseAccessories)
-      .where(eq(warehouseCaseAccessories.caseId, caseId)),
   ]);
 
   let integrityStatus: 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO';
@@ -165,37 +157,20 @@ export async function recalculateCaseIntegrity(
       );
     }
 
-    const accessoryCounts = new Map<string, number>();
-    for (const acc of caseAccessories) {
-      accessoryCounts.set(acc.itemModelId, acc.currentQuantity);
-    }
-
     const compositionIds = new Set(
       composition.map((line) => line.itemModelId),
     );
     const hasExtraEquipment = linkedAssets.some(
       (asset) => !compositionIds.has(asset.itemModelId),
     );
-    const hasExtraAccessory = caseAccessories.some(
-      (acc) => !compositionIds.has(acc.itemModelId) && acc.currentQuantity > 0,
-    );
-    const hasAccessoryAboveRecipe = composition.some(
-      (line) =>
-        line.itemModelKind === 'ACESSORIO' &&
-        (accessoryCounts.get(line.itemModelId) ?? 0) > line.expectedQuantity,
-    );
 
     integrityStatus =
       composition.length > 0 &&
       !hasExtraEquipment &&
-      !hasExtraAccessory &&
-      !hasAccessoryAboveRecipe &&
-      composition.every((line) =>
-        line.itemModelKind === 'ACESSORIO'
-          ? (accessoryCounts.get(line.itemModelId) ?? 0) ===
-            line.expectedQuantity
-          : (availableCounts.get(line.itemModelId) ?? 0) ===
-            line.expectedQuantity,
+      composition.every(
+        (line) =>
+          (availableCounts.get(line.itemModelId) ?? 0) ===
+          line.expectedQuantity,
       )
         ? 'COMPLETO'
         : 'INCOMPLETO';

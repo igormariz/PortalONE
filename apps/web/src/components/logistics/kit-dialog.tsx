@@ -307,10 +307,9 @@ export function LogisticsKitDialog({
               <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
               <p className="leading-5">
                 <strong>Regra de Composição:</strong> Modelos classificados como{' '}
-                <em>Acessório</em> ou <em>Equipamento em Case</em> são
-                vinculados exclusivamente dentro de Cases e não entram avulsos
-                em Kits de equipamentos. Utilize <strong>Cases</strong> e{' '}
-                <strong>Equipamentos Individuais</strong>.
+                <em>Equipamento em Case</em> são vinculados exclusivamente dentro
+                de Cases e não entram avulsos em Kits de equipamentos. Utilize{' '}
+                <strong>Cases</strong> e <strong>Equipamentos Individuais</strong>.
               </p>
             </div>
 

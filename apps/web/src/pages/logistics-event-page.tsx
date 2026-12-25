@@ -34,7 +34,6 @@ import {
   Trash2,
   Truck,
   UsersRound,
-  Wrench,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
@@ -133,12 +132,11 @@ function ReadonlyAllocationSnapshot({
   allocation: LogisticsAllocation;
 }) {
   const hasChildren = allocation.children.length > 0;
-  const hasAccessories = allocation.caseAccessories.length > 0;
 
-  if (!hasChildren && !hasAccessories) {
+  if (!hasChildren) {
     return (
       <p className="mt-3 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-3 text-xs text-zinc-500">
-        Sem equipamentos ou acessórios registrados no snapshot deste case.
+        Sem equipamentos registrados no snapshot deste case.
       </p>
     );
   }
@@ -168,40 +166,6 @@ function ReadonlyAllocationSnapshot({
                 <LogisticsAllocationStatusBadge status={child.status} />
               </div>
             ))}
-          </div>
-        </div>
-      ) : null}
-
-      {hasAccessories ? (
-        <div className="space-y-1.5">
-          <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-900">
-            <Wrench className="size-3 text-amber-600" />
-            Acessórios Internos do Case ({allocation.caseAccessories.length})
-          </p>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {allocation.caseAccessories.map((acc) => {
-              const complete = acc.currentQuantity >= acc.expectedQuantity;
-              return (
-                <div
-                  key={acc.itemModelId}
-                  className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50/40 px-2.5 py-2 text-xs"
-                >
-                  <span className="truncate font-medium text-zinc-800">
-                    {acc.itemModelName}
-                  </span>
-                  <span
-                    className={cn(
-                      'sv-stencil shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
-                      complete
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-amber-100 text-amber-900',
-                    )}
-                  >
-                    {acc.currentQuantity}/{acc.expectedQuantity}x
-                  </span>
-                </div>
-              );
-            })}
           </div>
         </div>
       ) : null}

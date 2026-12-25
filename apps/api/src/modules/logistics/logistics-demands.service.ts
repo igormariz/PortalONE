@@ -72,13 +72,6 @@ export async function createLogisticsDemand(
           'O modelo de item selecionado está arquivado.',
         );
       }
-      if (itemModel.itemKind === 'ACESSORIO') {
-        throw new HttpError(
-          409,
-          'ACCESSORY_ONLY_ALLOWED_IN_CASES',
-          'Acessórios não possuem código individual e só podem ser vinculados a cases, não podendo ser solicitados avulsos na lista.',
-        );
-      }
       if (itemModel.equipmentMode === 'EM_CASE') {
         throw new HttpError(
           409,
@@ -346,22 +339,12 @@ export async function applyLogisticsKit(
         .select({
           id: warehouseItemModels.id,
           name: warehouseItemModels.name,
-          itemKind: warehouseItemModels.itemKind,
           equipmentMode: warehouseItemModels.equipmentMode,
         })
         .from(warehouseItemModels)
         .where(inArray(warehouseItemModels.id, kitItemModelIds));
-      const accessory = itemModels.find((row) => row.itemKind === 'ACESSORIO');
-      if (accessory) {
-        throw new HttpError(
-          409,
-          'ACCESSORY_ONLY_ALLOWED_IN_CASES',
-          'O kit contém acessório avulso inválido. Acessórios só podem ser vinculados a cases.',
-        );
-      }
       const caseOnlyEquipment = itemModels.find(
-        (row) =>
-          row.itemKind === 'EQUIPAMENTO' && row.equipmentMode === 'EM_CASE',
+        (row) => row.equipmentMode === 'EM_CASE',
       );
       if (caseOnlyEquipment) {
         throw new HttpError(

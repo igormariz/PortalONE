@@ -159,12 +159,12 @@ async function loadBundleItems(bundleIds: string[]) {
 
 function computeMaxKits(
   items: WarehouseBundle['items'],
-  stockAccessor: (item: WarehouseBundle['items'][number]) => number,
+  stockOf: (item: WarehouseBundle['items'][number]) => number,
 ): number {
   if (items.length === 0) return 0;
   return Math.min(
     ...items.map((item) =>
-      Math.floor(Math.max(0, stockAccessor(item)) / item.quantity),
+      Math.floor(Math.max(0, stockOf(item)) / item.quantity),
     ),
   );
 }
@@ -189,7 +189,6 @@ async function validateBundleItems(
           .select({
             id: warehouseItemModels.id,
             name: warehouseItemModels.name,
-            itemKind: warehouseItemModels.itemKind,
             equipmentMode: warehouseItemModels.equipmentMode,
           })
           .from(warehouseItemModels)
@@ -211,18 +210,8 @@ async function validateBundleItems(
     );
   }
 
-  const accessoryRow = itemRows.find((row) => row.itemKind === 'ACESSORIO');
-  if (accessoryRow) {
-    throw new HttpError(
-      409,
-      'ACCESSORY_ONLY_ALLOWED_IN_CASES',
-      'Acessórios não possuem código individual e só podem ser vinculados a cases, não podendo entrar avulsos em kits.',
-      { itemModelId: accessoryRow.id },
-    );
-  }
-
   const caseOnlyEquipment = itemRows.find(
-    (row) => row.itemKind === 'EQUIPAMENTO' && row.equipmentMode === 'EM_CASE',
+    (row) => row.equipmentMode === 'EM_CASE',
   );
   if (caseOnlyEquipment) {
     throw new HttpError(

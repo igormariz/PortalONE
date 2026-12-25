@@ -2,16 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCategory,
   WarehouseEquipmentMode,
-  WarehouseItemKind,
   WarehouseItemModel,
 } from '@portalone/shared';
 import {
-  Boxes,
   Briefcase,
   Cpu,
   ImagePlus,
   Loader2,
-  Plug,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -63,14 +60,12 @@ export function WarehouseItemModelDialog({
   onOpenChange,
   categories,
   itemModel,
-  defaultKind = 'EQUIPAMENTO',
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: WarehouseCategory[];
   itemModel: WarehouseItemModel | null;
-  defaultKind?: WarehouseItemKind;
   onSaved: (
     message: string,
     savedModel: WarehouseItemModel,
@@ -83,7 +78,6 @@ export function WarehouseItemModelDialog({
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
   const [modelCode, setModelCode] = useState('');
-  const [itemKind, setItemKind] = useState<WarehouseItemKind>('EQUIPAMENTO');
   const [equipmentMode, setEquipmentMode] =
     useState<WarehouseEquipmentMode>('INDIVIDUAL');
   const [trackByAsset, setTrackByAsset] = useState(true);
@@ -103,11 +97,8 @@ export function WarehouseItemModelDialog({
 
   useEffect(() => {
     if (!open) return;
-    const initialKind = itemModel?.itemKind ?? defaultKind;
     const initialMode: WarehouseEquipmentMode =
-      initialKind === 'ACESSORIO'
-        ? 'EM_CASE'
-        : (itemModel?.equipmentMode ?? 'INDIVIDUAL');
+      itemModel?.equipmentMode ?? 'INDIVIDUAL';
     setCategoryId(
       itemModel?.categoryId ??
         categories.find((c) => c.isActive)?.id ??
@@ -117,17 +108,14 @@ export function WarehouseItemModelDialog({
     setName(itemModel?.name ?? '');
     setBrand(itemModel?.brand ?? '');
     setModelCode(itemModel?.modelCode ?? '');
-    setItemKind(initialKind);
     setEquipmentMode(initialMode);
     setTrackByAsset(
-      initialKind === 'ACESSORIO'
-        ? false
-        : initialMode === 'EM_CASE'
-          ? true
-          : (itemModel?.trackByAsset ?? true),
+      initialMode === 'EM_CASE'
+        ? true
+        : (itemModel?.trackByAsset ?? true),
     );
     setBulkStockQuantity(
-      initialKind === 'ACESSORIO' || initialMode === 'EM_CASE'
+      initialMode === 'EM_CASE'
         ? '0'
         : String(itemModel?.bulkStockQuantity ?? 0),
     );
@@ -161,7 +149,7 @@ export function WarehouseItemModelDialog({
     setRemoveImage(false);
     setAttempted(false);
     setError(null);
-  }, [open, itemModel, categories, defaultKind]);
+  }, [open, itemModel, categories]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -173,8 +161,7 @@ export function WarehouseItemModelDialog({
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
-  const isAccessory = itemKind === 'ACESSORIO';
-  const isCaseEquipment = !isAccessory && equipmentMode === 'EM_CASE';
+  const isCaseEquipment = equipmentMode === 'EM_CASE';
   const selectedCategory = categories.find((cat) => cat.id === categoryId);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -241,7 +228,6 @@ export function WarehouseItemModelDialog({
       });
     }
     if (
-      !isAccessory &&
       !isCaseEquipment &&
       !trackByAsset &&
       (!Number.isInteger(Number(bulkStockQuantity)) ||
@@ -267,24 +253,19 @@ export function WarehouseItemModelDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const effectiveMode: WarehouseEquipmentMode = isAccessory
-        ? 'EM_CASE'
-        : equipmentMode;
-      const effectiveTrackByAsset = isAccessory
-        ? false
-        : effectiveMode === 'EM_CASE'
-          ? true
-          : trackByAsset;
+      const effectiveMode: WarehouseEquipmentMode = equipmentMode;
+      const effectiveTrackByAsset =
+        effectiveMode === 'EM_CASE' ? true : trackByAsset;
       const payload = {
         categoryId,
         name: name.trim(),
         brand: brand.trim() || null,
         modelCode: modelCode.trim() || null,
-        itemKind,
+        itemKind: 'EQUIPAMENTO' as const,
         equipmentMode: effectiveMode,
         trackByAsset: effectiveTrackByAsset,
         bulkStockQuantity:
-          isAccessory || effectiveMode === 'EM_CASE' || effectiveTrackByAsset
+          effectiveMode === 'EM_CASE' || effectiveTrackByAsset
             ? 0
             : Number(bulkStockQuantity),
         description: description.trim() || null,
@@ -306,11 +287,7 @@ export function WarehouseItemModelDialog({
       }
 
       onSaved(
-        itemModel
-          ? 'Modelo atualizado com sucesso.'
-          : isAccessory
-            ? 'Modelo de acessório criado (uso exclusivo em cases).'
-            : 'Modelo de equipamento criado.',
+        itemModel ? 'Modelo atualizado com sucesso.' : 'Modelo de equipamento criado.',
         saved,
         !itemModel,
       );
@@ -348,9 +325,8 @@ export function WarehouseItemModelDialog({
             </DialogTitle>
             <DialogDescription>
               Escolha o enquadramento operacional: Equipamento Individual
-              (avulso na Logística/Kits de equipamentos), Equipamento em Case
-              (vinculado apenas a Cases) ou Acessório (por quantidade dentro de
-              Cases).
+              (avulso na Logística/Kits de equipamentos) ou Equipamento em Case
+              (vinculado apenas a Cases).
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -362,20 +338,16 @@ export function WarehouseItemModelDialog({
 
             <div className="space-y-1.5">
               <Label>Enquadramento operacional *</Label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
-                  aria-pressed={!isAccessory && equipmentMode === 'INDIVIDUAL'}
+                  aria-pressed={equipmentMode === 'INDIVIDUAL'}
                   onClick={() => {
-                    setItemKind('EQUIPAMENTO');
                     setEquipmentMode('INDIVIDUAL');
-                    if (isAccessory) {
-                      setTrackByAsset(true);
-                    }
                   }}
                   className={cn(
                     'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all',
-                    !isAccessory && equipmentMode === 'INDIVIDUAL'
+                    equipmentMode === 'INDIVIDUAL'
                       ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
                       : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
                   )}
@@ -394,16 +366,15 @@ export function WarehouseItemModelDialog({
 
                 <button
                   type="button"
-                  aria-pressed={!isAccessory && equipmentMode === 'EM_CASE'}
+                  aria-pressed={equipmentMode === 'EM_CASE'}
                   onClick={() => {
-                    setItemKind('EQUIPAMENTO');
                     setEquipmentMode('EM_CASE');
                     setTrackByAsset(true);
                     setBulkStockQuantity('0');
                   }}
                   className={cn(
                     'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all',
-                    !isAccessory && equipmentMode === 'EM_CASE'
+                    equipmentMode === 'EM_CASE'
                       ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
                       : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
                   )}
@@ -419,34 +390,6 @@ export function WarehouseItemModelDialog({
                     </span>
                   </span>
                 </button>
-
-                <button
-                  type="button"
-                  aria-pressed={itemKind === 'ACESSORIO'}
-                  onClick={() => {
-                    setItemKind('ACESSORIO');
-                    setEquipmentMode('EM_CASE');
-                    setTrackByAsset(false);
-                    setBulkStockQuantity('0');
-                  }}
-                  className={cn(
-                    'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all',
-                    itemKind === 'ACESSORIO'
-                      ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                  )}
-                >
-                  <Plug className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold">
-                      Acessório
-                    </span>
-                    <span className="block text-[11px] leading-4 text-zinc-500">
-                      Sem código individual; vinculado exclusivamente a Cases
-                      por quantidade.
-                    </span>
-                  </span>
-                </button>
               </div>
             </div>
 
@@ -457,11 +400,7 @@ export function WarehouseItemModelDialog({
                   id="warehouse-item-name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder={
-                    isAccessory
-                      ? 'Ex.: Cabo PowerCON AC 2m / Garra Clamp'
-                      : 'Ex.: Painel LED P2.6 Indoor / Moving Beam 380W'
-                  }
+                  placeholder="Ex.: Painel LED P2.6 Indoor / Moving Beam 380W"
                   required
                   minLength={2}
                   maxLength={160}
@@ -587,24 +526,7 @@ export function WarehouseItemModelDialog({
                 </div>
               </div>
 
-              {isAccessory ? (
-                <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-3.5 sm:col-span-2">
-                  <Boxes className="mt-0.5 size-4 shrink-0 text-amber-700" />
-                  <div className="min-w-0 text-xs leading-5 text-amber-950">
-                    <p className="font-semibold">
-                      Acessório vinculado exclusivamente a Cases (sem código
-                      individual)
-                    </p>
-                    <p className="mt-0.5 text-amber-900/85">
-                      Acessórios não geram etiqueta individual nem saem avulsos
-                      em Kits de equipamentos ou listas de eventos. Adicione-os à
-                      receita de um{' '}
-                      <strong>Modelo de Case</strong> e confira as quantidades
-                      diretamente em cada Case físico.
-                    </p>
-                  </div>
-                </div>
-              ) : isCaseEquipment ? (
+              {isCaseEquipment ? (
                 <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-3.5 sm:col-span-2">
                   <Briefcase className="mt-0.5 size-4 shrink-0 text-amber-700" />
                   <div className="min-w-0 text-xs leading-5 text-amber-950">

@@ -19,7 +19,6 @@ import {
   Loader2,
   Lock,
   PackageCheck,
-  Plug,
   Plus,
   RefreshCw,
   ScanLine,
@@ -199,12 +198,6 @@ function AllocationUnitCard({
           {isCase ? (
             <span className="text-[11px] text-zinc-500">
               {allocation.children.length} equipamento(s)
-              {allocation.caseAccessories.length > 0
-                ? ` · ${allocation.caseAccessories.reduce(
-                    (acc, item) => acc + item.currentQuantity,
-                    0,
-                  )} acessório(s)`
-                : ''}
             </span>
           ) : null}
         </div>
@@ -302,36 +295,6 @@ function AllocationUnitCard({
               </div>
             )}
           </div>
-
-          {allocation.caseAccessories.length > 0 ? (
-            <div className="border-t border-zinc-200/80 pt-2.5">
-              <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                <Plug className="size-3.5 text-amber-600" />
-                Acessórios internos do case (por quantidade)
-              </p>
-              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                {allocation.caseAccessories.map((acc) => {
-                  const ok = acc.currentQuantity >= acc.expectedQuantity;
-                  return (
-                    <div
-                      key={acc.itemModelId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/40 px-3 py-1.5 text-xs"
-                    >
-                      <span className="truncate font-medium text-zinc-800">
-                        {acc.itemModelName}
-                      </span>
-                      <Badge
-                        variant={ok ? 'success' : 'warning'}
-                        className="sv-stencil"
-                      >
-                        {acc.currentQuantity}/{acc.expectedQuantity}
-                      </Badge>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
         </div>
       </StudioAccordion>
     </div>

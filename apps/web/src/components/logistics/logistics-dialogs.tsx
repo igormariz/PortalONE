@@ -19,9 +19,7 @@ import {
   PackagePlus,
   Plus,
   Save,
-  Wrench,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useValidationAlert } from '@/components/ui/floating-alert';
@@ -227,8 +225,8 @@ export function LogisticsDemandDialog({
             <DialogTitle>Adicionar Case ou Equipamento</DialogTitle>
             <DialogDescription>
               Planeje a quantidade por modelo consultando a disponibilidade real
-              no intervalo do evento. Equipamentos Em Case e Acessórios
-              acompanham automaticamente seus Cases.
+              no intervalo do evento. Equipamentos Em Case acompanham
+              automaticamente seus Cases.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -913,9 +911,9 @@ export function LogisticsAllocationDialog({
                   <div>
                     <p className="font-semibold">Case incompleto</p>
                     <p className="mt-1 text-xs leading-5">
-                      Este case possui pendência de equipamentos ou acessórios em
-                      relação à composição esperada. O snapshot reservará os
-                      itens atualmente presentes.
+                      Este case possui pendência de equipamentos em relação à
+                      composição esperada. O snapshot reservará os itens
+                      atualmente presentes.
                     </p>
                   </div>
                 </div>
@@ -1412,9 +1410,6 @@ export function LogisticsCheckinDialog({
   const { showValidationAlert } = useValidationAlert();
   const [damaged, setDamaged] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [accessoryQuantities, setAccessoryQuantities] = useState<
-    Record<string, number>
-  >({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1422,11 +1417,6 @@ export function LogisticsCheckinDialog({
     if (!open) return;
     setDamaged({});
     setNotes({});
-    const initialAccessories: Record<string, number> = {};
-    for (const acc of allocation?.caseAccessories ?? []) {
-      initialAccessories[acc.itemModelId] = acc.currentQuantity;
-    }
-    setAccessoryQuantities(initialAccessories);
     setError(null);
   }, [open, allocation]);
 
@@ -1458,14 +1448,6 @@ export function LogisticsCheckinDialog({
           });
         }
       }
-      for (const acc of allocation.caseAccessories) {
-        const qty = accessoryQuantities[acc.itemModelId];
-        if (qty === undefined || !Number.isInteger(qty) || qty < 0) {
-          issues.push({
-            message: `Informe uma quantidade válida para o acessório ${acc.itemModelName}.`,
-          });
-        }
-      }
     }
 
     if (
@@ -1480,36 +1462,14 @@ export function LogisticsCheckinDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const accessoryChecks =
-        allocation.entityType === 'CASE' &&
-        allocation.caseAccessories.length > 0
-          ? allocation.caseAccessories.map((acc) => ({
-              itemModelId: acc.itemModelId,
-              currentQuantity:
-                accessoryQuantities[acc.itemModelId] ?? acc.currentQuantity,
-              notes: acc.notes,
-            }))
-          : undefined;
-
       await checkinLogisticsAllocation(allocation.id, {
         damagedChildren,
-        accessoryChecks,
       });
-
-      const hasMissingAccessory =
-        allocation.entityType === 'CASE' &&
-        allocation.caseAccessories.some(
-          (acc) =>
-            (accessoryQuantities[acc.itemModelId] ?? acc.currentQuantity) <
-            acc.expectedQuantity,
-        );
 
       onSaved(
         damagedChildren.length > 0
           ? 'Check-in concluído com avaria registrada.'
-          : hasMissingAccessory
-            ? 'Check-in concluído. Case sinalizado como INCOMPLETO por falta de acessório.'
-            : 'Check-in concluído.',
+          : 'Check-in concluído.',
       );
       onOpenChange(false);
     } catch (caught) {
@@ -1558,8 +1518,8 @@ export function LogisticsCheckinDialog({
               <p>
                 Retirado em{' '}
                 <strong>{formatDateTime(allocation?.checkedOutAt ?? null)}</strong>
-                . Confira os equipamentos e acessórios internos antes de
-                confirmar o retorno ao Armazém.
+                . Confira os equipamentos internos antes de confirmar o retorno
+                ao Armazém.
               </p>
             </div>
 
@@ -1636,101 +1596,6 @@ export function LogisticsCheckinDialog({
                     </div>
                   )}
                 </div>
-
-                {allocation.caseAccessories.length > 0 ? (
-                  <div className="space-y-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5">
-                    <div className="flex items-center gap-2">
-                      <Wrench className="size-4 text-amber-600" />
-                      <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-950">
-                        Conferência de Acessórios Internos (
-                        {allocation.caseAccessories.length})
-                      </p>
-                    </div>
-                    <p className="text-[11px] text-zinc-600">
-                      Ajuste a quantidade retornada dentro do Case. Se faltar
-                      algum acessório, o Case ficará sinalizado como{' '}
-                      <strong>INCOMPLETO</strong>.
-                    </p>
-                    <div className="space-y-2">
-                      {allocation.caseAccessories.map((acc) => {
-                        const qty =
-                          accessoryQuantities[acc.itemModelId] ??
-                          acc.currentQuantity;
-                        const missing = qty < acc.expectedQuantity;
-                        return (
-                          <div
-                            key={acc.itemModelId}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/90 bg-white px-3 py-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="truncate text-xs font-semibold text-zinc-900">
-                                  {acc.itemModelName}
-                                </p>
-                                <Badge
-                                  variant={missing ? 'warning' : 'success'}
-                                  className="text-[10px]"
-                                >
-                                  {qty}/{acc.expectedQuantity}x
-                                </Badge>
-                              </div>
-                              <p className="text-[11px] text-zinc-500">
-                                Esperado no Case: {acc.expectedQuantity} un.
-                              </p>
-                            </div>
-                            <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAccessoryQuantities((current) => ({
-                                    ...current,
-                                    [acc.itemModelId]: Math.max(0, qty - 1),
-                                  }))
-                                }
-                                className="flex size-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-white"
-                                aria-label={`Diminuir retorno de ${acc.itemModelName}`}
-                              >
-                                <Minus className="size-3.5" />
-                              </button>
-                              <Input
-                                type="number"
-                                min="0"
-                                max="9999"
-                                step="1"
-                                value={String(qty)}
-                                onChange={(event) => {
-                                  const parsed = Number(event.target.value);
-                                  setAccessoryQuantities((current) => ({
-                                    ...current,
-                                    [acc.itemModelId]:
-                                      Number.isInteger(parsed) && parsed >= 0
-                                        ? parsed
-                                        : 0,
-                                  }));
-                                }}
-                                className="sv-stencil h-9 w-14 border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0"
-                                aria-label={`Quantidade retornada de ${acc.itemModelName}`}
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAccessoryQuantities((current) => ({
-                                    ...current,
-                                    [acc.itemModelId]: Math.min(9999, qty + 1),
-                                  }))
-                                }
-                                className="flex size-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-white"
-                                aria-label={`Aumentar retorno de ${acc.itemModelName}`}
-                              >
-                                <Plus className="size-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
               </div>
             ) : (
               <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">

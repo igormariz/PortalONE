@@ -12,9 +12,6 @@ import {
   History,
   Link2,
   Loader2,
-  Minus,
-  Plug,
-  Plus,
   Save,
   ShieldAlert,
   Trash2,
@@ -55,7 +52,6 @@ import {
   listWarehouses,
   unlinkWarehouseCaseAsset,
   updateWarehouseCase,
-  updateWarehouseCaseAccessories,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import {
@@ -128,14 +124,7 @@ export function WarehouseCaseCreateDialog({
     setError(null);
   }, [open, lockedCaseModel]);
 
-  const equipmentLines =
-    selectedCaseModel?.items.filter(
-      (item) => item.itemModelKind === 'EQUIPAMENTO',
-    ) ?? [];
-  const accessoryLines =
-    selectedCaseModel?.items.filter(
-      (item) => item.itemModelKind === 'ACESSORIO',
-    ) ?? [];
+  const equipmentLines = selectedCaseModel?.items ?? [];
   const numericRequestedQuantity = Number(quantity);
   const maxCreatableCases = selectedCaseModel?.maxCreatableCases ?? null;
   const exceedsCapacity =
@@ -364,22 +353,6 @@ export function WarehouseCaseCreateDialog({
                         </div>
                       </div>
                     ) : null}
-                    {accessoryLines.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 font-medium text-amber-800">
-                          <Plug className="size-3.5 text-amber-600" />
-                          Acessórios:
-                        </span>
-                        {accessoryLines.map((item) => (
-                          <span
-                            key={item.id}
-                            className="rounded-md border border-amber-200 bg-amber-50/70 px-2 py-0.5 text-[11px] font-medium text-amber-900"
-                          >
-                            {item.expectedQuantity}x {item.itemModelName}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
                   </div>
                 )}
               </div>
@@ -475,8 +448,7 @@ export function WarehouseCaseCreateDialog({
               <strong className="text-zinc-900">
                 equipamentos livres já cadastrados no armazém
               </strong>{' '}
-              (nunca gera unidades extras além do estoque real) e nascem com os
-              acessórios previstos na receita.
+              (nunca gera unidades extras além do estoque real).
             </div>
           </DialogBody>
           <DialogFooter>
@@ -544,13 +516,6 @@ export function WarehouseCaseDetailDialog({
   const [assetToLink, setAssetToLink] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
-  const [extraAccessoryBusyId, setExtraAccessoryBusyId] = useState<
-    string | null
-  >(null);
-  const [accessoryDrafts, setAccessoryDrafts] = useState<
-    Record<string, { quantity: string; notes: string }>
-  >({});
-  const [accessoriesBusy, setAccessoriesBusy] = useState(false);
 
   function syncDraftsFromDetail(detail: WarehouseCaseDetail) {
     setCaseItem(detail);
@@ -573,17 +538,6 @@ export function WarehouseCaseDetailDialog({
     setNextStatus(detail.status);
     setReason('');
     setAssetToLink('');
-    setExtraAccessoryBusyId(null);
-    const drafts: Record<string, { quantity: string; notes: string }> = {};
-    for (const line of detail.expectedComposition) {
-      if (line.itemModelKind === 'ACESSORIO') {
-        drafts[line.itemModelId] = {
-          quantity: String(line.linkedQuantity),
-          notes: line.notes ?? '',
-        };
-      }
-    }
-    setAccessoryDrafts(drafts);
   }
 
   function notifyIntegrityIfNeeded(
@@ -820,115 +774,7 @@ export function WarehouseCaseDetailDialog({
     }
   }
 
-  async function handleSaveAccessories(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!caseItem || !canManage || terminal) return;
-    const form = event.currentTarget;
-    const accessoryLines = caseItem.expectedComposition.filter(
-      (line) => line.itemModelKind === 'ACESSORIO',
-    );
-    const issues = [];
-    for (const line of accessoryLines) {
-      const raw = accessoryDrafts[line.itemModelId]?.quantity ?? '0';
-      const parsed = Number(raw);
-      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 9999) {
-        issues.push({
-          fieldId: `case-accessory-qty-${line.itemModelId}`,
-          message: `Informe uma quantidade inteira válida para ${line.itemModelName}.`,
-        });
-      }
-    }
-    if (
-      validation.showIssues(issues, {
-        form,
-        title: 'Revise os acessórios do case',
-      })
-    ) {
-      return;
-    }
-
-    setAccessoriesBusy(true);
-    setError(null);
-    try {
-      const updated = await updateWarehouseCaseAccessories(caseItem.id, {
-        items: accessoryLines.map((line) => ({
-          itemModelId: line.itemModelId,
-          currentQuantity: Number(
-            accessoryDrafts[line.itemModelId]?.quantity ?? 0,
-          ),
-          notes: accessoryDrafts[line.itemModelId]?.notes.trim() || null,
-        })),
-      });
-      syncDraftsFromDetail(updated);
-      notifyIntegrityIfNeeded(
-        updated,
-        'Conferência de acessórios — integridade do case',
-      );
-      onSaved(
-        `Conferência de acessórios salva (integridade: ${updated.integrityStatus}).`,
-      );
-    } catch (caught) {
-      const shown = validation.showApiValidationError(caught, {
-        form,
-        title: 'Não foi possível salvar os acessórios',
-      });
-      if (!shown) {
-        const message = getErrorMessage(caught);
-        setError(message);
-        showValidationAlert({
-          title: 'Não foi possível salvar os acessórios',
-          messages: [message],
-          tone: 'error',
-        });
-      }
-    } finally {
-      setAccessoriesBusy(false);
-    }
-  }
-
-  async function handleClearExtraAccessory(
-    itemModelId: string,
-    itemModelName: string,
-  ) {
-    if (!caseItem || !canManage || terminal) return;
-    setExtraAccessoryBusyId(itemModelId);
-    setError(null);
-    try {
-      const updated = await updateWarehouseCaseAccessories(caseItem.id, {
-        items: [{ itemModelId, currentQuantity: 0, notes: null }],
-      });
-      syncDraftsFromDetail(updated);
-      notifyIntegrityIfNeeded(
-        updated,
-        'Item removido do case — confira a receita',
-      );
-      onSaved(`${itemModelName} zerado no case ${caseItem.caseCode}.`);
-    } catch (caught) {
-      const message = getErrorMessage(caught);
-      setError(message);
-      showValidationAlert({
-        title: 'Não foi possível zerar o acessório fora da receita',
-        messages: [message],
-        tone: 'error',
-      });
-    } finally {
-      setExtraAccessoryBusyId(null);
-    }
-  }
-
-  const equipmentLines =
-    caseItem?.expectedComposition.filter(
-      (line) => line.itemModelKind === 'EQUIPAMENTO',
-    ) ?? [];
-  const accessoryLines =
-    caseItem?.expectedComposition.filter(
-      (line) => line.itemModelKind === 'ACESSORIO',
-    ) ?? [];
-  const removedAccessoryItems =
-    caseItem?.extraItems.filter(
-      (item) =>
-        item.itemModelKind === 'ACESSORIO' && item.expectedQuantity === 0,
-    ) ?? [];
+  const equipmentLines = caseItem?.expectedComposition ?? [];
 
   return (
     <>
@@ -1183,227 +1029,7 @@ export function WarehouseCaseDetailDialog({
                 ) : null}
               </section>
 
-              {/* 2. Acessórios Internos por Quantidade */}
-              <section className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/35 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                      <Plug className="size-4 text-amber-600" />
-                      Acessórios internos do case (por quantidade)
-                    </p>
-                    <p className="text-[11px] text-zinc-600">
-                      Acessórios não possuem código individual. Confira as
-                      quantidades presentes para atualizar a integridade do case.
-                    </p>
-                  </div>
-                </div>
-
-                {accessoryLines.length === 0 ? (
-                  <p className="text-xs text-zinc-500">
-                    Nenhum acessório configurado na receita deste modelo de case.
-                  </p>
-                ) : (
-                  <form
-                    onSubmit={handleSaveAccessories}
-                    noValidate
-                    className="space-y-2.5"
-                  >
-                    {accessoryLines.map((line) => {
-                      const draft = accessoryDrafts[line.itemModelId] ?? {
-                        quantity: String(line.linkedQuantity),
-                        notes: line.notes ?? '',
-                      };
-                      const currentNumeric = Number(draft.quantity);
-                      const ok =
-                        Number.isFinite(currentNumeric) &&
-                        currentNumeric >= line.expectedQuantity;
-
-                      return (
-                        <div
-                          key={line.id}
-                          className="grid items-center gap-2.5 rounded-xl border border-zinc-200/90 bg-white p-3 sm:grid-cols-[1fr_auto_auto]"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-zinc-900 sm:text-sm">
-                              {line.itemModelName}
-                            </p>
-                            <p className="text-[11px] text-zinc-500">
-                              Esperado na receita:{' '}
-                              <strong>{line.expectedQuantity} un.</strong>
-                            </p>
-                          </div>
-
-                          <Badge
-                            variant={ok ? 'success' : 'warning'}
-                            className="sv-stencil w-fit"
-                          >
-                            {Number.isFinite(currentNumeric)
-                              ? currentNumeric
-                              : 0}
-                            /{line.expectedQuantity}
-                          </Badge>
-
-                          {canManage && !terminal ? (
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-sm"
-                                aria-label={`Diminuir ${line.itemModelName}`}
-                                onClick={() =>
-                                  setAccessoryDrafts((prev) => ({
-                                    ...prev,
-                                    [line.itemModelId]: {
-                                      ...draft,
-                                      quantity: String(
-                                        Math.max(
-                                          0,
-                                          (Number(draft.quantity) || 0) - 1,
-                                        ),
-                                      ),
-                                    },
-                                  }))
-                                }
-                              >
-                                <Minus className="size-3.5" />
-                              </Button>
-                              <Input
-                                id={`case-accessory-qty-${line.itemModelId}`}
-                                type="number"
-                                min="0"
-                                max="9999"
-                                step="1"
-                                inputMode="numeric"
-                                value={draft.quantity}
-                                onChange={(event) =>
-                                  setAccessoryDrafts((prev) => ({
-                                    ...prev,
-                                    [line.itemModelId]: {
-                                      ...draft,
-                                      quantity: event.target.value,
-                                    },
-                                  }))
-                                }
-                                aria-label={`Quantidade presente de ${line.itemModelName}`}
-                                className="sv-stencil h-9 w-20 text-center"
-                              />
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-sm"
-                                aria-label={`Aumentar ${line.itemModelName}`}
-                                onClick={() =>
-                                  setAccessoryDrafts((prev) => ({
-                                    ...prev,
-                                    [line.itemModelId]: {
-                                      ...draft,
-                                      quantity: String(
-                                        (Number(draft.quantity) || 0) + 1,
-                                      ),
-                                    },
-                                  }))
-                                }
-                              >
-                                <Plus className="size-3.5" />
-                              </Button>
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-
-                    {removedAccessoryItems.length > 0 ? (
-                      <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-800">
-                          Itens fora da receita (removidos do modelo)
-                        </p>
-                        {removedAccessoryItems.map((item) => (
-                          <div
-                            key={`removed-${item.itemModelId}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200/80 bg-white px-3 py-2"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-zinc-900">
-                                {item.itemModelName}
-                              </p>
-                              <p className="text-[11px] text-rose-700">
-                                {item.currentQuantity} un. ainda dentro do case
-                              </p>
-                            </div>
-                            {canManage && !terminal ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="rounded-full border-rose-200 text-rose-700 hover:bg-rose-50"
-                                disabled={
-                                  extraAccessoryBusyId === item.itemModelId
-                                }
-                                onClick={() =>
-                                  void handleClearExtraAccessory(
-                                    item.itemModelId,
-                                    item.itemModelName,
-                                  )
-                                }
-                              >
-                                {extraAccessoryBusyId === item.itemModelId ? (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="size-3.5" />
-                                )}
-                                Zerar do case
-                              </Button>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {canManage && !terminal ? (
-                      <div className="flex flex-wrap justify-end gap-2 pt-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={accessoriesBusy}
-                          onClick={() => {
-                            const filled: Record<
-                              string,
-                              { quantity: string; notes: string }
-                            > = {};
-                            for (const line of accessoryLines) {
-                              filled[line.itemModelId] = {
-                                quantity: String(line.expectedQuantity),
-                                notes:
-                                  accessoryDrafts[line.itemModelId]?.notes ??
-                                  '',
-                              };
-                            }
-                            setAccessoryDrafts(filled);
-                          }}
-                        >
-                          <CheckCircle2 className="size-4" />
-                          Preencher receita completa
-                        </Button>
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={accessoriesBusy}
-                        >
-                          {accessoriesBusy ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Save className="size-4" />
-                          )}
-                          Salvar conferência de acessórios
-                        </Button>
-                      </div>
-                    ) : null}
-                  </form>
-                )}
-              </section>
-
-              {/* 3. Dados cadastrais & Armazém físico */}
+              {/* 2. Dados cadastrais & Armazém físico */}
               <form
                 onSubmit={handleSave}
                 noValidate

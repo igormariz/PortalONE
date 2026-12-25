@@ -294,14 +294,6 @@ export async function createWarehouseAssetsBatch(
       );
     }
 
-    if (itemModel.itemKind === 'ACESSORIO') {
-      throw new HttpError(
-        409,
-        'ACCESSORY_CANNOT_HAVE_ASSET',
-        'Modelos do tipo Acessório não possuem código individual e só podem ser vinculados a cases.',
-      );
-    }
-
     if (!itemModel.trackByAsset) {
       throw new HttpError(
         409,

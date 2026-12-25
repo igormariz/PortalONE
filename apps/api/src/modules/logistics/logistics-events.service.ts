@@ -5,7 +5,6 @@ import {
   type FieldStatus,
   type LogisticsAllocation,
   type LogisticsAllocationBase,
-  type LogisticsAllocationCaseAccessory,
   type LogisticsDemand,
   type LogisticsEventDetailResponse,
   type LogisticsEventListQuery,
@@ -46,8 +45,6 @@ import {
   users,
   venues,
   warehouseAssets,
-  warehouseCaseAccessories,
-  warehouseCaseModelItems,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
@@ -708,84 +705,6 @@ async function buildLogisticsEventDetail(
     userRows.map((row) => [row.id, getPersonDisplayName(row)]),
   );
 
-  const caseAccessoriesByCaseId = new Map<
-    string,
-    LogisticsAllocationCaseAccessory[]
-  >();
-  if (caseRows.length > 0) {
-    const caseModelIds = [...new Set(caseRows.map((row) => row.model.id))];
-    const [compAccRows, presentAccRows] = await Promise.all([
-      db
-        .select({
-          caseModelId: warehouseCaseModelItems.caseModelId,
-          itemModelId: warehouseCaseModelItems.itemModelId,
-          itemModelName: warehouseItemModels.name,
-          expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-        })
-        .from(warehouseCaseModelItems)
-        .innerJoin(
-          warehouseItemModels,
-          eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
-        )
-        .where(
-          and(
-            inArray(warehouseCaseModelItems.caseModelId, caseModelIds),
-            eq(warehouseItemModels.itemKind, 'ACESSORIO'),
-          ),
-        )
-        .orderBy(asc(warehouseItemModels.name)),
-      db
-        .select({
-          caseId: warehouseCaseAccessories.caseId,
-          itemModelId: warehouseCaseAccessories.itemModelId,
-          currentQuantity: warehouseCaseAccessories.currentQuantity,
-          notes: warehouseCaseAccessories.notes,
-        })
-        .from(warehouseCaseAccessories)
-        .where(inArray(warehouseCaseAccessories.caseId, caseIds)),
-    ]);
-
-    const presentMap = new Map(
-      presentAccRows.map((row) => [`${row.caseId}:${row.itemModelId}`, row]),
-    );
-    const compByCaseModel = new Map<
-      string,
-      Array<{
-        itemModelId: string;
-        itemModelName: string;
-        expectedQuantity: number;
-      }>
-    >();
-    for (const row of compAccRows) {
-      const list = compByCaseModel.get(row.caseModelId) ?? [];
-      list.push({
-        itemModelId: row.itemModelId,
-        itemModelName: row.itemModelName,
-        expectedQuantity: row.expectedQuantity,
-      });
-      compByCaseModel.set(row.caseModelId, list);
-    }
-
-    for (const cRow of caseRows) {
-      const lines = compByCaseModel.get(cRow.model.id) ?? [];
-      caseAccessoriesByCaseId.set(
-        cRow.caseRow.id,
-        lines.map((line) => {
-          const present = presentMap.get(
-            `${cRow.caseRow.id}:${line.itemModelId}`,
-          );
-          return {
-            itemModelId: line.itemModelId,
-            itemModelName: line.itemModelName,
-            expectedQuantity: line.expectedQuantity,
-            currentQuantity: present?.currentQuantity ?? 0,
-            notes: present?.notes ?? null,
-          };
-        }),
-      );
-    }
-  }
-
   const allocationById = new Map<string, LogisticsAllocation>();
 
   for (const row of allocationRows) {
@@ -842,9 +761,6 @@ async function buildLogisticsEventDetail(
     allocationById.set(row.id, {
       ...base,
       children: [],
-      caseAccessories: row.caseId
-        ? (caseAccessoriesByCaseId.get(row.caseId) ?? [])
-        : [],
     });
   }
 

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   WarehouseCaseModel,
   WarehouseCategory,
-  WarehouseItemKind,
   WarehouseItemModel,
   WarehouseSeparationListQueueItem,
   WarehouseSeparationListQueueStatusFilter,
@@ -19,7 +18,6 @@ import {
   Loader2,
   Pencil,
   PlayCircle,
-  Plug,
   Plus,
   QrCode,
   RefreshCw,
@@ -81,9 +79,8 @@ import { cn } from '@/lib/utils';
 type TabKey =
   | 'expedicao'
   | 'cases'
-  | 'equipamentos-acessorios'
+  | 'equipamentos'
   | 'categorias';
-type ItemKindFilter = 'ALL' | WarehouseItemKind;
 type WarehouseDeleteTarget =
   | { kind: 'category'; item: WarehouseCategory }
   | { kind: 'item-model'; item: WarehouseItemModel }
@@ -92,13 +89,13 @@ type WarehouseDeleteTarget =
 const VALID_TABS: TabKey[] = [
   'expedicao',
   'cases',
-  'equipamentos-acessorios',
+  'equipamentos',
   'categorias',
 ];
 
 const LEGACY_TAB_MAP: Record<string, TabKey> = {
-  modelos: 'equipamentos-acessorios',
-  equipamentos: 'equipamentos-acessorios',
+  modelos: 'equipamentos',
+  equipamentos: 'equipamentos',
 };
 
 const SEPARATION_QUEUE_FILTERS: Array<{
@@ -170,7 +167,6 @@ export function WarehousePage() {
   const [modelCategoryId, setModelCategoryId] = useState('');
   const [modelCategoryOption, setModelCategoryOption] =
     useState<SearchableSelectOption | null>(null);
-  const [itemKindFilter, setItemKindFilter] = useState<ItemKindFilter>('ALL');
   const [includeArchivedModels, setIncludeArchivedModels] = useState(false);
   const [itemModels, setItemModels] = useState<WarehouseItemModel[]>([]);
   const [caseModels, setCaseModels] = useState<WarehouseCaseModel[]>([]);
@@ -188,8 +184,6 @@ export function WarehousePage() {
   const [itemModelDialogOpen, setItemModelDialogOpen] = useState(false);
   const [editingItemModel, setEditingItemModel] =
     useState<WarehouseItemModel | null>(null);
-  const [defaultNewItemKind, setDefaultNewItemKind] =
-    useState<WarehouseItemKind>('EQUIPAMENTO');
 
   const [caseModelDialogOpen, setCaseModelDialogOpen] = useState(false);
   const [editingCaseModel, setEditingCaseModel] =
@@ -269,10 +263,7 @@ export function WarehousePage() {
   }
 
   useEffect(() => {
-    if (
-      activeTab !== 'cases' &&
-      activeTab !== 'equipamentos-acessorios'
-    ) {
+    if (activeTab !== 'cases' && activeTab !== 'equipamentos') {
       return;
     }
     let active = true;
@@ -287,12 +278,11 @@ export function WarehousePage() {
           })
         : Promise.resolve([] as WarehouseCaseModel[]);
     const itemModelsPromise =
-      activeTab === 'equipamentos-acessorios'
+      activeTab === 'equipamentos'
         ? listWarehouseItemModels({
             categoryId: modelCategoryId || undefined,
             q: debouncedModelSearch || undefined,
             isActive: isActiveParam,
-            itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
           })
         : Promise.resolve([] as WarehouseItemModel[]);
 
@@ -317,7 +307,6 @@ export function WarehousePage() {
     modelCategoryId,
     debouncedModelSearch,
     includeArchivedModels,
-    itemKindFilter,
     refreshTick,
   ]);
 
@@ -349,7 +338,7 @@ export function WarehousePage() {
   }, [activeTab, debouncedQueueSearch, queueStatus]);
 
   const refreshModelsSilently = useCallback(async () => {
-    if (activeTab !== 'cases' && activeTab !== 'equipamentos-acessorios') {
+    if (activeTab !== 'cases' && activeTab !== 'equipamentos') {
       return;
     }
     const isActiveParam = includeArchivedModels ? 'all' : 'true';
@@ -362,12 +351,11 @@ export function WarehousePage() {
               isActive: isActiveParam,
             })
           : Promise.resolve([] as WarehouseCaseModel[]),
-        activeTab === 'equipamentos-acessorios'
+        activeTab === 'equipamentos'
           ? listWarehouseItemModels({
               categoryId: modelCategoryId || undefined,
               q: debouncedModelSearch || undefined,
               isActive: isActiveParam,
-              itemKind: itemKindFilter === 'ALL' ? undefined : itemKindFilter,
             })
           : Promise.resolve([] as WarehouseItemModel[]),
       ]);
@@ -381,7 +369,6 @@ export function WarehousePage() {
     includeArchivedModels,
     modelCategoryId,
     debouncedModelSearch,
-    itemKindFilter,
   ]);
 
   useRealtimeSubscription({
@@ -470,37 +457,19 @@ export function WarehousePage() {
               </Button>
             ) : null}
 
-            {canManage && activeTab === 'equipamentos-acessorios' ? (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => {
-                    setEditingItemModel(null);
-                    setDefaultNewItemKind('ACESSORIO');
-                    setItemModelDialogOpen(true);
-                  }}
-                >
-                  <Plug className="size-4 text-amber-600" />
-                  Novo Acessório
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => {
-                    setEditingItemModel(null);
-                    setDefaultNewItemKind('EQUIPAMENTO');
-                    setItemModelDialogOpen(true);
-                  }}
-                >
-                  <Cpu className="size-4 text-amber-600" />
-                  Novo Equipamento
-                </Button>
-              </>
+            {canManage && activeTab === 'equipamentos' ? (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  setEditingItemModel(null);
+                  setItemModelDialogOpen(true);
+                }}
+              >
+                <Cpu className="size-4" />
+                Novo Equipamento
+              </Button>
             ) : null}
 
             {canManage && activeTab === 'categorias' ? (
@@ -568,8 +537,8 @@ export function WarehousePage() {
             icon: <Boxes className="size-4" />,
           },
           {
-            id: 'equipamentos-acessorios',
-            label: 'Equipamentos & Acessórios',
+            id: 'equipamentos',
+            label: 'Equipamentos',
             count: summary?.itemModels.active,
             icon: <Cpu className="size-4" />,
           },
@@ -879,12 +848,9 @@ export function WarehousePage() {
       ) : null}
 
       {/* =====================================================================
-       * TAB 2/3: CASES (modelos) E EQUIPAMENTOS & ACESSÓRIOS (modelos)
+       * TAB 2/3: CASES (modelos) E EQUIPAMENTOS (modelos)
        * ===================================================================== */}
-      {/* =====================================================================
-       * TAB 2/3: CASES (modelos) E EQUIPAMENTOS & ACESSÓRIOS (modelos)
-       * ===================================================================== */}
-      {activeTab === 'cases' || activeTab === 'equipamentos-acessorios' ? (
+      {activeTab === 'cases' || activeTab === 'equipamentos' ? (
         <section className="space-y-4">
           <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -937,32 +903,6 @@ export function WarehousePage() {
               />
             </div>
 
-            {activeTab === 'equipamentos-acessorios' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { value: 'ALL' as const, label: 'Todos' },
-                  { value: 'EQUIPAMENTO' as const, label: 'Equipamentos' },
-                  {
-                    value: 'ACESSORIO' as const,
-                    label: 'Acessórios (Só em Cases)',
-                  },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setItemKindFilter(opt.value)}
-                    className={cn(
-                      'min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                      itemKindFilter === opt.value
-                        ? 'border-amber-400 bg-amber-50 text-amber-950'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
 
           {modelsLoading ? (
@@ -975,7 +915,7 @@ export function WarehousePage() {
               <StudioEmptyState
                 icon={<Boxes className="size-5" />}
                 title="Nenhum modelo de case cadastrado"
-                description="Defina modelos de case com sua receita de equipamentos (Em Case) e acessórios internos."
+                description="Defina modelos de case com sua receita de equipamentos (Em Case)."
                 action={
                   canManage ? (
                     <Button
@@ -996,12 +936,7 @@ export function WarehousePage() {
             ) : (
               <div className="grid gap-4 lg:grid-cols-2">
                 {caseModels.map((model) => {
-                  const equipItems = model.items.filter(
-                    (i) => i.itemModelKind === 'EQUIPAMENTO',
-                  );
-                  const accItems = model.items.filter(
-                    (i) => i.itemModelKind === 'ACESSORIO',
-                  );
+                  const equipItems = model.items;
                   const dimensions = formatModelDimensions(model);
                   return (
                     <article
@@ -1104,25 +1039,6 @@ export function WarehousePage() {
                                   ))}
                                 </div>
                               ) : null}
-                              {accItems.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {accItems.map((item) => (
-                                    <span
-                                      key={item.id}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs font-medium text-amber-950"
-                                    >
-                                      <Plug className="size-3 text-amber-600" />
-                                      <strong className="sv-stencil">
-                                        {item.expectedQuantity}x
-                                      </strong>{' '}
-                                      {item.itemModelName}
-                                      <span className="text-[10px] opacity-70">
-                                        (Acess.)
-                                      </span>
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : null}
                             </div>
                           )}
                         </div>
@@ -1218,7 +1134,7 @@ export function WarehousePage() {
             <StudioEmptyState
               icon={<Cpu className="size-5" />}
               title="Nenhum modelo encontrado"
-              description="Cadastre modelos de Equipamentos (Individuais ou Em Case) ou Acessórios exclusivos para Cases."
+              description="Cadastre modelos de Equipamentos (Individuais ou Em Case)."
               action={
                 canManage ? (
                   <Button
@@ -1227,7 +1143,6 @@ export function WarehousePage() {
                     className="rounded-full"
                     onClick={() => {
                       setEditingItemModel(null);
-                      setDefaultNewItemKind('EQUIPAMENTO');
                       setItemModelDialogOpen(true);
                     }}
                   >
@@ -1240,7 +1155,6 @@ export function WarehousePage() {
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {itemModels.map((model) => {
-                const isAccessory = model.itemKind === 'ACESSORIO';
                 const dimensions = formatModelDimensions(model);
                 return (
                   <article
@@ -1267,17 +1181,15 @@ export function WarehousePage() {
                             />
                             <Badge
                               variant={
-                                isAccessory || model.equipmentMode === 'EM_CASE'
+                                model.equipmentMode === 'EM_CASE'
                                   ? 'warning'
                                   : 'secondary'
                               }
                               className="text-[10px]"
                             >
-                              {isAccessory
-                                ? 'Acessório'
-                                : model.equipmentMode === 'EM_CASE'
-                                  ? 'Em Case'
-                                  : 'Individual'}
+                              {model.equipmentMode === 'EM_CASE'
+                                ? 'Em Case'
+                                : 'Individual'}
                             </Badge>
                             {!model.isActive ? (
                               <Badge variant="muted">Arquivado</Badge>
@@ -1297,17 +1209,7 @@ export function WarehousePage() {
                       </div>
 
                       <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 text-xs">
-                        {isAccessory ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
-                              <Plug className="size-3.5 text-amber-600" />
-                              Só em Cases (sem código individual)
-                            </span>
-                            <span className="sv-stencil font-bold text-amber-950">
-                              {model.caseAccessoryQuantity} em cases
-                            </span>
-                          </div>
-                        ) : model.equipmentMode === 'EM_CASE' ? (
+                        {model.equipmentMode === 'EM_CASE' ? (
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
                               <Boxes className="size-3.5 text-amber-600" />
@@ -1364,7 +1266,7 @@ export function WarehousePage() {
                         className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
                       >
                         <Link to={`/armazem/modelos/${model.id}`}>
-                          {!isAccessory && model.trackByAsset
+                          {model.trackByAsset
                             ? 'Gerenciar equipamentos'
                             : 'Abrir modelo'}
                           <ArrowRight className="size-3.5" />
@@ -1613,7 +1515,6 @@ export function WarehousePage() {
         onOpenChange={setItemModelDialogOpen}
         categories={categories}
         itemModel={editingItemModel}
-        defaultKind={defaultNewItemKind}
         onSaved={(message, savedModel, isNew) => {
           if (isNew) {
             navigate(`/armazem/modelos/${savedModel.id}`, {

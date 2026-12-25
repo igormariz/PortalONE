@@ -215,9 +215,7 @@ function ScanAllocationCard({
               Avaria
             </Button>
           ) : null}
-          {isCase &&
-          (allocation.children.length > 0 ||
-            allocation.caseAccessories.length > 0) ? (
+          {isCase && allocation.children.length > 0 ? (
             <Button
               type="button"
               variant="ghost"
@@ -238,10 +236,9 @@ function ScanAllocationCard({
       </div>
       {isCase && expanded ? (
         <div className="mt-2 space-y-1.5 border-t border-border/60 pt-2">
-          {allocation.children.length === 0 &&
-          allocation.caseAccessories.length === 0 ? (
+          {allocation.children.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Sem equipamentos ou acessórios no snapshot deste case.
+              Sem equipamentos no snapshot deste case.
             </p>
           ) : (
             <>
@@ -257,26 +254,6 @@ function ScanAllocationCard({
                     {child.modelName}
                   </span>
                   <LogisticsAllocationStatusBadge status={child.status} />
-                </div>
-              ))}
-              {allocation.caseAccessories.map((acc) => (
-                <div
-                  key={acc.itemModelId}
-                  className="flex flex-wrap items-center justify-between gap-1 rounded-md border border-amber-200/80 bg-amber-50/40 px-2 py-1 text-[11px]"
-                >
-                  <span className="truncate font-medium text-amber-950">
-                    {acc.itemModelName} (Acessório)
-                  </span>
-                  <Badge
-                    variant={
-                      acc.currentQuantity >= acc.expectedQuantity
-                        ? 'success'
-                        : 'warning'
-                    }
-                    className="font-mono text-[10px]"
-                  >
-                    {acc.currentQuantity}/{acc.expectedQuantity}
-                  </Badge>
                 </div>
               ))}
             </>

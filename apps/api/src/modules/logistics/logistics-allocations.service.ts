@@ -10,8 +10,6 @@ import {
   logisticsAllocations,
   logisticsDemands,
   warehouseAssets,
-  warehouseCaseAccessories,
-  warehouseCaseModelItems,
   warehouseCases,
   warehouseItemModels,
 } from '../../db/schema/index.js';
@@ -842,7 +840,6 @@ async function checkinCaseChildren(
   eventId: string,
   parent: AllocationRow,
   damagedChildren: LogisticsCheckinRequest['damagedChildren'],
-  accessoryChecks: LogisticsCheckinRequest['accessoryChecks'],
   actor: LogisticsActor,
 ): Promise<'DEVOLVIDO' | 'AVARIADO'> {
   const children = await tx
@@ -959,78 +956,6 @@ async function checkinCaseChildren(
   }
 
   if (parent.caseId) {
-    if (accessoryChecks && accessoryChecks.length > 0) {
-      const [caseInfo] = await tx
-        .select({ caseModelId: warehouseCases.caseModelId })
-        .from(warehouseCases)
-        .where(eq(warehouseCases.id, parent.caseId))
-        .limit(1);
-
-      if (caseInfo) {
-        const compAccessories = await tx
-          .select({
-            itemModelId: warehouseCaseModelItems.itemModelId,
-            itemModelName: warehouseItemModels.name,
-            expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-          })
-          .from(warehouseCaseModelItems)
-          .innerJoin(
-            warehouseItemModels,
-            eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
-          )
-          .where(
-            and(
-              eq(warehouseCaseModelItems.caseModelId, caseInfo.caseModelId),
-              eq(warehouseItemModels.itemKind, 'ACESSORIO'),
-            ),
-          );
-        const allowedAcc = new Map(
-          compAccessories.map((line) => [line.itemModelId, line]),
-        );
-        const summaryParts: string[] = [];
-
-        for (const check of accessoryChecks) {
-          const allowed = allowedAcc.get(check.itemModelId);
-          if (!allowed) continue;
-
-          await tx
-            .insert(warehouseCaseAccessories)
-            .values({
-              caseId: parent.caseId,
-              itemModelId: check.itemModelId,
-              currentQuantity: check.currentQuantity,
-              notes: check.notes ?? null,
-              updatedAt: now,
-            })
-            .onConflictDoUpdate({
-              target: [
-                warehouseCaseAccessories.caseId,
-                warehouseCaseAccessories.itemModelId,
-              ],
-              set: {
-                currentQuantity: check.currentQuantity,
-                notes: check.notes ?? null,
-                updatedAt: now,
-              },
-            });
-          summaryParts.push(
-            `${allowed.itemModelName}: ${check.currentQuantity}/${allowed.expectedQuantity}`,
-          );
-        }
-
-        if (summaryParts.length > 0) {
-          await addWarehouseHistory(tx, {
-            entityType: 'CASE',
-            caseId: parent.caseId,
-            action: 'UPDATED',
-            relatedEventId: eventId,
-            notes: `Conferência de acessórios no retorno (${summaryParts.join(', ')}).`,
-            actorUserId: actor.userId,
-          });
-        }
-      }
-    }
-
     await recalculateCaseIntegrity(tx, parent.caseId);
     const [caseRow] = await tx
       .select({ integrityStatus: warehouseCases.integrityStatus })
@@ -1070,7 +995,6 @@ export async function checkinAllocationInTransaction(
       eventId,
       allocation,
       input.damagedChildren,
-      input.accessoryChecks,
       actor,
     );
 

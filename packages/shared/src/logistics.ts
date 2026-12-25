@@ -181,15 +181,8 @@ export const logisticsDamagedChildSchema = z.object({
   damageNotes: z.string().trim().min(2, 'Descreva a avaria do item.').max(2_000),
 });
 
-export const logisticsCaseAccessoryCheckSchema = z.object({
-  itemModelId: z.uuid(),
-  currentQuantity: z.coerce.number().int().min(0).max(9999),
-  notes: optionalText(1_000),
-});
-
 export const logisticsCheckinRequestSchema = z.object({
   damagedChildren: z.array(logisticsDamagedChildSchema).max(200).default([]),
-  accessoryChecks: z.array(logisticsCaseAccessoryCheckSchema).max(200).optional(),
 });
 
 export const warehouseAutoAllocateRequestSchema = z
@@ -414,14 +407,6 @@ export const logisticsDemandSchema = logisticsAvailabilityFieldsSchema.extend({
   updatedAt: z.iso.datetime(),
 });
 
-export const logisticsAllocationCaseAccessorySchema = z.object({
-  itemModelId: z.uuid(),
-  itemModelName: z.string().min(1),
-  expectedQuantity: z.number().int().positive(),
-  currentQuantity: z.number().int().nonnegative(),
-  notes: z.string().nullable().default(null),
-});
-
 export const logisticsAllocationBaseSchema = z.object({
   id: z.uuid(),
   eventId: z.uuid(),
@@ -456,7 +441,6 @@ export const logisticsAllocationBaseSchema = z.object({
 
 export const logisticsAllocationSchema = logisticsAllocationBaseSchema.extend({
   children: z.array(logisticsAllocationBaseSchema),
-  caseAccessories: z.array(logisticsAllocationCaseAccessorySchema).default([]),
 });
 
 export const logisticsEventDetailResponseSchema = z.object({
@@ -686,12 +670,6 @@ export type LogisticsKpiSummaryResponse = z.infer<
 export type LogisticsDemand = z.infer<typeof logisticsDemandSchema>;
 export type LogisticsAllocationBase = z.infer<
   typeof logisticsAllocationBaseSchema
->;
-export type LogisticsAllocationCaseAccessory = z.infer<
-  typeof logisticsAllocationCaseAccessorySchema
->;
-export type LogisticsCaseAccessoryCheck = z.infer<
-  typeof logisticsCaseAccessoryCheckSchema
 >;
 export type WarehouseAutoAllocateRequest = z.infer<
   typeof warehouseAutoAllocateRequestSchema

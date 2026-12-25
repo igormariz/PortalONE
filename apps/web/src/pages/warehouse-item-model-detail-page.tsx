@@ -17,7 +17,6 @@ import {
   Layers,
   Loader2,
   Pencil,
-  Plug,
   Plus,
   QrCode,
   RefreshCw,
@@ -287,9 +286,9 @@ export function WarehouseItemModelDetailPage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm" className="rounded-full">
-          <Link to="/armazem?tab=equipamentos-acessorios">
+          <Link to="/armazem?tab=equipamentos">
             <ArrowLeft className="size-4" />
-            Voltar para Equipamentos &amp; Acessórios
+            Voltar para Equipamentos
           </Link>
         </Button>
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
@@ -299,9 +298,8 @@ export function WarehouseItemModelDetailPage() {
     );
   }
 
-  const isAccessory = model.itemKind === 'ACESSORIO';
-  const isEmCase = !isAccessory && model.equipmentMode === 'EM_CASE';
-  const isBulkEquipment = !isAccessory && !model.trackByAsset;
+  const isEmCase = model.equipmentMode === 'EM_CASE';
+  const isBulkEquipment = !model.trackByAsset;
   const dimensions = formatModelDimensions(model);
   const allocatedOrInField =
     model.summary.allocatedAssets + model.summary.checkedOutAssets;
@@ -312,9 +310,9 @@ export function WarehouseItemModelDetailPage() {
       <section className="sv-surface sv-spotlight-cone rounded-3xl p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/armazem?tab=equipamentos-acessorios">
+            <Link to="/armazem?tab=equipamentos">
               <ArrowLeft className="size-4" />
-              Voltar para Equipamentos &amp; Acessórios
+              Voltar para Equipamentos
             </Link>
           </Button>
 
@@ -405,12 +403,7 @@ export function WarehouseItemModelDetailPage() {
                 prefix={model.categoryPrefix}
                 color={model.categoryColor}
               />
-              {isAccessory ? (
-                <Badge variant="warning" className="gap-1">
-                  <Plug className="size-3" />
-                  Acessório
-                </Badge>
-              ) : isEmCase ? (
+              {isEmCase ? (
                 <Badge variant="warning" className="gap-1">
                   <Boxes className="size-3" />
                   Equipamento em Case
@@ -590,7 +583,7 @@ export function WarehouseItemModelDetailPage() {
             />
           ) : null}
         </section>
-      ) : isBulkEquipment ? (
+      ) : (
         <section className="sv-surface rounded-3xl p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1.5">
@@ -624,37 +617,6 @@ export function WarehouseItemModelDetailPage() {
                 Ajustar quantidade / modelo
               </Button>
             ) : null}
-          </div>
-        </section>
-      ) : (
-        <section className="sv-warm-amber-glow rounded-3xl border p-5 sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-amber-300 bg-amber-100/80 text-amber-800">
-                <Plug className="size-5" />
-              </span>
-              <div className="space-y-1.5">
-                <p className="sv-eyebrow">ACESSÓRIO EXCLUSIVO PARA CASES</p>
-                <h2 className="text-base font-bold text-zinc-900">
-                  Acessórios não possuem código individual
-                </h2>
-                <p className="max-w-2xl text-xs leading-5 text-zinc-700">
-                  Modelos classificados como <strong>Acessório</strong> não
-                  geram unidades individuais e não podem ser reservados avulsos
-                  na Logística. Eles compõem a receita dos{' '}
-                  <strong>Modelos de Case</strong> e são conferidos por
-                  quantidade dentro de cada Case físico.
-                </p>
-              </div>
-            </div>
-            <div className="shrink-0 rounded-2xl border border-amber-300/80 bg-white/85 px-4 py-3 text-right">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                Conferidos em Cases
-              </p>
-              <p className="sv-stencil mt-1 text-2xl font-bold text-amber-950">
-                {model.caseAccessoryQuantity} un.
-              </p>
-            </div>
           </div>
         </section>
       )}
@@ -1116,16 +1078,15 @@ export function WarehouseItemModelDetailPage() {
         </section>
       ) : null}
 
-      {/* Linked Case Models section (always shown for EM_CASE & ACESSORIO, or when populated) */}
-      {isEmCase || isAccessory || model.linkedCaseModels.length > 0 ? (
+      {/* Linked Case Models section (always shown for EM_CASE or when populated) */}
+      {isEmCase || model.linkedCaseModels.length > 0 ? (
         <section className="sv-surface space-y-3.5 rounded-3xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="sv-eyebrow">RECEITAS DE CASES VINCULADAS</p>
               <h2 className="mt-0.5 flex items-center gap-2 text-base font-bold text-zinc-900">
                 <Layers className="size-4 text-amber-600" />
-                Modelos de Case que utilizam este{' '}
-                {isAccessory ? 'acessório' : 'equipamento'} (
+                Modelos de Case que utilizam este equipamento (
                 {model.linkedCaseModels.length})
               </h2>
             </div>
@@ -1141,8 +1102,7 @@ export function WarehouseItemModelDetailPage() {
 
           {model.linkedCaseModels.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-4 text-xs text-zinc-500">
-              Nenhum Modelo de Case inclui este{' '}
-              {isAccessory ? 'acessório' : 'equipamento'} na receita ainda.
+              Nenhum Modelo de Case inclui este equipamento na receita ainda.
             </p>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -1265,7 +1225,7 @@ export function WarehouseItemModelDetailPage() {
           if (deleteTarget.kind === 'model') {
             const name = deleteTarget.model.name;
             await deleteWarehouseItemModel(deleteTarget.model.id);
-            navigate('/armazem?tab=equipamentos-acessorios', {
+            navigate('/armazem?tab=equipamentos', {
               replace: true,
               state: {
                 notice: `Modelo "${name}" excluído permanentemente.`,

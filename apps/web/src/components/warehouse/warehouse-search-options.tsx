@@ -131,21 +131,15 @@ export function renderItemModelOption(option: SearchableSelectOption) {
           </span>
           <Badge
             variant={
-              model.itemKind === 'ACESSORIO'
-                ? 'warning'
-                : model.equipmentMode === 'EM_CASE'
-                  ? 'secondary'
-                  : 'outline'
+              model.equipmentMode === 'EM_CASE' ? 'secondary' : 'outline'
             }
             className="text-[9px]"
           >
-            {model.itemKind === 'ACESSORIO'
-              ? 'Acessório (Só em Case)'
-              : model.equipmentMode === 'EM_CASE'
-                ? 'Equipamento (Em Case)'
-                : model.trackByAsset
-                  ? 'Individual (Código/QR)'
-                  : 'Individual (Qtd)'}
+            {model.equipmentMode === 'EM_CASE'
+              ? 'Equipamento (Em Case)'
+              : model.trackByAsset
+                ? 'Individual (Código/QR)'
+                : 'Individual (Qtd)'}
           </Badge>
         </span>
       </span>

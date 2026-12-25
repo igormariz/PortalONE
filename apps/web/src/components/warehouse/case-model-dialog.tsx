@@ -9,7 +9,6 @@ import {
   Cpu,
   ImagePlus,
   Loader2,
-  Plug,
   Plus,
   Save,
   Trash2,
@@ -395,8 +394,7 @@ export function WarehouseCaseModelDialog({
               {caseModel ? 'Editar modelo de case' : 'Novo modelo de case'}
             </DialogTitle>
             <DialogDescription>
-              Defina a receita do case combinando equipamentos do tipo Em Case e
-              acessórios internos conferidos por quantidade.
+              Defina a receita do case combinando equipamentos do tipo Em Case.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -536,9 +534,8 @@ export function WarehouseCaseModelDialog({
                     Receita esperada do case
                   </p>
                   <p className="text-[11px] text-zinc-500">
-                    Aceita <strong>Equipamentos (Em Case)</strong> e{' '}
-                    <strong>Acessórios por quantidade</strong>. A integridade do
-                    Case físico reflete ambos.
+                    Aceita <strong>Equipamentos (Em Case)</strong>. A
+                    integridade do Case físico reflete a receita configurada.
                   </p>
                 </div>
                 <Button
@@ -578,7 +575,7 @@ export function WarehouseCaseModelDialog({
                             selectedOption: option ?? undefined,
                           });
                         }}
-                        placeholder="Buscar equipamento ou acessório..."
+                        placeholder="Buscar equipamento..."
                         searchPlaceholder="Digite nome, marca, código ou categoria..."
                         loadOptions={async (search) => {
                           const models = await listWarehouseItemModels({
@@ -596,8 +593,7 @@ export function WarehouseCaseModelDialog({
                           const eligible = models.filter(
                             (item) =>
                               item.equipmentMode === 'EM_CASE' &&
-                              (item.itemKind === 'ACESSORIO' ||
-                                item.trackByAsset) &&
+                              item.trackByAsset &&
                               (item.id === row.itemModelId ||
                                 !blocked.has(item.id)),
                           );
@@ -607,31 +603,18 @@ export function WarehouseCaseModelDialog({
                           };
                         }}
                         renderOption={renderItemModelOption}
-                        emptyMessage="Nenhum equipamento (Em Case) ou acessório ativo encontrado."
+                        emptyMessage="Nenhum equipamento (Em Case) ativo encontrado."
                         aria-label={`Item da receita ${index + 1}`}
                         invalid={attempted && !row.itemModelId}
                         required
                       />
                       {row.itemModelKind ? (
                         <Badge
-                          variant={
-                            row.itemModelKind === 'ACESSORIO'
-                              ? 'warning'
-                              : 'secondary'
-                          }
+                          variant="secondary"
                           className="w-fit text-[10px]"
                         >
-                          {row.itemModelKind === 'ACESSORIO' ? (
-                            <>
-                              <Plug className="mr-1 size-3" />
-                              Acessório (Qtd)
-                            </>
-                          ) : (
-                            <>
-                              <Cpu className="mr-1 size-3" />
-                              Equipamento (Em Case)
-                            </>
-                          )}
+                          <Cpu className="mr-1 size-3" />
+                          Equipamento (Em Case)
                         </Badge>
                       ) : (
                         <span className="hidden sm:inline" />

@@ -14,7 +14,6 @@ import {
   warehouseAutoAllocateRequestSchema,
   warehouseAvailableAssetsQuerySchema,
   warehouseAvailableAssetsResponseSchema,
-  warehouseCaseAccessoriesUpdateRequestSchema,
   warehouseCaseBatchCreateRequestSchema,
   warehouseCaseLinkAssetsRequestSchema,
   warehouseCaseListQuerySchema,
@@ -94,7 +93,6 @@ import {
   listWarehouseCases,
   unlinkWarehouseAssetFromCase,
   updateWarehouseCase,
-  updateWarehouseCaseAccessories,
 } from '../../../modules/warehouse/warehouse-cases.service.js';
 import {
   createWarehouseCategory,
@@ -731,34 +729,6 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'warehouse.case.asset.unlink', 'warehouse_cases', params.id, {
         assetId: params.assetId,
       });
-      return warehouseCaseResponseSchema.parse({ case: caseItem });
-    },
-  );
-
-  app.put(
-    '/cases/:id/accessories',
-    { preHandler: managePermission },
-    async (request) => {
-      const { id } = parseInput(idParamSchema, request.params);
-      const input = parseInput(
-        warehouseCaseAccessoriesUpdateRequestSchema,
-        request.body,
-      );
-      const actor = actorFrom(request);
-      const caseItem = await updateWarehouseCaseAccessories(
-        id,
-        input,
-        actor.userId,
-      );
-      await audit(
-        request,
-        'warehouse.case.accessories.update',
-        'warehouse_cases',
-        id,
-        {
-          itemCount: input.items.length,
-        },
-      );
       return warehouseCaseResponseSchema.parse({ case: caseItem });
     },
   );
