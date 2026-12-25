@@ -19,6 +19,8 @@ export const crmAutoAdvanceTriggerSchema = z.enum([
   'NONE',
 ]);
 export const crmContractPartyTypeSchema = z.enum(['PF', 'PJ']);
+export const SINGLE_EVENT_LINE_MESSAGE =
+  'Selecione no máximo uma linha do evento.';
 export const crmDocumentKindSchema = z.enum(['BUDGET', 'PROJECT']);
 export const crmActivityTypeSchema = z.enum(['STAGE_TASK', 'USER_TASK', 'NOTE']);
 export const crmBoardTaskStatusSchema = z.enum([
@@ -582,6 +584,7 @@ export const crmLeadCreateRequestSchema = z
       .transform((ids) => [...new Set(ids)]),
     eventLineIds: z
       .array(z.uuid())
+      .max(1, SINGLE_EVENT_LINE_MESSAGE)
       .default([])
       .transform((ids) => [...new Set(ids)]),
   })
@@ -632,6 +635,7 @@ export const crmLeadUpdateRequestSchema = z
       .optional(),
     eventLineIds: z
       .array(z.uuid())
+      .max(1, SINGLE_EVENT_LINE_MESSAGE)
       .transform((ids) => [...new Set(ids)])
       .optional(),
   })

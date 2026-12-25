@@ -5,6 +5,7 @@ import {
   crmProductionFieldsShape,
   crmReferenceItemSchema,
   crmUserSummarySchema,
+  SINGLE_EVENT_LINE_MESSAGE,
 } from './crm.js';
 import {
   equipmentStatusFilterSchema,
@@ -280,6 +281,7 @@ export const eventUpdateRequestSchema = z
     coordinatorUserId: z.uuid().nullable().optional(),
     eventLineIds: z
       .array(z.uuid())
+      .max(1, SINGLE_EVENT_LINE_MESSAGE)
       .transform((ids) => [...new Set(ids)])
       .optional(),
     ownerUserId: z.uuid().optional(),

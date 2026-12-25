@@ -16,6 +16,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { CrmPersonPicker } from '@/components/crm/pickers';
+import { EventLineSelector } from '@/components/crm/event-line-selector';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
 import { PersonFormModal } from '@/components/people/person-form-modal';
 import { Badge } from '@/components/ui/badge';
@@ -99,6 +100,7 @@ export function NewLeadDialog({
   const [leadSourceId, setLeadSourceId] = useState('');
   const [eventTypeId, setEventTypeId] = useState('');
   const [eventComplexityId, setEventComplexityId] = useState('');
+  const [eventLineId, setEventLineId] = useState<string | null>(null);
   const [expectedEventAt, setExpectedEventAt] = useState('');
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
   const [clientMode, setClientMode] = useState<ClientMode>('EXISTING');
@@ -140,6 +142,7 @@ export function NewLeadDialog({
     setLeadSourceId('');
     setEventTypeId('');
     setEventComplexityId('');
+    setEventLineId(null);
     setExpectedEventAt('');
     setCollaboratorIds([]);
     setClientMode('EXISTING');
@@ -265,7 +268,7 @@ export function NewLeadDialog({
         eventDurationMinutes: null,
         notes: null,
         collaboratorUserIds: collaboratorIds,
-        eventLineIds: [],
+        eventLineIds: eventLineId ? [eventLineId] : [],
       });
 
       onCreated(lead);
@@ -377,6 +380,18 @@ export function NewLeadDialog({
                     value={expectedEventAt}
                     onChange={setExpectedEventAt}
                     placeholder="Selecione data e hora"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <EventLineSelector
+                    idPrefix="crm-new-line"
+                    options={options.eventLines.filter(
+                      (line) => line.isActive,
+                    )}
+                    value={eventLineId}
+                    onChange={setEventLineId}
+                    disabled={submitting}
                   />
                 </div>
 

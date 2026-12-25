@@ -11,6 +11,7 @@ import {
 } from '@portalone/shared';
 import { pool } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
+import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getEventDetail, updateEvent } from '../events/events.service.js';
 import {
   isDateRecentlyChanged,
@@ -835,6 +836,7 @@ export async function updateAgendaEvent(
   input: EventUpdateRequest,
   actor: AgendaActor,
 ): Promise<EventDetail> {
+  assertSingleEventLineSelection(input.eventLineIds);
   const access = await loadEventEditAccess(eventId);
   assertCanEditAgendaItem(actor, access.ownerUserId, access.collaboratorIds);
   return updateEvent(eventId, input, toEventActor(actor));
@@ -854,6 +856,7 @@ export async function updateAgendaLead(
   input: CrmLeadUpdateRequest,
   actor: AgendaActor,
 ): Promise<CrmLead> {
+  assertSingleEventLineSelection(input.eventLineIds);
   const access = await loadLeadEditAccess(leadId);
   assertCanEditAgendaItem(actor, access.ownerUserId, access.collaboratorIds);
   if (access.stageKind === 'WON' || access.stageKind === 'LOST') {

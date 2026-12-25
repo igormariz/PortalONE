@@ -14,17 +14,19 @@ import type {
 import {
   Building2,
   CalendarClock,
-  Check,
   FileText,
   Loader2,
   MapPin,
   MessageSquarePlus,
-  Plus,
   Save,
   Sparkles,
   UserRound,
   Users,
 } from 'lucide-react';
+import {
+  EventLineSelector,
+  normalizeEventLineIds,
+} from '@/components/crm/event-line-selector';
 import { CrmPersonPicker, CrmVenuePicker } from '@/components/crm/pickers';
 import {
   ProductionFieldsFields,
@@ -335,7 +337,9 @@ export function AgendaEditDialog({
             originalDateKey: dateKeyFromLocal(startDateTime),
             durationHours: duration.hours,
             durationMinutes: duration.minutes,
-            eventLineIds: detail.eventLines.map((line) => line.id),
+            eventLineIds: normalizeEventLineIds(
+              detail.eventLines.map((line) => line.id),
+            ),
             status: detail.status,
             cancellationReason: detail.cancellationReason ?? '',
             coordinatorUserId: detail.coordinator?.id ?? '',
@@ -376,7 +380,9 @@ export function AgendaEditDialog({
             originalDateKey: dateKeyFromLocal(startDateTime),
             durationHours: duration.hours,
             durationMinutes: duration.minutes,
-            eventLineIds: lead.eventLines.map((line) => line.id),
+            eventLineIds: normalizeEventLineIds(
+              lead.eventLines.map((line) => line.id),
+            ),
             status: '',
             cancellationReason: '',
             coordinatorUserId: '',
@@ -434,19 +440,6 @@ export function AgendaEditDialog({
         ? { ...current, production: { ...current.production, ...patch } }
         : current,
     );
-  }
-
-  function toggleLine(lineId: string) {
-    setForm((current) => {
-      if (!current) return current;
-      const selected = current.eventLineIds.includes(lineId);
-      return {
-        ...current,
-        eventLineIds: selected
-          ? current.eventLineIds.filter((id) => id !== lineId)
-          : [...current.eventLineIds, lineId],
-      };
-    });
   }
 
   function jumpToSection(sectionId: AgendaSectionId) {
@@ -810,39 +803,20 @@ export function AgendaEditDialog({
                     </div>
                   ) : null}
 
-                  <div className="space-y-2">
-                    <Label>Linhas do evento</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {options.eventLines
-                        .filter((line) => line.isActive)
-                        .map((line) => {
-                          const selected = form.eventLineIds.includes(line.id);
-                          return (
-                            <button
-                              key={line.id}
-                              type="button"
-                              data-agenda-edit-line={line.id}
-                              aria-pressed={selected}
-                              onClick={() => toggleLine(line.id)}
-                              disabled={saving}
-                              className={cn(
-                                'flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors disabled:cursor-not-allowed',
-                                selected
-                                  ? 'border-amber-300/80 bg-amber-50 text-amber-950 shadow-[0_1px_2px_rgba(217,119,6,0.08)]'
-                                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-[#faf9f7] hover:text-zinc-900',
-                              )}
-                            >
-                              {selected ? (
-                                <Check className="size-3.5" />
-                              ) : (
-                                <Plus className="size-3.5" />
-                              )}
-                              {line.name}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
+                  <EventLineSelector
+                    idPrefix="agenda-edit-line"
+                    optionDataAttribute="data-agenda-edit-line"
+                    options={options.eventLines.filter(
+                      (line) => line.isActive,
+                    )}
+                    value={form.eventLineIds[0] ?? null}
+                    onChange={(lineId) =>
+                      patchForm({
+                        eventLineIds: lineId ? [lineId] : [],
+                      })
+                    }
+                    disabled={saving}
+                  />
 
                   {isEvent ? (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

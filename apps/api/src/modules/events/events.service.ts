@@ -63,6 +63,7 @@ import {
   warehouseAssetHistory,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
 import type { CrmActor } from '../crm/crm-access.service.js';
@@ -946,6 +947,7 @@ export async function updateEvent(
 ): Promise<EventDetail> {
   const access = await assertCanEditEvent(eventId, actor);
   await assertTerminalMutable(access.event);
+  assertSingleEventLineSelection(input.eventLineIds);
 
   if (
     input.ownerUserId &&

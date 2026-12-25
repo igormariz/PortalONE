@@ -68,6 +68,7 @@ import {
 } from '../../db/schema/index.js';
 import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
+import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import {
   compareCrmReferenceNamesPtBr,
@@ -2201,6 +2202,7 @@ export async function createLead(
   await assertEventTypeExists(input.eventTypeId);
   await assertEventComplexityAssignable(input.eventComplexityId);
   if (input.venueId) await assertVenueExists(input.venueId);
+  assertSingleEventLineSelection(input.eventLineIds);
   await assertEventLinesExist(input.eventLineIds);
 
   const [stage, client] = await Promise.all([
@@ -2347,6 +2349,7 @@ export async function updateLead(
 ): Promise<CrmLead> {
   await assertCanEditLead(leadId, actor);
   const existing = await loadLeadRow(leadId);
+  assertSingleEventLineSelection(input.eventLineIds);
 
   if (input.ownerUserId) await assertUserExists(input.ownerUserId);
   if (input.leadSourceId) await assertLeadSourceExists(input.leadSourceId);
@@ -2358,7 +2361,9 @@ export async function updateLead(
     );
   }
   if (input.venueId) await assertVenueExists(input.venueId);
-  if (input.eventLineIds) await assertEventLinesExist(input.eventLineIds);
+  if (input.eventLineIds !== undefined) {
+    await assertEventLinesExist(input.eventLineIds);
+  }
 
   if (input.agencyPersonId) {
     const agency = await loadPersonCore(input.agencyPersonId);

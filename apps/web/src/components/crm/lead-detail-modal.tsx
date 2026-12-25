@@ -60,6 +60,10 @@ import {
   productionFieldsFromRecord,
 } from '@/components/crm/production-fields';
 import {
+  EventLineSelector,
+  normalizeEventLineIds,
+} from '@/components/crm/event-line-selector';
+import {
   useTaskCompletionAnimation,
 } from '@/components/crm/use-task-completion-animation';
 import { UserMultiSelect } from '@/components/crm/user-multi-select';
@@ -168,7 +172,9 @@ function buildForm(lead: CrmLead): LeadFormState {
     durationMinutes: totalMinutes > 0 ? String(totalMinutes % 60) : '',
     clientBudgetCents: lead.clientBudgetCents,
     notes: lead.notes ?? '',
-    eventLineIds: lead.eventLines.map((line) => line.id),
+    eventLineIds: normalizeEventLineIds(
+      lead.eventLines.map((line) => line.id),
+    ),
   };
 }
 
@@ -1638,18 +1644,6 @@ export function LeadDetailModal({
     }
   }
 
-  function toggleEventLine(lineId: string) {
-    if (!form) {
-      return;
-    }
-
-    patchForm({
-      eventLineIds: form.eventLineIds.includes(lineId)
-        ? form.eventLineIds.filter((id) => id !== lineId)
-        : [...form.eventLineIds, lineId],
-    });
-  }
-
   function jumpToSection(section: LeadSectionId) {
     setActiveSection(section);
     const sectionId = `lead-section-${section}`;
@@ -2336,38 +2330,19 @@ export function LeadDetailModal({
                             </div>
                           </div>
 
-                          <div className="space-y-2">
-                            <Label>Linhas do evento</Label>
-                            <div className="flex flex-wrap gap-2">
-                              {options.eventLines
-                                .filter((line) => line.isActive)
-                                .map((line) => {
-                                  const selected = form.eventLineIds.includes(line.id);
-
-                                  return (
-                                    <button
-                                      key={line.id}
-                                      type="button"
-                                      onClick={() => toggleEventLine(line.id)}
-                                      aria-pressed={selected}
-                                      className={cn(
-                                        'flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
-                                        selected
-                                          ? 'border-amber-300/80 bg-amber-50 text-amber-950 shadow-[0_1px_2px_rgba(217,119,6,0.08)]'
-                                          : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-[#faf9f7] hover:text-zinc-900',
-                                      )}
-                                    >
-                                      {selected ? (
-                                        <Check className="size-3.5" />
-                                      ) : (
-                                        <Plus className="size-3.5" />
-                                      )}
-                                      {line.name}
-                                    </button>
-                                  );
-                                })}
-                            </div>
-                          </div>
+                          <EventLineSelector
+                            idPrefix="crm-lead-line"
+                            options={options.eventLines.filter(
+                              (line) => line.isActive,
+                            )}
+                            value={form.eventLineIds[0] ?? null}
+                            onChange={(lineId) =>
+                              patchForm({
+                                eventLineIds: lineId ? [lineId] : [],
+                              })
+                            }
+                            disabled={!canEdit}
+                          />
                         </div>
                       </LeadSectionCard>
 

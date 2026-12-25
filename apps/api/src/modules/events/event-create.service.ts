@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
+  crmEventLines,
   crmEventTypes,
   crmLeadCollaborators,
   crmLeadEventLines,
@@ -170,18 +171,25 @@ export async function createEventFromWonLead(
     );
   }
 
-  const lineRows = await executor
+  // Legacy leads may still have multiple event-line links in the database.
+  // Conversion must stay safe and copy only the primary (first ordered) line.
+  const [lineRow] = await executor
     .select({ eventLineId: crmLeadEventLines.eventLineId })
     .from(crmLeadEventLines)
-    .where(eq(crmLeadEventLines.leadId, lead.id));
+    .innerJoin(crmEventLines, eq(crmEventLines.id, crmLeadEventLines.eventLineId))
+    .where(eq(crmLeadEventLines.leadId, lead.id))
+    .orderBy(
+      asc(crmEventLines.sortOrder),
+      asc(crmEventLines.name),
+      asc(crmLeadEventLines.eventLineId),
+    )
+    .limit(1);
 
-  if (lineRows.length > 0) {
-    await executor.insert(eventEventLines).values(
-      lineRows.map((row) => ({
-        eventId: created.id,
-        eventLineId: row.eventLineId,
-      })),
-    );
+  if (lineRow) {
+    await executor.insert(eventEventLines).values({
+      eventId: created.id,
+      eventLineId: lineRow.eventLineId,
+    });
   }
 
   const eventCode = formatEventCode(created.eventNumber);

@@ -24,6 +24,10 @@ import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { ProductionFieldsFields } from '@/components/crm/production-fields';
+import {
+  EventLineSelector,
+  normalizeEventLineIds,
+} from '@/components/crm/event-line-selector';
 import { CONTRACT_STATUS_LABELS } from '@/components/contracts/contract-status-badge';
 import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
@@ -198,7 +202,9 @@ export function EventDetailPage() {
           venueId: detail.venue.id,
           isTravel: detail.isTravel,
           eventTypeId: detail.eventType.id,
-          eventLineIds: detail.eventLines.map((line) => line.id),
+          eventLineIds: normalizeEventLineIds(
+            detail.eventLines.map((line) => line.id),
+          ),
           ownerUserId: detail.owner.id,
           collaboratorUserIds: detail.collaborators.map((collaborator) => collaborator.id),
           operationalNotes: detail.operationalNotes ?? '',
@@ -510,15 +516,6 @@ export function EventDetailPage() {
     } finally {
       setDownloadBusy(null);
     }
-  }
-
-  function toggleLine(lineId: string) {
-    setForm((current) => ({
-      ...current,
-      eventLineIds: current.eventLineIds.includes(lineId)
-        ? current.eventLineIds.filter((id) => id !== lineId)
-        : [...current.eventLineIds, lineId],
-    }));
   }
 
   function addCollaborator(userId: string) {
@@ -991,29 +988,18 @@ export function EventDetailPage() {
             ) : null}
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Linhas do evento</Label>
-            <div className="flex flex-wrap gap-2">
-              {eventLines.map((line) => {
-                const selected = form.eventLineIds.includes(line.id);
-                return (
-                  <button
-                    key={line.id}
-                    type="button"
-                    onClick={() => toggleLine(line.id)}
-                    disabled={!canEdit}
-                    className={
-                      selected
-                        ? 'min-h-9 rounded-full border border-primary bg-primary/10 px-3 text-xs font-medium text-primary'
-                        : 'min-h-9 rounded-full border border-border px-3 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50'
-                    }
-                  >
-                    {line.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <EventLineSelector
+            idPrefix="event-detail-line"
+            options={eventLines}
+            value={form.eventLineIds[0] ?? null}
+            onChange={(lineId) =>
+              setForm((current) => ({
+                ...current,
+                eventLineIds: lineId ? [lineId] : [],
+              }))
+            }
+            disabled={!canEdit}
+          />
 
           <div className="space-y-2">
             <Label>Colaboradores (Colab)</Label>
