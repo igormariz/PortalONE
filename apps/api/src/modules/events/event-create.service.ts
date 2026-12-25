@@ -31,6 +31,10 @@ export async function createEventFromWonLead(
     | 'eventName'
     | 'eventTypeId'
     | 'eventComplexityId'
+    | 'leadSourceId'
+    | 'clientBudgetCents'
+    | 'estimatedValueCents'
+    | 'contractPartyType'
     | 'clientPersonId'
     | 'agencyPersonId'
     | 'venueId'
@@ -117,6 +121,11 @@ export async function createEventFromWonLead(
       name: lead.eventName,
       eventTypeId,
       eventComplexityId: lead.eventComplexityId,
+      leadSourceId: lead.leadSourceId,
+      clientBudgetCents: lead.clientBudgetCents,
+      estimatedValueCents: lead.estimatedValueCents,
+      contractPartyType: lead.contractPartyType,
+      eventDurationMinutes: durationMinutes,
       clientPersonId: lead.clientPersonId,
       agencyPersonId: lead.agencyPersonId,
       venueId: lead.venueId,

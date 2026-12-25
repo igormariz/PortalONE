@@ -44,6 +44,7 @@ import {
   crmEventLines,
   crmEventTypes,
   crmLeadDocuments,
+  crmLeadSources,
   crmLeads,
   eventActivities,
   eventCollaborators,
@@ -81,6 +82,10 @@ import {
   type EventActor,
 } from './event-access.service.js';
 import { formatEventCode } from './event-lookup.service.js';
+import {
+  isDateRecentlyChanged,
+  toSaoPauloDateKey,
+} from './event-date.util.js';
 import {
   assertEventHasNoCheckedOutEquipment,
   assertEventHasNoPendingAllocations,
@@ -573,6 +578,8 @@ export async function getEventDetail(
   const djPerson = alias(people, 'event_detail_dj_person');
   const vjPerson = alias(people, 'event_detail_vj_person');
   const bandPerson = alias(people, 'event_detail_band_person');
+  const coordinatorUser = alias(users, 'event_detail_coordinator_user');
+  const coordinatorPerson = alias(people, 'event_detail_coordinator_person');
 
   const [row] = await db
     .select({
@@ -600,6 +607,16 @@ export async function getEventDetail(
       stateUf: states.uf,
       eventType: crmEventTypes,
       eventComplexity: crmEventComplexities,
+      leadSource: crmLeadSources,
+      coordinator: {
+        id: coordinatorUser.id,
+        email: coordinatorUser.email,
+        name: coordinatorPerson.name,
+        tradeName: coordinatorPerson.tradeName,
+        legalName: coordinatorPerson.legalName,
+        isPf: coordinatorPerson.isPf,
+        isPj: coordinatorPerson.isPj,
+      },
       leadNumber: crmLeads.leadNumber,
       leadWonAt: crmLeads.wonAt,
       leadContractPartyType: crmLeads.contractPartyType,
@@ -643,6 +660,7 @@ export async function getEventDetail(
       crmEventComplexities,
       eq(crmEventComplexities.id, events.eventComplexityId),
     )
+    .leftJoin(crmLeadSources, eq(crmLeadSources.id, events.leadSourceId))
     .innerJoin(ownerUser, eq(ownerUser.id, events.ownerUserId))
     .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
     .leftJoin(updaterUser, eq(updaterUser.id, events.logisticsWindowUpdatedBy))
@@ -652,6 +670,11 @@ export async function getEventDetail(
     .leftJoin(djPerson, eq(djPerson.id, events.djPersonId))
     .leftJoin(vjPerson, eq(vjPerson.id, events.vjPersonId))
     .leftJoin(bandPerson, eq(bandPerson.id, events.bandPersonId))
+    .leftJoin(coordinatorUser, eq(coordinatorUser.id, events.coordinatorUserId))
+    .leftJoin(
+      coordinatorPerson,
+      eq(coordinatorPerson.id, coordinatorUser.personId),
+    )
     .where(eq(events.id, eventId))
     .limit(1);
 
@@ -678,7 +701,19 @@ export async function getEventDetail(
   ]);
 
   const contract = contracts.get(event.leadId);
+  const contractSigned = contract?.status === 'ASSINADO';
+  const dateChangedAt = row.event.dateChangedAt;
+  const eventDurationMinutes =
+    row.event.eventDurationMinutes ??
+    Math.max(
+      1,
+      Math.round(
+        (row.event.eventEndAt.getTime() - row.event.eventStartAt.getTime()) /
+          60_000,
+      ),
+    );
   const clientPartyType =
+    (row.event.contractPartyType as 'PF' | 'PJ' | null) ??
     (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
     (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
   const equipmentStatus = row.event.equipmentStatus as EquipmentStatus;
@@ -704,6 +739,44 @@ export async function getEventDetail(
     }),
     eventStartAt: row.event.eventStartAt.toISOString(),
     eventEndAt: row.event.eventEndAt.toISOString(),
+    eventDurationMinutes,
+    leadSource: row.leadSource
+      ? {
+          id: row.leadSource.id,
+          slug: row.leadSource.slug,
+          name: row.leadSource.name,
+          isActive: row.leadSource.isActive,
+          sortOrder: row.leadSource.sortOrder,
+          createdAt: row.leadSource.createdAt.toISOString(),
+          updatedAt: row.leadSource.updatedAt.toISOString(),
+        }
+      : null,
+    clientBudgetCents: row.event.clientBudgetCents,
+    estimatedValueCents: row.event.estimatedValueCents,
+    contractPartyType: clientPartyType,
+    dateChangedAt: dateChangedAt?.toISOString() ?? null,
+    isDateRecentlyChanged: isDateRecentlyChanged(dateChangedAt),
+    contractSigned,
+    coordinator:
+      row.coordinator?.id && row.coordinator.email && row.coordinator.name !== null
+        ? {
+            id: row.coordinator.id,
+            email: row.coordinator.email,
+            name: getPersonDisplayName({
+              isPf: row.coordinator.isPf ?? false,
+              isPj: row.coordinator.isPj ?? false,
+              name: row.coordinator.name,
+              tradeName: row.coordinator.tradeName,
+              legalName: row.coordinator.legalName,
+            }),
+          }
+        : row.coordinator?.id
+          ? {
+              id: row.coordinator.id,
+              email: row.coordinator.email ?? 'sem-email',
+              name: 'Usuário',
+            }
+          : null,
     logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
     logisticsReturnAt: row.event.logisticsReturnAt?.toISOString() ?? null,
     isTravel: row.event.isTravel,
@@ -906,9 +979,15 @@ export async function updateEvent(
   const eventStartAt = input.eventStartAt
     ? new Date(input.eventStartAt)
     : access.event.eventStartAt;
-  const eventEndAt = input.eventEndAt
+  let eventEndAt = input.eventEndAt
     ? new Date(input.eventEndAt)
     : access.event.eventEndAt;
+
+  if (input.eventDurationMinutes !== undefined && !input.eventEndAt) {
+    eventEndAt = new Date(
+      eventStartAt.getTime() + input.eventDurationMinutes * 60_000,
+    );
+  }
 
   if (eventEndAt <= eventStartAt) {
     throw new HttpError(
@@ -916,6 +995,68 @@ export async function updateEvent(
       'EVENT_INVALID_PERIOD',
       'O término do evento deve ser posterior ao início.',
     );
+  }
+
+  const eventDurationMinutes =
+    input.eventDurationMinutes ??
+    Math.max(
+      1,
+      Math.round((eventEndAt.getTime() - eventStartAt.getTime()) / 60_000),
+    );
+  const startDateChanged =
+    toSaoPauloDateKey(eventStartAt) !==
+    toSaoPauloDateKey(access.event.eventStartAt);
+  const nextDateChangedAt = startDateChanged
+    ? new Date()
+    : access.event.dateChangedAt;
+
+  if (input.clientPersonId) {
+    const [client] = await db
+      .select({ id: people.id })
+      .from(people)
+      .where(eq(people.id, input.clientPersonId))
+      .limit(1);
+    if (!client) {
+      throw new HttpError(400, 'EVENT_CLIENT_INVALID', 'Cliente inválido.');
+    }
+  }
+
+  if (input.agencyPersonId) {
+    const [agency] = await db
+      .select({ id: people.id })
+      .from(people)
+      .where(eq(people.id, input.agencyPersonId))
+      .limit(1);
+    if (!agency) {
+      throw new HttpError(400, 'EVENT_AGENCY_INVALID', 'Assessoria inválida.');
+    }
+  }
+
+  if (input.leadSourceId) {
+    const [source] = await db
+      .select({ id: crmLeadSources.id })
+      .from(crmLeadSources)
+      .where(eq(crmLeadSources.id, input.leadSourceId))
+      .limit(1);
+    if (!source) {
+      throw new HttpError(400, 'EVENT_LEAD_SOURCE_INVALID', 'Origem do lead inválida.');
+    }
+  }
+
+  if (input.coordinatorUserId) {
+    const [coordinator] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          eq(users.id, input.coordinatorUserId),
+          eq(users.isActive, true),
+        ),
+      )
+      .limit(1);
+    if (!coordinator) {
+      throw new HttpError(400, 'EVENT_COORDINATOR_INVALID', 'Coordenador inválido.');
+    }
   }
 
   let selectedVenue: { id: string; isTravel: boolean } | null = null;
@@ -1077,7 +1218,14 @@ export async function updateEvent(
   }
 
   if (input.name !== undefined && input.name !== access.event.name) changes.push('nome');
-  if (input.eventStartAt || input.eventEndAt) changes.push('datas');
+  if (
+    input.eventStartAt ||
+    input.eventEndAt ||
+    input.eventDurationMinutes !== undefined
+  ) {
+    changes.push('datas');
+  }
+  if (startDateChanged) changes.push('data do evento');
   if (input.venueId) changes.push('local');
   if (
     nextIsTravel !== undefined &&
@@ -1095,6 +1243,12 @@ export async function updateEvent(
   if (input.eventLineIds) changes.push('linhas do evento');
   if (input.ownerUserId) changes.push('produtor');
   if (input.collaboratorUserIds) changes.push('colaboradores');
+  if (input.coordinatorUserId !== undefined) changes.push('coordenador');
+  if (input.clientPersonId) changes.push('cliente');
+  if (input.agencyPersonId !== undefined) changes.push('assessoria');
+  if (input.leadSourceId !== undefined) changes.push('origem do lead');
+  if (input.clientBudgetCents !== undefined) changes.push('valor previsto');
+  if (input.contractPartyType !== undefined) changes.push('tipo de contrato');
   if (input.operationalNotes !== undefined) changes.push('observações operacionais');
   const fieldStatusChanged =
     input.fieldStatus !== undefined &&
@@ -1109,6 +1263,26 @@ export async function updateEvent(
         ...(input.name !== undefined ? { name: input.name } : {}),
         eventStartAt,
         eventEndAt,
+        eventDurationMinutes,
+        dateChangedAt: nextDateChangedAt,
+        ...(input.leadSourceId !== undefined
+          ? { leadSourceId: input.leadSourceId }
+          : {}),
+        ...(input.clientBudgetCents !== undefined
+          ? { clientBudgetCents: input.clientBudgetCents }
+          : {}),
+        ...(input.contractPartyType !== undefined
+          ? { contractPartyType: input.contractPartyType }
+          : {}),
+        ...(input.clientPersonId
+          ? { clientPersonId: input.clientPersonId }
+          : {}),
+        ...(input.agencyPersonId !== undefined
+          ? { agencyPersonId: input.agencyPersonId }
+          : {}),
+        ...(input.coordinatorUserId !== undefined
+          ? { coordinatorUserId: input.coordinatorUserId }
+          : {}),
         ...(input.venueId ? { venueId: input.venueId } : {}),
         ...(nextIsTravel !== undefined ? { isTravel: nextIsTravel } : {}),
         ...(input.eventTypeId ? { eventTypeId: input.eventTypeId } : {}),

@@ -104,7 +104,8 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
     const affectsMyEvents =
       input.name !== undefined ||
       input.eventStartAt !== undefined ||
-      input.eventEndAt !== undefined;
+      input.eventEndAt !== undefined ||
+      input.eventDurationMinutes !== undefined;
     const affectedBefore = affectsMyEvents
       ? await listMyEventsAffectedUserIds(id)
       : [];
@@ -127,6 +128,25 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
 
     publishRealtime({
       domain: 'events',
+      action: 'event.updated',
+      eventId: id,
+      actorUserId: auth.user.id,
+    });
+    publishRealtime({
+      domain: 'crm',
+      action: 'event.updated',
+      entityId: event.leadId,
+      eventId: id,
+      actorUserId: auth.user.id,
+    });
+    publishRealtime({
+      domain: 'logistics_team',
+      action: 'event.updated',
+      eventId: id,
+      actorUserId: auth.user.id,
+    });
+    publishRealtime({
+      domain: 'coordinator',
       action: 'event.updated',
       eventId: id,
       actorUserId: auth.user.id,

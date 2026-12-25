@@ -1,4 +1,5 @@
 import {
+  agendaEventsResponseSchema,
   auditLogsResponseSchema,
   citiesResponseSchema,
   contractAssetResponseSchema,
@@ -79,6 +80,8 @@ import {
   personResponseSchema,
   roleResponseSchema,
   rolesResponseSchema,
+  scheduleBlockResponseSchema,
+  scheduleBlocksResponseSchema,
   statesResponseSchema,
   successResponseSchema,
   userJobFunctionResponseSchema,
@@ -123,6 +126,8 @@ import {
   warehouseSeparationListQueueResponseSchema,
   warehouseSummaryResponseSchema,
   type AdminUser,
+  type AgendaEventsQuery,
+  type AgendaRow,
   type AuditLogsResponse,
   type CityItem,
   type ContractAsset,
@@ -249,6 +254,8 @@ import {
   type PersonUpdateRequest,
   type Role,
   type RoleCreateRequest,
+  type ScheduleBlockCreateRequest,
+  type UserScheduleBlock,
   type RoleUpdateRequest,
   type StateItem,
   type UserCreateRequest,
@@ -3291,6 +3298,90 @@ export async function deleteWarehouseCase(id: string): Promise<void> {
 
 export async function deleteLogisticsKit(id: string): Promise<void> {
   await apiRequest(`/api/private/logistics/kits/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Agenda de Eventos e bloqueios de agenda
+// ---------------------------------------------------------------------------
+
+export async function listAgendaEvents(
+  query: Partial<AgendaEventsQuery> = {},
+): Promise<AgendaRow[]> {
+  const params = new URLSearchParams();
+  if (query.search) params.set('search', query.search);
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  if (query.line && query.line !== 'ALL') params.set('line', query.line);
+  if (query.complexityId) params.set('complexityId', query.complexityId);
+  if (query.includeUnscheduled) params.set('includeUnscheduled', 'true');
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(`/api/private/agenda/events${suffix}`, {
+    schema: agendaEventsResponseSchema,
+  });
+  return response.rows;
+}
+
+export async function getAgendaEvent(id: string): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/agenda/events/${id}`, {
+    schema: eventResponseSchema,
+  });
+  return response.event;
+}
+
+export async function updateAgendaEvent(
+  id: string,
+  input: EventUpdateRequest,
+): Promise<EventDetail> {
+  const response = await apiRequest(`/api/private/agenda/events/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: eventResponseSchema,
+  });
+  return response.event;
+}
+
+export async function getAgendaLead(id: string): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/agenda/leads/${id}`, {
+    schema: crmLeadResponseSchema,
+  });
+  return response.lead;
+}
+
+export async function updateAgendaLead(
+  id: string,
+  input: CrmLeadUpdateRequest,
+): Promise<CrmLead> {
+  const response = await apiRequest(`/api/private/agenda/leads/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: crmLeadResponseSchema,
+  });
+  return response.lead;
+}
+
+export async function listMyScheduleBlocks(): Promise<UserScheduleBlock[]> {
+  const response = await apiRequest('/api/private/my-events/schedule-blocks', {
+    schema: scheduleBlocksResponseSchema,
+  });
+  return response.blocks;
+}
+
+export async function createMyScheduleBlock(
+  input: ScheduleBlockCreateRequest,
+): Promise<UserScheduleBlock> {
+  const response = await apiRequest('/api/private/my-events/schedule-blocks', {
+    method: 'POST',
+    body: input,
+    schema: scheduleBlockResponseSchema,
+  });
+  return response.block;
+}
+
+export async function deleteMyScheduleBlock(blockId: string): Promise<void> {
+  await apiRequest(`/api/private/my-events/schedule-blocks/${blockId}`, {
     method: 'DELETE',
     schema: successResponseSchema,
   });

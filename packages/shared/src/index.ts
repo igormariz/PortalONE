@@ -1,3 +1,4 @@
+export * from './agenda.js';
 export * from './audit.js';
 export * from './auth.js';
 export * from './brazil.js';

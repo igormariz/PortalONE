@@ -3,6 +3,7 @@ import { contractStatusSchema } from './contracts.js';
 import {
   crmProductionFieldsInputShape,
   crmProductionFieldsShape,
+  crmReferenceItemSchema,
   crmUserSummarySchema,
 } from './crm.js';
 import {
@@ -180,6 +181,15 @@ export const eventDetailSchema = z.object({
   statusSummary: eventStatusSummarySchema,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
+  eventDurationMinutes: z.number().int().positive(),
+  leadSource: crmReferenceItemSchema.nullable(),
+  clientBudgetCents: z.number().int().nonnegative().nullable(),
+  estimatedValueCents: z.number().int().nonnegative().nullable(),
+  contractPartyType: z.enum(['PF', 'PJ']).nullable(),
+  dateChangedAt: z.iso.datetime().nullable(),
+  isDateRecentlyChanged: z.boolean(),
+  contractSigned: z.boolean(),
+  coordinator: crmUserSummarySchema.nullable(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
   logisticsReturnAt: z.iso.datetime().nullable(),
   isTravel: z.boolean(),
@@ -257,10 +267,17 @@ export const eventUpdateRequestSchema = z
     name: z.string().trim().min(2).max(200).optional(),
     eventStartAt: z.iso.datetime().optional(),
     eventEndAt: z.iso.datetime().optional(),
+    eventDurationMinutes: z.number().int().positive().max(43_200).optional(),
+    leadSourceId: z.uuid().nullable().optional(),
+    clientBudgetCents: z.number().int().nonnegative().nullable().optional(),
+    contractPartyType: z.enum(['PF', 'PJ']).nullable().optional(),
+    clientPersonId: z.uuid().optional(),
+    agencyPersonId: z.uuid().nullable().optional(),
     venueId: z.uuid().optional(),
     isTravel: z.boolean().optional(),
     eventTypeId: z.uuid().optional(),
     eventComplexityId: z.uuid().nullable().optional(),
+    coordinatorUserId: z.uuid().nullable().optional(),
     eventLineIds: z
       .array(z.uuid())
       .transform((ids) => [...new Set(ids)])

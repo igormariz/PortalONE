@@ -1,0 +1,810 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AgendaRow,
+  AgendaRowTone,
+  CrmOptionsResponse,
+} from '@portalone/shared';
+import {
+  CalendarRange,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import {
+  AgendaEditDialog,
+  type AgendaEditTarget,
+} from '@/components/agenda/agenda-edit-dialog';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { getErrorMessage } from '@/lib/format';
+import {
+  getCrmOptions,
+  listAgendaEvents,
+} from '@/lib/resources';
+import { useRealtimeSubscription } from '@/lib/realtime';
+import { cn } from '@/lib/utils';
+
+const MONTH_OPTIONS = [
+  { value: 1, label: 'Janeiro' },
+  { value: 2, label: 'Fevereiro' },
+  { value: 3, label: 'Março' },
+  { value: 4, label: 'Abril' },
+  { value: 5, label: 'Maio' },
+  { value: 6, label: 'Junho' },
+  { value: 7, label: 'Julho' },
+  { value: 8, label: 'Agosto' },
+  { value: 9, label: 'Setembro' },
+  { value: 10, label: 'Outubro' },
+  { value: 11, label: 'Novembro' },
+  { value: 12, label: 'Dezembro' },
+] as const;
+
+type LegendItem = {
+  key: string;
+  label: string;
+  tone: AgendaRowTone | null;
+  chipClass: string;
+};
+
+const LEGEND_ITEMS: LegendItem[] = [
+  {
+    key: 'yellow',
+    label: 'Reserva e/ou contrato em andamento',
+    tone: 'YELLOW_RESERVED',
+    chipClass: 'border-[#FACC15] bg-[#FEF08A] text-amber-950',
+  },
+  {
+    key: 'blue',
+    label: 'Coordenador com a agenda bloqueada',
+    tone: 'BLUE_BLOCKED',
+    chipClass: 'border-[#60A5FA] bg-[#3B82F6] text-white',
+  },
+  {
+    key: 'orange',
+    label: 'Mudança de data do Evento (7 dias)',
+    tone: 'ORANGE_DATE_CHANGED',
+    chipClass: 'border-[#F97316] bg-[#FB923C] text-zinc-950',
+  },
+  {
+    key: 'red',
+    label: 'Evento cancelado',
+    tone: 'RED_CANCELED',
+    chipClass: 'border-red-600 bg-[#EF4444] text-white',
+  },
+  {
+    key: 'pink-closed',
+    label: 'PINK · Evento fechado',
+    tone: 'PINK_CLOSED',
+    chipClass: 'border-[#D946EF] bg-[#EC4899] text-white',
+  },
+  {
+    key: 'pink-reserved',
+    label: 'PINK · Data Reservada',
+    tone: 'PINK_RESERVED',
+    chipClass: 'border-[#7E22CE] bg-[#9333EA] text-white',
+  },
+  {
+    key: 'cenica-closed',
+    label: 'CÊNICA · Evento fechado',
+    tone: 'CENICA_CLOSED',
+    chipClass: 'border-[#4ADE80] bg-[#22C55E] text-zinc-950',
+  },
+  {
+    key: 'cenica-reserved',
+    label: 'CÊNICA · Data Reservada',
+    tone: 'CENICA_RESERVED',
+    chipClass: 'border-[#65A30D] bg-[#4D7C0F] text-white',
+  },
+];
+
+const ROW_TONE_CLASSES: Record<AgendaRowTone, string> = {
+  BLUE_BLOCKED: 'border-blue-700/40 bg-[#2563EB] text-white',
+  RED_CANCELED: 'border-red-800/40 bg-[#DC2626] text-white',
+  ORANGE_DATE_CHANGED: 'border-orange-500/50 bg-[#FB923C] text-zinc-950',
+  PINK_CLOSED: 'border-pink-800/40 bg-[#DB2777] text-white',
+  PINK_RESERVED: 'border-purple-800/40 bg-[#9333EA] text-white',
+  CENICA_CLOSED: 'border-emerald-500/50 bg-[#4ADE80] text-emerald-950',
+  CENICA_RESERVED: 'border-lime-800/50 bg-[#4D7C0F] text-white',
+  YELLOW_RESERVED: 'border-amber-300 bg-[#FEF08A] text-amber-950',
+  DEFAULT_CLOSED: 'border-zinc-200 bg-white text-zinc-900',
+};
+
+const ROW_ACTION_BG_CLASSES: Record<AgendaRowTone, string> = {
+  BLUE_BLOCKED: 'bg-[#2563EB]',
+  RED_CANCELED: 'bg-[#DC2626]',
+  ORANGE_DATE_CHANGED: 'bg-[#FB923C]',
+  PINK_CLOSED: 'bg-[#DB2777]',
+  PINK_RESERVED: 'bg-[#9333EA]',
+  CENICA_CLOSED: 'bg-[#4ADE80]',
+  CENICA_RESERVED: 'bg-[#4D7C0F]',
+  YELLOW_RESERVED: 'bg-[#FEF08A]',
+  DEFAULT_CLOSED: 'bg-white',
+};
+
+const TABLE_COLUMNS: Array<{
+  key: string;
+  label: string;
+  minWidth: string;
+  headerClass?: string;
+}> = [
+  { key: 'complexity', label: 'COMPLEXIDADE', minWidth: 'min-w-[132px]' },
+  { key: 'date', label: 'DATA DO EVENTO', minWidth: 'min-w-[142px]' },
+  { key: 'contractor', label: 'CONTRATANTE', minWidth: 'min-w-[170px]' },
+  { key: 'agency', label: 'ASSESSORIA', minWidth: 'min-w-[150px]' },
+  { key: 'event', label: 'EVENTO', minWidth: 'min-w-[210px]' },
+  { key: 'venue', label: 'LOCAL', minWidth: 'min-w-[170px]' },
+  {
+    key: 'producer',
+    label: 'GERENTE DE PROJETO',
+    minWidth: 'min-w-[170px]',
+  },
+  { key: 'coordinator', label: 'COORDENADOR', minWidth: 'min-w-[160px]' },
+  {
+    key: 'video',
+    label: 'VIDEO',
+    minWidth: 'min-w-[190px]',
+    headerClass: 'bg-orange-100/95 text-orange-950',
+  },
+  {
+    key: 'piso',
+    label: 'PISO LIGHT WAY',
+    minWidth: 'min-w-[175px]',
+    headerClass: 'bg-yellow-100/95 text-yellow-950',
+  },
+  {
+    key: 'pixel',
+    label: 'PIXEL LINE',
+    minWidth: 'min-w-[175px]',
+    headerClass: 'bg-emerald-100/95 text-emerald-950',
+  },
+  { key: 'dj', label: 'DJ', minWidth: 'min-w-[140px]' },
+  { key: 'vj', label: 'VJ', minWidth: 'min-w-[140px]' },
+  { key: 'band', label: 'BANDA', minWidth: 'min-w-[150px]' },
+];
+
+function normalizeForSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function formatDateBr(value: string): string {
+  const [year, month, day] = value.split('-');
+  if (!year || !month || !day) return value || '—';
+  return `${day}/${month}/${year}`;
+}
+
+function formatAgendaDateRange(row: AgendaRow): string {
+  if (!row.eventDate) return 'Sem data';
+  const start = formatDateBr(row.eventDate);
+  if (!row.eventEndDate || row.eventEndDate === row.eventDate) return start;
+  return `${start} – ${formatDateBr(row.eventEndDate)}`;
+}
+
+function complexityBadgeClass(name: string | null): string {
+  const normalized = normalizeForSearch(name ?? '');
+  if (normalized.includes('extrema')) {
+    return 'border-purple-300 bg-purple-100 text-purple-950';
+  }
+  if (normalized.includes('alta')) {
+    return 'border-orange-300 bg-orange-100 text-orange-950';
+  }
+  if (normalized.includes('media')) {
+    return 'border-sky-300 bg-sky-100 text-sky-950';
+  }
+  if (normalized.includes('baixa')) {
+    return 'border-lime-300 bg-lime-100 text-lime-950';
+  }
+  return 'border-zinc-300 bg-zinc-100 text-zinc-800';
+}
+
+function cellText(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : '—';
+}
+
+export function AgendaEventsPage() {
+  const [rows, setRows] = useState<AgendaRow[]>([]);
+  const [options, setOptions] = useState<CrmOptionsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [monthFilter, setMonthFilter] = useState('ALL');
+  const [yearFilter, setYearFilter] = useState('ALL');
+  const [lineFilter, setLineFilter] = useState('ALL');
+  const [complexityFilter, setComplexityFilter] = useState('ALL');
+  const [toneFilter, setToneFilter] = useState<AgendaRowTone | null>(null);
+  const [editTarget, setEditTarget] = useState<AgendaEditTarget | null>(null);
+  const [tableScrollWidth, setTableScrollWidth] = useState(0);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const topScrollRef = useRef<HTMLDivElement | null>(null);
+  const loadSequence = useRef(0);
+
+  const load = useCallback(async (silent = false) => {
+    const sequence = ++loadSequence.current;
+    if (!silent) setLoading(true);
+    setError(null);
+    try {
+      const nextRows = await listAgendaEvents();
+      if (sequence !== loadSequence.current) return;
+      setRows(nextRows);
+    } catch (caughtError) {
+      if (sequence !== loadSequence.current) return;
+      setError(getErrorMessage(caughtError));
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    void getCrmOptions()
+      .then((response) => {
+        if (active) setOptions(response);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useRealtimeSubscription({
+    domains: ['events', 'crm', 'logistics_team'],
+    debounceMs: 180,
+    onEvent: () => {
+      void load(true);
+    },
+  });
+
+  const yearOptions = useMemo(() => {
+    const years = new Set<number>([
+      new Date().getFullYear() - 2,
+      new Date().getFullYear() - 1,
+      new Date().getFullYear(),
+      new Date().getFullYear() + 1,
+      new Date().getFullYear() + 2,
+    ]);
+    for (const row of rows) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(row.eventDate)) {
+        years.add(Number(row.eventDate.slice(0, 4)));
+      }
+    }
+    return [...years].sort((left, right) => right - left);
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const term = normalizeForSearch(debouncedSearch);
+    return rows.filter((row) => {
+      if (monthFilter !== 'ALL' || yearFilter !== 'ALL') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(row.eventDate)) return false;
+        if (yearFilter !== 'ALL' && row.eventDate.slice(0, 4) !== yearFilter) {
+          return false;
+        }
+        if (
+          monthFilter !== 'ALL' &&
+          String(Number(row.eventDate.slice(5, 7))) !== monthFilter
+        ) {
+          return false;
+        }
+      }
+      if (lineFilter !== 'ALL' && row.lineCategory !== lineFilter) {
+        return false;
+      }
+      if (
+        complexityFilter !== 'ALL' &&
+        row.complexityId !== complexityFilter
+      ) {
+        return false;
+      }
+      if (toneFilter && row.rowTone !== toneFilter) return false;
+      if (term) {
+        const haystack = normalizeForSearch(
+          [
+            row.contractorName,
+            row.agencyName,
+            row.eventName,
+            row.venueName,
+            row.producerName,
+            row.coordinatorName,
+            row.djName,
+            row.vjName,
+            row.bandName,
+            row.video,
+            row.pisoLightWay,
+            row.pixelLine,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        if (!haystack.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [
+    rows,
+    monthFilter,
+    yearFilter,
+    lineFilter,
+    complexityFilter,
+    toneFilter,
+    debouncedSearch,
+  ]);
+
+  const hasEditableRows = useMemo(
+    () => filteredRows.some((row) => row.canEditInfo),
+    [filteredRows],
+  );
+
+  useEffect(() => {
+    const container = tableScrollRef.current;
+    if (!container) return;
+    const update = () => {
+      setTableScrollWidth(Math.max(container.scrollWidth, 0));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    if (container.firstElementChild) {
+      observer.observe(container.firstElementChild);
+    }
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [filteredRows.length, hasEditableRows, loading]);
+
+  function handleTopScroll(value: number) {
+    if (tableScrollRef.current) {
+      tableScrollRef.current.scrollLeft = value;
+    }
+  }
+
+  function handleTableScroll(value: number) {
+    if (topScrollRef.current) {
+      topScrollRef.current.scrollLeft = value;
+    }
+  }
+
+  return (
+    <div className="min-w-0 space-y-5" data-agenda-page="true">
+      <PageHeader
+        eyebrow="OPERAÇÃO · AGENDA"
+        title="Agenda de Eventos"
+        description="Visão consolidada de eventos, reservas em andamento e bloqueios de agenda por linha do evento."
+        actions={
+          <span className="inline-flex items-center gap-2 rounded-full border border-zinc-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 shadow-2xs">
+            <CalendarRange className="size-3.5 text-amber-600" />
+            {filteredRows.length} registro(s)
+          </span>
+        }
+      />
+
+      {error ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 border-rose-200 bg-white/80"
+            onClick={() => void load()}
+          >
+            <RefreshCw className="size-4" />
+            Tentar novamente
+          </Button>
+        </div>
+      ) : null}
+
+      <section
+        className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5"
+        data-agenda-legend="true"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-zinc-500 uppercase">
+              Legenda oficial
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-600">
+              Clique em uma cor para filtrar rapidamente a agenda.
+            </p>
+          </div>
+          {toneFilter ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-9"
+              onClick={() => setToneFilter(null)}
+            >
+              Limpar filtro de cor
+            </Button>
+          ) : null}
+        </div>
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {LEGEND_ITEMS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              data-agenda-legend-item={item.key}
+              aria-pressed={item.tone === toneFilter}
+              onClick={() => {
+                if (!item.tone) return;
+                setToneFilter((current) =>
+                  current === item.tone ? null : item.tone ?? null,
+                );
+              }}
+              className={cn(
+                'flex min-h-11 min-w-0 items-center rounded-xl border px-3 py-2 text-left text-[11px] leading-4 font-semibold transition-all focus-visible:ring-2 focus-visible:ring-amber-400/60 focus-visible:outline-none',
+                item.chipClass,
+                item.tone === toneFilter &&
+                  'ring-2 ring-zinc-900/30 ring-offset-1',
+              )}
+            >
+              <span className="min-w-0 break-words">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="min-w-0 space-y-1.5 lg:col-span-2">
+            <label
+              htmlFor="agenda-search"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Busca rápida
+            </label>
+            <div className="relative min-w-0">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                id="agenda-search"
+                data-agenda-search="true"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Contratante, evento, local, produtor..."
+                className="pl-9"
+              />
+            </div>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor="agenda-month"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Mês
+            </label>
+            <Select
+              id="agenda-month"
+              value={monthFilter}
+              onChange={(event) => setMonthFilter(event.target.value)}
+              aria-label="Filtrar por mês"
+            >
+              <option value="ALL">Todos os meses</option>
+              {MONTH_OPTIONS.map((option) => (
+                <option key={option.value} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor="agenda-year"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Ano
+            </label>
+            <Select
+              id="agenda-year"
+              value={yearFilter}
+              onChange={(event) => setYearFilter(event.target.value)}
+              aria-label="Filtrar por ano"
+            >
+              <option value="ALL">Todos os anos</option>
+              {yearOptions.map((optionYear) => (
+                <option key={optionYear} value={String(optionYear)}>
+                  {optionYear}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor="agenda-line-filter"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Linha
+            </label>
+            <Select
+              id="agenda-line-filter"
+              value={lineFilter}
+              onChange={(event) => setLineFilter(event.target.value)}
+              aria-label="Filtrar por linha do evento"
+            >
+              <option value="ALL">Todas</option>
+              <option value="ONE_NICE_EXPERIENCE">One Nice Experience</option>
+              <option value="PINK">Pink</option>
+              <option value="CENICA">Cênica</option>
+            </Select>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor="agenda-complexity-filter"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Complexidade
+            </label>
+            <Select
+              id="agenda-complexity-filter"
+              value={complexityFilter}
+              onChange={(event) => setComplexityFilter(event.target.value)}
+              aria-label="Filtrar por complexidade"
+            >
+              <option value="ALL">Todas</option>
+              {(options?.eventComplexities ?? [])
+                .filter((item) => item.isActive)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+            </Select>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-zinc-500">
+            A tabela rola horizontalmente dentro do próprio painel; use a barra
+            superior para navegar pelas colunas.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-agenda-refresh="true"
+            className="min-h-11 rounded-xl bg-white"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            {loading ? (
+              <Loader2 className="size-4 animate-spin text-amber-600" />
+            ) : (
+              <RefreshCw className="size-4" />
+            )}
+            Atualizar
+          </Button>
+        </div>
+      </section>
+
+      <section className="sv-surface min-w-0 overflow-hidden rounded-3xl">
+        <div
+          ref={topScrollRef}
+          data-agenda-scroll-top="true"
+          className="sv-subtle-scroll h-4 w-full overflow-x-auto overflow-y-hidden border-b border-zinc-200/70 bg-[#faf9f6]"
+          onScroll={(event) => handleTopScroll(event.currentTarget.scrollLeft)}
+          aria-hidden="true"
+        >
+          <div
+            style={{ width: Math.max(tableScrollWidth, 1), height: 1 }}
+            className="pointer-events-none"
+          />
+        </div>
+        <div
+          ref={tableScrollRef}
+          data-agenda-table-scroll="true"
+          className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          onScroll={(event) => handleTableScroll(event.currentTarget.scrollLeft)}
+        >
+          <table
+            data-agenda-table="true"
+            className="w-full min-w-[1760px] border-separate border-spacing-0 text-left text-xs"
+          >
+            <thead>
+              <tr>
+                {TABLE_COLUMNS.map((column) => (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    data-agenda-column={column.key}
+                    className={cn(
+                      'border-r border-b border-zinc-200/80 bg-[#faf9f6] px-3 py-2.5 align-middle font-mono text-[10px] font-bold tracking-wide whitespace-nowrap text-zinc-700 uppercase',
+                      column.minWidth,
+                      column.headerClass,
+                    )}
+                  >
+                    {column.label}
+                  </th>
+                ))}
+                {hasEditableRows ? (
+                  <th
+                    scope="col"
+                    data-agenda-column="actions"
+                    className="sticky right-0 z-20 min-w-[200px] border-b border-l border-zinc-200/80 bg-[#faf9f6] px-3 py-2.5 align-middle font-mono text-[10px] font-bold tracking-wide whitespace-nowrap text-zinc-700 uppercase"
+                  >
+                    AÇÕES
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {loading && rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={TABLE_COLUMNS.length + (hasEditableRows ? 1 : 0)}
+                    className="bg-white px-4 py-12 text-center text-sm text-zinc-500"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin text-amber-600" />
+                      Carregando agenda...
+                    </span>
+                  </td>
+                </tr>
+              ) : filteredRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={TABLE_COLUMNS.length + (hasEditableRows ? 1 : 0)}
+                    className="bg-white px-4 py-12 text-center text-sm leading-6 text-zinc-500"
+                  >
+                    Nenhum registro encontrado para os filtros selecionados.
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row) => (
+                  <tr
+                    key={row.rowKey}
+                    data-agenda-row={row.rowKey}
+                    data-agenda-row-tone={row.rowTone}
+                    data-agenda-source-type={row.sourceType}
+                    data-agenda-line-category={row.lineCategory}
+                    title={row.lineName ? `Linha ${row.lineName}` : undefined}
+                    className={cn(
+                      'border-b border-black/10 transition-colors',
+                      ROW_TONE_CLASSES[row.rowTone],
+                    )}
+                  >
+                    <td className="border-r border-black/10 px-3 py-2.5 align-middle">
+                      {row.complexityName ? (
+                        <span
+                          data-agenda-complexity={row.complexityName}
+                          className={cn(
+                            'inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold whitespace-nowrap shadow-2xs',
+                            complexityBadgeClass(row.complexityName),
+                          )}
+                        >
+                          {row.complexityName}
+                        </span>
+                      ) : (
+                        <span className="opacity-70">—</span>
+                      )}
+                    </td>
+                    <td className="border-r border-black/10 px-3 py-2.5 font-semibold whitespace-nowrap tabular-nums">
+                      {formatAgendaDateRange(row)}
+                    </td>
+                    <td className="max-w-[260px] border-r border-black/10 px-3 py-2.5 align-middle font-semibold break-words">
+                      {cellText(row.contractorName)}
+                    </td>
+                    <td className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.agencyName)}
+                    </td>
+                    <td className="max-w-[280px] border-r border-black/10 px-3 py-2.5 align-middle font-semibold break-words">
+                      {cellText(row.eventName)}
+                    </td>
+                    <td className="max-w-[240px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.venueName)}
+                    </td>
+                    <td className="max-w-[230px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.producerName)}
+                    </td>
+                    <td className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.coordinatorName)}
+                    </td>
+                    <td
+                      data-agenda-cell="video"
+                      className="max-w-[230px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                    >
+                      {cellText(row.video)}
+                    </td>
+                    <td
+                      data-agenda-cell="pisoLightWay"
+                      className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                    >
+                      {cellText(row.pisoLightWay)}
+                    </td>
+                    <td
+                      data-agenda-cell="pixelLine"
+                      className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                    >
+                      {cellText(row.pixelLine)}
+                    </td>
+                    <td className="max-w-[190px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.djName)}
+                    </td>
+                    <td className="max-w-[190px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.vjName)}
+                    </td>
+                    <td className="max-w-[200px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                      {cellText(row.bandName)}
+                    </td>
+                    {hasEditableRows ? (
+                      <td
+                        className={cn(
+                          'sticky right-0 z-10 border-l border-black/10 px-3 py-2.5 align-middle shadow-[-8px_0_12px_-12px_rgba(0,0,0,0.35)]',
+                          ROW_ACTION_BG_CLASSES[row.rowTone],
+                        )}
+                      >
+                        {row.canEditInfo &&
+                        (row.sourceType === 'EVENT' ||
+                          row.sourceType === 'LEAD') ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-agenda-edit-button={row.rowKey}
+                            data-agenda-edit-source={row.sourceType}
+                            className="min-h-9 whitespace-nowrap rounded-xl border-zinc-300/90 bg-white text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50"
+                            onClick={() =>
+                              setEditTarget({
+                                sourceType: row.sourceType as 'EVENT' | 'LEAD',
+                                sourceId:
+                                  row.sourceType === 'EVENT'
+                                    ? (row.eventId ?? row.sourceId)
+                                    : (row.leadId ?? row.sourceId),
+                                rowKey: row.rowKey,
+                              })
+                            }
+                          >
+                            <Pencil className="size-3.5" />
+                            Editar informações do evento
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] opacity-70">—</span>
+                        )}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 bg-[#faf9f6] px-4 py-2.5 text-[11px] text-zinc-500">
+          <span>
+            {hasEditableRows
+              ? 'A coluna AÇÕES aparece apenas para itens que você pode editar.'
+              : 'Você não possui itens editáveis nesta visão.'}
+          </span>
+          {loading ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Loader2 className="size-3.5 animate-spin text-amber-600" />
+              Sincronizando...
+            </span>
+          ) : null}
+        </div>
+      </section>
+
+      <AgendaEditDialog
+        open={Boolean(editTarget)}
+        target={editTarget}
+        options={options}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setEditTarget(null);
+        }}
+        onSaved={() => {
+          void load(true);
+        }}
+      />
+    </div>
+  );
+}

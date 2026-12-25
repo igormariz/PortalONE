@@ -11,9 +11,11 @@ import type {
   MyEventInvoiceSummary,
   MyEventsResponse,
   MyEventRow,
+  UserScheduleBlock,
 } from '@portalone/shared';
 import {
   AlertTriangle,
+  CalendarPlus,
   CheckCircle2,
   ChevronRight,
   FileText,
@@ -21,6 +23,7 @@ import {
   Lock,
   Receipt,
   RefreshCw,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
@@ -29,8 +32,19 @@ import { NfeResubmitDialog } from '@/components/events/nfe-resubmit-dialog';
 import { MyEventEarningsDialog } from '@/components/events/my-event-earnings-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Table,
   TableBody,
@@ -42,8 +56,11 @@ import {
 } from '@/components/ui/table';
 import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
 import {
+  createMyScheduleBlock,
+  deleteMyScheduleBlock,
   fetchMyEventInvoicePdfBlob,
   getMyEvents,
+  listMyScheduleBlocks,
   submitMyEventInvoice,
 } from '@/lib/resources';
 import { useRealtimeSubscription } from '@/lib/realtime';
@@ -217,6 +234,16 @@ export function MyEventsPage() {
   const [resubmitTarget, setResubmitTarget] = useState<MyEventInvoice | null>(
     null,
   );
+  const [scheduleBlocks, setScheduleBlocks] = useState<UserScheduleBlock[]>([]);
+  const [blocksLoading, setBlocksLoading] = useState(true);
+  const [blockListError, setBlockListError] = useState<string | null>(null);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [blockStart, setBlockStart] = useState('');
+  const [blockEnd, setBlockEnd] = useState('');
+  const [blockNotes, setBlockNotes] = useState('');
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const [blockSaving, setBlockSaving] = useState(false);
+  const [blockRemovingId, setBlockRemovingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const requestSequence = useRef(0);
   const manualDeselectedIdsRef = useRef<Set<string>>(new Set());
@@ -256,14 +283,30 @@ export function MyEventsPage() {
     [year, month],
   );
 
+  const loadBlocks = useCallback(async () => {
+    setBlockListError(null);
+    try {
+      setScheduleBlocks(await listMyScheduleBlocks());
+    } catch (caughtError) {
+      setBlockListError(getErrorMessage(caughtError));
+    } finally {
+      setBlocksLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void loadBlocks();
+  }, [loadBlocks]);
 
   useRealtimeSubscription({
     domains: ['my_events'],
     onEvent: () => {
       void load({ silent: true });
+      void loadBlocks();
     },
   });
 
@@ -458,6 +501,59 @@ export function MyEventsPage() {
     void load({ silent: true });
   }
 
+  function openBlockDialog() {
+    setBlockStart('');
+    setBlockEnd('');
+    setBlockNotes('');
+    setBlockError(null);
+    setBlockDialogOpen(true);
+  }
+
+  async function handleCreateScheduleBlock() {
+    setBlockError(null);
+    if (!blockStart || !blockEnd) {
+      setBlockError('Informe a data inicial e a data final do bloqueio.');
+      return;
+    }
+    if (blockEnd < blockStart) {
+      setBlockError(
+        'A data final deve ser igual ou posterior à data inicial.',
+      );
+      return;
+    }
+    setBlockSaving(true);
+    try {
+      await createMyScheduleBlock({
+        startDate: blockStart,
+        endDate: blockEnd,
+        notes: blockNotes.trim(),
+      });
+      setBlockDialogOpen(false);
+      setBlockStart('');
+      setBlockEnd('');
+      setBlockNotes('');
+      await loadBlocks();
+    } catch (caughtError) {
+      setBlockError(getErrorMessage(caughtError));
+    } finally {
+      setBlockSaving(false);
+    }
+  }
+
+  async function handleRemoveScheduleBlock(blockId: string) {
+    if (blockRemovingId) return;
+    setBlockRemovingId(blockId);
+    setBlockListError(null);
+    try {
+      await deleteMyScheduleBlock(blockId);
+      await loadBlocks();
+    } catch (caughtError) {
+      setBlockListError(getErrorMessage(caughtError));
+    } finally {
+      setBlockRemovingId(null);
+    }
+  }
+
   function handleYearChange(nextYear: number) {
     manualDeselectedIdsRef.current.clear();
     setSelectedIds([]);
@@ -491,12 +587,23 @@ export function MyEventsPage() {
         title="Meus Eventos"
         description="Eventos em que você atuou e o valor total ganho no período."
         actions={
-          loading && result ? (
-            <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500">
-              <Loader2 className="size-4 animate-spin text-amber-600" />
-              Atualizando...
-            </span>
-          ) : null
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {loading && result ? (
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500">
+                <Loader2 className="size-4 animate-spin text-amber-600" />
+                Atualizando...
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              data-schedule-block-open="true"
+              className="min-h-11 rounded-xl"
+              onClick={openBlockDialog}
+            >
+              <CalendarPlus className="size-4" />
+              Bloquear agenda
+            </Button>
+          </div>
         }
       />
 
@@ -564,6 +671,89 @@ export function MyEventsPage() {
             </Select>
           </div>
         </div>
+      </section>
+
+      <section
+        className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5"
+        data-schedule-block-panel="true"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-sky-200 bg-sky-50 text-sky-700">
+              <CalendarPlus className="size-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-base font-bold tracking-tight text-zinc-900">
+                Agenda bloqueada
+              </h2>
+              <p className="max-w-2xl text-xs leading-5 text-zinc-600">
+                Períodos em que sua agenda fica indisponível. Os bloqueios
+                aparecem em azul na Agenda de Eventos.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {blockListError ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+          >
+            {blockListError}
+          </p>
+        ) : null}
+
+        {blocksLoading ? (
+          <p className="inline-flex items-center gap-2 text-xs text-zinc-500">
+            <Loader2 className="size-4 animate-spin text-amber-600" />
+            Carregando bloqueios...
+          </p>
+        ) : scheduleBlocks.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] px-4 py-4 text-xs text-zinc-500">
+            Nenhum bloqueio de agenda cadastrado.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {scheduleBlocks.map((block) => (
+              <div
+                key={block.id}
+                data-schedule-block-row={block.id}
+                className="flex min-w-0 flex-col gap-2 rounded-2xl border border-sky-200/80 bg-sky-50/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-sky-950">
+                    {block.startDate === block.endDate
+                      ? formatDateBrFromIsoDate(block.startDate)
+                      : `${formatDateBrFromIsoDate(
+                          block.startDate,
+                        )} até ${formatDateBrFromIsoDate(block.endDate)}`}
+                  </p>
+                  {block.notes ? (
+                    <p className="mt-0.5 text-xs leading-5 break-words text-sky-900/80">
+                      {block.notes}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-schedule-block-remove={block.id}
+                  className="min-h-11 shrink-0 rounded-xl border-sky-200 bg-white text-sky-900 hover:bg-sky-50"
+                  disabled={blockRemovingId === block.id}
+                  onClick={() => void handleRemoveScheduleBlock(block.id)}
+                >
+                  {blockRemovingId === block.id ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-4" />
+                  )}
+                  Remover bloqueio
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section
@@ -1187,6 +1377,100 @@ export function MyEventsPage() {
         event={selectedEvent}
         onClose={closeEventDetails}
       />
+
+      <Dialog
+        open={blockDialogOpen}
+        onOpenChange={(open) => {
+          if (blockSaving) return;
+          setBlockDialogOpen(open);
+          if (!open) setBlockError(null);
+        }}
+      >
+        <DialogContent className="max-w-lg" data-schedule-block-dialog="true">
+          <DialogHeader>
+            <DialogTitle>Bloquear agenda</DialogTitle>
+            <DialogDescription>
+              Escolha o período em que sua agenda ficará indisponível. O
+              bloqueio aparece em azul na Agenda de Eventos.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="schedule-block-start">Data inicial</Label>
+                <DatePicker
+                  id="schedule-block-start"
+                  value={blockStart}
+                  onChange={setBlockStart}
+                  placeholder="Selecione a data inicial"
+                  allowClear={false}
+                  disabled={blockSaving}
+                />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="schedule-block-end">Data final</Label>
+                <DatePicker
+                  id="schedule-block-end"
+                  value={blockEnd}
+                  onChange={setBlockEnd}
+                  placeholder="Selecione a data final"
+                  allowClear={false}
+                  disabled={blockSaving}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="schedule-block-notes">Observação (opcional)</Label>
+              <Textarea
+                id="schedule-block-notes"
+                data-schedule-block-notes="true"
+                rows={3}
+                maxLength={2000}
+                value={blockNotes}
+                onChange={(event) => setBlockNotes(event.target.value)}
+                placeholder="Ex.: viagem, folga, compromisso externo..."
+                disabled={blockSaving}
+              />
+            </div>
+            {blockError ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              >
+                {blockError}
+              </p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={blockSaving}
+              onClick={() => {
+                setBlockDialogOpen(false);
+                setBlockError(null);
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              data-schedule-block-submit="true"
+              className="min-h-11"
+              disabled={blockSaving}
+              onClick={() => void handleCreateScheduleBlock()}
+            >
+              {blockSaving ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CalendarPlus className="size-4" />
+              )}
+              Confirmar bloqueio
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -6,6 +6,10 @@ import {
   myEventInvoiceResponseSchema,
   myEventsQuerySchema,
   myEventsResponseSchema,
+  scheduleBlockCreateRequestSchema,
+  scheduleBlockResponseSchema,
+  scheduleBlocksResponseSchema,
+  successResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -16,6 +20,11 @@ import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { getMyEvents } from '../../../modules/my-events/my-events.service.js';
+import {
+  createUserScheduleBlock,
+  deleteUserScheduleBlock,
+  listUserScheduleBlocks,
+} from '../../../modules/my-events/schedule-blocks.service.js';
 import {
   createMyEventInvoice,
   getMyEventInvoiceFile,
@@ -98,6 +107,95 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
     return myEventsResponseSchema.parse(
       await getMyEvents(auth.user.id, query),
     );
+  });
+
+  app.get('/schedule-blocks', async (request) => {
+    const auth = getAuthContext(request);
+    return scheduleBlocksResponseSchema.parse({
+      blocks: await listUserScheduleBlocks(auth.user.id),
+    });
+  });
+
+  app.post('/schedule-blocks', async (request, reply) => {
+    const auth = getAuthContext(request);
+    const input = parseInput(scheduleBlockCreateRequestSchema, request.body ?? {});
+    const metadata = getRequestMetadata(request);
+    const block = await createUserScheduleBlock(auth.user.id, input);
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'my_events.schedule_block.create',
+        resource: 'user_schedule_blocks',
+        resourceId: block.id,
+        metadata: {
+          userId: auth.user.id,
+          startDate: block.startDate,
+          endDate: block.endDate,
+          hasNotes: block.notes.length > 0,
+        },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    publishRealtime({
+      domain: 'my_events',
+      action: 'my_events.updated',
+      entityId: block.id,
+      actorUserId: auth.user.id,
+      targetUserIds: [auth.user.id],
+    });
+    publishRealtime({
+      domain: 'events',
+      action: 'agenda.schedule_block.created',
+      entityId: block.id,
+      actorUserId: auth.user.id,
+    });
+
+    return reply.code(201).send(scheduleBlockResponseSchema.parse({ block }));
+  });
+
+  app.delete('/schedule-blocks/:blockId', async (request) => {
+    const auth = getAuthContext(request);
+    const { blockId } = parseInput(
+      z.object({ blockId: idParamSchema.shape.id }),
+      request.params,
+    );
+    const metadata = getRequestMetadata(request);
+    const block = await deleteUserScheduleBlock(auth.user.id, blockId);
+
+    await recordAudit(
+      {
+        actorUserId: auth.user.id,
+        action: 'my_events.schedule_block.delete',
+        resource: 'user_schedule_blocks',
+        resourceId: block.id,
+        metadata: {
+          userId: auth.user.id,
+          startDate: block.startDate,
+          endDate: block.endDate,
+        },
+        ipAddress: metadata.ipAddress,
+      },
+      request.log,
+    );
+
+    publishRealtime({
+      domain: 'my_events',
+      action: 'my_events.updated',
+      entityId: block.id,
+      actorUserId: auth.user.id,
+      targetUserIds: [auth.user.id],
+    });
+    publishRealtime({
+      domain: 'events',
+      action: 'agenda.schedule_block.deleted',
+      entityId: block.id,
+      actorUserId: auth.user.id,
+    });
+
+    return successResponseSchema.parse({ success: true });
   });
 
   app.post('/invoices', async (request, reply) => {

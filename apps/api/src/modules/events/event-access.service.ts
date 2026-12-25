@@ -49,6 +49,7 @@ export function canViewEvent(
   collaboratorUserIds: string[],
 ): boolean {
   return (
+    isSettingsAdmin(actor) ||
     hasCrmViewAll(actor) ||
     event.ownerUserId === actor.userId ||
     collaboratorUserIds.includes(actor.userId)
@@ -61,11 +62,9 @@ export function canEditEvent(
   collaboratorUserIds: string[],
 ): boolean {
   return (
-    canViewEvent(actor, event, collaboratorUserIds) &&
-    (isSettingsAdmin(actor) ||
-      actor.permissions.includes('events:manage') ||
-      event.ownerUserId === actor.userId ||
-      collaboratorUserIds.includes(actor.userId))
+    isSettingsAdmin(actor) ||
+    event.ownerUserId === actor.userId ||
+    collaboratorUserIds.includes(actor.userId)
   );
 }
 

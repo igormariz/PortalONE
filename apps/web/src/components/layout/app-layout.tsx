@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   CalendarCheck,
   CalendarDays,
+  CalendarRange,
   ClipboardCheck,
   KeyRound,
   Kanban,
@@ -47,6 +48,14 @@ type NavGroup = {
 
 const CRM_ACCESS_PERMISSIONS = ['crm:read', 'crm:manage', 'crm:view_all'];
 const EVENTS_ACCESS_PERMISSIONS = ['events:read', 'events:manage'];
+const AGENDA_ACCESS_PERMISSIONS = [
+  'events:read',
+  'events:manage',
+  'crm:read',
+  'crm:manage',
+  'crm:view_all',
+  'settings:manage',
+];
 
 function isNavItemActive(
   item: NavItem,
@@ -79,6 +88,12 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/crm',
         icon: Kanban,
         permissions: ['crm:read', 'crm:manage', 'crm:view_all'],
+      },
+      {
+        label: 'Agenda de Eventos',
+        to: '/agenda-de-eventos',
+        icon: CalendarRange,
+        permissions: AGENDA_ACCESS_PERMISSIONS,
       },
       {
         label: 'Eventos',
@@ -147,6 +162,7 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/meus-eventos': 'Meus Eventos',
+  '/agenda-de-eventos': 'Agenda de Eventos',
   '/crm': 'CRM / Pipeline',
   '/eventos': 'Eventos',
   '/armazem': 'Armazém',

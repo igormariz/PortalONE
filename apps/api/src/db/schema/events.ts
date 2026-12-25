@@ -14,7 +14,13 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './auth.js';
-import { crmEventComplexities, crmEventLines, crmEventTypes, crmLeads } from './crm.js';
+import {
+  crmEventComplexities,
+  crmEventLines,
+  crmEventTypes,
+  crmLeadSources,
+  crmLeads,
+} from './crm.js';
 import { people } from './people.js';
 import { userJobFunctions, userJobRoles } from './settings.js';
 import { venues } from './venues.js';
@@ -52,6 +58,14 @@ export const events = pgTable(
       () => crmEventComplexities.id,
       { onDelete: 'set null' },
     ),
+    leadSourceId: uuid('lead_source_id').references(() => crmLeadSources.id, {
+      onDelete: 'set null',
+    }),
+    clientBudgetCents: integer('client_budget_cents'),
+    estimatedValueCents: bigint('estimated_value_cents', { mode: 'number' }),
+    contractPartyType: text('contract_party_type'),
+    eventDurationMinutes: integer('event_duration_minutes'),
+    dateChangedAt: timestamp('date_changed_at', { withTimezone: true }),
     clientPersonId: uuid('client_person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'restrict' }),
@@ -148,6 +162,22 @@ export const events = pgTable(
       sql`${table.eventEndAt} > ${table.eventStartAt}`,
     ),
     check(
+      'events_contract_party_type_check',
+      sql`${table.contractPartyType} is null or ${table.contractPartyType} in ('PF', 'PJ')`,
+    ),
+    check(
+      'events_client_budget_check',
+      sql`${table.clientBudgetCents} is null or ${table.clientBudgetCents} >= 0`,
+    ),
+    check(
+      'events_estimated_value_check',
+      sql`${table.estimatedValueCents} is null or ${table.estimatedValueCents} >= 0`,
+    ),
+    check(
+      'events_event_duration_check',
+      sql`${table.eventDurationMinutes} is null or ${table.eventDurationMinutes} > 0`,
+    ),
+    check(
       'events_logistics_window_check',
       sql`(${table.logisticsDepartureAt} is null and ${table.logisticsReturnAt} is null) or (${table.logisticsDepartureAt} is not null and ${table.logisticsReturnAt} is not null and ${table.logisticsReturnAt} > ${table.logisticsDepartureAt})`,
     ),
@@ -164,6 +194,8 @@ export const events = pgTable(
     index('events_logistics_list_status_idx').on(table.logisticsListStatus),
     index('events_owner_user_id_idx').on(table.ownerUserId),
     index('events_event_complexity_id_idx').on(table.eventComplexityId),
+    index('events_lead_source_id_idx').on(table.leadSourceId),
+    index('events_date_changed_at_idx').on(table.dateChangedAt),
     index('events_coordinator_user_id_idx').on(table.coordinatorUserId),
     index('events_event_start_at_idx').on(table.eventStartAt),
     index('events_logistics_departure_at_idx').on(table.logisticsDepartureAt),

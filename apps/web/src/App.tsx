@@ -11,6 +11,7 @@ import { PublicOnly, RequireAuth } from '@/components/auth/route-guards';
 import { RequirePermission } from '@/components/auth/require-permission';
 import { AppLayout } from '@/components/layout/app-layout';
 import { AdmFinanceiroPage } from '@/pages/adm-financeiro-page';
+import { AgendaEventsPage } from '@/pages/agenda-events-page';
 import { AuditPage } from '@/pages/audit-page';
 import { ContractDetailPage } from '@/pages/contract-detail-page';
 import { ContractTemplateEditorPage } from '@/pages/contract-template-editor-page';
@@ -108,6 +109,23 @@ export function App() {
                 }
               />
               <Route path="crm" element={<CrmRoute />} />
+              <Route
+                path="agenda-de-eventos"
+                element={
+                  <RequirePermission
+                    anyOf={[
+                      'events:read',
+                      'events:manage',
+                      'crm:read',
+                      'crm:manage',
+                      'crm:view_all',
+                      'settings:manage',
+                    ]}
+                  >
+                    <AgendaEventsPage />
+                  </RequirePermission>
+                }
+              />
               <Route path="meus-eventos" element={<MyEventsPage />} />
               <Route
                 path="eventos"
