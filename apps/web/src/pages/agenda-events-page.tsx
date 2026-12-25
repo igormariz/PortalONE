@@ -125,45 +125,44 @@ const ROW_ACTION_BG_CLASSES: Record<AgendaRowTone, string> = {
   DEFAULT_CLOSED: 'bg-white',
 };
 
+const ACTION_COLUMN_WIDTH = 48;
+const TABLE_WEIGHT_TOTAL = 95;
+
 const TABLE_COLUMNS: Array<{
   key: string;
   label: string;
-  minWidth: string;
+  weight: number;
   headerClass?: string;
 }> = [
-  { key: 'complexity', label: 'COMPLEXIDADE', minWidth: 'min-w-[132px]' },
-  { key: 'date', label: 'DATA DO EVENTO', minWidth: 'min-w-[142px]' },
-  { key: 'contractor', label: 'CONTRATANTE', minWidth: 'min-w-[170px]' },
-  { key: 'agency', label: 'ASSESSORIA', minWidth: 'min-w-[150px]' },
-  { key: 'event', label: 'EVENTO', minWidth: 'min-w-[210px]' },
-  { key: 'venue', label: 'LOCAL', minWidth: 'min-w-[170px]' },
-  {
-    key: 'producer',
-    label: 'GERENTE DE PROJETO',
-    minWidth: 'min-w-[170px]',
-  },
-  { key: 'coordinator', label: 'COORDENADOR', minWidth: 'min-w-[160px]' },
+  { key: 'complexity', label: 'COMPLEXIDADE', weight: 6.5 },
+  { key: 'date', label: 'DATA DO EVENTO', weight: 6.5 },
+  { key: 'contractor', label: 'CONTRATANTE', weight: 8 },
+  { key: 'agency', label: 'ASSESSORIA', weight: 7.5 },
+  { key: 'event', label: 'EVENTO', weight: 9 },
+  { key: 'venue', label: 'LOCAL', weight: 7.5 },
+  { key: 'producer', label: 'GERENTE DE PROJETO', weight: 7.5 },
+  { key: 'coordinator', label: 'COORDENADOR', weight: 7 },
   {
     key: 'video',
     label: 'VIDEO',
-    minWidth: 'min-w-[190px]',
+    weight: 7,
     headerClass: 'bg-orange-100/95 text-orange-950',
   },
   {
     key: 'piso',
     label: 'PISO LIGHT WAY',
-    minWidth: 'min-w-[175px]',
+    weight: 6.5,
     headerClass: 'bg-yellow-100/95 text-yellow-950',
   },
   {
     key: 'pixel',
     label: 'PIXEL LINE',
-    minWidth: 'min-w-[175px]',
+    weight: 6,
     headerClass: 'bg-emerald-100/95 text-emerald-950',
   },
-  { key: 'dj', label: 'DJ', minWidth: 'min-w-[140px]' },
-  { key: 'vj', label: 'VJ', minWidth: 'min-w-[140px]' },
-  { key: 'band', label: 'BANDA', minWidth: 'min-w-[150px]' },
+  { key: 'dj', label: 'DJ', weight: 5 },
+  { key: 'vj', label: 'VJ', weight: 5 },
+  { key: 'band', label: 'BANDA', weight: 6 },
 ];
 
 function normalizeForSearch(value: string): string {
@@ -222,6 +221,7 @@ export function AgendaEventsPage() {
   const [toneFilter, setToneFilter] = useState<AgendaRowTone | null>(null);
   const [editTarget, setEditTarget] = useState<AgendaEditTarget | null>(null);
   const [tableScrollWidth, setTableScrollWidth] = useState(0);
+  const [needsHorizontalScroll, setNeedsHorizontalScroll] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 300);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const topScrollRef = useRef<HTMLDivElement | null>(null);
@@ -350,7 +350,11 @@ export function AgendaEventsPage() {
     const container = tableScrollRef.current;
     if (!container) return;
     const update = () => {
-      setTableScrollWidth(Math.max(container.scrollWidth, 0));
+      const nextScrollWidth = Math.max(container.scrollWidth, 0);
+      setTableScrollWidth(nextScrollWidth);
+      setNeedsHorizontalScroll(
+        container.scrollWidth > container.clientWidth + 1,
+      );
     };
     update();
     const observer = new ResizeObserver(update);
@@ -566,8 +570,9 @@ export function AgendaEventsPage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-zinc-500">
-            A tabela rola horizontalmente dentro do próprio painel; use a barra
-            superior para navegar pelas colunas.
+            {needsHorizontalScroll
+              ? 'A tabela rola horizontalmente dentro do próprio painel; use a barra superior para navegar pelas colunas.'
+              : 'Todas as colunas estão visíveis na largura atual da tela.'}
           </p>
           <Button
             type="button"
@@ -589,18 +594,20 @@ export function AgendaEventsPage() {
       </section>
 
       <section className="sv-surface min-w-0 overflow-hidden rounded-3xl">
-        <div
-          ref={topScrollRef}
-          data-agenda-scroll-top="true"
-          className="sv-subtle-scroll h-4 w-full overflow-x-auto overflow-y-hidden border-b border-zinc-200/70 bg-[#faf9f6]"
-          onScroll={(event) => handleTopScroll(event.currentTarget.scrollLeft)}
-          aria-hidden="true"
-        >
+        {needsHorizontalScroll ? (
           <div
-            style={{ width: Math.max(tableScrollWidth, 1), height: 1 }}
-            className="pointer-events-none"
-          />
-        </div>
+            ref={topScrollRef}
+            data-agenda-scroll-top="true"
+            className="sv-subtle-scroll h-4 w-full overflow-x-auto overflow-y-hidden border-b border-zinc-200/70 bg-[#faf9f6]"
+            onScroll={(event) => handleTopScroll(event.currentTarget.scrollLeft)}
+            aria-hidden="true"
+          >
+            <div
+              style={{ width: Math.max(tableScrollWidth, 1), height: 1 }}
+              className="pointer-events-none"
+            />
+          </div>
+        ) : null}
         <div
           ref={tableScrollRef}
           data-agenda-table-scroll="true"
@@ -609,8 +616,22 @@ export function AgendaEventsPage() {
         >
           <table
             data-agenda-table="true"
-            className="w-full min-w-[1760px] border-separate border-spacing-0 text-left text-xs"
+            className="w-full min-w-[1120px] table-fixed border-separate border-spacing-0 text-left text-xs"
           >
+            <colgroup>
+              {TABLE_COLUMNS.map((column) => {
+                const share = column.weight / TABLE_WEIGHT_TOTAL;
+                const width = hasEditableRows
+                  ? `calc(${(share * 100).toFixed(4)}% - ${(
+                      share * ACTION_COLUMN_WIDTH
+                    ).toFixed(4)}px)`
+                  : `${(share * 100).toFixed(4)}%`;
+                return <col key={column.key} style={{ width }} />;
+              })}
+              {hasEditableRows ? (
+                <col style={{ width: `${ACTION_COLUMN_WIDTH}px` }} />
+              ) : null}
+            </colgroup>
             <thead>
               <tr>
                 {TABLE_COLUMNS.map((column) => (
@@ -619,8 +640,7 @@ export function AgendaEventsPage() {
                     scope="col"
                     data-agenda-column={column.key}
                     className={cn(
-                      'border-r border-b border-zinc-200/80 bg-[#faf9f6] px-3 py-2.5 align-middle font-mono text-[10px] font-bold tracking-wide whitespace-nowrap text-zinc-700 uppercase',
-                      column.minWidth,
+                      'border-r border-b border-zinc-200/80 bg-[#faf9f6] px-1.5 py-2 align-middle font-sans text-[10px] leading-3 font-bold tracking-[0.02em] break-words text-zinc-700 uppercase xl:text-[11px]',
                       column.headerClass,
                     )}
                   >
@@ -631,7 +651,7 @@ export function AgendaEventsPage() {
                   <th
                     scope="col"
                     data-agenda-column="actions"
-                    className="sticky right-0 z-20 min-w-[200px] border-b border-l border-zinc-200/80 bg-[#faf9f6] px-3 py-2.5 align-middle font-mono text-[10px] font-bold tracking-wide whitespace-nowrap text-zinc-700 uppercase"
+                    className="sticky right-0 z-20 w-12 max-w-12 border-b border-l border-zinc-200/80 bg-[#faf9f6] p-1 text-center align-middle font-sans text-[9px] leading-3 font-bold tracking-tight whitespace-nowrap text-zinc-700 uppercase"
                   >
                     AÇÕES
                   </th>
@@ -674,12 +694,12 @@ export function AgendaEventsPage() {
                       ROW_TONE_CLASSES[row.rowTone],
                     )}
                   >
-                    <td className="border-r border-black/10 px-3 py-2.5 align-middle">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4">
                       {row.complexityName ? (
                         <span
                           data-agenda-complexity={row.complexityName}
                           className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold whitespace-nowrap shadow-2xs',
+                            'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap shadow-2xs',
                             complexityBadgeClass(row.complexityName),
                           )}
                         >
@@ -689,58 +709,58 @@ export function AgendaEventsPage() {
                         <span className="opacity-70">—</span>
                       )}
                     </td>
-                    <td className="border-r border-black/10 px-3 py-2.5 font-semibold whitespace-nowrap tabular-nums">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words tabular-nums">
                       {formatAgendaDateRange(row)}
                     </td>
-                    <td className="max-w-[260px] border-r border-black/10 px-3 py-2.5 align-middle font-semibold break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words">
                       {cellText(row.contractorName)}
                     </td>
-                    <td className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.agencyName)}
                     </td>
-                    <td className="max-w-[280px] border-r border-black/10 px-3 py-2.5 align-middle font-semibold break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 font-semibold break-words">
                       {cellText(row.eventName)}
                     </td>
-                    <td className="max-w-[240px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.venueName)}
                     </td>
-                    <td className="max-w-[230px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.producerName)}
                     </td>
-                    <td className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.coordinatorName)}
                     </td>
                     <td
                       data-agenda-cell="video"
-                      className="max-w-[230px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
                     >
                       {cellText(row.video)}
                     </td>
                     <td
                       data-agenda-cell="pisoLightWay"
-                      className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
                     >
                       {cellText(row.pisoLightWay)}
                     </td>
                     <td
                       data-agenda-cell="pixelLine"
-                      className="max-w-[220px] border-r border-black/10 px-3 py-2.5 align-middle break-words"
+                      className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words"
                     >
                       {cellText(row.pixelLine)}
                     </td>
-                    <td className="max-w-[190px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.djName)}
                     </td>
-                    <td className="max-w-[190px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.vjName)}
                     </td>
-                    <td className="max-w-[200px] border-r border-black/10 px-3 py-2.5 align-middle break-words">
+                    <td className="border-r border-black/10 px-2 py-2 align-top text-xs leading-4 break-words">
                       {cellText(row.bandName)}
                     </td>
                     {hasEditableRows ? (
                       <td
                         className={cn(
-                          'sticky right-0 z-10 border-l border-black/10 px-3 py-2.5 align-middle shadow-[-8px_0_12px_-12px_rgba(0,0,0,0.35)]',
+                          'sticky right-0 z-10 w-12 max-w-12 border-l border-black/10 px-0.5 py-2 text-center align-middle shadow-[-8px_0_12px_-12px_rgba(0,0,0,0.35)]',
                           ROW_ACTION_BG_CLASSES[row.rowTone],
                         )}
                       >
@@ -749,11 +769,13 @@ export function AgendaEventsPage() {
                           row.sourceType === 'LEAD') ? (
                           <Button
                             type="button"
-                            size="sm"
+                            size="icon"
                             variant="outline"
                             data-agenda-edit-button={row.rowKey}
                             data-agenda-edit-source={row.sourceType}
-                            className="min-h-9 whitespace-nowrap rounded-xl border-zinc-300/90 bg-white text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50"
+                            aria-label="Editar informações do evento"
+                            title="Editar informações do evento"
+                            className="size-8 h-8 min-h-8 min-w-8 w-8 rounded-xl border-zinc-300/90 bg-white p-0 text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50 md:size-8 md:h-8 md:w-8 md:min-h-8 md:min-w-8"
                             onClick={() =>
                               setEditTarget({
                                 sourceType: row.sourceType as 'EVENT' | 'LEAD',
@@ -766,10 +788,9 @@ export function AgendaEventsPage() {
                             }
                           >
                             <Pencil className="size-3.5" />
-                            Editar informações do evento
                           </Button>
                         ) : (
-                          <span className="text-[11px] opacity-70">—</span>
+                          <span className="text-[10px] opacity-70">—</span>
                         )}
                       </td>
                     ) : null}

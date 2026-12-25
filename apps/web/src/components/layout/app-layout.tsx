@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/auth/auth-context';
 import { ChangePasswordDialog } from '@/components/layout/change-password-dialog';
 import { Button } from '@/components/ui/button';
@@ -181,9 +181,11 @@ const PAGE_TITLES: Record<string, string> = {
 function SidebarContent({
   onNavigate,
   footer,
+  collapsed = false,
 }: {
   onNavigate?: () => void;
   footer?: ReactNode;
+  collapsed?: boolean;
 }) {
   const { hasPermission } = useAuth();
   const location = useLocation();
@@ -209,26 +211,40 @@ function SidebarContent({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#fcfbf9]">
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-200/80 px-5">
-        <div className="sv-stencil flex size-9 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-amber-400 shadow-sm ring-1 ring-amber-400/30">
+      <div
+        className={cn(
+          'flex h-16 shrink-0 items-center border-b border-zinc-200/80',
+          collapsed ? 'justify-center px-2' : 'gap-3 px-5',
+        )}
+      >
+        <div className="sv-stencil flex size-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-amber-400 shadow-sm ring-1 ring-amber-400/30">
           P1
         </div>
-        <div className="min-w-0 leading-tight">
-          <p className="truncate text-sm font-bold tracking-tight text-zinc-900">
-            PortalONE
-          </p>
-          <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
-            Gestão empresarial
-          </p>
-        </div>
+        {!collapsed ? (
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-bold tracking-tight text-zinc-900">
+              PortalONE
+            </p>
+            <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              Gestão empresarial
+            </p>
+          </div>
+        ) : null}
       </div>
 
-      <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-5">
+      <nav
+        className={cn(
+          'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain py-5',
+          collapsed ? 'space-y-3 px-3' : 'space-y-5 px-3',
+        )}
+      >
         {visibleGroups.map((group) => (
           <div key={group.label} className="space-y-1">
-            <p className="px-3 pb-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
-              {group.label}
-            </p>
+            {!collapsed ? (
+              <p className="px-3 pb-1.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-zinc-400 uppercase">
+                {group.label}
+              </p>
+            ) : null}
             {group.items.map((item) => {
               const active = isNavItemActive(
                 item,
@@ -240,10 +256,16 @@ function SidebarContent({
                   key={item.to}
                   to={item.to}
                   onClick={onNavigate}
+                  title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
                   data-nav-active={active ? 'true' : 'false'}
+                  data-sidebar-collapsed={collapsed ? 'true' : 'false'}
                   className={cn(
-                    'group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all',
+                    'group flex min-h-11 items-center rounded-xl text-sm font-medium transition-all',
+                    collapsed
+                      ? 'justify-center px-0 py-2.5'
+                      : 'gap-3 px-3 py-2.5',
                     active
                       ? 'bg-zinc-900 text-white shadow-sm ring-1 ring-zinc-900/10'
                       : 'text-zinc-600 hover:bg-[#efede7]/75 hover:text-zinc-900',
@@ -257,8 +279,12 @@ function SidebarContent({
                         : 'text-zinc-400 group-hover:text-amber-600',
                     )}
                   />
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {active ? (
+                  {!collapsed ? (
+                    <span className="min-w-0 flex-1 truncate">
+                      {item.label}
+                    </span>
+                  ) : null}
+                  {!collapsed && active ? (
                     <span className="size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]" />
                   ) : null}
                 </Link>
@@ -327,8 +353,15 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [agendaSidebarExpanded, setAgendaSidebarExpanded] = useState(false);
+  const sidebarOverlayRef = useRef<HTMLDivElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const isAgendaRoute = location.pathname === '/agenda-de-eventos';
+
+  useEffect(() => {
+    setAgendaSidebarExpanded(false);
+  }, [location.pathname]);
 
   const searchTab = new URLSearchParams(location.search).get('tab');
   const pageTitle =
@@ -373,8 +406,66 @@ export function AppLayout() {
 
   return (
     <div className="flex h-dvh max-w-full overflow-hidden bg-[#f6f5f1]">
-      <aside className="sv-no-print hidden h-dvh w-64 shrink-0 border-r border-zinc-200/80 bg-[#fcfbf9] lg:flex lg:flex-col">
-        <SidebarContent />
+      {isAgendaRoute ? (
+        <div
+          aria-hidden="true"
+          data-agenda-sidebar-spacer="true"
+          className="sv-no-print hidden h-dvh w-[68px] shrink-0 lg:block"
+        />
+      ) : null}
+      <aside
+        ref={sidebarOverlayRef}
+        data-app-sidebar="true"
+        data-agenda-sidebar-overlay={isAgendaRoute ? 'true' : undefined}
+        data-sidebar-expanded={isAgendaRoute ? (agendaSidebarExpanded ? 'true' : 'false') : undefined}
+        onMouseEnter={
+          isAgendaRoute ? () => setAgendaSidebarExpanded(true) : undefined
+        }
+        onMouseLeave={
+          isAgendaRoute
+            ? () => {
+                const activeElement = document.activeElement;
+                if (
+                  activeElement &&
+                  sidebarOverlayRef.current?.contains(activeElement)
+                ) {
+                  return;
+                }
+                setAgendaSidebarExpanded(false);
+              }
+            : undefined
+        }
+        onFocusCapture={
+          isAgendaRoute ? () => setAgendaSidebarExpanded(true) : undefined
+        }
+        onBlurCapture={
+          isAgendaRoute
+            ? (event) => {
+                const nextTarget = event.relatedTarget as Node | null;
+                if (
+                  !nextTarget ||
+                  !event.currentTarget.contains(nextTarget)
+                ) {
+                  setAgendaSidebarExpanded(false);
+                }
+              }
+            : undefined
+        }
+        className={cn(
+          'sv-no-print hidden h-dvh shrink-0 border-r border-zinc-200/80 bg-[#fcfbf9] lg:block',
+          isAgendaRoute
+            ? cn(
+                'fixed inset-y-0 left-0 z-40 overflow-hidden transition-[width,box-shadow] duration-200 ease-out',
+                agendaSidebarExpanded
+                  ? 'w-64 shadow-[14px_0_36px_-18px_rgba(24,24,27,0.45)]'
+                  : 'w-[68px] shadow-none',
+              )
+            : 'relative w-64',
+        )}
+      >
+        <SidebarContent
+          collapsed={isAgendaRoute && !agendaSidebarExpanded}
+        />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -462,9 +553,15 @@ export function AppLayout() {
         </header>
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="mx-auto w-full max-w-7xl p-3 sm:p-6 lg:p-8">
-            <Outlet />
-          </div>
+          {isAgendaRoute ? (
+            <div className="w-full min-w-0 px-3 py-3 sm:px-4 sm:py-4">
+              <Outlet />
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-7xl p-3 sm:p-6 lg:p-8">
+              <Outlet />
+            </div>
+          )}
         </main>
       </div>
 
