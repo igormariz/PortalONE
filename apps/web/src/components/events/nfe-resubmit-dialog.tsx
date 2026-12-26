@@ -165,6 +165,12 @@ export function NfeResubmitDialog({
                     className="flex min-w-0 items-start justify-between gap-2 text-xs"
                   >
                     <span className="min-w-0 break-words text-zinc-800">
+                      <span
+                        data-nfe-resubmit-event-code={event.eventCode}
+                        className="sv-stencil mr-1 inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-1.5 py-0.5 text-[10px] font-bold text-zinc-700"
+                      >
+                        {event.eventCode}
+                      </span>
                       {event.eventName}
                       <span className="ml-1 text-[11px] text-zinc-500">
                         ({formatDateBrFromIsoDate(event.eventDate)})

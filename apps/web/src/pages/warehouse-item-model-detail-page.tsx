@@ -420,9 +420,6 @@ export function WarehouseItemModelDetailPage() {
               <Badge variant={model.isActive ? 'success' : 'muted'}>
                 {model.isActive ? 'Ativo' : 'Arquivado'}
               </Badge>
-              <span className="sv-stencil rounded-full border border-zinc-200 bg-[#faf9f6] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
-                Prefixo: {model.codePrefix}
-              </span>
             </div>
 
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
@@ -655,7 +652,7 @@ export function WarehouseItemModelDetailPage() {
                     setSearch(event.target.value);
                     setPage(1);
                   }}
-                  placeholder="Buscar por código, nº de série, localização interna ou case..."
+                  placeholder="Buscar por código (ex.: 1 ou 00001), nº de série, localização ou case..."
                   aria-label="Buscar equipamentos deste modelo"
                   className="pl-9"
                 />

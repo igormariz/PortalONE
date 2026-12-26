@@ -305,7 +305,7 @@ function UnitLookupBar({
         <Input
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          placeholder="Digite o ID do item / case..."
+          placeholder="Digite o código (ex.: 1 ou 00001) do item / case..."
           aria-label={
             isRemoved
               ? 'ID do item ou case para devolver'

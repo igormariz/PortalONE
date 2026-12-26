@@ -1048,7 +1048,7 @@ export function WarehouseCheckoutScannerPage() {
                   id="warehouse-scan-manual"
                   value={manualCode}
                   onChange={(event) => setManualCode(event.target.value)}
-                  placeholder="LED-0001 ou LED-C001"
+                  placeholder="Ex.: 00001 ou 1"
                   autoComplete="off"
                   className="font-mono"
                   disabled={!canManage || scannerLocked}
@@ -1106,8 +1106,8 @@ export function WarehouseCheckoutScannerPage() {
                       | undefined;
                     if (selected) selectScanOption(selected);
                   }}
-                  placeholder="Buscar por código, serial ou modelo..."
-                  searchPlaceholder="Digite código, serial ou modelo..."
+                  placeholder="Buscar por código (ex.: 1 ou 00001), serial ou modelo..."
+                  searchPlaceholder="Digite código (ex.: 1 ou 00001), serial ou modelo..."
                   loadOptions={async (query) => {
                     const response = await listWarehouseScanOptions(eventId!, {
                       mode,

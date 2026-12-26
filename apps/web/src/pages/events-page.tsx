@@ -263,7 +263,7 @@ export function EventsPage() {
                 setSearch(event.target.value);
                 setPage(1);
               }}
-              placeholder="Buscar EVT-0001, #0001, evento, cliente ou local..."
+              placeholder="Buscar por código (ex.: E00001 ou 1), evento, cliente ou local..."
               className="pl-10"
               aria-label="Buscar eventos"
             />

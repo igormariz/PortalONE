@@ -6,12 +6,14 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import type {
-  MyEventInvoice,
-  MyEventInvoiceSummary,
-  MyEventsResponse,
-  MyEventRow,
-  UserScheduleBlock,
+import {
+  codeSearchMatches,
+  normalizeCodeSearch,
+  type MyEventInvoice,
+  type MyEventInvoiceSummary,
+  type MyEventsResponse,
+  type MyEventRow,
+  type UserScheduleBlock,
 } from '@portalone/shared';
 import {
   AlertTriangle,
@@ -23,6 +25,7 @@ import {
   Lock,
   Receipt,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -42,6 +45,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -214,6 +218,7 @@ export function MyEventsPage() {
   const [currentMonth] = useState(() => new Date().getMonth() + 1);
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState<number | null>(currentMonth);
+  const [search, setSearch] = useState('');
   const [result, setResult] = useState<MyEventsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -310,7 +315,28 @@ export function MyEventsPage() {
     },
   });
 
-  const items = result?.items ?? [];
+  const items = useMemo(() => result?.items ?? [], [result]);
+
+  const filteredItems = useMemo(() => {
+    const term = search.trim();
+    if (!term) return items;
+    const normalized = term.toLocaleLowerCase('pt-BR');
+    const parsed = normalizeCodeSearch(term);
+    const rows = items.filter(
+      (item) =>
+        codeSearchMatches(item.eventCode, term, 'event') ||
+        item.eventName.toLocaleLowerCase('pt-BR').includes(normalized),
+    );
+    return [...rows].sort((left, right) => {
+      const leftExact =
+        parsed.eventCode !== null && left.eventCode === parsed.eventCode ? 0 : 1;
+      const rightExact =
+        parsed.eventCode !== null && right.eventCode === parsed.eventCode
+          ? 0
+          : 1;
+      return leftExact - rightExact;
+    });
+  }, [items, search]);
 
   const activeInvoice = useMemo(() => {
     if (pendingInvoice) {
@@ -624,7 +650,27 @@ export function MyEventsPage() {
       ) : null}
 
       <section className="sv-glass-bar rounded-3xl p-4">
-        <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_180px]">
+          <div className="min-w-0 space-y-1.5 sm:col-span-2 lg:col-span-1">
+            <label
+              htmlFor="my-events-search"
+              className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+            >
+              Buscar
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+              <Input
+                id="my-events-search"
+                data-my-events-search="true"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar por código (ex.: E00001 ou 1) ou nome do evento..."
+                aria-label="Buscar eventos por código ou nome"
+                className="min-h-11 rounded-xl bg-white pl-9"
+              />
+            </div>
+          </div>
           <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="my-events-month"
@@ -1023,17 +1069,19 @@ export function MyEventsPage() {
                   </span>
                 </TableCell>
               </TableRow>
-            ) : items.length === 0 ? (
+            ) : filteredItems.length === 0 ? (
               <TableRow>
                 <TableCell
                   colSpan={4}
                   className="px-4 py-10 text-center text-sm leading-6 text-zinc-500"
                 >
-                  Nenhum evento encontrado para este período.
+                  {items.length === 0
+                    ? 'Nenhum evento encontrado para este período.'
+                    : 'Nenhum evento encontrado para a busca.'}
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((item) => {
+              filteredItems.map((item) => {
                 const invoice = item.invoice;
                 const isReview = invoice?.status === 'IN_REVIEW';
                 const isApproved = invoice?.status === 'APPROVED';
@@ -1137,7 +1185,15 @@ export function MyEventsPage() {
                     </TableCell>
                     <TableCell className="px-2 py-3 font-medium break-words text-zinc-900 sm:px-4">
                       <div className="min-w-0 space-y-1">
-                        <p className="break-words">{item.eventName}</p>
+                        <p className="break-words">
+                          <span
+                            data-my-event-code={item.eventCode}
+                            className="sv-stencil mr-1.5 inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-bold text-zinc-700"
+                          >
+                            {item.eventCode}
+                          </span>
+                          {item.eventName}
+                        </p>
                         {invoice ? (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <InvoiceStatusBadge invoice={invoice} />
@@ -1213,13 +1269,15 @@ export function MyEventsPage() {
             <Loader2 className="size-4 animate-spin text-amber-600" />
             Carregando eventos...
           </div>
-        ) : items.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <div className="sv-surface rounded-3xl px-4 py-10 text-center text-sm leading-6 text-zinc-500">
-            Nenhum evento encontrado para este período.
+            {items.length === 0
+              ? 'Nenhum evento encontrado para este período.'
+              : 'Nenhum evento encontrado para a busca.'}
           </div>
         ) : (
           <div className="space-y-2.5">
-            {items.map((item) => {
+            {filteredItems.map((item) => {
               const invoice = item.invoice;
               const isReview = invoice?.status === 'IN_REVIEW';
               const isApproved = invoice?.status === 'APPROVED';
@@ -1323,6 +1381,12 @@ export function MyEventsPage() {
                       {formatDateBrFromIsoDate(item.eventDate)}
                     </p>
                     <p className="text-sm font-semibold break-words text-zinc-900">
+                      <span
+                        data-my-event-code={item.eventCode}
+                        className="sv-stencil mr-1.5 inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-bold text-zinc-700"
+                      >
+                        {item.eventCode}
+                      </span>
                       {item.eventName}
                     </p>
                     {invoice ? (

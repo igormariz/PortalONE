@@ -104,6 +104,7 @@ export function WarehouseCaseCreateDialog({
     useState<SearchableSelectOption | null>(null);
   const [nickname, setNickname] = useState('');
   const [quantity, setQuantity] = useState('1');
+  const [manualCode, setManualCode] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -118,6 +119,7 @@ export function WarehouseCaseCreateDialog({
     setSelectedWarehouseOption(null);
     setNickname('');
     setQuantity('1');
+    setManualCode('');
     setLocationLabel('');
     setNotes('');
     setAttempted(false);
@@ -139,6 +141,7 @@ export function WarehouseCaseCreateDialog({
       fieldLabels: {
         'warehouse-case-model-select': 'Modelo de case',
         'warehouse-case-quantity': 'Quantidade',
+        'warehouse-case-code': 'Código',
       },
     });
     if (!caseModelId) {
@@ -158,6 +161,13 @@ export function WarehouseCaseCreateDialog({
         message: 'Informe uma quantidade inteira entre 1 e 50.',
       });
     }
+    const trimmedCode = manualCode.trim();
+    if (numericQuantity === 1 && trimmedCode && !/^\d+$/.test(trimmedCode)) {
+      issues.push({
+        fieldId: 'warehouse-case-code',
+        message: 'O código deve conter apenas números (ex.: 00001).',
+      });
+    }
     setAttempted(true);
     if (
       validation.showIssues(issues, {
@@ -174,6 +184,7 @@ export function WarehouseCaseCreateDialog({
       const created = await createWarehouseCasesBatch({
         caseModelId,
         quantity: numericQuantity,
+        ...(numericQuantity === 1 && trimmedCode ? { code: trimmedCode } : {}),
         warehouseId: warehouseId || null,
         nickname: nickname.trim() || null,
         locationLabel: locationLabel.trim() || null,
@@ -215,9 +226,9 @@ export function WarehouseCaseCreateDialog({
           <DialogHeader>
             <DialogTitle>Novo case físico / lote</DialogTitle>
             <DialogDescription>
-              Cases físicos recebem etiqueta própria e vinculam automaticamente
-              equipamentos livres já cadastrados no armazém conforme a receita
-              do modelo.
+              Cases físicos recebem código numérico único do Armazém e vinculam
+              automaticamente equipamentos livres já cadastrados conforme a
+              receita do modelo.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -419,6 +430,25 @@ export function WarehouseCaseCreateDialog({
               </div>
             </div>
 
+            {Number(quantity) === 1 ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-case-code">Código (opcional)</Label>
+                <Input
+                  id="warehouse-case-code"
+                  value={manualCode}
+                  onChange={(event) => setManualCode(event.target.value)}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="Ex.: 00001 ou 1"
+                  maxLength={20}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Somente números. Deixe em branco para gerar automaticamente
+                  pela sequência única do Armazém.
+                </p>
+              </div>
+            ) : null}
+
             <div className="space-y-1.5">
               <Label htmlFor="warehouse-case-location">
                 Localização interna
@@ -506,6 +536,7 @@ export function WarehouseCaseDetailDialog({
     useState<SearchableSelectOption | null>(null);
   const [syncLinkedAssetsWarehouse, setSyncLinkedAssetsWarehouse] =
     useState(false);
+  const [code, setCode] = useState('');
   const [nickname, setNickname] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [notes, setNotes] = useState('');
@@ -532,6 +563,7 @@ export function WarehouseCaseDetailDialog({
         : null,
     );
     setSyncLinkedAssetsWarehouse(false);
+    setCode(detail.caseCode);
     setNickname(detail.nickname ?? '');
     setLocationLabel(detail.locationLabel ?? '');
     setNotes(detail.notes ?? '');
@@ -602,7 +634,9 @@ export function WarehouseCaseDetailDialog({
     event.preventDefault();
     if (!caseItem || !canManage || terminal) return;
     const form = event.currentTarget;
-    const issues = collectFormIssues(form);
+    const issues = collectFormIssues(form, {
+      fieldLabels: { 'warehouse-case-code-edit': 'Código' },
+    });
     if (
       validation.showIssues(issues, {
         form,
@@ -616,6 +650,7 @@ export function WarehouseCaseDetailDialog({
     setError(null);
     try {
       const updated = await updateWarehouseCase(caseItem.id, {
+        code: code.trim(),
         warehouseId: warehouseId || null,
         syncLinkedAssetsWarehouse,
         nickname: nickname.trim() || null,
@@ -990,8 +1025,8 @@ export function WarehouseCaseDetailDialog({
                         id="warehouse-case-available-asset"
                         value={assetToLink || null}
                         onChange={(value) => setAssetToLink(value ?? '')}
-                        placeholder="Buscar equipamento por código, modelo ou local..."
-                        searchPlaceholder="Digite código, modelo ou local..."
+                        placeholder="Buscar equipamento por código (ex.: 1 ou 00001), modelo ou local..."
+                        searchPlaceholder="Digite código (ex.: 1 ou 00001), modelo ou local..."
                         loadOptions={async (query) => {
                           const result = await listWarehouseCaseAvailableAssets(
                             caseItem.id,
@@ -1037,6 +1072,23 @@ export function WarehouseCaseDetailDialog({
               >
                 <p className="text-sm font-semibold">Dados cadastrais</p>
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="warehouse-case-code-edit">Código *</Label>
+                    <Input
+                      id="warehouse-case-code-edit"
+                      value={code}
+                      onChange={(event) => setCode(event.target.value)}
+                      disabled={!canManage || terminal}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="Ex.: 00001 ou 1"
+                      maxLength={20}
+                      required
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Somente números, único entre Cases, Equipamentos e Kits.
+                    </p>
+                  </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="warehouse-case-warehouse-edit">
                       Armazém físico

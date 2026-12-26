@@ -572,8 +572,8 @@ export function LogisticsKitApplyDialog({
                       : null,
                   );
                 }}
-                placeholder="Buscar kit de equipamentos por nome..."
-                searchPlaceholder="Digite o nome do kit de equipamentos..."
+                placeholder="Buscar kit de equipamentos por código ou nome..."
+                searchPlaceholder="Digite o código (ex.: 1 ou 00004) ou nome do kit..."
                 loadOptions={async (query) => {
                   const kits = await listLogisticsKits({
                     q: query || undefined,
@@ -595,6 +595,9 @@ export function LogisticsKitApplyDialog({
               <div className="space-y-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="sv-stencil rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+                      {selectedKit.code}
+                    </span>
                     <p className="font-semibold text-zinc-900">
                       {selectedKit.name}
                     </p>

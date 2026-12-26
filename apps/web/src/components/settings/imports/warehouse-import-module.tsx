@@ -321,7 +321,7 @@ function PreviewTableDesktop({
                 <EntityTypeDisplay entityType={row.entityType} />
               </td>
               <td className="max-w-44 px-3 py-2.5 align-top break-words text-zinc-700">
-                {row.code || 'Automático'}
+                {row.code || 'Automático (sequência única)'}
               </td>
               <td className="max-w-56 px-3 py-2.5 align-top break-words font-semibold text-zinc-900">
                 {row.name || '—'}
@@ -393,7 +393,7 @@ function PreviewCardsMobile({
                 Código
               </dt>
               <dd className="mt-0.5 break-words text-zinc-700">
-                {row.code || 'Automático'}
+                {row.code || 'Automático (sequência única)'}
               </dd>
             </div>
             <div className="min-w-0">
@@ -954,8 +954,11 @@ export function WarehouseImportModule({
                   Use Excel (.xlsx) com uma aba e a coluna Tipo (CASE,
                   EQUIPAMENTO ou KIT), ou três abas Cases, Equipamentos e Kits
                   de equipamentos, ou CSV com separador ponto e vírgula ou
-                  vírgula. Cada linha KIT adiciona um item ao kit pelo Nome
-                  repetido. Tamanho máximo de 10 MB.
+                  vírgula. Códigos são somente numéricos (ex.:{' '}
+                  <strong>00001</strong> ou <strong>1</strong>); em branco, são
+                  gerados automaticamente pela sequência única do Armazém. Cada
+                  linha KIT adiciona um item ao kit pelo Nome repetido. Tamanho
+                  máximo de 10 MB.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {TEMPLATE_COLUMN_HIGHLIGHTS.map((column) => (

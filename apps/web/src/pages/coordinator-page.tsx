@@ -227,7 +227,7 @@ export function CoordinatorPage() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar por ID, nome ou local..."
+              placeholder="Buscar por código (ex.: E00001 ou 1), nome ou local..."
               aria-label="Buscar eventos do coordenador"
               className="pl-10"
             />

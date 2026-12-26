@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type {
-  CrmDashboardLeadRow,
-  CrmDashboardPriorityLead,
-  CrmDashboardResponse,
+import {
+  codeSearchMatches,
+  type CrmDashboardLeadRow,
+  type CrmDashboardPriorityLead,
+  type CrmDashboardResponse,
 } from '@portalone/shared';
 import {
   ArrowDown,
@@ -400,8 +401,9 @@ const DEFAULT_SORTS: Record<PivotMode, SortState> = {
 
 function leadSearchMatches(lead: CrmDashboardLeadRow, search: string): boolean {
   if (!search) return true;
+  if (codeSearchMatches(lead.leadCode, search, 'lead')) return true;
   const normalized = search.toLocaleLowerCase('pt-BR');
-  return [lead.leadCode, lead.eventName, lead.clientDisplayName].some((value) =>
+  return [lead.eventName, lead.clientDisplayName].some((value) =>
     value.toLocaleLowerCase('pt-BR').includes(normalized),
   );
 }
@@ -452,18 +454,27 @@ export function LeadsPivotTable({
     navigate(`/crm?tab=pipeline&leadId=${encodeURIComponent(leadId)}`);
   }
 
-  const filteredLeads = useMemo(
-    () =>
-      data.leadsTable.filter(
-        (lead) =>
-          (!stageFilter || lead.stageId === stageFilter) &&
-          leadSearchMatches(lead, search.trim()),
-      ),
-    [data.leadsTable, search, stageFilter],
-  );
+  const filteredLeads = useMemo(() => {
+    const term = search.trim();
+    const rows = data.leadsTable.filter(
+      (lead) =>
+        (!stageFilter || lead.stageId === stageFilter) &&
+        leadSearchMatches(lead, term),
+    );
+    if (!term) return rows;
+    const normalized = term.toLocaleUpperCase('pt-BR').replace(/\s+/g, '');
+    const exactCode = /^(\d+)$/.test(normalized)
+      ? `L${normalized.replace(/^0+(?=\d)/, '').padStart(5, '0')}`
+      : normalized.replace(/^L-?/, 'L');
+    return [...rows].sort((left, right) => {
+      const leftExact = left.leadCode.toUpperCase() === exactCode ? 0 : 1;
+      const rightExact = right.leadCode.toUpperCase() === exactCode ? 0 : 1;
+      return leftExact - rightExact;
+    });
+  }, [data.leadsTable, search, stageFilter]);
 
   const leadColumns: PivotColumn[] = [
-    { key: 'leadNumber', label: '#ID', format: 'number' },
+    { key: 'leadNumber', label: 'Código', format: 'number' },
     { key: 'eventName', label: 'Evento' },
     { key: 'clientDisplayName', label: 'Cliente' },
     {
@@ -651,7 +662,7 @@ export function LeadsPivotTable({
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar por #ID, evento ou cliente..."
+                placeholder="Buscar por código (ex.: L00001 ou 1), evento ou cliente..."
                 className="pl-9"
                 aria-label="Buscar leads no dashboard"
               />

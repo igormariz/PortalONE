@@ -562,7 +562,7 @@ export function WarehousePage() {
               <Input
                 value={queueSearch}
                 onChange={(event) => setQueueSearch(event.target.value)}
-                placeholder="Buscar por ID do evento, coordenador, produtor, linha do evento ou número da lista..."
+                placeholder="Buscar por código do evento (ex.: E00001 ou 1), coordenador, produtor, linha ou número da lista..."
                 aria-label="Buscar listas de separação"
                 className="pl-9"
               />
@@ -1353,10 +1353,10 @@ export function WarehousePage() {
         <section className="space-y-4">
           <div className="sv-glass-bar flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
             <p className="text-xs text-zinc-600">
-              Cada categoria define o prefixo sequencial de equipamentos (
-              <span className="sv-stencil font-semibold">PRE-0001</span>) e
-              cases (<span className="sv-stencil font-semibold">PRE-C001</span>)
-              e sua cor visual.
+              Cada categoria organiza o catálogo e sua cor visual. Os códigos do
+              Armazém são numéricos em sequência única (ex.:{' '}
+              <span className="sv-stencil font-semibold">00001</span>,{' '}
+              <span className="sv-stencil font-semibold">00002</span>...).
             </p>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
               <Checkbox
@@ -1415,7 +1415,7 @@ export function WarehousePage() {
                             {category.name}
                           </h3>
                           <p className="sv-stencil text-[11px] text-zinc-500">
-                            {category.prefix}-0001 · {category.prefix}-C001
+                            Códigos numéricos · sequência única 00001+
                           </p>
                         </div>
                       </div>

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  AgendaRow,
-  AgendaRowTone,
-  CrmOptionsResponse,
+import {
+  codeSearchMatches,
+  normalizeCodeSearch,
+  type AgendaRow,
+  type AgendaRowTone,
+  type CrmOptionsResponse,
 } from '@portalone/shared';
 import {
   CalendarRange,
@@ -360,8 +362,10 @@ export function AgendaEventsPage() {
   }, [rows]);
 
   const filteredRows = useMemo(() => {
-    const term = normalizeForSearch(debouncedSearch);
-    return rows.filter((row) => {
+    const rawSearch = debouncedSearch.trim();
+    const term = normalizeForSearch(rawSearch);
+    const parsedSearch = normalizeCodeSearch(rawSearch);
+    const filtered = rows.filter((row) => {
       if (monthFilter !== 'ALL' || yearFilter !== 'ALL') {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(row.eventDate)) return false;
         if (yearFilter !== 'ALL' && row.eventDate.slice(0, 4) !== yearFilter) {
@@ -385,28 +389,48 @@ export function AgendaEventsPage() {
       }
       if (toneFilter && row.rowTone !== toneFilter) return false;
       if (term) {
-        const haystack = normalizeForSearch(
-          [
-            row.contractorName,
-            row.agencyName,
-            row.eventName,
-            row.venueName,
-            row.producerName,
-            row.coordinatorName,
-            row.djName,
-            row.vjName,
-            row.bandName,
-            row.video,
-            row.pisoLightWay,
-            row.pixelLine,
-          ]
-            .filter(Boolean)
-            .join(' '),
-        );
-        if (!haystack.includes(term)) return false;
+        const codeMatch =
+          codeSearchMatches(row.eventCode, rawSearch, 'event') ||
+          codeSearchMatches(row.leadCode, rawSearch, 'lead');
+        if (!codeMatch) {
+          const haystack = normalizeForSearch(
+            [
+              row.eventCode,
+              row.leadCode,
+              row.contractorName,
+              row.agencyName,
+              row.eventName,
+              row.venueName,
+              row.producerName,
+              row.coordinatorName,
+              row.djName,
+              row.vjName,
+              row.bandName,
+              row.video,
+              row.pisoLightWay,
+              row.pixelLine,
+            ]
+              .filter(Boolean)
+              .join(' '),
+          );
+          if (!haystack.includes(term)) return false;
+        }
       }
       return true;
     });
+    if (!rawSearch) return filtered;
+    const codePriority = (row: AgendaRow) => {
+      if (
+        (parsedSearch.eventCode && row.eventCode === parsedSearch.eventCode) ||
+        (parsedSearch.leadCode && row.leadCode === parsedSearch.leadCode)
+      ) {
+        return 0;
+      }
+      return 1;
+    };
+    return [...filtered].sort(
+      (left, right) => codePriority(left) - codePriority(right),
+    );
   }, [
     rows,
     monthFilter,
@@ -554,7 +578,7 @@ export function AgendaEventsPage() {
                 data-agenda-search="true"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Contratante, evento, local, produtor..."
+                placeholder="Código (ex.: E00001, L00001 ou 1), contratante, evento, local..."
                 className="pl-9"
               />
             </div>
@@ -792,7 +816,17 @@ export function AgendaEventsPage() {
                       {cellText(row.agencyName)}
                     </td>
                     <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top font-semibold')}>
-                      {cellText(row.eventName)}
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        {row.eventCode || row.leadCode ? (
+                          <span
+                            data-agenda-code={row.eventCode ?? row.leadCode ?? ''}
+                            className="sv-stencil text-[10px] font-bold tracking-wide opacity-80"
+                          >
+                            {row.eventCode ?? row.leadCode}
+                          </span>
+                        ) : null}
+                        <span>{cellText(row.eventName)}</span>
+                      </div>
                     </td>
                     <td className={cn(rowCellClasses(row, rowIndex), 'px-2 py-2 align-top')}>
                       {cellText(row.venueName)}

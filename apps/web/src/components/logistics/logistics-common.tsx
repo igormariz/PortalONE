@@ -278,7 +278,7 @@ export function kitOption(kit: LogisticsKit): SearchableSelectOption {
   return {
     value: kit.id,
     label: kit.name,
-    searchText: `${kit.name} ${kit.categoryName ?? ''} ${kit.description ?? ''}`,
+    searchText: `${kit.code} ${kit.name} ${kit.categoryName ?? ''} ${kit.description ?? ''}`,
     meta: kit,
   };
 }
@@ -294,7 +294,14 @@ export function renderKitOption(option: SearchableSelectOption) {
   return (
     <span className="block min-w-0 space-y-1">
       <span className="flex flex-wrap items-center justify-between gap-2">
-        <span className="truncate font-semibold text-zinc-900">{kit.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="sv-stencil shrink-0 rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+            {kit.code}
+          </span>
+          <span className="truncate font-semibold text-zinc-900">
+            {kit.name}
+          </span>
+        </span>
         {hasWindow && availableCount === 0 ? (
           <Badge variant="destructive" className="text-[10px]">
             Indisponível na janela

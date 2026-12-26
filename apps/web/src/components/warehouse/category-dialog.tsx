@@ -125,8 +125,8 @@ export function WarehouseCategoryDialog({
               {category ? 'Editar categoria' : 'Nova categoria'}
             </DialogTitle>
             <DialogDescription>
-              Defina o nome, o prefixo de identificação e a cor visual usada nas
-              etiquetas do Armazém e da Logística.
+              Defina o nome, a identificação visual e a cor usada nas etiquetas
+              do Armazém e da Logística.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -169,9 +169,10 @@ export function WarehouseCategoryDialog({
               </div>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Exemplos de código gerado: <strong>{prefix || 'LED'}-0001</strong>{' '}
-              (equipamento) e <strong>{prefix || 'LED'}-C001</strong> (case). O
-              prefixo é travado após o primeiro código gerado.
+              Os códigos do Armazém são somente numéricos e seguem uma sequência
+              única compartilhada por Cases, Equipamentos e Kits (ex.:{' '}
+              <strong>00001</strong>, <strong>00002</strong>...). O campo acima
+              é apenas uma identificação visual da categoria.
             </p>
 
             <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5">

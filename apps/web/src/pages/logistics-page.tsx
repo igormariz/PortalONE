@@ -770,7 +770,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
                 setSearch(event.target.value);
                 setPage(1);
               }}
-              placeholder="Buscar EVT-0001, evento, cliente ou local..."
+              placeholder="Buscar E00001 ou 1, evento, cliente ou local..."
               className="rounded-xl bg-white pl-10"
               aria-label="Buscar eventos na logística"
             />
@@ -1196,7 +1196,7 @@ function LogisticsKitsTab({
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar kit de equipamentos por nome ou descrição..."
+              placeholder="Buscar kit de equipamentos por código (ex.: 1 ou 00004), nome ou descrição..."
               className="rounded-xl bg-white pl-10"
               aria-label="Buscar kits de equipamentos"
             />
@@ -1326,6 +1326,12 @@ function LogisticsKitsTab({
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-kit-code={kit.code}
+                          className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900"
+                        >
+                          {kit.code}
+                        </span>
                         {kit.categoryName ? (
                           <CategoryPill
                             name={kit.categoryName}
@@ -1494,6 +1500,7 @@ function LogisticsKitsTab({
         }}
         entityLabel="kit de equipamentos"
         itemName={deleteKitTarget?.name ?? ''}
+        itemCode={deleteKitTarget?.code ?? null}
         itemDetails={
           deleteKitTarget
             ? `${deleteKitTarget.items.length} componente(s)`

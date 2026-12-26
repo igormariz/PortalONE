@@ -1161,7 +1161,7 @@ function CrmWorkspacePage() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar por evento, cliente ou assessoria..."
+              placeholder="Buscar por código (ex.: L00001 ou 1), evento, cliente ou assessoria..."
               aria-label="Buscar leads"
             />
           </div>

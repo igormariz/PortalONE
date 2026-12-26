@@ -209,6 +209,12 @@ export function MyEventEarningsDialog({
               <div className="min-w-0">
                 <p className="sv-eyebrow">Ganhos do evento</p>
                 <DialogTitle className="mt-1 text-base break-words sm:text-lg">
+                  <span
+                    data-my-event-earnings-code={event.eventCode}
+                    className="sv-stencil mr-1.5 inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 align-middle text-[10px] font-bold text-zinc-700"
+                  >
+                    {event.eventCode}
+                  </span>
                   {event.eventName}
                 </DialogTitle>
                 <DialogDescription className="mt-1 flex items-center gap-1.5 text-xs sm:text-sm">

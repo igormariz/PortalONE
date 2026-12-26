@@ -231,7 +231,7 @@ export function ContractsPage({ embedded = false }: { embedded?: boolean }) {
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar por número, evento ou cliente..."
+                placeholder="Buscar por código (ex.: L00001 ou 1), número, evento ou cliente..."
                 className="pl-10"
                 aria-label="Buscar contratos"
               />

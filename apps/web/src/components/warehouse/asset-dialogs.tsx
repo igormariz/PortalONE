@@ -103,6 +103,7 @@ export function WarehouseAssetCreateDialog({
   const [selectedWarehouseOption, setSelectedWarehouseOption] =
     useState<SearchableSelectOption | null>(null);
   const [quantity, setQuantity] = useState('1');
+  const [manualCode, setManualCode] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [acquiredAt, setAcquiredAt] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -117,6 +118,7 @@ export function WarehouseAssetCreateDialog({
     setWarehouseId('');
     setSelectedWarehouseOption(null);
     setQuantity('1');
+    setManualCode('');
     setSerialNumber('');
     setAcquiredAt('');
     setLocationLabel('');
@@ -134,6 +136,7 @@ export function WarehouseAssetCreateDialog({
       fieldLabels: {
         'warehouse-asset-model-select': 'Modelo de equipamento',
         'warehouse-asset-quantity': 'Quantidade',
+        'warehouse-asset-code': 'Código',
       },
     });
     if (!effectiveItemModelId) {
@@ -153,6 +156,13 @@ export function WarehouseAssetCreateDialog({
         message: 'Informe uma quantidade inteira entre 1 e 200.',
       });
     }
+    const trimmedCode = manualCode.trim();
+    if (numericQuantity === 1 && trimmedCode && !/^\d+$/.test(trimmedCode)) {
+      issues.push({
+        fieldId: 'warehouse-asset-code',
+        message: 'O código deve conter apenas números (ex.: 00001).',
+      });
+    }
     setAttempted(true);
     if (
       validation.showIssues(issues, {
@@ -169,6 +179,7 @@ export function WarehouseAssetCreateDialog({
       const assets = await createWarehouseAssetsBatch({
         itemModelId: effectiveItemModelId,
         quantity: numericQuantity,
+        ...(numericQuantity === 1 && trimmedCode ? { code: trimmedCode } : {}),
         warehouseId: warehouseId || null,
         acquiredAt: acquiredAt || null,
         serialNumbers:
@@ -214,8 +225,8 @@ export function WarehouseAssetCreateDialog({
           <DialogHeader>
             <DialogTitle>Novo equipamento / lote</DialogTitle>
             <DialogDescription>
-              Gera etiquetas com código individual sequencial da categoria para
-              modelos de equipamento (Individual ou Em Case).
+              Gera etiquetas com código numérico sequencial único do Armazém
+              para modelos de equipamento (Individual ou Em Case).
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -262,7 +273,7 @@ export function WarehouseAssetCreateDialog({
                     {lockedItemModel.name}
                   </p>
                   <p className="sv-stencil text-[11px] text-zinc-500">
-                    Numeração automática: {lockedItemModel.categoryPrefix}-0001+
+                    Numeração automática: 00001+ (sequência única do Armazém)
                     {lockedItemModel.brand ? ` · ${lockedItemModel.brand}` : ''}
                   </p>
                 </div>
@@ -276,8 +287,8 @@ export function WarehouseAssetCreateDialog({
                   id="warehouse-asset-model-select"
                   value={itemModelId || null}
                   onChange={(value) => setItemModelId(value ?? '')}
-                  placeholder="Buscar equipamento por nome, marca ou código..."
-                  searchPlaceholder="Digite nome, marca, código ou categoria..."
+                  placeholder="Buscar equipamento por nome, marca ou código (ex.: 1 ou 00001)..."
+                  searchPlaceholder="Digite nome, marca, código (ex.: 1 ou 00001) ou categoria..."
                   loadOptions={async (query) => {
                     const models = await listWarehouseItemModels({
                       q: query || undefined,
@@ -364,15 +375,37 @@ export function WarehouseAssetCreateDialog({
             </div>
 
             {Number(quantity) === 1 ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="warehouse-asset-serial">Número de série</Label>
-                <Input
-                  id="warehouse-asset-serial"
-                  value={serialNumber}
-                  onChange={(event) => setSerialNumber(event.target.value)}
-                  maxLength={200}
-                />
-              </div>
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="warehouse-asset-code">
+                    Código (opcional)
+                  </Label>
+                  <Input
+                    id="warehouse-asset-code"
+                    value={manualCode}
+                    onChange={(event) => setManualCode(event.target.value)}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="Ex.: 00001 ou 1"
+                    maxLength={20}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Somente números. Deixe em branco para gerar automaticamente
+                    pela sequência única do Armazém.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="warehouse-asset-serial">
+                    Número de série
+                  </Label>
+                  <Input
+                    id="warehouse-asset-serial"
+                    value={serialNumber}
+                    onChange={(event) => setSerialNumber(event.target.value)}
+                    maxLength={200}
+                  />
+                </div>
+              </>
             ) : null}
 
             <div className="space-y-1.5">
@@ -456,6 +489,7 @@ export function WarehouseAssetDetailDialog({
   const [warehouseId, setWarehouseId] = useState('');
   const [selectedWarehouseOption, setSelectedWarehouseOption] =
     useState<SearchableSelectOption | null>(null);
+  const [code, setCode] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [acquiredAt, setAcquiredAt] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -484,6 +518,7 @@ export function WarehouseAssetDetailDialog({
             }
           : null,
       );
+      setCode(detail.assetCode);
       setSerialNumber(detail.serialNumber ?? '');
       setAcquiredAt(detail.acquiredAt ?? '');
       setLocationLabel(detail.locationLabel ?? '');
@@ -523,7 +558,9 @@ export function WarehouseAssetDetailDialog({
     event.preventDefault();
     if (!asset || !canManage || terminal) return;
     const form = event.currentTarget;
-    const issues = collectFormIssues(form);
+    const issues = collectFormIssues(form, {
+      fieldLabels: { 'warehouse-asset-code-edit': 'Código' },
+    });
     if (
       validation.showIssues(issues, {
         form,
@@ -537,6 +574,7 @@ export function WarehouseAssetDetailDialog({
     setError(null);
     try {
       const updated = await updateWarehouseAsset(asset.id, {
+        code: code.trim(),
         warehouseId: warehouseId || null,
         serialNumber: serialNumber.trim() || null,
         acquiredAt: acquiredAt || null,
@@ -544,6 +582,7 @@ export function WarehouseAssetDetailDialog({
         notes: notes.trim() || null,
       });
       setAsset(updated);
+      setCode(updated.assetCode);
       onSaved('Equipamento atualizado.');
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
@@ -760,6 +799,23 @@ export function WarehouseAssetDetailDialog({
               >
                 <p className="text-sm font-semibold">Dados cadastrais</p>
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="warehouse-asset-code-edit">Código *</Label>
+                    <Input
+                      id="warehouse-asset-code-edit"
+                      value={code}
+                      onChange={(event) => setCode(event.target.value)}
+                      disabled={!canManage || terminal}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="Ex.: 00001 ou 1"
+                      maxLength={20}
+                      required
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Somente números, único entre Cases, Equipamentos e Kits.
+                    </p>
+                  </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="warehouse-asset-warehouse-edit">
                       Armazém físico

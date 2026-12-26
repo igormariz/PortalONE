@@ -480,8 +480,8 @@ function LogisticsCatalogBuilder({
             onChange={(event) => setSearch(event.target.value)}
             placeholder={
               subTab === 'kits'
-                ? 'Buscar kit de equipamentos...'
-                : 'Buscar equipamento ou case...'
+                ? 'Buscar kit por código (ex.: 1 ou 00004), nome ou descrição...'
+                : 'Buscar case ou equipamento por código (ex.: 1 ou 00001), nome ou categoria...'
             }
             className="rounded-xl bg-white pl-9"
             aria-label="Buscar no catálogo do período"
@@ -554,6 +554,12 @@ function LogisticsCatalogBuilder({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-catalog-kit-code={kit.code}
+                          className="sv-stencil shrink-0 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900"
+                        >
+                          {kit.code}
+                        </span>
                         <p className="truncate text-sm font-bold text-zinc-900">
                           {kit.name}
                         </p>

@@ -4187,7 +4187,7 @@ export function TeamsKanbanBoard({
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar por ID, evento, local, produtor ou coordenador..."
+                placeholder="Buscar por código (ex.: E00001 ou 1), evento, local, produtor ou coordenador..."
                 className="rounded-xl bg-white pl-10"
                 aria-label="Buscar eventos no quadro de equipes"
               />

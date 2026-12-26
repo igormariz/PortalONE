@@ -61,6 +61,7 @@ export function LogisticsKitDialog({
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selectedCategoryOption, setSelectedCategoryOption] =
     useState<SearchableSelectOption | null>(null);
@@ -73,6 +74,7 @@ export function LogisticsKitDialog({
   useEffect(() => {
     if (!open) return;
     setName(kit?.name ?? '');
+    setCode(kit?.code ?? '');
     setCategoryId(kit?.categoryId ?? null);
     setSelectedCategoryOption(
       kit?.categoryId && kit.categoryName
@@ -128,9 +130,19 @@ export function LogisticsKitDialog({
     event.preventDefault();
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
-      fieldLabels: { 'logistics-kit-name': 'Nome do kit de equipamentos' },
+      fieldLabels: {
+        'logistics-kit-name': 'Nome do kit de equipamentos',
+        'logistics-kit-code': 'Código',
+      },
     });
 
+    const trimmedCode = code.trim();
+    if (trimmedCode && !/^\d+$/.test(trimmedCode)) {
+      issues.push({
+        fieldId: 'logistics-kit-code',
+        message: 'O código deve conter apenas números (ex.: 00001).',
+      });
+    }
     if (rows.length === 0) {
       issues.push({
         message:
@@ -179,6 +191,7 @@ export function LogisticsKitDialog({
     setError(null);
     try {
       const payload = {
+        ...(trimmedCode ? { code: trimmedCode } : {}),
         categoryId: categoryId || null,
         name: name.trim(),
         description: description.trim() || null,
@@ -242,7 +255,7 @@ export function LogisticsKitDialog({
             ) : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="logistics-kit-name">
                   Nome do kit de equipamentos *
                 </Label>
@@ -255,6 +268,23 @@ export function LogisticsKitDialog({
                   minLength={2}
                   maxLength={160}
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="logistics-kit-code">Código (opcional)</Label>
+                <Input
+                  id="logistics-kit-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="Ex.: 00001 ou 1"
+                  maxLength={20}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Somente números, único entre Cases, Equipamentos e Kits. Em
+                  branco, gera automaticamente pela sequência única.
+                </p>
               </div>
 
               <div className="space-y-1.5">

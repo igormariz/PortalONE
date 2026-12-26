@@ -269,8 +269,8 @@ export function AdminEventInvoicesPanel() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar colaborador, CNPJ ou e-mail..."
-              aria-label="Buscar NF-es por colaborador"
+              placeholder="Buscar colaborador, CNPJ, e-mail ou código do evento (ex.: E00001 ou 1)..."
+              aria-label="Buscar NF-es por colaborador, CNPJ, e-mail ou código do evento"
               className="pl-10"
             />
           </div>
@@ -500,6 +500,12 @@ export function AdminEventInvoicesPanel() {
                           className="flex min-w-0 items-start justify-between gap-2 text-xs"
                         >
                           <span className="min-w-0 break-words text-zinc-800">
+                            <span
+                              data-finance-event-code={event.eventCode}
+                              className="sv-stencil mr-1 inline-flex rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-bold text-zinc-700"
+                            >
+                              {event.eventCode}
+                            </span>
                             {event.eventName}
                             <span className="ml-1 text-[11px] text-zinc-500">
                               ({event.eventDate.split('-').reverse().join('/')})
