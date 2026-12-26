@@ -1,9 +1,10 @@
-import type {
-  WarehouseImportDuplicateStrategy,
-  WarehouseImportEntityType,
-  WarehouseImportPreviewRow,
-  WarehouseImportSummary,
-  WarehouseStatus,
+import {
+  formatWarehouseCode,
+  type WarehouseImportDuplicateStrategy,
+  type WarehouseImportEntityType,
+  type WarehouseImportPreviewRow,
+  type WarehouseImportSummary,
+  type WarehouseStatus,
 } from '@portalone/shared';
 import { asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import {
@@ -19,8 +20,9 @@ import {
 } from '../../../db/schema/index.js';
 import {
   addWarehouseHistory,
-  allocateWarehouseNumbers,
-  formatWarehouseCode,
+  advanceWarehouseCodeCounter,
+  lockWarehouseCodeSequence,
+  nextWarehouseCodes,
   toNullableNumber,
   type WarehouseDb,
 } from '../../warehouse/warehouse-shared.service.js';
@@ -217,6 +219,8 @@ type KitPlan = {
   category: ImportCategoryRef | null;
   isActive: boolean;
   existingBundle: BundleRow | null;
+  inputCode: string | null;
+  finalCode: string | null;
   action: 'CREATE' | 'UPDATE' | 'SKIP';
   items: KitItemPlan[];
   rowIndexes: number[];
@@ -384,10 +388,15 @@ export async function buildWarehouseImportPlan(
   }
 
   const existingBundleByNormalizedName = new Map<string, BundleRow>();
+  const existingBundleByCode = new Map<string, BundleRow>();
   for (const row of bundleRows) {
     const key = normalizeImportKey(row.name);
     if (key && !existingBundleByNormalizedName.has(key)) {
       existingBundleByNormalizedName.set(key, row);
+    }
+    const codeKey = row.code.toLowerCase();
+    if (codeKey && !existingBundleByCode.has(codeKey)) {
+      existingBundleByCode.set(codeKey, row);
     }
   }
 
@@ -412,6 +421,27 @@ export async function buildWarehouseImportPlan(
     list.push(row);
     existingCasesByModel.set(row.caseModelId, list);
   }
+
+  const existingAssetCodeOwner = new Map<
+    string,
+    (typeof assetCodeRows)[number]
+  >();
+  for (const row of assetCodeRows) {
+    const lowerCode = row.assetCode.toLowerCase();
+    if (!existingAssetCodeOwner.has(lowerCode)) {
+      existingAssetCodeOwner.set(lowerCode, row);
+    }
+  }
+
+  const existingCodeOwner = (
+    code: string,
+  ): 'CASE' | 'EQUIPAMENTO' | 'KIT' | null => {
+    const key = code.toLowerCase();
+    if (existingCaseByCode.has(key)) return 'CASE';
+    if (existingAssetCodeOwner.has(key)) return 'EQUIPAMENTO';
+    if (existingBundleByCode.has(key)) return 'KIT';
+    return null;
+  };
 
   const existingCaseRecipeByKey = new Map<string, CaseModelItemRow>();
   for (const row of caseModelItemRows) {
@@ -552,23 +582,57 @@ export async function buildWarehouseImportPlan(
     return registerCaseTarget(target);
   }
 
+  // ---- Unicidade global de códigos (arquivo + banco) ---------------------
+  const seenFileCodes = new Map<
+    string,
+    {
+      type: 'CASE' | 'EQUIPAMENTO' | 'KIT';
+      rowNumber: number;
+      kitGroupKey?: string;
+    }
+  >();
+  for (const basic of basicRows) {
+    if (basic.errors.length > 0 || !basic.code || !basic.type) continue;
+    const key = basic.code.toLowerCase();
+    const kitGroupKey =
+      basic.type === 'KIT' ? normalizeImportKey(basic.name) : undefined;
+    const previous = seenFileCodes.get(key);
+    if (previous) {
+      if (
+        basic.type === 'KIT' &&
+        previous.type === 'KIT' &&
+        previous.kitGroupKey === kitGroupKey
+      ) {
+        continue;
+      }
+      basic.errors.push(
+        `Código "${basic.code}" repetido no arquivo (já informado na linha ${previous.rowNumber}).`,
+      );
+      continue;
+    }
+    seenFileCodes.set(key, {
+      type: basic.type,
+      rowNumber: basic.rowNumber,
+      ...(kitGroupKey ? { kitGroupKey } : {}),
+    });
+    const owner = existingCodeOwner(basic.code);
+    if (owner && owner !== basic.type) {
+      basic.errors.push(
+        `O código "${basic.code}" já está em uso por um ${
+          owner === 'CASE'
+            ? 'Case'
+            : owner === 'EQUIPAMENTO'
+              ? 'Equipamento'
+              : 'Kit'
+        } no Armazém.`,
+      );
+    }
+  }
+
   // ---- Casos ------------------------------------------------------------
-  const seenCaseCodeRows = new Map<string, number>();
   for (const basic of basicRows) {
     if (basic.type !== 'CASE' || basic.errors.length > 0) continue;
     const category = resolveCategory(basic.categoryName);
-
-    if (basic.code) {
-      const lowerCode = basic.code.toLowerCase();
-      const previousRow = seenCaseCodeRows.get(lowerCode);
-      if (previousRow !== undefined) {
-        basic.errors.push(
-          `Código de Case "${basic.code}" repetido no arquivo (já informado na linha ${previousRow}).`,
-        );
-        continue;
-      }
-      seenCaseCodeRows.set(lowerCode, basic.rowNumber);
-    }
 
     const existingByCode = basic.code
       ? (existingCaseByCode.get(basic.code.toLowerCase()) ?? null)
@@ -764,7 +828,6 @@ export async function buildWarehouseImportPlan(
   );
   const equipmentCaseTargetByRow = new Map<number, CaseTarget | null>();
   const equipmentCategoryByRow = new Map<number, ImportCategoryRef>();
-  const seenEquipmentCodeRows = new Map<string, number>();
   const seenEquipmentSerialRows = new Map<string, number>();
 
   for (const basic of equipmentBasicRows) {
@@ -774,17 +837,6 @@ export async function buildWarehouseImportPlan(
       resolveCategory(basic.categoryName),
     );
 
-    if (basic.code) {
-      const lower = basic.code.toLowerCase();
-      const previous = seenEquipmentCodeRows.get(lower);
-      if (previous !== undefined) {
-        basic.errors.push(
-          `Código de equipamento "${basic.code}" repetido no arquivo (já informado na linha ${previous}).`,
-        );
-        continue;
-      }
-      seenEquipmentCodeRows.set(lower, basic.rowNumber);
-    }
     if (basic.serialNumber) {
       const lower = basic.serialNumber.toLowerCase();
       const previous = seenEquipmentSerialRows.get(lower);
@@ -1469,18 +1521,33 @@ export async function buildWarehouseImportPlan(
   for (const [groupKey, groupRows] of kitGroups) {
     const first = groupRows[0];
     if (!first) continue;
+    const groupCodes = new Set(
+      groupRows
+        .filter((row) => row.errors.length === 0 && row.code)
+        .map((row) => row.code as string),
+    );
+    if (groupCodes.size > 1) {
+      const message = `As linhas do kit "${first.name}" informam códigos diferentes. Utilize um único código.`;
+      for (const row of groupRows) {
+        if (row.errors.length === 0) row.errors.push(message);
+      }
+    }
+    const explicitCode = groupCodes.size === 1 ? [...groupCodes][0] ?? null : null;
     const existingBundle =
+      (explicitCode
+        ? (existingBundleByCode.get(explicitCode.toLowerCase()) ?? null)
+        : null) ??
       existingBundleByNormalizedName.get(groupKey) ??
-      (first.code
-        ? (existingBundleByNormalizedName.get(
-            normalizeImportKey(first.code),
-          ) ?? null)
-        : null);
+      null;
     const action: KitPlan['action'] = existingBundle
       ? duplicateStrategy === 'SKIP'
         ? 'SKIP'
         : 'UPDATE'
       : 'CREATE';
+    const finalCode =
+      action === 'SKIP'
+        ? (existingBundle?.code ?? explicitCode ?? null)
+        : (explicitCode ?? existingBundle?.code ?? null);
 
     let category: ImportCategoryRef | null = null;
     for (const row of groupRows) {
@@ -1630,6 +1697,8 @@ export async function buildWarehouseImportPlan(
       category,
       isActive,
       existingBundle,
+      inputCode: explicitCode,
+      finalCode,
       action,
       items,
       rowIndexes: groupRows.map((row) => row.index),
@@ -1972,6 +2041,32 @@ export async function applyWarehouseImportPlan(
   plan: WarehouseImportPlan,
   actorUserId: string,
 ): Promise<void> {
+  let maxManualCode = 0;
+  const considerCode = (code: string | null | undefined) => {
+    if (!code || !/^\d+$/.test(code)) return;
+    const numeric = Number(code);
+    if (Number.isSafeInteger(numeric) && numeric > maxManualCode) {
+      maxManualCode = numeric;
+    }
+  };
+  for (const casePlan of plan.casePlans) {
+    considerCode(casePlan.inputCode);
+  }
+  for (const equipmentPlan of plan.equipmentPlans) {
+    for (const unit of equipmentPlan.newUnits) considerCode(unit.customCode);
+    for (const update of equipmentPlan.existingUpdates) {
+      if (update.codeChanged) considerCode(update.nextAssetCode);
+    }
+  }
+  for (const kitPlan of plan.kitPlans) {
+    considerCode(kitPlan.finalCode);
+    considerCode(kitPlan.inputCode);
+  }
+  if (maxManualCode > 0) {
+    await lockWarehouseCodeSequence(executor);
+    await advanceWarehouseCodeCounter(executor, maxManualCode);
+  }
+
   const categoryIdByKey = new Map<string, string>();
   for (const category of plan.categoriesToCreate) {
     const [inserted] = await executor
@@ -1998,9 +2093,6 @@ export async function applyWarehouseImportPlan(
 
   // Modelos de Case ------------------------------------------------------
   const caseModelIdByKey = new Map<string, string>();
-  const caseModelPlanByKey = new Map(
-    plan.caseModelPlans.map((caseModel) => [caseModel.key, caseModel]),
-  );
 
   for (const caseModel of plan.caseModelPlans) {
     const categoryId = categoryIdFor(caseModel.category);
@@ -2074,20 +2166,9 @@ export async function applyWarehouseImportPlan(
     }
   }
 
-  const usedCaseCodes = new Set(plan.existingCaseCodes);
-  for (const casePlan of plan.casePlans) {
-    if (casePlan.action === 'CREATE' && casePlan.inputCode) {
-      usedCaseCodes.add(casePlan.inputCode.toLowerCase());
-    }
-  }
-
   const newCaseIds: string[] = [];
   for (const casePlan of plan.casePlans) {
     if (casePlan.action === 'SKIP') continue;
-    const categoryRef =
-      caseModelPlanByKey.get(casePlan.caseModelKey)?.category ??
-      casePlan.category;
-    const categoryId = categoryIdFor(categoryRef);
     const caseModelId = caseModelIdByKey.get(casePlan.caseModelKey);
     if (!caseModelId) throw new Error('Imported case model missing');
 
@@ -2146,25 +2227,10 @@ export async function applyWarehouseImportPlan(
 
     let caseCode = casePlan.inputCode;
     if (!caseCode) {
-      for (;;) {
-        const [allocated] = await allocateWarehouseNumbers(
-          executor,
-          categoryId,
-          'CASE',
-          1,
-        );
-        const candidate = formatWarehouseCode(
-          categoryRef.prefix,
-          allocated ?? 1,
-          'CASE',
-        );
-        if (!usedCaseCodes.has(candidate.toLowerCase())) {
-          caseCode = candidate;
-          break;
-        }
-      }
+      const [allocated] = await nextWarehouseCodes(executor, 1);
+      if (!allocated) throw new Error('Unable to allocate imported case code');
+      caseCode = allocated;
     }
-    usedCaseCodes.add(caseCode.toLowerCase());
     const now = new Date();
     const [inserted] = await executor
       .insert(warehouseCases)
@@ -2280,17 +2346,6 @@ export async function applyWarehouseImportPlan(
     status: WarehouseStatus;
     target: CaseTarget;
   }> = [];
-  const usedAssetCodes = new Set(plan.existingAssetCodes);
-  for (const equipmentPlan of plan.equipmentPlans) {
-    for (const unit of equipmentPlan.newUnits) {
-      if (unit.customCode) usedAssetCodes.add(unit.customCode.toLowerCase());
-    }
-    for (const update of equipmentPlan.existingUpdates) {
-      if (update.codeChanged) {
-        usedAssetCodes.add(update.nextAssetCode.toLowerCase());
-      }
-    }
-  }
 
   for (const equipmentPlan of plan.equipmentPlans) {
     const modelPlan = itemModelPlanByKey.get(equipmentPlan.modelKey);
@@ -2298,7 +2353,14 @@ export async function applyWarehouseImportPlan(
     if (!modelPlan || !itemModelId) {
       throw new Error('Imported item model missing');
     }
-    const categoryId = categoryIdFor(modelPlan.category);
+    const autoUnitsCount = equipmentPlan.newUnits.filter(
+      (unit) => !unit.customCode,
+    ).length;
+    const autoCodes =
+      autoUnitsCount > 0
+        ? await nextWarehouseCodes(executor, autoUnitsCount)
+        : [];
+    let autoCodeCursor = 0;
 
     for (const update of equipmentPlan.existingUpdates) {
       const existing = update.asset;
@@ -2364,25 +2426,14 @@ export async function applyWarehouseImportPlan(
     for (const unit of equipmentPlan.newUnits) {
       let assetCode = unit.customCode;
       if (!assetCode) {
-        for (;;) {
-          const [allocated] = await allocateWarehouseNumbers(
-            executor,
-            categoryId,
-            'ASSET',
-            1,
-          );
-          const candidate = formatWarehouseCode(
-            modelPlan.category.prefix,
-            allocated ?? 1,
-            'ASSET',
-          );
-          if (!usedAssetCodes.has(candidate.toLowerCase())) {
-            assetCode = candidate;
-            break;
-          }
+        assetCode = autoCodes[autoCodeCursor] ?? null;
+        autoCodeCursor += 1;
+        if (!assetCode) {
+          const [allocated] = await nextWarehouseCodes(executor, 1);
+          if (!allocated) throw new Error('Unable to allocate imported asset code');
+          assetCode = allocated;
         }
       }
-      usedAssetCodes.add(assetCode.toLowerCase());
       const now = new Date();
       const [inserted] = await executor
         .insert(warehouseAssets)
@@ -2523,9 +2574,11 @@ export async function applyWarehouseImportPlan(
     let bundleId: string;
 
     if (existingBundle) {
+      const nextBundleCode = kitPlan.finalCode ?? existingBundle.code;
       await executor
         .update(warehouseBundles)
         .set({
+          code: nextBundleCode,
           name: kitPlan.name,
           description:
             kitPlan.description ?? existingBundle.description,
@@ -2539,9 +2592,16 @@ export async function applyWarehouseImportPlan(
         .delete(warehouseBundleItems)
         .where(eq(warehouseBundleItems.bundleId, bundleId));
     } else {
+      let bundleCode = kitPlan.finalCode;
+      if (!bundleCode) {
+        const [allocated] = await nextWarehouseCodes(executor, 1);
+        if (!allocated) throw new Error('Unable to allocate imported kit code');
+        bundleCode = allocated;
+      }
       const [inserted] = await executor
         .insert(warehouseBundles)
         .values({
+          code: bundleCode,
           name: kitPlan.name,
           description: kitPlan.description,
           categoryId,
@@ -2680,9 +2740,21 @@ function parseBasicRow(
 
   const codeRaw = (cells.code ?? '').trim();
   let code: string | null = codeRaw || null;
-  if (code && code.length > 200) {
-    errors.push('O Código deve ter no máximo 200 caracteres.');
-    code = code.slice(0, 200);
+  if (code) {
+    if (!/^\d+$/.test(code)) {
+      errors.push('O código deve conter apenas números (ex.: 00001).');
+    } else {
+      const numeric = Number(code.replace(/^0+(?=\d)/, ''));
+      if (
+        !Number.isSafeInteger(numeric) ||
+        numeric < 1 ||
+        numeric > 2_147_483_647
+      ) {
+        errors.push('O código numérico informado é inválido.');
+      } else {
+        code = formatWarehouseCode(code);
+      }
+    }
   }
 
   const categoryRaw = (cells.category ?? '').trim();
@@ -2757,6 +2829,9 @@ function parseBasicRow(
 
   const caseRefRaw = (cells.caseRef ?? '').trim();
   let caseRef: string | null = caseRefRaw || null;
+  if (caseRef && /^\d+$/.test(caseRef)) {
+    caseRef = formatWarehouseCode(caseRef);
+  }
   if (caseRef && caseRef.length > 200) {
     errors.push('O Código do Case deve ter no máximo 200 caracteres.');
     caseRef = caseRef.slice(0, 200);
@@ -2771,6 +2846,9 @@ function parseBasicRow(
 
   const kitItemRaw = (cells.kitItem ?? '').trim();
   let kitItem: string | null = kitItemRaw || null;
+  if (kitItem && /^\d+$/.test(kitItem)) {
+    kitItem = formatWarehouseCode(kitItem);
+  }
   if (kitItem && kitItem.length > 200) {
     errors.push('O Item do Kit deve ter no máximo 200 caracteres.');
     kitItem = kitItem.slice(0, 200);

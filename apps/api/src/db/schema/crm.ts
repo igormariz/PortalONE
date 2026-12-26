@@ -148,6 +148,12 @@ export const crmLeads = pgTable(
     leadNumber: integer('lead_number')
       .notNull()
       .default(sql`nextval('crm_leads_lead_number_seq')`),
+    leadCode: text('lead_code')
+      .notNull()
+      .generatedAlwaysAs(
+        sql`'L' || lpad("lead_number"::text, greatest(5, length("lead_number"::text)), '0')`,
+      )
+      .unique(),
     stageId: uuid('stage_id')
       .notNull()
       .references(() => crmStages.id, { onDelete: 'restrict' }),
@@ -222,6 +228,10 @@ export const crmLeads = pgTable(
     check(
       'crm_leads_client_budget_check',
       sql`${table.clientBudgetCents} is null or ${table.clientBudgetCents} >= 0`,
+    ),
+    check(
+      'crm_leads_lead_code_format',
+      sql`${table.leadCode} ~ '^L[0-9]{5,}$'`,
     ),
     index('crm_leads_stage_id_idx').on(table.stageId),
     uniqueIndex('crm_leads_lead_number_unique').on(table.leadNumber),

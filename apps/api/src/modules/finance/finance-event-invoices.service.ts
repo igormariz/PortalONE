@@ -7,14 +7,17 @@ import {
   type NfeInvoiceStatus,
 } from '@portalone/shared';
 import { unlink } from 'node:fs/promises';
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, desc, eq, exists, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/client.js';
 import {
+  events,
   people,
+  userEventInvoiceItems,
   userEventInvoices,
   users,
 } from '../../db/schema/index.js';
+import { eventCodeSearchSql } from '../../lib/code-search.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
   eventInvoiceAbsolutePath,
@@ -126,7 +129,7 @@ function toFinanceItem(
 export async function listFinanceEventInvoices(
   query: FinanceEventInvoiceListQuery,
 ): Promise<FinanceEventInvoiceItem[]> {
-  const conditions = [];
+  const conditions: SQL[] = [];
   if (query.status !== 'ALL') {
     conditions.push(eq(userEventInvoices.status, query.status));
   }
@@ -137,7 +140,8 @@ export async function listFinanceEventInvoices(
     conditions.push(eq(userEventInvoices.referenceMonth, query.month));
   }
   if (query.search?.trim()) {
-    const pattern = `%${query.search.trim()}%`;
+    const search = query.search.trim();
+    const pattern = `%${search}%`;
     conditions.push(
       or(
         ilike(people.name, pattern),
@@ -145,6 +149,22 @@ export async function listFinanceEventInvoices(
         ilike(people.legalName, pattern),
         ilike(people.cnpj, pattern),
         ilike(users.email, pattern),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(userEventInvoiceItems)
+            .innerJoin(events, eq(events.id, userEventInvoiceItems.eventId))
+            .where(
+              and(
+                eq(userEventInvoiceItems.invoiceId, userEventInvoices.id),
+                or(
+                  ilike(events.eventCode, pattern),
+                  eventCodeSearchSql(search, events.eventCode),
+                  ilike(events.name, pattern),
+                ),
+              ),
+            ),
+        ),
       )!,
     );
   }

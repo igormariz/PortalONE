@@ -45,10 +45,6 @@ const nullableText = (max: number) =>
       message: `Use no máximo ${max} caracteres.`,
     });
 
-export function formatLeadCode(leadNumber: number): string {
-  return `#${String(leadNumber).padStart(4, '0')}`;
-}
-
 // ---------------------------------------------------------------------------
 // Kanban configuration
 // ---------------------------------------------------------------------------

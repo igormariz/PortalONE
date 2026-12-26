@@ -1,17 +1,18 @@
-import type {
-  CaseCapacityShortage,
-  WarehouseAsset,
-  WarehouseAvailableAssetsQuery,
-  WarehouseCase,
-  WarehouseCaseBatchCreateRequest,
-  WarehouseCaseDetail,
-  WarehouseCaseExtraItem,
-  WarehouseCaseLinkAssetsRequest,
-  WarehouseCaseListQuery,
-  WarehouseCaseMissingItem,
-  WarehouseCaseType,
-  WarehouseCaseUpdateRequest,
-  WarehouseCasesResponse,
+import {
+  normalizeWarehouseCode,
+  type CaseCapacityShortage,
+  type WarehouseAsset,
+  type WarehouseAvailableAssetsQuery,
+  type WarehouseCase,
+  type WarehouseCaseBatchCreateRequest,
+  type WarehouseCaseDetail,
+  type WarehouseCaseExtraItem,
+  type WarehouseCaseLinkAssetsRequest,
+  type WarehouseCaseListQuery,
+  type WarehouseCaseMissingItem,
+  type WarehouseCaseType,
+  type WarehouseCaseUpdateRequest,
+  type WarehouseCasesResponse,
 } from '@portalone/shared';
 import { and, asc, count, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
@@ -32,12 +33,15 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import {
+  codeExactOrderSql,
+  warehouseCodeSearchSql,
+} from '../../lib/code-search.js';
+import {
   addWarehouseHistory,
-  allocateWarehouseNumbers,
-  formatWarehouseCode,
   getCaseModelOrThrow,
-  getCategoryOrThrow,
   loadWarehouseHistory,
+  nextWarehouseCodes,
+  reserveWarehouseCode,
   type WarehouseDb,
 } from './warehouse-shared.service.js';
 import {
@@ -336,6 +340,7 @@ export async function listWarehouseCases(
     conditions.push(
       or(
         ilike(warehouseCases.caseCode, pattern),
+        warehouseCodeSearchSql(query.q, warehouseCases.caseCode),
         ilike(warehouseCases.nickname, pattern),
         ilike(warehouseCases.locationLabel, pattern),
         ilike(warehouseCaseModels.name, pattern),
@@ -353,7 +358,10 @@ export async function listWarehouseCases(
   const [rows, totalRow] = await Promise.all([
     baseCaseQuery()
       .where(where)
-      .orderBy(asc(warehouseCases.caseCode))
+      .orderBy(
+        codeExactOrderSql(query.q, warehouseCases.caseCode, 'warehouse'),
+        asc(warehouseCases.caseCode),
+      )
       .limit(query.pageSize)
       .offset(offset),
     db
@@ -554,6 +562,7 @@ export async function listWarehouseCaseAvailableAssets(
     conditions.push(
       or(
         ilike(warehouseAssets.assetCode, pattern),
+        warehouseCodeSearchSql(query.q, warehouseAssets.assetCode),
         ilike(warehouseAssets.serialNumber, pattern),
         ilike(warehouseAssets.locationLabel, pattern),
         ilike(warehouseItemModels.name, pattern),
@@ -575,7 +584,10 @@ export async function listWarehouseCaseAvailableAssets(
       eq(warehouseCategories.id, warehouseItemModels.categoryId),
     )
     .where(and(...conditions))
-    .orderBy(asc(warehouseAssets.assetCode))
+    .orderBy(
+      codeExactOrderSql(query.q, warehouseAssets.assetCode, 'warehouse'),
+      asc(warehouseAssets.assetCode),
+    )
     .limit(query.limit);
 
   return loadWarehouseAssetsByIds(idRows.map((item) => item.id));
@@ -587,7 +599,6 @@ export async function createWarehouseCasesBatch(
 ): Promise<WarehouseCase[]> {
   const createdIds = await db.transaction(async (tx) => {
     const caseModel = await getCaseModelOrThrow(tx, input.caseModelId);
-    const category = await getCategoryOrThrow(tx, caseModel.categoryId);
     const warehouse = input.warehouseId
       ? await assertActiveWarehouse(tx, input.warehouseId)
       : null;
@@ -799,18 +810,15 @@ export async function createWarehouseCasesBatch(
       poolByModel.set(line.itemModelId, chosen);
     }
 
-    const numbers = await allocateWarehouseNumbers(
-      tx,
-      category.id,
-      'CASE',
-      input.quantity,
-    );
+    const codes = input.code
+      ? [await reserveWarehouseCode(tx, input.code)]
+      : await nextWarehouseCodes(tx, input.quantity);
 
     const insertedCases = await tx
       .insert(warehouseCases)
       .values(
-        numbers.map((number, index) => ({
-          caseCode: formatWarehouseCode(category.prefix, number, 'CASE'),
+        codes.map((caseCode, index) => ({
+          caseCode,
           caseModelId: caseModel.id,
           warehouseId: warehouse?.id ?? null,
           nickname:
@@ -890,6 +898,13 @@ export async function updateWarehouseCase(
 ): Promise<WarehouseCaseDetail> {
   await db.transaction(async (tx) => {
     const caseRow = await assertCaseNotTerminal(tx, caseId);
+    const nextCaseCode =
+      input.code !== undefined
+        ? await reserveWarehouseCode(tx, input.code, {
+            table: 'case',
+            id: caseId,
+          })
+        : caseRow.caseCode;
     const warehouseChanged =
       input.warehouseId !== undefined && input.warehouseId !== caseRow.warehouseId;
     const nextWarehouseId = warehouseChanged
@@ -913,6 +928,7 @@ export async function updateWarehouseCase(
     await tx
       .update(warehouseCases)
       .set({
+        caseCode: nextCaseCode,
         ...(warehouseChanged ? { warehouseId: nextWarehouseId } : {}),
         ...(input.nickname !== undefined ? { nickname: input.nickname } : {}),
         serialNumber: null,
@@ -924,11 +940,16 @@ export async function updateWarehouseCase(
       })
       .where(eq(warehouseCases.id, caseId));
 
-    let historyNote = warehouseChanged
-      ? `Armazém alterado: ${fromWarehouseName ?? 'Sem armazém'} → ${
-          toWarehouseName ?? 'Sem armazém'
-        }.`
-      : 'Dados cadastrais do case atualizados.';
+    const codeNote =
+      nextCaseCode !== caseRow.caseCode
+        ? `Código alterado de ${caseRow.caseCode} para ${nextCaseCode}. `
+        : '';
+    let historyNote =
+      `${codeNote}${warehouseChanged
+        ? `Armazém alterado: ${fromWarehouseName ?? 'Sem armazém'} → ${
+            toWarehouseName ?? 'Sem armazém'
+          }.`
+        : 'Dados cadastrais do case atualizados.'}`;
 
     if (input.syncLinkedAssetsWarehouse) {
       if (!warehouseChanged) {
@@ -1183,10 +1204,11 @@ export async function getWarehouseCaseByCode(
   executor: WarehouseDb,
   caseCode: string,
 ) {
+  const normalized = normalizeWarehouseCode(caseCode) ?? caseCode.trim();
   const [caseRow] = await executor
     .select()
     .from(warehouseCases)
-    .where(eq(warehouseCases.caseCode, caseCode))
+    .where(eq(warehouseCases.caseCode, normalized))
     .limit(1);
   return caseRow ?? null;
 }

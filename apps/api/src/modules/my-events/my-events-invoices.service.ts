@@ -117,6 +117,7 @@ export async function loadInvoiceEventsMap(
       invoiceId: userEventInvoiceItems.invoiceId,
       eventId: userEventInvoiceItems.eventId,
       eventEarnedCents: userEventInvoiceItems.eventEarnedCents,
+      eventCode: events.eventCode,
       eventName: events.name,
       eventStartAt: events.eventStartAt,
     })
@@ -129,6 +130,7 @@ export async function loadInvoiceEventsMap(
     const list = result.get(row.invoiceId) ?? [];
     list.push({
       eventId: row.eventId,
+      eventCode: row.eventCode,
       eventDate: formatDateSaoPaulo(row.eventStartAt),
       eventName: row.eventName,
       eventEarnedCents: row.eventEarnedCents,
@@ -273,6 +275,7 @@ async function computeInvoiceEvents(
   const eventRows = await tx
     .select({
       id: events.id,
+      code: events.eventCode,
       name: events.name,
       eventStartAt: events.eventStartAt,
       status: events.status,
@@ -330,6 +333,7 @@ async function computeInvoiceEvents(
         : 0;
     return {
       eventId: event.id,
+      eventCode: event.code,
       eventDate: formatDateSaoPaulo(event.eventStartAt),
       eventName: event.name,
       eventEarnedCents: assignmentAmount + coordinatorAmount,

@@ -1,11 +1,9 @@
-import type { CrmLinkedEvent } from '@portalone/shared';
+import { formatEventCode, type CrmLinkedEvent } from '@portalone/shared';
 import { inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { events } from '../../db/schema/index.js';
 
-export function formatEventCode(eventNumber: number): string {
-  return `EVT-${String(eventNumber).padStart(4, '0')}`;
-}
+export { formatEventCode };
 
 export function toLinkedEvent(
   event: Pick<typeof events.$inferSelect, 'id' | 'eventNumber' | 'status'>,

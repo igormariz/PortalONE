@@ -23,7 +23,7 @@ const TEMPLATE_HEADERS = [
 const TEMPLATE_SAMPLE_ROWS: string[][] = [
   [
     'CASE',
-    'CASE-SOM-001',
+    '00001',
     'Case de Som Principal',
     'Áudio',
     '',
@@ -47,7 +47,7 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
     'Marca Exemplo',
     '2',
     '',
-    'CASE-SOM-001',
+    '00001',
     'DISPONIVEL',
     '18,5',
     '70',
@@ -90,7 +90,7 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
     '',
     '',
     'Kit para eventos com Case e microfone sem fio.',
-    'CASE-SOM-001',
+    '00001',
     'CASE',
   ],
   [

@@ -29,6 +29,10 @@ import {
   venues,
 } from '../../db/schema/index.js';
 import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+} from '../../lib/code-search.js';
+import {
   baseEventSummaryQuery,
   getWarehouseDispatchEventDetail as loadDispatchDetail,
   toEventSummary,
@@ -40,13 +44,6 @@ import {
 } from '../logistics/event-equipment-lists.service.js';
 import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
 import { getWarehouseSummary } from './warehouse-summary.service.js';
-
-function parseEventNumberFromSearch(value: string): number | null {
-  const digits = value.replace(/\D/g, '');
-  if (!digits) return null;
-  const parsed = Number(digits);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
 
 export function resolveDispatchStatus(
   summary: LogisticsEventSummary,
@@ -156,8 +153,9 @@ export async function listWarehouseDispatchEvents(
 
   if (query.q) {
     const pattern = `%${query.q}%`;
-    const eventNumber = parseEventNumberFromSearch(query.q);
     const searchConditions: SQL[] = [
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(query.q, events.eventCode),
       ilike(events.name, pattern),
       ilike(people.name, pattern),
       ilike(people.tradeName, pattern),
@@ -165,7 +163,6 @@ export async function listWarehouseDispatchEvents(
       ilike(venues.name, pattern),
       ilike(cities.name, pattern),
     ];
-    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
     conditions.push(or(...searchConditions)!);
   }
 
@@ -181,7 +178,11 @@ export async function listWarehouseDispatchEvents(
 
   const rows = await baseEventSummaryQuery()
     .where(and(...conditions))
-    .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
+    .orderBy(
+      codeExactOrderSql(query.q, events.eventCode, 'event'),
+      asc(events.eventStartAt),
+      asc(events.eventNumber),
+    );
 
   const teamSummaries = await getEventTeamLightSummaries(
     rows.map((row) => (row as EventSummaryRow).event.id),

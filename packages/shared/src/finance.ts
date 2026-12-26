@@ -32,6 +32,7 @@ const isoDateSchema = z
 
 export const myEventInvoiceEventSchema = z.object({
   eventId: z.uuid(),
+  eventCode: z.string().min(1),
   eventDate: isoDateSchema,
   eventName: z.string().min(1),
   eventEarnedCents: z.number().int().nonnegative(),

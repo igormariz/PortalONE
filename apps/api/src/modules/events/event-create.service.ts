@@ -1,4 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
+import { formatLeadCode } from '@portalone/shared';
 import { db } from '../../db/client.js';
 import {
   crmEventLines,
@@ -196,9 +197,7 @@ export async function createEventFromWonLead(
   await executor.insert(eventActivities).values({
     eventId: created.id,
     kind: 'SYSTEM',
-    title: `Evento ${eventCode} criado automaticamente a partir do lead #${String(
-      lead.leadNumber,
-    ).padStart(4, '0')} (Ganho). Janela logística pendente de definição.`,
+    title: `Evento ${eventCode} criado automaticamente a partir do lead ${formatLeadCode(lead.leadNumber)} (Ganho). Janela logística pendente de definição.`,
     body: null,
     createdBy: actorUserId,
   });

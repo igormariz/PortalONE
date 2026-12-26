@@ -1,4 +1,5 @@
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { formatEventCode, formatWarehouseCode } from '@portalone/shared';
 import type { WarehouseAssetHistory } from '@portalone/shared';
 import { db } from '../../db/client.js';
 import {
@@ -6,6 +7,8 @@ import {
   people,
   users,
   warehouseAssetHistory,
+  warehouseAssets,
+  warehouseBundles,
   warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
@@ -16,12 +19,14 @@ import { HttpError } from '../../lib/http-error.js';
 
 export type WarehouseDb = Pick<
   typeof db,
-  'select' | 'insert' | 'update' | 'delete'
+  'select' | 'insert' | 'update' | 'delete' | 'execute'
 >;
 
 export type WarehouseActor = {
   userId: string;
 };
+
+export const WAREHOUSE_CODE_SCOPE = 'WAREHOUSE';
 
 export function toNullableNumber(value: string | number | null): number | null {
   if (value === null) return null;
@@ -29,31 +34,56 @@ export function toNullableNumber(value: string | number | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function formatWarehouseCode(
-  prefix: string,
-  number: number,
-  scope: 'ASSET' | 'CASE',
-): string {
-  const padded =
-    scope === 'ASSET'
-      ? String(number).padStart(4, '0')
-      : `C${String(number).padStart(3, '0')}`;
-  return `${prefix}-${padded}`;
+export async function lockWarehouseCodeSequence(
+  executor: WarehouseDb,
+): Promise<void> {
+  await executor.execute(
+    sql`select pg_advisory_xact_lock(hashtext('warehouse_code_sequence'))`,
+  );
 }
 
-export async function allocateWarehouseNumbers(
+export async function advanceWarehouseCodeCounter(
   executor: WarehouseDb,
-  categoryId: string,
-  scope: 'ASSET' | 'CASE',
-  quantity: number,
-): Promise<number[]> {
+  lastNumber: number,
+): Promise<void> {
+  if (!Number.isSafeInteger(lastNumber) || lastNumber < 0) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_CODE_INVALID',
+      'O código deve conter apenas números (ex.: 00001).',
+    );
+  }
+  await executor
+    .insert(warehouseCodeCounters)
+    .values({ scope: WAREHOUSE_CODE_SCOPE, lastNumber })
+    .onConflictDoUpdate({
+      target: warehouseCodeCounters.scope,
+      set: {
+        lastNumber: sql`greatest(${warehouseCodeCounters.lastNumber}, ${lastNumber})`,
+      },
+    });
+}
+
+export async function nextWarehouseCodes(
+  executor: WarehouseDb,
+  count = 1,
+): Promise<string[]> {
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_CODE_QUANTITY_INVALID',
+      'A quantidade de códigos deve ser um número inteiro maior que zero.',
+    );
+  }
+
+  await lockWarehouseCodeSequence(executor);
   const [counter] = await executor
     .insert(warehouseCodeCounters)
-    .values({ scope, categoryId, lastNumber: quantity })
+    .values({ scope: WAREHOUSE_CODE_SCOPE, lastNumber: count })
     .onConflictDoUpdate({
-      target: [warehouseCodeCounters.scope, warehouseCodeCounters.categoryId],
+      target: warehouseCodeCounters.scope,
       set: {
-        lastNumber: sql`${warehouseCodeCounters.lastNumber} + ${quantity}`,
+        lastNumber: sql`${warehouseCodeCounters.lastNumber} + ${count}`,
       },
     })
     .returning({ lastNumber: warehouseCodeCounters.lastNumber });
@@ -66,8 +96,86 @@ export async function allocateWarehouseNumbers(
     );
   }
 
-  const start = counter.lastNumber - quantity + 1;
-  return Array.from({ length: quantity }, (_, index) => start + index);
+  const start = counter.lastNumber - count + 1;
+  return Array.from({ length: count }, (_, index) =>
+    formatWarehouseCode(start + index),
+  );
+}
+
+export function normalizeManualWarehouseCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_CODE_INVALID',
+      'O código deve conter apenas números (ex.: 00001).',
+    );
+  }
+  const code = formatWarehouseCode(trimmed);
+  const numeric = Number(code);
+  if (!Number.isSafeInteger(numeric) || numeric > 2_147_483_647) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_CODE_INVALID',
+      'O código numérico informado é inválido.',
+    );
+  }
+  return code;
+}
+
+export async function isWarehouseCodeInUse(
+  executor: WarehouseDb,
+  code: string,
+  exclude?: { table: 'case' | 'asset' | 'bundle'; id: string },
+): Promise<boolean> {
+  const checks: Promise<Array<{ id: string }>>[] = [];
+  if (exclude?.table !== 'case') {
+    checks.push(
+      executor
+        .select({ id: warehouseCases.id })
+        .from(warehouseCases)
+        .where(eq(warehouseCases.caseCode, code))
+        .limit(1),
+    );
+  }
+  if (exclude?.table !== 'asset') {
+    checks.push(
+      executor
+        .select({ id: warehouseAssets.id })
+        .from(warehouseAssets)
+        .where(eq(warehouseAssets.assetCode, code))
+        .limit(1),
+    );
+  }
+  if (exclude?.table !== 'bundle') {
+    checks.push(
+      executor
+        .select({ id: warehouseBundles.id })
+        .from(warehouseBundles)
+        .where(eq(warehouseBundles.code, code))
+        .limit(1),
+    );
+  }
+  const results = await Promise.all(checks);
+  return results.some((rows) => rows.length > 0);
+}
+
+export async function reserveWarehouseCode(
+  executor: WarehouseDb,
+  raw: string,
+  exclude?: { table: 'case' | 'asset' | 'bundle'; id: string },
+): Promise<string> {
+  const code = normalizeManualWarehouseCode(raw);
+  await lockWarehouseCodeSequence(executor);
+  if (await isWarehouseCodeInUse(executor, code, exclude)) {
+    throw new HttpError(
+      409,
+      'WAREHOUSE_CODE_DUPLICATE',
+      `O código ${code} já está em uso no Armazém.`,
+    );
+  }
+  await advanceWarehouseCodeCounter(executor, Number(code));
+  return code;
 }
 
 export async function getCategoryOrThrow(
@@ -236,7 +344,7 @@ export async function loadWarehouseHistory(
       : null,
     relatedEventId: row.history.relatedEventId,
     relatedEventCode: row.relatedEventNumber
-      ? `EVT-${String(row.relatedEventNumber).padStart(4, '0')}`
+      ? formatEventCode(row.relatedEventNumber)
       : null,
     notes: row.history.notes,
     actor:

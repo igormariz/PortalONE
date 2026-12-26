@@ -58,6 +58,10 @@ import {
 } from '../../db/schema/index.js';
 import { env } from '../../env.js';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  codeExactOrderSql,
+  leadCodeSearchSql,
+} from '../../lib/code-search.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getContractTemplate } from './contract-templates.service.js';
 import { sanitizeContractHtml } from './contract-sanitizer.js';
@@ -677,6 +681,8 @@ export async function listContracts(
     const pattern = `%${query.q}%`;
     const search = or(
       ilike(contracts.contractNumber, pattern),
+      ilike(crmLeads.leadCode, pattern),
+      leadCodeSearchSql(query.q, crmLeads.leadCode),
       ilike(crmLeads.eventName, pattern),
       ilike(client.name, pattern),
       ilike(client.tradeName, pattern),
@@ -715,7 +721,10 @@ export async function listContracts(
       .innerJoin(ownerUser, eq(ownerUser.id, crmLeads.ownerUserId))
       .innerJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
       .where(where)
-      .orderBy(desc(contracts.updatedAt))
+      .orderBy(
+        codeExactOrderSql(query.q, crmLeads.leadCode, 'lead'),
+        desc(contracts.updatedAt),
+      )
       .limit(query.pageSize)
       .offset(offset),
     db

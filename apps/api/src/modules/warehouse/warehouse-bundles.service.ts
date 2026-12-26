@@ -5,10 +5,14 @@ import type {
   WarehouseBundleLimitingItem,
   WarehouseBundleUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
+import {
+  codeExactOrderSql,
+  warehouseCodeSearchSql,
+} from '../../lib/code-search.js';
 import {
   logisticsDemands,
   warehouseAssets,
@@ -22,7 +26,11 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { loadModelAvailability } from '../logistics/logistics-model-availability.service.js';
-import { getCategoryOrThrow } from './warehouse-shared.service.js';
+import {
+  getCategoryOrThrow,
+  nextWarehouseCodes,
+  reserveWarehouseCode,
+} from './warehouse-shared.service.js';
 
 async function loadBundleItems(bundleIds: string[]) {
   if (bundleIds.length === 0) return new Map<string, WarehouseBundle['items']>();
@@ -233,6 +241,17 @@ async function validateBundleItems(
 
 function mapBundleError(error: unknown): never {
   if (getPostgresErrorCode(error) === '23505') {
+    const constraint =
+      typeof error === 'object' && error !== null && 'constraint' in error
+        ? String((error as { constraint?: unknown }).constraint ?? '')
+        : '';
+    if (constraint.toLowerCase().includes('code')) {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_BUNDLE_CODE_DUPLICATE',
+        'Já existe um kit com este código.',
+      );
+    }
     throw new HttpError(
       409,
       'WAREHOUSE_BUNDLE_DUPLICATE',
@@ -273,10 +292,19 @@ export async function listWarehouseBundles(query: {
         query.categoryId
           ? eq(warehouseBundles.categoryId, query.categoryId)
           : undefined,
-        query.q ? ilike(warehouseBundles.name, `%${query.q}%`) : undefined,
+        query.q
+          ? or(
+              ilike(warehouseBundles.name, `%${query.q}%`),
+              ilike(warehouseBundles.code, `%${query.q}%`),
+              warehouseCodeSearchSql(query.q, warehouseBundles.code),
+            )
+          : undefined,
       ),
     )
-    .orderBy(asc(warehouseBundles.name));
+    .orderBy(
+      codeExactOrderSql(query.q, warehouseBundles.code, 'warehouse'),
+      asc(warehouseBundles.name),
+    );
   const rows = query.limit ? await statement.limit(query.limit) : await statement;
 
   const itemsByBundle = await loadBundleItems(rows.map((row) => row.bundle.id));
@@ -357,6 +385,7 @@ export async function listWarehouseBundles(query: {
 
     return {
       id: row.bundle.id,
+      code: row.bundle.code,
       categoryId: row.bundle.categoryId,
       categoryName: row.categoryName ?? null,
       categoryColor: row.categoryColor ?? null,
@@ -406,6 +435,7 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
 
   return {
     id: row.bundle.id,
+    code: row.bundle.code,
     categoryId: row.bundle.categoryId,
     categoryName: row.categoryName ?? null,
     categoryColor: row.categoryColor ?? null,
@@ -430,9 +460,14 @@ export async function createWarehouseBundle(
 
   try {
     const bundleId = await db.transaction(async (tx) => {
+      const code = input.code
+        ? await reserveWarehouseCode(tx, input.code)
+        : (await nextWarehouseCodes(tx, 1))[0];
+      if (!code) throw new Error('Unable to allocate warehouse bundle code');
       const [created] = await tx
         .insert(warehouseBundles)
         .values({
+          code,
           categoryId: input.categoryId ?? null,
           name: input.name,
           description: input.description ?? null,
@@ -476,9 +511,17 @@ export async function updateWarehouseBundle(
 
   try {
     await db.transaction(async (tx) => {
+      const nextCode =
+        input.code !== undefined
+          ? await reserveWarehouseCode(tx, input.code, {
+              table: 'bundle',
+              id,
+            })
+          : undefined;
       await tx
         .update(warehouseBundles)
         .set({
+          ...(nextCode !== undefined ? { code: nextCode } : {}),
           ...(input.categoryId !== undefined
             ? { categoryId: input.categoryId }
             : {}),
@@ -550,6 +593,7 @@ export async function deleteWarehouseBundle(
         entityId: bundle.id,
         snapshot: {
           id: bundle.id,
+          code: bundle.code,
           name: bundle.name,
           categoryId: bundle.categoryId,
           itemsCount: bundle.items.length,

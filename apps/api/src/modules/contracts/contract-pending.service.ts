@@ -1,4 +1,8 @@
-import { getPersonDisplayName, type ContractPendingLead } from '@portalone/shared';
+import {
+  formatLeadCode,
+  getPersonDisplayName,
+  type ContractPendingLead,
+} from '@portalone/shared';
 import {
   and,
   asc,
@@ -24,6 +28,10 @@ import {
   people,
   users,
 } from '../../db/schema/index.js';
+import {
+  codeExactOrderSql,
+  leadCodeSearchSql,
+} from '../../lib/code-search.js';
 import { buildContractReadiness } from '../crm/crm-leads.service.js';
 import {
   contractVisibilityCondition,
@@ -64,19 +72,14 @@ export async function listPendingContractLeads(
 
   if (query.q) {
     const pattern = `%${query.q}%`;
-    const numeric = query.q.replace(/\D/g, '');
-    const leadNumber = numeric ? Number(numeric) : Number.NaN;
     const search = or(
+      ilike(crmLeads.leadCode, pattern),
       ilike(crmLeads.eventName, pattern),
       ilike(clientPerson.name, pattern),
       ilike(clientPerson.tradeName, pattern),
       ilike(clientPerson.legalName, pattern),
       ilike(ownerPerson.name, pattern),
-      ...(Number.isSafeInteger(leadNumber) &&
-      leadNumber > 0 &&
-      leadNumber <= 2_147_483_647
-        ? [eq(crmLeads.leadNumber, leadNumber)]
-        : []),
+      leadCodeSearchSql(query.q, crmLeads.leadCode),
     );
     if (search) conditions.push(search);
   }
@@ -128,7 +131,10 @@ export async function listPendingContractLeads(
     .leftJoin(ownerPerson, eq(ownerPerson.id, ownerUser.personId))
     .leftJoin(crmEventTypes, eq(crmEventTypes.id, crmLeads.eventTypeId))
     .where(and(...conditions))
-    .orderBy(desc(crmLeads.updatedAt))
+    .orderBy(
+      codeExactOrderSql(query.q, crmLeads.leadCode, 'lead'),
+      desc(crmLeads.updatedAt),
+    )
     .limit(200);
 
   const leadIds = rows.map((row) => row.id);
@@ -242,7 +248,7 @@ export async function listPendingContractLeads(
     return {
       leadId: row.id,
       leadNumber: row.leadNumber,
-      leadCode: `#${String(row.leadNumber).padStart(4, '0')}`,
+      leadCode: formatLeadCode(row.leadNumber),
       eventName: row.eventName,
       partyType,
       clientDisplayName,

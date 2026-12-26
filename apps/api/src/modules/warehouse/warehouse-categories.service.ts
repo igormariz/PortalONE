@@ -3,14 +3,13 @@ import type {
   WarehouseCategoryCreateRequest,
   WarehouseCategoryUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, gt } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
   warehouseBundles,
   warehouseCaseModels,
   warehouseCategories,
-  warehouseCodeCounters,
   warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -88,27 +87,6 @@ export async function updateWarehouseCategory(
 ): Promise<WarehouseCategory> {
   const existing = await getCategoryOrThrow(db, id);
   const nextPrefix = input.prefix ? normalizePrefix(input.prefix) : existing.prefix;
-
-  if (nextPrefix !== existing.prefix) {
-    const [usedCounter] = await db
-      .select({ scope: warehouseCodeCounters.scope })
-      .from(warehouseCodeCounters)
-      .where(
-        and(
-          eq(warehouseCodeCounters.categoryId, id),
-          gt(warehouseCodeCounters.lastNumber, 0),
-        ),
-      )
-      .limit(1);
-
-    if (usedCounter) {
-      throw new HttpError(
-        409,
-        'CATEGORY_PREFIX_LOCKED',
-        'O prefixo desta categoria já foi usado para gerar equipamentos ou cases e não pode ser alterado.',
-      );
-    }
-  }
 
   try {
     const [updated] = await db
@@ -204,9 +182,6 @@ export async function deleteWarehouseCategory(
 
   try {
     await db.transaction(async (tx) => {
-      await tx
-        .delete(warehouseCodeCounters)
-        .where(eq(warehouseCodeCounters.categoryId, id));
       await tx.delete(warehouseCategories).where(eq(warehouseCategories.id, id));
       await recordDeleteAuditTx(tx, {
         actorUserId: auditContext.actorUserId,

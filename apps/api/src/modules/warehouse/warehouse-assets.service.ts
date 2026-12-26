@@ -1,10 +1,11 @@
-import type {
-  WarehouseAsset,
-  WarehouseAssetBatchCreateRequest,
-  WarehouseAssetDetail,
-  WarehouseAssetListQuery,
-  WarehouseAssetUpdateRequest,
-  WarehouseAssetsResponse,
+import {
+  normalizeWarehouseCode,
+  type WarehouseAsset,
+  type WarehouseAssetBatchCreateRequest,
+  type WarehouseAssetDetail,
+  type WarehouseAssetListQuery,
+  type WarehouseAssetUpdateRequest,
+  type WarehouseAssetsResponse,
 } from '@portalone/shared';
 import {
   and,
@@ -35,16 +36,19 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import {
+  codeExactOrderSql,
+  warehouseCodeSearchSql,
+} from '../../lib/code-search.js';
+import {
   loadEquipmentCapacitySnapshots,
   lockEquipmentModelsForCapacity,
 } from './warehouse-capacity.service.js';
 import {
   addWarehouseHistory,
-  allocateWarehouseNumbers,
-  formatWarehouseCode,
-  getCategoryOrThrow,
   getItemModelOrThrow,
   loadWarehouseHistory,
+  nextWarehouseCodes,
+  reserveWarehouseCode,
   type WarehouseDb,
 } from './warehouse-shared.service.js';
 import {
@@ -186,13 +190,15 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
     conditions.push(
       or(
         ilike(warehouseAssets.assetCode, pattern),
+        warehouseCodeSearchSql(query.q, warehouseAssets.assetCode),
+        ilike(warehouseCases.caseCode, pattern),
+        warehouseCodeSearchSql(query.q, warehouseCases.caseCode),
         ilike(warehouseAssets.serialNumber, pattern),
         ilike(warehouseAssets.locationLabel, pattern),
         ilike(warehouseItemModels.name, pattern),
         ilike(warehouseItemModels.brand, pattern),
         ilike(warehouseCategories.name, pattern),
         ilike(warehouseCategories.prefix, pattern),
-        ilike(warehouseCases.caseCode, pattern),
         ilike(warehouseCases.nickname, pattern),
         ilike(warehouses.name, pattern),
         ilike(cities.name, pattern),
@@ -212,7 +218,10 @@ export async function listWarehouseAssets(
   const [rows, totalRow] = await Promise.all([
     baseAssetQuery()
       .where(where)
-      .orderBy(asc(warehouseAssets.assetCode))
+      .orderBy(
+        codeExactOrderSql(query.q, warehouseAssets.assetCode, 'warehouse'),
+        asc(warehouseAssets.assetCode),
+      )
       .limit(query.pageSize)
       .offset(offset),
     db
@@ -281,7 +290,6 @@ export async function createWarehouseAssetsBatch(
 ): Promise<WarehouseAsset[]> {
   const createdIds = await db.transaction(async (tx) => {
     const itemModel = await getItemModelOrThrow(tx, input.itemModelId);
-    const category = await getCategoryOrThrow(tx, itemModel.categoryId);
     const warehouse = input.warehouseId
       ? await assertActiveWarehouse(tx, input.warehouseId)
       : null;
@@ -302,20 +310,17 @@ export async function createWarehouseAssetsBatch(
       );
     }
 
-    const numbers = await allocateWarehouseNumbers(
-      tx,
-      category.id,
-      'ASSET',
-      input.quantity,
-    );
+    const codes = input.code
+      ? [await reserveWarehouseCode(tx, input.code)]
+      : await nextWarehouseCodes(tx, input.quantity);
     const serialNumber =
       input.quantity === 1 ? (input.serialNumbers?.[0] ?? null) : null;
 
     const inserted = await tx
       .insert(warehouseAssets)
       .values(
-        numbers.map((number) => ({
-          assetCode: formatWarehouseCode(category.prefix, number, 'ASSET'),
+        codes.map((assetCode) => ({
+          assetCode,
           itemModelId: itemModel.id,
           warehouseId: warehouse?.id ?? null,
           status: 'DISPONIVEL' as const,
@@ -354,6 +359,13 @@ export async function updateWarehouseAsset(
 ): Promise<WarehouseAssetDetail> {
   await db.transaction(async (tx) => {
     const asset = await assertAssetNotTerminal(tx, assetId);
+    const nextAssetCode =
+      input.code !== undefined
+        ? await reserveWarehouseCode(tx, input.code, {
+            table: 'asset',
+            id: assetId,
+          })
+        : asset.assetCode;
     let nextWarehouseId: string | null | undefined;
     let warehouseNote: string | null = null;
 
@@ -384,6 +396,7 @@ export async function updateWarehouseAsset(
     await tx
       .update(warehouseAssets)
       .set({
+        assetCode: nextAssetCode,
         ...(nextWarehouseId !== undefined
           ? { warehouseId: nextWarehouseId }
           : {}),
@@ -401,13 +414,16 @@ export async function updateWarehouseAsset(
       })
       .where(eq(warehouseAssets.id, assetId));
 
+    const codeNote =
+      nextAssetCode !== asset.assetCode
+        ? `Código alterado de ${asset.assetCode} para ${nextAssetCode}. `
+        : '';
     await addWarehouseHistory(tx, {
       entityType: 'ASSET',
       assetId,
       action: 'UPDATED',
       notes:
-        warehouseNote ??
-        'Dados cadastrais do equipamento atualizados.',
+        `${codeNote}${warehouseNote ?? 'Dados cadastrais do equipamento atualizados.'}`,
       actorUserId,
     });
   });
@@ -419,10 +435,11 @@ export async function getWarehouseAssetByCode(
   executor: WarehouseDb,
   assetCode: string,
 ) {
+  const normalized = normalizeWarehouseCode(assetCode) ?? assetCode.trim();
   const [asset] = await executor
     .select()
     .from(warehouseAssets)
-    .where(eq(warehouseAssets.assetCode, assetCode))
+    .where(eq(warehouseAssets.assetCode, normalized))
     .limit(1);
   return asset ?? null;
 }

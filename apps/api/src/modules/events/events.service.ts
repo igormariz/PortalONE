@@ -63,6 +63,11 @@ import {
   warehouseAssetHistory,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+  leadCodeSearchSql,
+} from '../../lib/code-search.js';
 import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { getActiveContractSummaries } from '../contracts/contract-lookup.service.js';
@@ -150,15 +155,6 @@ function toContractSummary(
 function venueCityUf(cityName: string | null, stateUf: string | null): string | null {
   if (cityName && stateUf) return `${cityName}/${stateUf}`;
   return cityName ?? stateUf ?? null;
-}
-
-function parseSearchNumber(value: string): number | null {
-  const digits = value.replace(/\D/g, '');
-  if (!digits) return null;
-  const number = Number(digits);
-  return Number.isSafeInteger(number) && number > 0 && number <= 2_147_483_647
-    ? number
-    : null;
 }
 
 async function loadEventLines(eventIds: string[]) {
@@ -342,15 +338,17 @@ function buildConditions(
 
   if (query.q) {
     const pattern = `%${query.q}%`;
-    const numeric = parseSearchNumber(query.q);
     const search = or(
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(query.q, events.eventCode),
+      ilike(crmLeads.leadCode, pattern),
+      leadCodeSearchSql(query.q, crmLeads.leadCode),
       ilike(events.name, pattern),
       ilike(client.name, pattern),
       ilike(client.tradeName, pattern),
       ilike(client.legalName, pattern),
       ilike(venues.name, pattern),
       ilike(ownerPerson.name, pattern),
-      ...(numeric ? [eq(events.eventNumber, numeric), eq(crmLeads.leadNumber, numeric)] : []),
     );
     if (search) conditions.push(search);
   }
@@ -413,7 +411,11 @@ export async function listEvents(
         and(eq(contracts.leadId, events.leadId), ne(contracts.status, 'CANCELADO')),
       )
       .where(where)
-      .orderBy(asc(events.eventStartAt), desc(events.eventNumber))
+      .orderBy(
+        codeExactOrderSql(query.q, events.eventCode, 'event'),
+        asc(events.eventStartAt),
+        desc(events.eventNumber),
+      )
       .limit(query.pageSize)
       .offset(offset),
     db

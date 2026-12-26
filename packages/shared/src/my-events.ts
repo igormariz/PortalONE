@@ -42,6 +42,7 @@ export const myEventStageEarningSchema = z.object({
 export const myEventRowSchema = z
   .object({
     eventId: z.string().min(1),
+    eventCode: z.string().min(1),
     eventDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato YYYY-MM-DD.'),

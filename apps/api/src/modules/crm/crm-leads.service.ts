@@ -67,6 +67,10 @@ import {
   venues,
 } from '../../db/schema/index.js';
 import { env } from '../../env.js';
+import {
+  codeExactOrderSql,
+  leadCodeSearchSql,
+} from '../../lib/code-search.js';
 import { HttpError } from '../../lib/http-error.js';
 import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
@@ -1980,9 +1984,9 @@ export async function getCrmBoard(
 
   if (query.q) {
     const pattern = `%${query.q}%`;
-    const numericMatch = /^#?0*(\d{1,9})$/.exec(query.q.trim());
-    const parsedLeadNumber = numericMatch ? Number(numericMatch[1]) : null;
     const searchConditions: SQL[] = [
+      ilike(crmLeads.leadCode, pattern),
+      leadCodeSearchSql(query.q, crmLeads.leadCode),
       ilike(crmLeads.eventName, pattern),
       ilike(crmLeads.tempClientName, pattern),
       ilike(boardClient.name, pattern),
@@ -1992,10 +1996,6 @@ export async function getCrmBoard(
       ilike(boardAgency.tradeName, pattern),
       ilike(boardAgency.legalName, pattern),
     ];
-
-    if (parsedLeadNumber !== null && parsedLeadNumber > 0) {
-      searchConditions.push(eq(crmLeads.leadNumber, parsedLeadNumber));
-    }
 
     const search = or(...searchConditions);
 
@@ -2085,7 +2085,10 @@ export async function getCrmBoard(
         .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
         .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId))
         .where(and(...conditions, eq(crmLeads.stageId, stage.id)))
-        .orderBy(desc(crmLeads.updatedAt))
+        .orderBy(
+          codeExactOrderSql(query.q, crmLeads.leadCode, 'lead'),
+          desc(crmLeads.updatedAt),
+        )
         .limit(limit)
         .offset(offset);
 

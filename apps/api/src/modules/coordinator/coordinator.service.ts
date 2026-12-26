@@ -70,6 +70,10 @@ import {
   venues,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+} from '../../lib/code-search.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import {
@@ -252,13 +256,6 @@ function userDisplayNameOrFallback(
 ): string | null {
   if (!userId) return null;
   return resolveDisplayName(input) ?? 'Usuário';
-}
-
-function parseEventNumberFromSearch(value: string): number | null {
-  const digits = value.replace(/\D/g, '');
-  if (!digits) return null;
-  const parsed = Number(digits);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function normalizeSearchText(value: string): string {
@@ -549,6 +546,8 @@ export async function listCoordinatorEvents(
     const search = query.search.trim();
     const pattern = `%${search}%`;
     const searchConditions: SQL[] = [
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(search, events.eventCode),
       ilike(events.name, pattern),
       ilike(venues.name, pattern),
       ilike(cities.name, pattern),
@@ -559,15 +558,17 @@ export async function listCoordinatorEvents(
       ilike(coordinatorPerson.tradeName, pattern),
       ilike(coordinatorPerson.legalName, pattern),
     ];
-    const eventNumber = parseEventNumberFromSearch(search);
-    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
     conditions.push(or(...searchConditions)!);
   }
 
   const [rows, allowCustomDatetime, coordinatorOptions] = await Promise.all([
     coordinatorEventQuery(db)
       .where(and(...conditions))
-      .orderBy(asc(events.eventStartAt), asc(events.eventNumber)),
+      .orderBy(
+        codeExactOrderSql(query.search, events.eventCode, 'event'),
+        asc(events.eventStartAt),
+        asc(events.eventNumber),
+      ),
     readAllowCustomDatetime(db),
     loadCoordinatorOptions(viewAll),
   ]);

@@ -52,6 +52,10 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+} from '../../lib/code-search.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 import {
   assertEventLogisticsMutable,
@@ -203,13 +207,6 @@ function progressCondition(
   return inFieldSql;
 }
 
-function parseEventNumberFromSearch(value: string): number | null {
-  const digits = value.replace(/\D/g, '');
-  if (!digits) return null;
-  const parsed = Number(digits);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
 export async function listLogisticsEvents(
   query: LogisticsEventListQuery,
 ): Promise<LogisticsEventListResponse> {
@@ -217,8 +214,9 @@ export async function listLogisticsEvents(
 
   if (query.q) {
     const pattern = `%${query.q}%`;
-    const eventNumber = parseEventNumberFromSearch(query.q);
     const searchConditions: SQL[] = [
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(query.q, events.eventCode),
       ilike(events.name, pattern),
       ilike(people.name, pattern),
       ilike(people.tradeName, pattern),
@@ -226,7 +224,6 @@ export async function listLogisticsEvents(
       ilike(venues.name, pattern),
       ilike(cities.name, pattern),
     ];
-    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
     conditions.push(or(...searchConditions)!);
   }
 
@@ -268,7 +265,11 @@ export async function listLogisticsEvents(
   const [rows, totalRow] = await Promise.all([
     baseEventSummaryQuery()
       .where(where)
-      .orderBy(asc(events.eventStartAt), asc(events.eventNumber))
+      .orderBy(
+        codeExactOrderSql(query.q, events.eventCode, 'event'),
+        asc(events.eventStartAt),
+        asc(events.eventNumber),
+      )
       .limit(query.pageSize)
       .offset(offset),
     db

@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  warehouseCodeSchema,
+  warehouseManualCodeInputSchema,
+} from './common.js';
 
 export const warehouseStatusSchema = z.enum([
   'DISPONIVEL',
@@ -561,7 +565,7 @@ export const warehouseCaseModelUpdateRequestSchema = z
 
 export const warehouseAssetSchema = z.object({
   id: z.uuid(),
-  assetCode: z.string().min(1),
+  assetCode: warehouseCodeSchema,
   itemModelId: z.uuid(),
   itemModelName: z.string().min(1),
   itemModelKind: warehouseItemKindSchema,
@@ -662,6 +666,7 @@ export const warehouseAssetBatchCreateRequestSchema = z
   .object({
     itemModelId: z.uuid(),
     quantity: z.number().int().min(1).max(200).default(1),
+    code: warehouseManualCodeInputSchema.optional(),
     warehouseId: z.uuid().nullable().optional(),
     acquiredAt: optionalIsoDateString,
     locationLabel: optionalText(200),
@@ -676,6 +681,13 @@ export const warehouseAssetBatchCreateRequestSchema = z
         message: 'Número de série só pode ser informado na criação de 1 unidade.',
       });
     }
+    if (value.code && value.quantity !== 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['code'],
+        message: 'Código manual só pode ser informado na criação de 1 unidade.',
+      });
+    }
   });
 
 export const warehouseAssetsBatchResponseSchema = z.object({
@@ -684,6 +696,7 @@ export const warehouseAssetsBatchResponseSchema = z.object({
 
 export const warehouseAssetUpdateRequestSchema = z
   .object({
+    code: warehouseManualCodeInputSchema.optional(),
     warehouseId: z.uuid().nullable().optional(),
     serialNumber: optionalText(200),
     acquiredAt: optionalIsoDateString,
@@ -746,7 +759,7 @@ export const warehouseCaseModelUpdateResponseSchema = z.object({
 
 export const warehouseCaseSchema = z.object({
   id: z.uuid(),
-  caseCode: z.string().min(1),
+  caseCode: warehouseCodeSchema,
   caseModelId: z.uuid(),
   caseModelName: z.string().min(1),
   caseType: warehouseCaseTypeSchema,
@@ -834,16 +847,27 @@ export const warehouseCaseResponseSchema = z.object({
   case: warehouseCaseDetailSchema,
 });
 
-export const warehouseCaseBatchCreateRequestSchema = z.object({
-  caseModelId: z.uuid(),
-  quantity: z.number().int().min(1).max(50).default(1),
-  warehouseId: z.uuid().nullable().optional(),
-  nickname: optionalText(160),
-  locationLabel: optionalText(200),
-  notes: optionalText(3_000),
-  assetIds: z.array(z.uuid()).max(200).optional(),
-  autoCreateAssets: z.boolean().optional(),
-});
+export const warehouseCaseBatchCreateRequestSchema = z
+  .object({
+    caseModelId: z.uuid(),
+    quantity: z.number().int().min(1).max(50).default(1),
+    code: warehouseManualCodeInputSchema.optional(),
+    warehouseId: z.uuid().nullable().optional(),
+    nickname: optionalText(160),
+    locationLabel: optionalText(200),
+    notes: optionalText(3_000),
+    assetIds: z.array(z.uuid()).max(200).optional(),
+    autoCreateAssets: z.boolean().optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.code && value.quantity !== 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['code'],
+        message: 'Código manual só pode ser informado na criação de 1 case.',
+      });
+    }
+  });
 
 export const warehouseCasesBatchResponseSchema = z.object({
   cases: z.array(warehouseCaseSchema),
@@ -851,6 +875,7 @@ export const warehouseCasesBatchResponseSchema = z.object({
 
 export const warehouseCaseUpdateRequestSchema = z
   .object({
+    code: warehouseManualCodeInputSchema.optional(),
     warehouseId: z.uuid().nullable().optional(),
     syncLinkedAssetsWarehouse: z.boolean().optional(),
     nickname: optionalText(160),
@@ -890,6 +915,7 @@ export const warehouseBundleLimitingItemSchema = z.object({
 
 export const warehouseBundleSchema = z.object({
   id: z.uuid(),
+  code: warehouseCodeSchema,
   categoryId: z.uuid().nullable().default(null),
   categoryName: z.string().nullable().default(null),
   categoryColor: z.string().nullable().default(null),
@@ -961,6 +987,7 @@ const bundleItemsInputSchema = z
 
 export const warehouseBundleCreateRequestSchema = z
   .object({
+    code: warehouseManualCodeInputSchema.optional(),
     categoryId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
     description: optionalText(3_000),
@@ -970,6 +997,7 @@ export const warehouseBundleCreateRequestSchema = z
 
 export const warehouseBundleUpdateRequestSchema = z
   .object({
+    code: warehouseManualCodeInputSchema.optional(),
     categoryId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2).max(160).optional(),
     description: optionalText(3_000),

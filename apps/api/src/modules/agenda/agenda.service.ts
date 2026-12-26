@@ -1,5 +1,6 @@
 import {
   getPersonDisplayName,
+  normalizeCodeSearch,
   type AgendaEventsQuery,
   type AgendaLineCategory,
   type AgendaRow,
@@ -123,6 +124,8 @@ function lineTone(
 type EventRow = {
   id: string;
   lead_id: string;
+  event_code: string;
+  lead_code: string | null;
   name: string;
   status: string;
   event_start_at: Date;
@@ -171,6 +174,7 @@ type EventRow = {
 type LeadRow = {
   id: string;
   owner_user_id: string | null;
+  lead_code: string;
   event_name: string;
   status_stage_kind: string;
   stage_name: string;
@@ -314,6 +318,8 @@ export async function listAgendaEvents(
     pool.query<EventRow>(
       `SELECT e.id,
               e.lead_id,
+              e.event_code,
+              l.lead_code,
               e.name,
               e.status,
               e.event_start_at,
@@ -375,6 +381,7 @@ export async function listAgendaEvents(
     pool.query<LeadRow>(
       `SELECT l.id,
               l.owner_user_id,
+              l.lead_code,
               l.event_name,
               s.stage_kind AS status_stage_kind,
               s.name AS stage_name,
@@ -529,6 +536,8 @@ export async function listAgendaEvents(
         sourceId: row.id,
         eventId: row.id,
         leadId: row.lead_id,
+        eventCode: row.event_code,
+        leadCode: row.lead_code,
         lineId: line.id || null,
         lineKey,
         lineName: line.name || null,
@@ -619,6 +628,8 @@ export async function listAgendaEvents(
         sourceId: row.id,
         eventId: null,
         leadId: row.id,
+        eventCode: null,
+        leadCode: row.lead_code,
         lineId: line.id || null,
         lineKey,
         lineName: line.name || null,
@@ -667,6 +678,8 @@ export async function listAgendaEvents(
       sourceId: block.id,
       eventId: null,
       leadId: null,
+      eventCode: null,
+      leadCode: null,
       lineId: null,
       lineKey: 'GENERAL',
       lineName: null,
@@ -697,6 +710,7 @@ export async function listAgendaEvents(
   }
 
   const search = normalizeText(query.search);
+  const parsedSearch = normalizeCodeSearch(query.search);
   const filtered = rows.filter((row) => {
     if (query.dateFrom) {
       if (!row.eventDate || row.eventDate < query.dateFrom) return false;
@@ -718,30 +732,56 @@ export async function listAgendaEvents(
       return false;
     }
     if (search) {
-      const haystack = normalizeText(
-        [
-          row.contractorName,
-          row.agencyName,
-          row.eventName,
-          row.venueName,
-          row.producerName,
-          row.coordinatorName,
-          row.djName,
-          row.vjName,
-          row.bandName,
-          row.video,
-          row.pisoLightWay,
-          row.pixelLine,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      );
-      if (!haystack.includes(search)) return false;
+      const codeMatch =
+        (parsedSearch.eventCode !== null &&
+          row.eventCode === parsedSearch.eventCode) ||
+        (parsedSearch.leadCode !== null &&
+          row.leadCode === parsedSearch.leadCode) ||
+        (parsedSearch.warehouseCode !== null &&
+          (row.eventCode?.includes(parsedSearch.warehouseCode) ||
+            row.leadCode?.includes(parsedSearch.warehouseCode)));
+      if (!codeMatch) {
+        const haystack = normalizeText(
+          [
+            row.eventCode,
+            row.leadCode,
+            row.contractorName,
+            row.agencyName,
+            row.eventName,
+            row.venueName,
+            row.producerName,
+            row.coordinatorName,
+            row.djName,
+            row.vjName,
+            row.bandName,
+            row.video,
+            row.pisoLightWay,
+            row.pixelLine,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        if (!haystack.includes(search)) return false;
+      }
     }
     return true;
   });
 
+  const codePriority = (row: AgendaRow): number => {
+    if (
+      (parsedSearch.eventCode !== null &&
+        row.eventCode === parsedSearch.eventCode) ||
+      (parsedSearch.leadCode !== null &&
+        row.leadCode === parsedSearch.leadCode)
+    ) {
+      return 0;
+    }
+    return 1;
+  };
+
   filtered.sort((left, right) => {
+    const priorityDifference = codePriority(left) - codePriority(right);
+    if (priorityDifference !== 0) return priorityDifference;
     if (!left.eventDate && right.eventDate) return 1;
     if (left.eventDate && !right.eventDate) return -1;
     if (left.eventDate !== right.eventDate) {

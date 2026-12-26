@@ -41,6 +41,12 @@ export const events = pgTable(
       .notNull()
       .default(sql`nextval('events_event_number_seq')`)
       .unique(),
+    eventCode: text('event_code')
+      .notNull()
+      .generatedAlwaysAs(
+        sql`'E' || lpad("event_number"::text, greatest(5, length("event_number"::text)), '0')`,
+      )
+      .unique(),
     leadId: uuid('lead_id')
       .notNull()
       .unique()
@@ -164,6 +170,10 @@ export const events = pgTable(
     check(
       'events_contract_party_type_check',
       sql`${table.contractPartyType} is null or ${table.contractPartyType} in ('PF', 'PJ')`,
+    ),
+    check(
+      'events_event_code_format',
+      sql`${table.eventCode} ~ '^E[0-9]{5,}$'`,
     ),
     check(
       'events_client_budget_check',

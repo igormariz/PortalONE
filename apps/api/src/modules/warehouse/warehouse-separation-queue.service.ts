@@ -35,7 +35,12 @@ import {
   users,
   venues,
 } from '../../db/schema/index.js';
+import { normalizeCodeSearch } from '@portalone/shared';
 import { HttpError } from '../../lib/http-error.js';
+import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+} from '../../lib/code-search.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 
 function resolvePersonName(
@@ -107,13 +112,14 @@ export async function listWarehouseSeparationLists(
   if (search) {
     const pattern = `%${search}%`;
     const compact = search.replace(/\s+/g, '');
-    const evtMatch = /^evt-?0*(\d+)$/i.exec(compact);
     const listMatch = /^lista-?0*(\d+)$/i.exec(compact);
     const pureDigits = /^\d+$/.test(compact) ? Number(compact) : null;
+    const parsedCode = normalizeCodeSearch(compact);
 
     const searchConditions: SQL[] = [
       ilike(events.name, pattern),
-      sql`('EVT-' || lpad(${events.eventNumber}::text, 4, '0')) ilike ${pattern}`,
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(search, events.eventCode),
       sql`('Lista ' || lpad(${eventEquipmentLists.listNumber}::text, 2, '0')) ilike ${pattern}`,
       ilike(coordinatorPerson.name, pattern),
       ilike(coordinatorPerson.tradeName, pattern),
@@ -138,12 +144,10 @@ export async function listWarehouseSeparationLists(
       ),
     ];
 
-    const eventNumber = evtMatch ? Number(evtMatch[1]) : pureDigits;
-    if (
-      eventNumber !== null &&
-      Number.isSafeInteger(eventNumber) &&
-      eventNumber > 0
-    ) {
+    const eventNumber = parsedCode.eventCode
+      ? parsedCode.numericValue
+      : null;
+    if (eventNumber !== null) {
       searchConditions.push(eq(events.eventNumber, eventNumber));
     }
     const listNumber = listMatch ? Number(listMatch[1]) : pureDigits;
@@ -206,6 +210,7 @@ export async function listWarehouseSeparationLists(
     .leftJoin(producerPerson, eq(producerPerson.id, producerUser.personId))
     .where(and(...conditions))
     .orderBy(
+      codeExactOrderSql(search, events.eventCode, 'event'),
       sql`case ${eventEquipmentLists.status} when 'SENT' then 1 when 'EDITING' then 2 when 'IN_SEPARATION' then 3 when 'COMPLETED' then 4 else 5 end`,
       asc(events.eventStartAt),
       asc(eventEquipmentLists.listNumber),

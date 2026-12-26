@@ -142,6 +142,9 @@ export async function purgeWarehouseDatabase(): Promise<WarehouseImportPurgeSumm
     await tx.delete(warehouseItemModels);
     await tx.delete(warehouseCodeCounters);
     await tx.delete(warehouseCategories);
+    await tx
+      .insert(warehouseCodeCounters)
+      .values({ scope: 'WAREHOUSE', lastNumber: 0 });
 
     // Reinicia a sequência de histórico do Armazém para o próximo uso.
     await tx.execute(

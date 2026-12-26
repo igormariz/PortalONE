@@ -90,6 +90,8 @@ export const agendaRowSchema = z.object({
   sourceId: z.uuid(),
   eventId: z.uuid().nullable(),
   leadId: z.uuid().nullable(),
+  eventCode: z.string().nullable(),
+  leadCode: z.string().nullable(),
   lineId: z.uuid().nullable(),
   lineKey: z.string().min(1),
   lineName: z.string().nullable(),

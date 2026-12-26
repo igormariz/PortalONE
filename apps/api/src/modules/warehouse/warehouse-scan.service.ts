@@ -33,7 +33,9 @@ import {
   warehouseItemModels,
   warehouses,
 } from '../../db/schema/index.js';
+import { normalizeCodeSearch, normalizeWarehouseCode } from '@portalone/shared';
 import { HttpError } from '../../lib/http-error.js';
+import { warehouseCodeSearchSql } from '../../lib/code-search.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
 import {
   findOverlappingAllocations,
@@ -99,8 +101,10 @@ export function normalizeScanCode(value: string): string {
     raw = raw.split(':').filter(Boolean).at(-1) ?? raw;
   }
 
-  const match = raw.toUpperCase().match(/[A-Z0-9]{2,8}-(?:C)?\d{3,6}/);
-  return (match?.[0] ?? raw).toUpperCase().replace(/\s+/g, '');
+  const compact = raw.replace(/\s+/g, '');
+  const normalized = normalizeWarehouseCode(compact);
+  if (normalized) return normalized;
+  return compact.toUpperCase();
 }
 
 async function loadAsset(
@@ -603,6 +607,27 @@ function textFilter(query: string | undefined, columns: AnyColumn[]) {
   return or(...columns.map((column) => ilike(column, pattern)));
 }
 
+function warehouseCodeFilter(query: string | undefined, columns: AnyColumn[]) {
+  if (!query) return undefined;
+  return or(
+    ...columns.map((column) => warehouseCodeSearchSql(query, column)),
+  );
+}
+
+function compareScanOptions(
+  query: string | undefined,
+  left: WarehouseScanOption,
+  right: WarehouseScanOption,
+): number {
+  const parsed = normalizeCodeSearch(query);
+  if (parsed.warehouseCode) {
+    const leftExact = left.code === parsed.warehouseCode ? 0 : 1;
+    const rightExact = right.code === parsed.warehouseCode ? 0 : 1;
+    if (leftExact !== rightExact) return leftExact - rightExact;
+  }
+  return left.code.localeCompare(right.code);
+}
+
 async function loadCaseLinkedCounts(
   executor: LogisticsDb,
   caseIds: string[],
@@ -643,6 +668,15 @@ async function checkoutOptions(
     warehouseCaseModels.name,
     warehouseCategories.name,
   ]);
+  const assetSearch = or(
+    search,
+    warehouseCodeFilter(query.q, [warehouseAssets.assetCode]),
+    warehouseCodeFilter(query.q, [warehouseCases.caseCode]),
+  );
+  const caseSearchCombined = or(
+    caseSearch,
+    warehouseCodeFilter(query.q, [warehouseCases.caseCode]),
+  );
 
   const allocatedAssets = await executor
     .select({
@@ -677,7 +711,7 @@ async function checkoutOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'ALOCADO'),
         isNull(logisticsAllocations.parentAllocationId),
-        search,
+        assetSearch,
       ),
     )
     .limit(query.limit);
@@ -715,7 +749,7 @@ async function checkoutOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'ALOCADO'),
         isNull(logisticsAllocations.parentAllocationId),
-        caseSearch,
+        caseSearchCombined,
       ),
     )
     .limit(query.limit);
@@ -774,7 +808,7 @@ async function checkoutOptions(
               eq(warehouseAssets.status, 'DISPONIVEL'),
               isNull(warehouseAssets.caseId),
               inArray(warehouseAssets.itemModelId, openItemModels),
-              search,
+              assetSearch,
             ),
           )
           .limit(query.limit * 2)
@@ -810,7 +844,7 @@ async function checkoutOptions(
               eq(warehouseCases.status, 'DISPONIVEL'),
               ne(warehouseCases.integrityStatus, 'AVARIADO'),
               inArray(warehouseCases.caseModelId, openCaseModels),
-              caseSearch,
+              caseSearchCombined,
             ),
           )
           .limit(query.limit * 2)
@@ -950,7 +984,7 @@ async function checkoutOptions(
   ];
 
   return options
-    .sort((left, right) => left.code.localeCompare(right.code))
+    .sort((left, right) => compareScanOptions(query.q, left, right))
     .slice(0, query.limit);
 }
 
@@ -974,6 +1008,15 @@ async function checkinOptions(
     warehouseCaseModels.name,
     warehouseCategories.name,
   ]);
+  const assetSearch = or(
+    search,
+    warehouseCodeFilter(query.q, [warehouseAssets.assetCode]),
+    warehouseCodeFilter(query.q, [warehouseCases.caseCode]),
+  );
+  const caseSearchCombined = or(
+    caseSearch,
+    warehouseCodeFilter(query.q, [warehouseCases.caseCode]),
+  );
 
   const assets = await executor
     .select({
@@ -1008,7 +1051,7 @@ async function checkinOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'RETIRADO'),
         isNull(logisticsAllocations.parentAllocationId),
-        search,
+        assetSearch,
       ),
     )
     .limit(query.limit);
@@ -1046,7 +1089,7 @@ async function checkinOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'RETIRADO'),
         isNull(logisticsAllocations.parentAllocationId),
-        caseSearch,
+        caseSearchCombined,
       ),
     )
     .limit(query.limit);
@@ -1101,7 +1144,7 @@ async function checkinOptions(
       allocationStatus: row.allocation.status as LogisticsAllocation['status'],
     })),
   ]
-    .sort((left, right) => left.code.localeCompare(right.code))
+    .sort((left, right) => compareScanOptions(query.q, left, right))
     .slice(0, query.limit);
 }
 

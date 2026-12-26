@@ -8,7 +8,6 @@ import {
   numeric,
   pgSequence,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -57,17 +56,13 @@ export const warehouseCategories = pgTable(
 export const warehouseCodeCounters = pgTable(
   'warehouse_code_counters',
   {
-    scope: text('scope').notNull(),
-    categoryId: uuid('category_id')
-      .notNull()
-      .references(() => warehouseCategories.id, { onDelete: 'restrict' }),
+    scope: text('scope').primaryKey(),
     lastNumber: integer('last_number').notNull().default(0),
   },
   (table) => [
-    primaryKey({ columns: [table.scope, table.categoryId] }),
     check(
       'warehouse_code_counters_scope_check',
-      sql`${table.scope} in ('ASSET', 'CASE')`,
+      sql`${table.scope} = 'WAREHOUSE'`,
     ),
     check(
       'warehouse_code_counters_last_number_check',
@@ -256,6 +251,10 @@ export const warehouseCases = pgTable(
       'warehouse_cases_integrity_status_check',
       sql`${table.integrityStatus} in ('COMPLETO', 'INCOMPLETO', 'AVARIADO')`,
     ),
+    check(
+      'warehouse_cases_case_code_format',
+      sql`${table.caseCode} ~ '^[0-9]{5,}$'`,
+    ),
     index('warehouse_cases_model_status_idx').on(table.caseModelId, table.status),
     index('warehouse_cases_warehouse_id_idx').on(table.warehouseId),
     index('warehouse_cases_integrity_status_idx').on(table.integrityStatus),
@@ -299,6 +298,10 @@ export const warehouseAssets = pgTable(
       'warehouse_assets_acquired_at_format',
       sql`${table.acquiredAt} is null or ${table.acquiredAt} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`,
     ),
+    check(
+      'warehouse_assets_asset_code_format',
+      sql`${table.assetCode} ~ '^[0-9]{5,}$'`,
+    ),
     index('warehouse_assets_model_status_idx').on(table.itemModelId, table.status),
     index('warehouse_assets_case_id_idx').on(table.caseId),
     index('warehouse_assets_warehouse_id_idx').on(table.warehouseId),
@@ -309,6 +312,7 @@ export const warehouseBundles = pgTable(
   'warehouse_bundles',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull().unique(),
     categoryId: uuid('category_id').references(() => warehouseCategories.id, {
       onDelete: 'restrict',
     }),
@@ -323,6 +327,10 @@ export const warehouseBundles = pgTable(
       .defaultNow(),
   },
   (table) => [
+    check(
+      'warehouse_bundles_code_format',
+      sql`${table.code} ~ '^[0-9]{5,}$'`,
+    ),
     uniqueIndex('warehouse_bundles_name_unique').on(sql`lower(${table.name})`),
     index('warehouse_bundles_active_idx').on(table.isActive),
     index('warehouse_bundles_category_id_idx').on(table.categoryId),

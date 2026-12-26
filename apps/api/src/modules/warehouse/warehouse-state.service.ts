@@ -1,4 +1,4 @@
-import type { WarehouseStatus } from '@portalone/shared';
+import { formatEventCode, type WarehouseStatus } from '@portalone/shared';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
@@ -93,7 +93,7 @@ export async function assertNotAllocatedInField(
 
   if (!active) return;
 
-  const eventCode = `EVT-${String(active.eventNumber).padStart(4, '0')}`;
+  const eventCode = formatEventCode(active.eventNumber);
   throw new HttpError(
     409,
     'WAREHOUSE_ENTITY_ALLOCATED',

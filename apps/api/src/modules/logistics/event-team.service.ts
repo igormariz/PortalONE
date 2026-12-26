@@ -69,6 +69,10 @@ import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import {
+  codeExactOrderSql,
+  eventCodeSearchSql,
+} from '../../lib/code-search.js';
 import { listLogisticsTeamTemplates } from '../settings/logistics-team-templates.service.js';
 import { assertEventLogisticsMutable } from './logistics-shared.service.js';
 import { computeAgendaWarningsForTargets } from './event-team-agenda.service.js';
@@ -1499,13 +1503,6 @@ export async function listEventTeamCandidates(
   }));
 }
 
-function parseEventNumberFromSearch(value: string): number | null {
-  const digits = value.replace(/\D/g, '');
-  if (!digits) return null;
-  const parsed = Number(digits);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
 function formatCepDigits(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
   return digits ? digits.replace(/^(\d{5})(\d)/, '$1-$2') : '';
@@ -2206,6 +2203,8 @@ export async function getEventTeamBoard(
     const search = query.search.trim();
     const pattern = `%${search}%`;
     const searchConditions: SQL[] = [
+      ilike(events.eventCode, pattern),
+      eventCodeSearchSql(search, events.eventCode),
       ilike(events.name, pattern),
       ilike(venues.name, pattern),
       ilike(ownerPerson.name, pattern),
@@ -2215,8 +2214,6 @@ export async function getEventTeamBoard(
       ilike(coordinatorPerson.tradeName, pattern),
       ilike(coordinatorPerson.legalName, pattern),
     ];
-    const eventNumber = parseEventNumberFromSearch(search);
-    if (eventNumber) searchConditions.push(eq(events.eventNumber, eventNumber));
     conditions.push(or(...searchConditions)!);
   }
 
@@ -2288,7 +2285,11 @@ export async function getEventTeamBoard(
       eq(coordinatorRole.id, coordinatorFunction.roleId),
     )
     .where(and(...conditions))
-    .orderBy(asc(events.eventStartAt), asc(events.eventNumber));
+    .orderBy(
+      codeExactOrderSql(query.search, events.eventCode, 'event'),
+      asc(events.eventStartAt),
+      asc(events.eventNumber),
+    );
 
   if (rows.length === 0) {
     const [allJobFunctions, technicalExecutionUsers, teamTemplates] =

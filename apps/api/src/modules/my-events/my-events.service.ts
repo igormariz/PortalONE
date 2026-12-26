@@ -17,6 +17,7 @@ const CURRENT_YEAR_MAX = 2100;
 
 type MyEventQueryRow = {
   eventId: string;
+  eventCode: string;
   eventDate: string;
   eventName: string;
   isCoordinator: boolean;
@@ -69,6 +70,7 @@ export async function getMyEvents(
        )
        SELECT
          e.id AS "eventId",
+         e.event_code AS "eventCode",
          to_char(
            (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date,
            'YYYY-MM-DD'
@@ -210,6 +212,7 @@ export async function getMyEvents(
 
     return {
       eventId: row.eventId,
+      eventCode: row.eventCode,
       eventDate: row.eventDate,
       eventName: row.eventName,
       totalEarnedCents: stageTotalCents + coordinatorFeeCents,

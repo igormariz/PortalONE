@@ -253,6 +253,13 @@
       "when": 1798232628267,
       "tag": "0035_wild_norrin_radd",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798327086258,
+      "tag": "0036_numeric_identifiers",
+      "breakpoints": true
     }
   ]
 }

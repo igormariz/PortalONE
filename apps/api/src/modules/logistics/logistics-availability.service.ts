@@ -28,6 +28,10 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import {
+  codeExactOrderSql,
+  warehouseCodeSearchSql,
+} from '../../lib/code-search.js';
+import {
   ACTIVE_ALLOCATION_STATUSES,
   assertLogisticsWindow,
   loadEventForLogistics,
@@ -105,6 +109,7 @@ export async function listLogisticsAvailableUnits(
           pattern
             ? or(
                 ilike(warehouseAssets.assetCode, pattern),
+                warehouseCodeSearchSql(query.q ?? '', warehouseAssets.assetCode),
                 ilike(warehouseAssets.serialNumber, pattern),
                 ilike(warehouseAssets.locationLabel, pattern),
                 ilike(warehouseItemModels.name, pattern),
@@ -127,7 +132,10 @@ export async function listLogisticsAvailableUnits(
           ),
         ),
       )
-      .orderBy(asc(warehouseAssets.assetCode))
+      .orderBy(
+        codeExactOrderSql(query.q, warehouseAssets.assetCode, 'warehouse'),
+        asc(warehouseAssets.assetCode),
+      )
       .limit(query.limit);
 
     return rows.map((row) => ({
@@ -190,6 +198,7 @@ export async function listLogisticsAvailableUnits(
         pattern
           ? or(
               ilike(warehouseCases.caseCode, pattern),
+              warehouseCodeSearchSql(query.q ?? '', warehouseCases.caseCode),
               ilike(warehouseCases.nickname, pattern),
               ilike(warehouseCases.serialNumber, pattern),
               ilike(warehouseCases.locationLabel, pattern),
@@ -231,7 +240,10 @@ export async function listLogisticsAvailableUnits(
         ),
       ),
     )
-    .orderBy(asc(warehouseCases.caseCode))
+    .orderBy(
+      codeExactOrderSql(query.q, warehouseCases.caseCode, 'warehouse'),
+      asc(warehouseCases.caseCode),
+    )
     .limit(query.limit);
 
   return rows.map((row) => ({
