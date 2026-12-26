@@ -127,6 +127,8 @@ import {
   warehouseSummaryResponseSchema,
   warehouseImportExecuteResponseSchema,
   warehouseImportPreviewResponseSchema,
+  warehouseImportPurgeResponseSchema,
+  warehouseImportStatsSchema,
   type AdminUser,
   type AgendaEventsQuery,
   type AgendaRow,
@@ -322,6 +324,8 @@ import {
   type WarehouseImportExecuteResponse,
   type WarehouseImportFileFormat,
   type WarehouseImportPreviewResponse,
+  type WarehouseImportPurgeResponse,
+  type WarehouseImportStats,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
@@ -3233,6 +3237,22 @@ export async function executeWarehouseImport(input: {
     form,
     warehouseImportExecuteResponseSchema,
   );
+}
+
+export async function getWarehouseImportStats(): Promise<WarehouseImportStats> {
+  return apiRequest('/api/private/settings/imports/warehouse/stats', {
+    schema: warehouseImportStatsSchema,
+  });
+}
+
+export async function purgeWarehouseDatabase(
+  confirmationText: string,
+): Promise<WarehouseImportPurgeResponse> {
+  return apiRequest('/api/private/settings/imports/warehouse/purge', {
+    method: 'POST',
+    body: { confirmationText },
+    schema: warehouseImportPurgeResponseSchema,
+  });
 }
 
 // ---------------------------------------------------------------------------

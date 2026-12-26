@@ -1,9 +1,12 @@
 import {
+  useCallback,
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
   WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES,
@@ -12,34 +15,61 @@ import {
   type WarehouseImportFileFormat,
   type WarehouseImportPreviewResponse,
   type WarehouseImportPreviewRow,
+  type WarehouseImportPurgeSummary,
   type WarehouseImportRowAction,
+  type WarehouseImportStats,
 } from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowRight,
+  Boxes,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   Loader2,
   RefreshCw,
+  ShieldAlert,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useCanDeleteRecords } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { getErrorMessage } from '@/lib/format';
 import {
   executeWarehouseImport,
   fetchWarehouseImportTemplateBlob,
+  getWarehouseImportStats,
   previewWarehouseImport,
+  purgeWarehouseDatabase,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
 type RowFilter = 'all' | 'ready' | 'skipped' | 'errors';
+
+const EMPTY_STATS: WarehouseImportStats = {
+  casesCount: 0,
+  equipmentModelsCount: 0,
+  equipmentUnitsCount: 0,
+  kitsCount: 0,
+  categoriesCount: 0,
+  linkedEventItemsCount: 0,
+};
 
 const TEMPLATE_COLUMN_HIGHLIGHTS = [
   'Tipo',
@@ -54,6 +84,8 @@ const TEMPLATE_COLUMN_HIGHLIGHTS = [
   'Medidas',
   'Peso',
   'Observações',
+  'Item do Kit',
+  'Tipo do Item',
 ] as const;
 
 const FILTER_OPTIONS: Array<{ id: RowFilter; label: string }> = [
@@ -102,6 +134,7 @@ function extensionOf(fileName: string): string {
 function entityTypeLabel(entityType: WarehouseImportPreviewRow['entityType']): string {
   if (entityType === 'CASE') return 'Case';
   if (entityType === 'EQUIPAMENTO') return 'Equipamento';
+  if (entityType === 'KIT') return 'Kit de equipamentos';
   return 'Inválido';
 }
 
@@ -124,6 +157,16 @@ function countByFilter(
   filter: RowFilter,
 ): number {
   return filterRowsBy(rows, filter).length;
+}
+
+function rowReferenceLabel(row: WarehouseImportPreviewRow): string {
+  if (row.entityType === 'KIT') {
+    if (!row.itemRef) return 'Sem item';
+    return row.itemType
+      ? `${row.itemType === 'CASE' ? 'Case' : 'Equipamento'} · ${row.itemRef}`
+      : row.itemRef;
+  }
+  return row.caseRef || '—';
 }
 
 function triggerBlobDownload(blob: Blob, fileName: string): void {
@@ -155,6 +198,7 @@ function buildErrorRowsCsv(preview: WarehouseImportPreviewResponse): string {
     'Nome',
     'Quantidade',
     'Código do Case',
+    'Item do Kit',
     'Mensagens',
   ];
   const lines = [header.map(csvCell).join(';')];
@@ -168,6 +212,7 @@ function buildErrorRowsCsv(preview: WarehouseImportPreviewResponse): string {
         row.name,
         String(row.quantity),
         row.caseRef ?? '',
+        row.itemRef ?? '',
         row.messages.join(' | '),
       ]
         .map(csvCell)
@@ -175,6 +220,31 @@ function buildErrorRowsCsv(preview: WarehouseImportPreviewResponse): string {
     );
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+function KitBadge({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      data-entity-badge="KIT"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900 shadow-2xs"
+    >
+      <Boxes className="size-3" />
+      {compact ? 'Kit' : 'Kit de equipamentos'}
+    </span>
+  );
+}
+
+function EntityTypeDisplay({
+  entityType,
+}: {
+  entityType: WarehouseImportPreviewRow['entityType'];
+}) {
+  if (entityType === 'KIT') return <KitBadge />;
+  return (
+    <span className="font-medium text-zinc-700">
+      {entityTypeLabel(entityType)}
+    </span>
+  );
 }
 
 function RowActionBadge({ action }: { action: WarehouseImportRowAction }) {
@@ -218,7 +288,7 @@ function PreviewTableDesktop({
 }) {
   return (
     <div className="sv-table-surface hidden max-w-full overflow-x-auto md:block">
-      <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+      <table className="w-full min-w-[900px] border-collapse text-left text-xs">
         <thead className="border-b border-zinc-200 bg-[#faf9f6] text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
           <tr>
             <th className="px-3 py-2.5">Linha</th>
@@ -226,7 +296,7 @@ function PreviewTableDesktop({
             <th className="px-3 py-2.5">Código</th>
             <th className="px-3 py-2.5">Nome</th>
             <th className="px-3 py-2.5">Qtd.</th>
-            <th className="px-3 py-2.5">Case</th>
+            <th className="px-3 py-2.5">Case / Item do kit</th>
             <th className="px-3 py-2.5">Status</th>
             <th className="px-3 py-2.5">Mensagens</th>
           </tr>
@@ -234,7 +304,7 @@ function PreviewTableDesktop({
         <tbody className="divide-y divide-zinc-100">
           {rows.map((row) => (
             <tr
-              key={`${row.rowNumber}-${row.sheetName ?? ''}-${row.code}`}
+              key={`${row.rowNumber}-${row.sheetName ?? ''}-${row.code}-${row.itemRef ?? ''}`}
               className={row.action === 'ERROR' ? 'bg-red-50/40' : undefined}
             >
               <td className="px-3 py-2.5 align-top">
@@ -247,8 +317,8 @@ function PreviewTableDesktop({
                   </p>
                 ) : null}
               </td>
-              <td className="px-3 py-2.5 align-top font-medium text-zinc-700">
-                {entityTypeLabel(row.entityType)}
+              <td className="px-3 py-2.5 align-top">
+                <EntityTypeDisplay entityType={row.entityType} />
               </td>
               <td className="max-w-44 px-3 py-2.5 align-top break-words text-zinc-700">
                 {row.code || 'Automático'}
@@ -259,8 +329,8 @@ function PreviewTableDesktop({
               <td className="px-3 py-2.5 align-top sv-stencil text-zinc-700">
                 {row.quantity}
               </td>
-              <td className="max-w-40 px-3 py-2.5 align-top break-words text-zinc-600">
-                {row.caseRef || '—'}
+              <td className="max-w-48 px-3 py-2.5 align-top break-words text-zinc-600">
+                {rowReferenceLabel(row)}
               </td>
               <td className="px-3 py-2.5 align-top">
                 <RowActionBadge action={row.action} />
@@ -285,7 +355,7 @@ function PreviewCardsMobile({
     <div className="min-w-0 space-y-2.5 md:hidden">
       {rows.map((row) => (
         <article
-          key={`${row.rowNumber}-${row.sheetName ?? ''}-${row.code}`}
+          key={`${row.rowNumber}-${row.sheetName ?? ''}-${row.code}-${row.itemRef ?? ''}`}
           className={cn(
             'sv-surface min-w-0 rounded-2xl p-3.5',
             row.action === 'ERROR' && 'border-red-200 bg-red-50/50',
@@ -309,7 +379,7 @@ function PreviewCardsMobile({
                 Tipo
               </dt>
               <dd className="mt-0.5 break-words text-zinc-700">
-                {entityTypeLabel(row.entityType)}
+                <EntityTypeDisplay entityType={row.entityType} />
               </dd>
             </div>
             <div className="min-w-0">
@@ -328,10 +398,10 @@ function PreviewCardsMobile({
             </div>
             <div className="min-w-0">
               <dt className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                Case
+                Case / Item do kit
               </dt>
               <dd className="mt-0.5 break-words text-zinc-700">
-                {row.caseRef || '—'}
+                {rowReferenceLabel(row)}
               </dd>
             </div>
           </dl>
@@ -351,11 +421,13 @@ function SummaryCard({
   value,
   hint,
   tone,
+  badge,
 }: {
   label: string;
   value: number;
   hint: string;
   tone?: 'danger' | 'warning';
+  badge?: ReactNode;
 }) {
   return (
     <div
@@ -365,9 +437,12 @@ function SummaryCard({
         tone === 'warning' && 'border-amber-200 bg-amber-50/60',
       )}
     >
-      <p className="text-[10px] leading-4 font-semibold tracking-wider text-zinc-500 uppercase">
-        {label}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <p className="text-[10px] leading-4 font-semibold tracking-wider text-zinc-500 uppercase">
+          {label}
+        </p>
+        {badge}
+      </div>
       <p
         className={cn(
           'sv-stencil mt-1 text-xl font-bold text-zinc-950',
@@ -388,6 +463,7 @@ export function WarehouseImportModule({
 }: {
   canManage: boolean;
 }) {
+  const canDeleteRecords = useCanDeleteRecords();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragCounterRef = useRef(0);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -407,7 +483,42 @@ export function WarehouseImportModule({
   const [templateDownloading, setTemplateDownloading] =
     useState<WarehouseImportFileFormat | null>(null);
 
+  const [stats, setStats] = useState<WarehouseImportStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [purgeStats, setPurgeStats] = useState<WarehouseImportStats | null>(
+    null,
+  );
+  const [purgeStatsLoading, setPurgeStatsLoading] = useState(false);
+  const [confirmationText, setConfirmationText] = useState('');
+  const [purging, setPurging] = useState(false);
+  const [purgeError, setPurgeError] = useState<string | null>(null);
+  const [purgeResult, setPurgeResult] =
+    useState<WarehouseImportPurgeSummary | null>(null);
+
+  const loadStats = useCallback(async (silent = false) => {
+    if (!silent) setStatsLoading(true);
+    try {
+      const data = await getWarehouseImportStats();
+      setStats(data);
+      setStatsError(null);
+      return data;
+    } catch (caught) {
+      setStatsError(getErrorMessage(caught));
+      return null;
+    } finally {
+      if (!silent) setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!canManage) return;
+    void loadStats();
+  }, [canManage, loadStats]);
+
   const busy = previewing || executing || templateDownloading !== null;
+  const confirmationMatches = confirmationText.trim() === 'APAGAR TUDO';
 
   if (!canManage) {
     return (
@@ -515,9 +626,7 @@ export function WarehouseImportModule({
     }
   }
 
-  function handleStrategyChange(
-    event: ChangeEvent<HTMLSelectElement>,
-  ) {
+  function handleStrategyChange(event: ChangeEvent<HTMLSelectElement>) {
     const next = event.target.value as WarehouseImportDuplicateStrategy;
     setDuplicateStrategy(next);
     resetPreview();
@@ -574,7 +683,9 @@ export function WarehouseImportModule({
       setPreview(null);
       setIgnoreInvalidRows(false);
       setRowFilter('all');
+      setPurgeResult(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      void loadStats(true);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -604,10 +715,66 @@ export function WarehouseImportModule({
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
+  async function openPurgeDialog() {
+    if (!canDeleteRecords) return;
+    setPurgeOpen(true);
+    setConfirmationText('');
+    setPurgeError(null);
+    setPurgeStats(null);
+    setPurgeStatsLoading(true);
+    try {
+      const freshStats = await getWarehouseImportStats();
+      setPurgeStats(freshStats);
+      setStats(freshStats);
+      setStatsError(null);
+      setStatsLoading(false);
+    } catch (caught) {
+      setPurgeError(getErrorMessage(caught));
+    } finally {
+      setPurgeStatsLoading(false);
+    }
+  }
+
+  function closePurgeDialog() {
+    if (purging) return;
+    setPurgeOpen(false);
+    setConfirmationText('');
+    setPurgeError(null);
+    setPurgeStats(null);
+    setPurgeStatsLoading(false);
+  }
+
+  async function handleConfirmPurge() {
+    if (!canDeleteRecords || !confirmationMatches || purging) return;
+    setPurging(true);
+    setPurgeError(null);
+    try {
+      const response = await purgeWarehouseDatabase(confirmationText);
+      setPurgeResult(response.summary);
+      setStats(EMPTY_STATS);
+      setPurgeStats(EMPTY_STATS);
+      setStatsError(null);
+      setStatsLoading(false);
+      setSelectedFile(null);
+      setPreview(null);
+      setResult(null);
+      setError(null);
+      setFileError(null);
+      setIgnoreInvalidRows(false);
+      setRowFilter('all');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setPurgeOpen(false);
+      setConfirmationText('');
+      setPurgeStats(null);
+    } catch (caught) {
+      setPurgeError(getErrorMessage(caught));
+    } finally {
+      setPurging(false);
+    }
+  }
+
   const filteredRows = preview ? filterRowsBy(preview.rows, rowFilter) : [];
-  const hasActionableRows = preview
-    ? preview.rows.some(isRowReady)
-    : false;
+  const hasActionableRows = preview ? preview.rows.some(isRowReady) : false;
   const confirmDisabled =
     !selectedFile ||
     !preview ||
@@ -617,9 +784,49 @@ export function WarehouseImportModule({
     (preview.summary.errorCount > 0 && !ignoreInvalidRows);
   const hasErrors = (preview?.summary.errorCount ?? 0) > 0;
   const displayedError = fileError ?? error;
+  const modalStats = purgeStats;
 
   return (
     <div className="min-w-0 space-y-4" data-import-module="warehouse">
+      {purgeResult ? (
+        <section
+          className="sv-surface min-w-0 rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5"
+          data-import-purge-success="true"
+          role="status"
+        >
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-200 bg-white text-emerald-700">
+              <CheckCircle2 className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="sv-eyebrow text-emerald-800">LIMPEZA CONCLUÍDA</p>
+              <h4 className="mt-1 text-sm font-bold tracking-tight text-emerald-950 sm:text-base">
+                Banco de equipamentos, cases e kits apagado
+              </h4>
+              <p className="mt-1 break-words text-xs leading-5 text-emerald-900/85 sm:text-sm">
+                {purgeResult.casesDeleted} Case(s),{' '}
+                {purgeResult.equipmentModelsDeleted} modelo(s) e{' '}
+                {purgeResult.equipmentUnitsDeleted} unidade(s) de equipamento,{' '}
+                {purgeResult.kitsDeleted} Kit(s) de equipamentos,{' '}
+                {purgeResult.kitItemsDeleted} item(ns) de kit e{' '}
+                {purgeResult.linkedEventItemsDeleted} item(ns) de eventos foram
+                apagados. Leads, Eventos, Pessoas, Locais, Usuários e
+                Configurações foram preservados.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Fechar confirmação da limpeza"
+              onClick={() => setPurgeResult(null)}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
       {result ? (
         <section
           className="sv-surface sv-spotlight-cone min-w-0 space-y-4 rounded-3xl p-4 sm:p-5"
@@ -632,9 +839,13 @@ export function WarehouseImportModule({
                 <CheckCircle2 className="size-5" />
               </span>
               <div className="min-w-0">
-                <p className="sv-eyebrow">IMPORTAÇÃO CONCLUÍDA</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="sv-eyebrow">IMPORTAÇÃO CONCLUÍDA</p>
+                  <KitBadge compact />
+                </div>
                 <h4 className="mt-1 text-base font-bold tracking-tight text-zinc-950">
-                  Equipamentos e Cases importados com sucesso
+                  Equipamentos, Cases e Kits de equipamentos importados com
+                  sucesso
                 </h4>
                 <p className="mt-1 break-words text-xs leading-5 text-zinc-600">
                   {result.fileName} ·{' '}
@@ -662,7 +873,7 @@ export function WarehouseImportModule({
             </div>
           </div>
 
-          <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             <SummaryCard
               label="Cases criados"
               value={result.summary.casesCreated}
@@ -679,6 +890,12 @@ export function WarehouseImportModule({
               hint={`${result.summary.equipmentModelsCreated} modelo(s), ${result.summary.equipmentModelsUpdated} atualizado(s)`}
             />
             <SummaryCard
+              label="Kits de equipamentos"
+              value={result.summary.kitsCreated}
+              hint={`${result.summary.kitsUpdated} atualizado(s) · ${result.summary.kitsSkipped} ignorado(s) · ${result.summary.kitItemsCreated} item(ns)`}
+              badge={<KitBadge compact />}
+            />
+            <SummaryCard
               label="Vínculos criados"
               value={result.summary.linksCreated}
               hint="Equipamentos em Cases"
@@ -686,7 +903,9 @@ export function WarehouseImportModule({
             <SummaryCard
               label="Ignorados"
               value={
-                result.summary.casesSkipped + result.summary.equipmentSkipped
+                result.summary.casesSkipped +
+                result.summary.equipmentSkipped +
+                result.summary.kitsSkipped
               }
               hint="Registros existentes"
             />
@@ -728,12 +947,15 @@ export function WarehouseImportModule({
               <div className="min-w-0">
                 <p className="sv-eyebrow">MODELO OFICIAL</p>
                 <h4 className="mt-1 text-base font-bold tracking-tight text-zinc-950">
-                  Planilha modelo para importar Equipamentos e Cases
+                  Planilha modelo para importar Equipamentos, Cases e Kits de
+                  equipamentos
                 </h4>
                 <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-600 sm:text-sm">
-                  Use Excel (.xlsx) com uma aba e a coluna Tipo, ou duas abas
-                  Cases e Equipamentos, ou CSV com separador ponto e vírgula ou
-                  vírgula. Tamanho máximo de 10 MB.
+                  Use Excel (.xlsx) com uma aba e a coluna Tipo (CASE,
+                  EQUIPAMENTO ou KIT), ou três abas Cases, Equipamentos e Kits
+                  de equipamentos, ou CSV com separador ponto e vírgula ou
+                  vírgula. Cada linha KIT adiciona um item ao kit pelo Nome
+                  repetido. Tamanho máximo de 10 MB.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {TEMPLATE_COLUMN_HIGHLIGHTS.map((column) => (
@@ -972,7 +1194,7 @@ export function WarehouseImportModule({
                 </Badge>
               </div>
 
-              <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                 <SummaryCard
                   label="Cases a criar"
                   value={preview.summary.casesToCreate}
@@ -984,6 +1206,12 @@ export function WarehouseImportModule({
                   hint={`${preview.summary.equipmentModelsToCreate} modelo(s) novo(s) · ${preview.summary.equipmentModelsToUpdate} atualizado(s)`}
                 />
                 <SummaryCard
+                  label="Kits de equipamentos"
+                  value={preview.summary.kitsToCreate}
+                  hint={`${preview.summary.kitsToUpdate} atualizar · ${preview.summary.kitsToSkip} ignorar · ${preview.summary.kitItemsToCreate} item(ns)`}
+                  badge={<KitBadge compact />}
+                />
+                <SummaryCard
                   label="Vínculos em cases"
                   value={preview.summary.linksToCreate}
                   hint="Equipamentos em Cases"
@@ -992,7 +1220,8 @@ export function WarehouseImportModule({
                   label="Ignorados"
                   value={
                     preview.summary.casesToSkip +
-                    preview.summary.equipmentToSkip
+                    preview.summary.equipmentToSkip +
+                    preview.summary.kitsToSkip
                   }
                   hint="Registros existentes"
                 />
@@ -1108,7 +1337,7 @@ export function WarehouseImportModule({
                     ? 'Marque a opção para ignorar linhas com erro ou corrija o arquivo antes de confirmar.'
                     : !hasActionableRows
                       ? 'Nenhum registro novo para importar com esta estratégia.'
-                      : 'A confirmação grava os registros em uma transação e atualiza o Armazém.'}
+                      : 'A confirmação grava os registros em uma transação e atualiza o Armazém e a Logística.'}
                 </p>
                 <Button
                   type="button"
@@ -1130,6 +1359,210 @@ export function WarehouseImportModule({
           ) : null}
         </>
       )}
+
+      {canDeleteRecords ? (
+        <section
+          className="min-w-0 space-y-3 rounded-3xl border border-red-200 bg-red-50/45 p-4 shadow-[0_12px_30px_-24px_rgba(185,28,28,0.45)] sm:p-5"
+          data-import-danger-zone="true"
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-red-200 bg-white text-red-600 shadow-xs">
+                <ShieldAlert className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="sv-eyebrow text-red-700">ZONA DE PERIGO</p>
+                <h4 className="mt-1 text-base font-bold tracking-tight text-red-950">
+                  Zona de perigo — Limpeza total do Armazém
+                </h4>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-red-800/85 sm:text-sm">
+                  Remove permanentemente todos os Cases, Equipamentos, Kits de
+                  equipamentos, vínculos, históricos e dados logísticos de
+                  equipamentos. Leads, Eventos, Pessoas, Locais, Usuários e
+                  Configurações não são apagados.
+                </p>
+                <p
+                  className="sv-stencil mt-2 text-xs font-semibold text-red-900"
+                  data-import-stats-summary="true"
+                >
+                  {statsLoading && !stats
+                    ? 'Carregando estatísticas...'
+                    : stats
+                      ? `${stats.casesCount} Cases · ${stats.equipmentModelsCount} Equipamentos (${stats.equipmentUnitsCount} unidades) · ${stats.kitsCount} Kits de equipamentos`
+                      : (statsError ?? 'Estatísticas indisponíveis.')}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="lg"
+              onClick={() => void openPurgeDialog()}
+              data-import-purge-open="true"
+              className="w-full shrink-0 bg-red-600 text-white shadow-xs hover:bg-red-700 lg:w-auto"
+            >
+              <Trash2 className="size-4" />
+              Apagar banco de equipamentos, cases e kits
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <Dialog
+        open={purgeOpen}
+        onOpenChange={(nextOpen) => {
+          if (purging) return;
+          if (nextOpen) setPurgeOpen(true);
+          else closePurgeDialog();
+        }}
+      >
+        <DialogContent
+          className="max-w-xl"
+          data-import-purge-dialog="true"
+          showCloseButton={!purging}
+        >
+          <DialogHeader>
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-red-200 bg-red-50 text-red-600 shadow-xs">
+                <ShieldAlert className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <DialogTitle>
+                  Zona de perigo — Limpeza total do Armazém
+                </DialogTitle>
+                <DialogDescription>
+                  Confirme a exclusão permanente de Equipamentos, Cases e Kits
+                  de equipamentos.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <DialogBody className="space-y-4">
+            <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {purgeStatsLoading && !modalStats ? (
+                <div className="col-span-2 flex items-center gap-2 rounded-2xl border border-zinc-200 bg-[#faf9f6] p-3 text-xs text-zinc-500 sm:col-span-4">
+                  <Loader2 className="size-4 animate-spin text-red-600" />
+                  Carregando contagens atualizadas do banco...
+                </div>
+              ) : modalStats ? (
+                <>
+                  <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                    <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                      Cases
+                    </p>
+                    <p className="sv-stencil mt-1 text-lg font-bold text-zinc-950">
+                      {modalStats.casesCount}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                    <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                      Modelos
+                    </p>
+                    <p className="sv-stencil mt-1 text-lg font-bold text-zinc-950">
+                      {modalStats.equipmentModelsCount}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                    <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                      Unidades
+                    </p>
+                    <p className="sv-stencil mt-1 text-lg font-bold text-zinc-950">
+                      {modalStats.equipmentUnitsCount}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+                    <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+                      Kits de equipamentos
+                    </p>
+                    <p className="sv-stencil mt-1 text-lg font-bold text-zinc-950">
+                      {modalStats.kitsCount}
+                    </p>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            {modalStats && modalStats.linkedEventItemsCount > 0 ? (
+              <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs leading-5 text-amber-900">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                <p>
+                  Existem{' '}
+                  <strong>{modalStats.linkedEventItemsCount}</strong>{' '}
+                  demanda(s), alocação(ões) ou item(ns) em listas de
+                  equipamentos de eventos vinculados que também serão limpos.
+                  Os eventos permanecerão cadastrados.
+                </p>
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-red-200 bg-red-50/75 p-3.5 text-xs leading-5 text-red-900 sm:text-sm">
+              <p className="font-semibold">
+                Esta ação é irreversível e não pode ser desfeita.
+              </p>
+              <p className="mt-1">
+                Leads, Eventos, Pessoas, Locais, Usuários e Configurações{' '}
+                <strong>NÃO serão apagados</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="warehouse-purge-confirmation" className="block">
+                Digite{' '}
+                <span className="sv-stencil rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-800">
+                  APAGAR TUDO
+                </span>{' '}
+                para liberar a exclusão
+              </Label>
+              <Input
+                id="warehouse-purge-confirmation"
+                data-import-purge-input="true"
+                value={confirmationText}
+                onChange={(event) => setConfirmationText(event.target.value)}
+                placeholder="APAGAR TUDO"
+                autoComplete="off"
+                disabled={purging}
+                className="border-red-200 focus-visible:border-red-400 focus-visible:ring-red-500/20"
+              />
+            </div>
+
+            {purgeError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-700"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 break-words">{purgeError}</span>
+              </div>
+            ) : null}
+          </DialogBody>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closePurgeDialog}
+              disabled={purging}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              data-import-purge-confirm="true"
+              onClick={() => void handleConfirmPurge()}
+              disabled={!confirmationMatches || purging}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              {purging ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Trash2 className="size-4" />
+              )}
+              {purging ? 'Apagando...' : 'Confirmar exclusão total'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

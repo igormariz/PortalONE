@@ -20,7 +20,9 @@ export type WarehouseImportField =
   | 'weight'
   | 'height'
   | 'width'
-  | 'length';
+  | 'length'
+  | 'kitItem'
+  | 'kitItemType';
 
 export type ParsedWarehouseImportRow = {
   rowNumber: number;
@@ -34,7 +36,17 @@ export type ParsedWarehouseImportFile = {
 };
 
 const FIELD_ALIASES: Record<WarehouseImportField, string[]> = {
-  type: ['tipo', 'type', 'tipo do item', 'tipo de item', 'tipo do registro'],
+  type: [
+    'tipo',
+    'type',
+    'tipo do registro',
+    'tipo de registro',
+    'tipo da linha',
+    'tipo de linha',
+    'tipo do cadastro',
+    'tipo cadastro',
+    'entity type',
+  ],
   code: [
     'codigo',
     'code',
@@ -113,6 +125,29 @@ const FIELD_ALIASES: Record<WarehouseImportField, string[]> = {
     'profundidade',
     'profundidade cm',
     'length cm',
+  ],
+  kitItem: [
+    'item do kit',
+    'item kit',
+    'item do kit referencia',
+    'referencia item',
+    'referencia do item',
+    'item referencia',
+    'codigo nome do item',
+    'codigo ou nome do item',
+    'codigo e nome do item',
+    'codigo nome item',
+    'codigo do item do kit',
+    'nome do item do kit',
+  ],
+  kitItemType: [
+    'tipo do item',
+    'tipo de item',
+    'tipo item',
+    'item tipo',
+    'tipo do item do kit',
+    'tipo item do kit',
+    'tipo do componente',
   ],
 };
 
@@ -198,11 +233,21 @@ function defaultTypeFromSheetName(sheetName: string): string | null {
   ) {
     return 'EQUIPAMENTO';
   }
+  if (
+    key === 'kits' ||
+    key === 'kit' ||
+    key === 'kits de equipamentos' ||
+    key === 'kit de equipamentos' ||
+    key === 'kits de equipamento' ||
+    key === 'kit de equipamento'
+  ) {
+    return 'KIT';
+  }
   return null;
 }
 
 function headersErrorMessage(sheetLabel: string): string {
-  return `A ${sheetLabel} deve conter a coluna Nome e a coluna Tipo (CASE ou EQUIPAMENTO), ou usar o nome da aba Cases/Equipamentos.`;
+  return `A ${sheetLabel} deve conter a coluna Nome e a coluna Tipo (CASE, EQUIPAMENTO ou KIT), ou usar o nome da aba Cases/Equipamentos/Kits de equipamentos.`;
 }
 
 export async function parseWarehouseImportFile(

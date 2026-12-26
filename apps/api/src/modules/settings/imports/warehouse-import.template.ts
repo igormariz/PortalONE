@@ -16,6 +16,8 @@ const TEMPLATE_HEADERS = [
   'Largura (cm)',
   'Comprimento (cm)',
   'Observações',
+  'Item do Kit',
+  'Tipo do Item',
 ] as const;
 
 const TEMPLATE_SAMPLE_ROWS: string[][] = [
@@ -34,6 +36,8 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
     '45',
     '55',
     'Case para transporte de equipamentos de áudio.',
+    '',
+    '',
   ],
   [
     'EQUIPAMENTO',
@@ -50,6 +54,8 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
     '45',
     '45',
     'Equipamento vinculado ao Case.',
+    '',
+    '',
   ],
   [
     'EQUIPAMENTO',
@@ -66,11 +72,49 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
     '8',
     '8',
     'Equipamento avulso.',
+    '',
+    '',
+  ],
+  [
+    'KIT',
+    '',
+    'Kit Som Completo',
+    'Áudio',
+    '',
+    '1',
+    '',
+    '',
+    'ATIVO',
+    '',
+    '',
+    '',
+    '',
+    'Kit para eventos com Case e microfone sem fio.',
+    'CASE-SOM-001',
+    'CASE',
+  ],
+  [
+    'KIT',
+    '',
+    'Kit Som Completo',
+    'Áudio',
+    '',
+    '1',
+    '',
+    '',
+    'ATIVO',
+    '',
+    '',
+    '',
+    '',
+    'Kit para eventos com Case e microfone sem fio.',
+    'Microfone Sem Fio',
+    'EQUIPAMENTO',
   ],
 ];
 
 const TEMPLATE_COLUMN_WIDTHS = [
-  14, 18, 32, 16, 18, 12, 18, 18, 14, 10, 10, 10, 13, 42,
+  14, 18, 32, 16, 18, 12, 18, 18, 14, 10, 10, 10, 13, 42, 24, 16,
 ];
 
 function csvEscape(value: string): string {
@@ -107,7 +151,7 @@ export async function buildWarehouseImportTemplate(
   workbook.created = new Date();
   workbook.modified = new Date();
 
-  const worksheet = workbook.addWorksheet('Equipamentos e Cases', {
+  const worksheet = workbook.addWorksheet('Equipamentos, Cases e Kits', {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 

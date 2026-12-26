@@ -99,6 +99,15 @@ export async function executeWarehouseImport(input: {
         equipmentUnitsCreated: plan.summary.equipmentUnitsToCreate,
         equipmentSkipped: plan.summary.equipmentToSkip,
         linksCreated: plan.summary.linksToCreate,
+        kitsCreated: plan.kitPlans.filter((item) => item.action === 'CREATE')
+          .length,
+        kitsUpdated: plan.kitPlans.filter((item) => item.action === 'UPDATE')
+          .length,
+        kitsSkipped: plan.kitPlans.filter((item) => item.action === 'SKIP')
+          .length,
+        kitItemsCreated: plan.kitPlans
+          .filter((item) => item.action !== 'SKIP')
+          .reduce((total, item) => total + item.items.length, 0),
         invalidRowsIgnored: input.ignoreInvalidRows
           ? plan.summary.errorCount
           : 0,

@@ -3,17 +3,28 @@ import {
   warehouseImportExecuteResponseSchema,
   warehouseImportPreviewFieldsSchema,
   warehouseImportPreviewResponseSchema,
+  warehouseImportPurgeRequestSchema,
+  warehouseImportPurgeResponseSchema,
+  warehouseImportStatsSchema,
   warehouseImportTemplateQuerySchema,
   WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
-import { getAuthContext, requirePermission } from '../../../auth/rbac.js';
+import {
+  getAuthContext,
+  requireDeletePermission,
+  requirePermission,
+} from '../../../auth/rbac.js';
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { parseWarehouseImportFile } from '../../../modules/settings/imports/warehouse-import.parser.js';
+import {
+  getWarehouseImportStats,
+  purgeWarehouseDatabase,
+} from '../../../modules/settings/imports/warehouse-import-purge.service.js';
 import {
   executeWarehouseImport,
   getWarehouseImportTemplate,
@@ -128,6 +139,11 @@ function requestFieldsWithUpload(
 
 export const importsSettingsRoutes: FastifyPluginAsync = async (app) => {
   const managePermission = requirePermission('settings:manage');
+  const purgePermission = requireDeletePermission(['settings:manage']);
+
+  app.get('/warehouse/stats', { preHandler: managePermission }, async () => {
+    return warehouseImportStatsSchema.parse(await getWarehouseImportStats());
+  });
 
   app.get(
     '/warehouse/template',
@@ -199,7 +215,7 @@ export const importsSettingsRoutes: FastifyPluginAsync = async (app) => {
           resource: 'warehouse_imports',
           resourceId: null,
           metadata: {
-            importType: 'warehouse_equipment_cases',
+            importType: 'warehouse_equipment_cases_kits',
             fileName: upload.fileName,
             fileFormat: parsed.fileFormat,
             duplicateStrategy: fields.duplicateStrategy,
@@ -220,12 +236,70 @@ export const importsSettingsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
       });
       publishRealtime({
+        domain: 'logistics_events',
+        action: 'kits.updated',
+        actorUserId: auth.user.id,
+      });
+      publishRealtime({
         domain: 'settings',
         action: 'warehouse_import.executed',
         actorUserId: auth.user.id,
       });
 
       return warehouseImportExecuteResponseSchema.parse(result);
+    },
+  );
+
+  app.post(
+    '/warehouse/purge',
+    { preHandler: purgePermission },
+    async (request) => {
+      const auth = getAuthContext(request);
+      parseInput(warehouseImportPurgeRequestSchema, request.body ?? {});
+      const summary = await purgeWarehouseDatabase();
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'warehouse.database.purged',
+          resource: 'warehouse_database',
+          resourceId: null,
+          metadata: {
+            ...summary,
+            summary,
+            purgedByUserId: auth.user.id,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      publishRealtime({
+        domain: 'warehouse_inventory',
+        action: 'inventory.updated',
+        actorUserId: auth.user.id,
+      });
+      publishRealtime({
+        domain: 'logistics_events',
+        action: 'warehouse.cleared',
+        actorUserId: auth.user.id,
+      });
+      publishRealtime({
+        domain: 'equipment_lists',
+        action: 'warehouse.cleared',
+        actorUserId: auth.user.id,
+      });
+      publishRealtime({
+        domain: 'settings',
+        action: 'warehouse.purged',
+        actorUserId: auth.user.id,
+      });
+
+      return warehouseImportPurgeResponseSchema.parse({
+        success: true,
+        summary,
+      });
     },
   );
 };

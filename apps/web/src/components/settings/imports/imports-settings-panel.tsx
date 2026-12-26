@@ -16,9 +16,9 @@ type ImportModuleDefinition = {
 const IMPORT_MODULES: ReadonlyArray<ImportModuleDefinition> = [
   {
     id: 'warehouse',
-    title: 'Equipamentos e Cases',
+    title: 'Equipamentos, Cases e Kits de equipamentos',
     description:
-      'Importe modelos, unidades de equipamentos, Cases e vínculos a partir de uma planilha .xlsx ou .csv.',
+      'Importe modelos, unidades de equipamentos, Cases, vínculos, Kits de equipamentos e itens de kit a partir de uma planilha .xlsx ou .csv.',
     icon: Boxes,
   },
 ];
