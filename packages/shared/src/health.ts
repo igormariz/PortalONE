@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  warehouseImportPreviewRowSchema,
+  warehouseImportSummarySchema,
+} from './imports.js';
 import { personDocumentLookupSchema } from './people.js';
 
 /**
@@ -63,6 +67,8 @@ export const apiErrorSchema = z.object({
     field: z.string().optional(),
     existingPerson: personDocumentLookupSchema.optional(),
     shortages: z.array(apiErrorShortageSchema).optional(),
+    summary: warehouseImportSummarySchema.optional(),
+    errors: z.array(warehouseImportPreviewRowSchema).optional(),
   }),
 });
 

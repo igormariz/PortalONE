@@ -1,0 +1,158 @@
+import ExcelJS from 'exceljs';
+import type { WarehouseImportFileFormat } from '@portalone/shared';
+
+const TEMPLATE_HEADERS = [
+  'Tipo',
+  'Código',
+  'Nome',
+  'Categoria',
+  'Marca',
+  'Quantidade',
+  'Número de Série',
+  'Código do Case',
+  'Status',
+  'Peso (kg)',
+  'Altura (cm)',
+  'Largura (cm)',
+  'Comprimento (cm)',
+  'Observações',
+] as const;
+
+const TEMPLATE_SAMPLE_ROWS: string[][] = [
+  [
+    'CASE',
+    'CASE-SOM-001',
+    'Case de Som Principal',
+    'Áudio',
+    '',
+    '1',
+    '',
+    '',
+    'DISPONIVEL',
+    '8,5',
+    '65',
+    '45',
+    '55',
+    'Case para transporte de equipamentos de áudio.',
+  ],
+  [
+    'EQUIPAMENTO',
+    '',
+    'Caixa Ativa 15',
+    'Áudio',
+    'Marca Exemplo',
+    '2',
+    '',
+    'CASE-SOM-001',
+    'DISPONIVEL',
+    '18,5',
+    '70',
+    '45',
+    '45',
+    'Equipamento vinculado ao Case.',
+  ],
+  [
+    'EQUIPAMENTO',
+    '',
+    'Microfone Sem Fio',
+    'Áudio',
+    'Marca Exemplo',
+    '1',
+    '',
+    '',
+    'DISPONIVEL',
+    '0,9',
+    '25',
+    '8',
+    '8',
+    'Equipamento avulso.',
+  ],
+];
+
+const TEMPLATE_COLUMN_WIDTHS = [
+  14, 18, 32, 16, 18, 12, 18, 18, 14, 10, 10, 10, 13, 42,
+];
+
+function csvEscape(value: string): string {
+  if (/[";\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export type WarehouseImportTemplateFile = {
+  buffer: Buffer;
+  fileName: string;
+  contentType: string;
+};
+
+export async function buildWarehouseImportTemplate(
+  format: WarehouseImportFileFormat,
+): Promise<WarehouseImportTemplateFile> {
+  if (format === 'csv') {
+    const lines = [
+      TEMPLATE_HEADERS.map(csvEscape).join(';'),
+      ...TEMPLATE_SAMPLE_ROWS.map((row) => row.map(csvEscape).join(';')),
+    ];
+    return {
+      buffer: Buffer.from(`\uFEFF${lines.join('\r\n')}\r\n`, 'utf8'),
+      fileName: 'modelo-importacao-armazem.csv',
+      contentType: 'text/csv; charset=utf-8',
+    };
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'PortalONE';
+  workbook.lastModifiedBy = 'PortalONE';
+  workbook.created = new Date();
+  workbook.modified = new Date();
+
+  const worksheet = workbook.addWorksheet('Equipamentos e Cases', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  TEMPLATE_HEADERS.forEach((_, index) => {
+    worksheet.getColumn(index + 1).width =
+      TEMPLATE_COLUMN_WIDTHS[index] ?? 16;
+  });
+
+  const headerRow = worksheet.addRow([...TEMPLATE_HEADERS]);
+  headerRow.height = 26;
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FF18181B' }, size: 11 };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF59E0B' },
+    };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+    cell.border = {
+      bottom: { style: 'thin', color: { argb: 'FFB45309' } },
+    };
+  });
+
+  for (const row of TEMPLATE_SAMPLE_ROWS) {
+    const addedRow = worksheet.addRow(row);
+    addedRow.height = 22;
+    addedRow.eachCell((cell) => {
+      cell.font = { color: { argb: 'FF27272A' }, size: 10 };
+      cell.alignment = { vertical: 'middle', wrapText: true };
+      cell.border = {
+        bottom: { style: 'hair', color: { argb: 'FFE4E4E7' } },
+      };
+    });
+  }
+
+  worksheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: TEMPLATE_HEADERS.length },
+  };
+
+  const arrayBuffer = await workbook.xlsx.writeBuffer();
+  return {
+    buffer: Buffer.from(arrayBuffer),
+    fileName: 'modelo-importacao-armazem.xlsx',
+    contentType:
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
+}

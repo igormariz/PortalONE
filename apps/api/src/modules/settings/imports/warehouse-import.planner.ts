@@ -1,0 +1,2297 @@
+import type {
+  WarehouseImportDuplicateStrategy,
+  WarehouseImportEntityType,
+  WarehouseImportPreviewRow,
+  WarehouseImportSummary,
+  WarehouseStatus,
+} from '@portalone/shared';
+import { asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import {
+  logisticsAllocations,
+  warehouseAssets,
+  warehouseCaseModelItems,
+  warehouseCaseModels,
+  warehouseCases,
+  warehouseCategories,
+  warehouseItemModels,
+} from '../../../db/schema/index.js';
+import {
+  addWarehouseHistory,
+  allocateWarehouseNumbers,
+  formatWarehouseCode,
+  toNullableNumber,
+  type WarehouseDb,
+} from '../../warehouse/warehouse-shared.service.js';
+import {
+  recalculateCaseIntegrity,
+  WAREHOUSE_STATUS_TRANSITIONS,
+} from '../../warehouse/warehouse-state.service.js';
+import {
+  normalizeImportKey,
+  type ParsedWarehouseImportFile,
+  type WarehouseImportField,
+} from './warehouse-import.parser.js';
+
+type CategoryRow = typeof warehouseCategories.$inferSelect;
+type ItemModelRow = typeof warehouseItemModels.$inferSelect;
+type CaseModelRow = typeof warehouseCaseModels.$inferSelect;
+type CaseRow = typeof warehouseCases.$inferSelect;
+type AssetRow = typeof warehouseAssets.$inferSelect;
+type CaseModelItemRow = typeof warehouseCaseModelItems.$inferSelect;
+
+type ParsedBasicRow = {
+  index: number;
+  rowNumber: number;
+  sheetName?: string;
+  rawType: string;
+  entityType: WarehouseImportEntityType;
+  type: 'CASE' | 'EQUIPAMENTO' | null;
+  code: string | null;
+  name: string;
+  categoryName: string;
+  brand: string | null;
+  modelCode: string | null;
+  quantity: number;
+  quantityProvided: boolean;
+  serialNumber: string | null;
+  caseRef: string | null;
+  notes: string | null;
+  status: WarehouseStatus | null;
+  statusProvided: boolean;
+  weightKg: number | null;
+  heightCm: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  errors: string[];
+  warnings: string[];
+};
+
+export type ImportCategoryRef = {
+  key: string;
+  existingId: string | null;
+  name: string;
+  prefix: string;
+  color: string;
+};
+
+type CaseModelPlan = {
+  key: string;
+  existing: CaseModelRow | null;
+  category: ImportCategoryRef;
+  name: string;
+  description: string | null;
+  tareWeightKg: number | null;
+  heightCm: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  shouldUpdate: boolean;
+};
+
+type CaseTarget = {
+  key: string;
+  kind: 'existing' | 'new';
+  rowIndex: number | null;
+  existingId: string | null;
+  existingCode: string | null;
+  name: string;
+  status: WarehouseStatus;
+  caseModelKey: string;
+};
+
+type CasePlan = {
+  rowIndex: number;
+  basic: ParsedBasicRow;
+  action: 'CREATE' | 'UPDATE' | 'SKIP';
+  category: ImportCategoryRef;
+  name: string;
+  inputCode: string | null;
+  finalCode: string | null;
+  existingCase: CaseRow | null;
+  status: WarehouseStatus;
+  notes: string | null;
+  serialNumber: string | null;
+  weightKg: number | null;
+  heightCm: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  caseModelKey: string;
+  target: CaseTarget;
+  infoMessages: string[];
+};
+
+type ItemModelPlan = {
+  key: string;
+  existing: ItemModelRow | null;
+  category: ImportCategoryRef;
+  name: string;
+  brand: string | null;
+  modelCode: string | null;
+  description: string | null;
+  weightKg: number | null;
+  heightCm: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  equipmentMode: 'INDIVIDUAL' | 'EM_CASE';
+  shouldCreate: boolean;
+  shouldUpdate: boolean;
+};
+
+type ExistingUnitUpdate = {
+  asset: AssetRow;
+  nextAssetCode: string;
+  nextSerialNumber: string | null;
+  nextStatus: WarehouseStatus;
+  nextNotes: string | null;
+  codeChanged: boolean;
+  serialChanged: boolean;
+  statusChanged: boolean;
+  notesChanged: boolean;
+  statusProvided: boolean;
+  linkTarget: CaseTarget | null;
+};
+
+type NewUnitPlan = {
+  customCode: string | null;
+  serialNumber: string | null;
+  status: WarehouseStatus;
+  notes: string | null;
+  linkTarget: CaseTarget | null;
+};
+
+type EquipmentRowPlan = {
+  rowIndex: number;
+  basic: ParsedBasicRow;
+  category: ImportCategoryRef;
+  modelKey: string;
+  caseTarget: CaseTarget | null;
+  action: 'CREATE' | 'UPDATE' | 'SKIP';
+  newUnits: NewUnitPlan[];
+  existingUpdates: ExistingUnitUpdate[];
+  skippedExistingCount: number;
+  infoMessages: string[];
+};
+
+export type RecipeLinePlan = {
+  caseModelKey: string;
+  itemModelKey: string;
+  expectedQuantity: number;
+  mode: 'insert' | 'update';
+  existingLineId: string | null;
+};
+
+export type WarehouseImportPlan = {
+  fileFormat: 'xlsx' | 'csv';
+  duplicateStrategy: WarehouseImportDuplicateStrategy;
+  perRowMessages: Map<number, string[]>;
+  casePlans: CasePlan[];
+  caseModelPlans: CaseModelPlan[];
+  itemModelPlans: ItemModelPlan[];
+  equipmentPlans: EquipmentRowPlan[];
+  recipeLines: RecipeLinePlan[];
+  modifiedExistingCaseModelIds: string[];
+  categoriesToCreate: ImportCategoryRef[];
+  caseTargets: CaseTarget[];
+  existingCaseCodes: string[];
+  existingAssetCodes: string[];
+  previewRows: WarehouseImportPreviewRow[];
+  summary: WarehouseImportSummary;
+};
+
+export async function buildWarehouseImportPlan(
+  executor: WarehouseDb,
+  parsed: ParsedWarehouseImportFile,
+  options: { duplicateStrategy: WarehouseImportDuplicateStrategy },
+): Promise<WarehouseImportPlan> {
+  const duplicateStrategy = options.duplicateStrategy;
+  const basicRows = parsed.rows.map((row, index) => parseBasicRow(row, index));
+
+  const [
+    categoryRows,
+    itemModelRows,
+    caseModelRows,
+    caseRows,
+    caseModelItemRows,
+    assetCodeRows,
+    allocationRows,
+    linkedAssetCaseRows,
+  ] = await Promise.all([
+    executor.select().from(warehouseCategories),
+    executor
+      .select()
+      .from(warehouseItemModels)
+      .orderBy(
+        asc(warehouseItemModels.createdAt),
+        asc(warehouseItemModels.name),
+      ),
+    executor
+      .select()
+      .from(warehouseCaseModels)
+      .orderBy(
+        asc(warehouseCaseModels.createdAt),
+        asc(warehouseCaseModels.name),
+      ),
+    executor
+      .select()
+      .from(warehouseCases)
+      .orderBy(asc(warehouseCases.createdAt), asc(warehouseCases.caseCode)),
+    executor.select().from(warehouseCaseModelItems),
+    executor
+      .select({ assetCode: warehouseAssets.assetCode })
+      .from(warehouseAssets),
+    executor
+      .select({
+        caseId: logisticsAllocations.caseId,
+        assetId: logisticsAllocations.assetId,
+      })
+      .from(logisticsAllocations)
+      .where(inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO'])),
+    executor
+      .select({ caseId: warehouseAssets.caseId })
+      .from(warehouseAssets)
+      .where(isNotNull(warehouseAssets.caseId)),
+  ]);
+
+  const activeCaseAllocationIds = new Set<string>();
+  const activeAssetAllocationIds = new Set<string>();
+  for (const row of allocationRows) {
+    if (row.caseId) activeCaseAllocationIds.add(row.caseId);
+    if (row.assetId) activeAssetAllocationIds.add(row.assetId);
+  }
+  const linkedCaseAssetIds = new Set<string>();
+  for (const row of linkedAssetCaseRows) {
+    if (row.caseId) linkedCaseAssetIds.add(row.caseId);
+  }
+
+  const existingCategoryById = new Map<string, CategoryRow>();
+  const existingCategoryByNormalizedName = new Map<
+    string,
+    ImportCategoryRef
+  >();
+  const usedPrefixes = new Set<string>();
+  for (const category of categoryRows) {
+    existingCategoryById.set(category.id, category);
+    usedPrefixes.add(category.prefix.toUpperCase());
+    const key = normalizeImportKey(category.name) || 'geral';
+    if (!existingCategoryByNormalizedName.has(key)) {
+      existingCategoryByNormalizedName.set(key, {
+        key: `E:${category.id}`,
+        existingId: category.id,
+        name: category.name,
+        prefix: category.prefix,
+        color: category.color,
+      });
+    }
+  }
+
+  const plannedCategories = new Map<string, ImportCategoryRef>();
+  const categoriesToCreate: ImportCategoryRef[] = [];
+  const categoryRefByKey = new Map<string, ImportCategoryRef>();
+
+  function resolveCategory(rawName: string): ImportCategoryRef {
+    const trimmed = rawName.trim() || 'Geral';
+    const normalized = normalizeImportKey(trimmed) || 'geral';
+    const existing = existingCategoryByNormalizedName.get(normalized);
+    if (existing) {
+      categoryRefByKey.set(existing.key, existing);
+      return existing;
+    }
+    const planned = plannedCategories.get(normalized);
+    if (planned) return planned;
+    const prefix = buildCategoryPrefix(trimmed, usedPrefixes);
+    usedPrefixes.add(prefix);
+    const ref: ImportCategoryRef = {
+      key: `N:${normalized}`,
+      existingId: null,
+      name: trimmed,
+      prefix,
+      color: '#f59e0b',
+    };
+    plannedCategories.set(normalized, ref);
+    categoriesToCreate.push(ref);
+    categoryRefByKey.set(ref.key, ref);
+    return ref;
+  }
+
+  const existingItemModelByLookup = new Map<string, ItemModelRow>();
+  for (const row of itemModelRows) {
+    const key = `E:${row.categoryId}|${normalizeImportKey(row.name)}`;
+    if (!existingItemModelByLookup.has(key)) {
+      existingItemModelByLookup.set(key, row);
+    }
+  }
+
+  const existingCaseModelById = new Map<string, CaseModelRow>();
+  const existingCaseModelByLookup = new Map<string, CaseModelRow>();
+  for (const row of caseModelRows) {
+    existingCaseModelById.set(row.id, row);
+    const key = `E:${row.categoryId}|${normalizeImportKey(row.name)}`;
+    if (!existingCaseModelByLookup.has(key)) {
+      existingCaseModelByLookup.set(key, row);
+    }
+  }
+
+  const existingCaseByCode = new Map<string, CaseRow>();
+  const existingCasesByModel = new Map<string, CaseRow[]>();
+  for (const row of caseRows) {
+    const lowerCode = row.caseCode.toLowerCase();
+    if (!existingCaseByCode.has(lowerCode)) {
+      existingCaseByCode.set(lowerCode, row);
+    }
+    const list = existingCasesByModel.get(row.caseModelId) ?? [];
+    list.push(row);
+    existingCasesByModel.set(row.caseModelId, list);
+  }
+
+  const existingCaseRecipeByKey = new Map<string, CaseModelItemRow>();
+  for (const row of caseModelItemRows) {
+    existingCaseRecipeByKey.set(
+      `E:${row.caseModelId}|E:${row.itemModelId}`,
+      row,
+    );
+  }
+
+  const caseModelPlans = new Map<string, CaseModelPlan>();
+  const caseModelPlanList: CaseModelPlan[] = [];
+  const casePlansByRow = new Map<number, CasePlan>();
+  const casePlanList: CasePlan[] = [];
+  const caseTargetsByKey = new Map<string, CaseTarget>();
+  const caseTargetsByCode = new Map<string, CaseTarget>();
+  const caseTargetsByName = new Map<string, CaseTarget[]>();
+  const caseTargetList: CaseTarget[] = [];
+  const perRowMessages = new Map<number, string[]>();
+
+  function registerCaseTarget(target: CaseTarget): CaseTarget {
+    if (!caseTargetsByKey.has(target.key)) {
+      caseTargetsByKey.set(target.key, target);
+      caseTargetList.push(target);
+    }
+    return target;
+  }
+
+  function getOrCreateCaseModelPlan(
+    existingModel: CaseModelRow | null,
+    category: ImportCategoryRef,
+    basic: Pick<
+      ParsedBasicRow,
+      'name' | 'notes' | 'weightKg' | 'heightCm' | 'lengthCm' | 'widthCm'
+    >,
+  ): CaseModelPlan {
+    const key = existingModel
+      ? `CM:E:${existingModel.id}`
+      : `CM:N:${category.key}|${normalizeImportKey(basic.name)}`;
+    const current = caseModelPlans.get(key);
+    if (current) return current;
+
+    const plan: CaseModelPlan = existingModel
+      ? {
+          key,
+          existing: existingModel,
+          category: {
+            key: `E:${existingModel.categoryId}`,
+            existingId: existingModel.categoryId,
+            name:
+              existingCategoryById.get(existingModel.categoryId)?.name ??
+              category.name,
+            prefix:
+              existingCategoryById.get(existingModel.categoryId)?.prefix ??
+              category.prefix,
+            color:
+              existingCategoryById.get(existingModel.categoryId)?.color ??
+              category.color,
+          },
+          name: existingModel.name,
+          description: existingModel.description,
+          tareWeightKg: toNullableNumber(existingModel.tareWeightKg),
+          heightCm: toNullableNumber(existingModel.heightCm),
+          lengthCm: toNullableNumber(existingModel.lengthCm),
+          widthCm: toNullableNumber(existingModel.widthCm),
+          shouldUpdate: false,
+        }
+      : {
+          key,
+          existing: null,
+          category,
+          name: basic.name,
+          description: basic.notes,
+          tareWeightKg: basic.weightKg,
+          heightCm: basic.heightCm,
+          lengthCm: basic.lengthCm,
+          widthCm: basic.widthCm,
+          shouldUpdate: false,
+        };
+
+    caseModelPlans.set(key, plan);
+    caseModelPlanList.push(plan);
+    return plan;
+  }
+
+  function updateCaseModelPlanFields(
+    plan: CaseModelPlan,
+    category: ImportCategoryRef,
+    basic: ParsedBasicRow,
+  ): void {
+    plan.shouldUpdate = true;
+    plan.category = category;
+    plan.name = basic.name;
+    if (basic.notes !== null) plan.description = basic.notes;
+    if (basic.weightKg !== null) plan.tareWeightKg = basic.weightKg;
+    if (basic.heightCm !== null) plan.heightCm = basic.heightCm;
+    if (basic.lengthCm !== null) plan.lengthCm = basic.lengthCm;
+    if (basic.widthCm !== null) plan.widthCm = basic.widthCm;
+  }
+
+  function targetFromExistingCase(caseRow: CaseRow): CaseTarget {
+    const cacheKey = `C:${caseRow.id}`;
+    const cached = caseTargetsByKey.get(cacheKey);
+    if (cached) return cached;
+
+    const modelRow = existingCaseModelById.get(caseRow.caseModelId);
+    if (!modelRow) {
+      throw new Error('Case model missing for existing case');
+    }
+    const categoryRow = existingCategoryById.get(modelRow.categoryId);
+    if (!categoryRow) {
+      throw new Error('Category missing for existing case model');
+    }
+    const categoryRef: ImportCategoryRef = {
+      key: `E:${categoryRow.id}`,
+      existingId: categoryRow.id,
+      name: categoryRow.name,
+      prefix: categoryRow.prefix,
+      color: categoryRow.color,
+    };
+    const caseModelPlan = getOrCreateCaseModelPlan(modelRow, categoryRef, {
+      name: modelRow.name,
+      notes: caseRow.notes,
+      weightKg: null,
+      heightCm: null,
+      lengthCm: null,
+      widthCm: null,
+    });
+    const target: CaseTarget = {
+      key: cacheKey,
+      kind: 'existing',
+      rowIndex: null,
+      existingId: caseRow.id,
+      existingCode: caseRow.caseCode,
+      name: modelRow.name,
+      status: caseRow.status as WarehouseStatus,
+      caseModelKey: caseModelPlan.key,
+    };
+    return registerCaseTarget(target);
+  }
+
+  // ---- Casos ------------------------------------------------------------
+  const seenCaseCodeRows = new Map<string, number>();
+  for (const basic of basicRows) {
+    if (basic.type !== 'CASE' || basic.errors.length > 0) continue;
+    const category = resolveCategory(basic.categoryName);
+
+    if (basic.code) {
+      const lowerCode = basic.code.toLowerCase();
+      const previousRow = seenCaseCodeRows.get(lowerCode);
+      if (previousRow !== undefined) {
+        basic.errors.push(
+          `Código de Case "${basic.code}" repetido no arquivo (já informado na linha ${previousRow}).`,
+        );
+        continue;
+      }
+      seenCaseCodeRows.set(lowerCode, basic.rowNumber);
+    }
+
+    const existingByCode = basic.code
+      ? (existingCaseByCode.get(basic.code.toLowerCase()) ?? null)
+      : null;
+    let existingCase: CaseRow | null = existingByCode;
+    let existingModel: CaseModelRow | null = null;
+
+    if (existingCase) {
+      existingModel =
+        existingCaseModelById.get(existingCase.caseModelId) ?? null;
+      if (!existingModel) {
+        basic.errors.push('Modelo de Case vinculado não encontrado.');
+        continue;
+      }
+    } else {
+      const modelLookup = `${category.key}|${normalizeImportKey(basic.name)}`;
+      const foundModel = existingCaseModelByLookup.get(modelLookup) ?? null;
+      existingModel = foundModel;
+      if (!basic.code && foundModel) {
+        const cases = existingCasesByModel.get(foundModel.id) ?? [];
+        if (cases.length > 0) {
+          existingCase = cases[0] ?? null;
+        }
+      }
+    }
+
+    let action: 'CREATE' | 'UPDATE' | 'SKIP' = 'CREATE';
+    if (existingCase) {
+      action = duplicateStrategy === 'SKIP' ? 'SKIP' : 'UPDATE';
+    }
+
+    const currentStatus = existingCase
+      ? (existingCase.status as WarehouseStatus)
+      : null;
+    const nextStatus: WarehouseStatus =
+      basic.status ?? currentStatus ?? 'DISPONIVEL';
+
+    if (action === 'UPDATE' && existingCase && currentStatus) {
+      if (currentStatus === 'BAIXADO') {
+        basic.errors.push(
+          `O Case ${existingCase.caseCode} está baixado e não pode ser atualizado.`,
+        );
+        continue;
+      }
+      if (basic.statusProvided && nextStatus !== currentStatus) {
+        if (!WAREHOUSE_STATUS_TRANSITIONS[currentStatus].includes(nextStatus)) {
+          basic.errors.push(
+            `Transição de status do Case ${existingCase.caseCode} de ${currentStatus} para ${nextStatus} não permitida.`,
+          );
+          continue;
+        }
+        if (activeCaseAllocationIds.has(existingCase.id)) {
+          basic.errors.push(
+            `O Case ${existingCase.caseCode} está alocado ou em campo e não pode ter o status alterado.`,
+          );
+          continue;
+        }
+        if (nextStatus === 'BAIXADO' && linkedCaseAssetIds.has(existingCase.id)) {
+          basic.errors.push(
+            `Desvincule todos os equipamentos do Case ${existingCase.caseCode} antes de dar baixa.`,
+          );
+          continue;
+        }
+      }
+    }
+
+    const modelPlan = getOrCreateCaseModelPlan(
+      existingModel,
+      category,
+      basic,
+    );
+    if (
+      duplicateStrategy === 'UPDATE' &&
+      existingModel !== null &&
+      action !== 'SKIP'
+    ) {
+      updateCaseModelPlanFields(modelPlan, category, basic);
+    }
+
+    const targetStatus = action === 'SKIP' && currentStatus
+      ? currentStatus
+      : nextStatus;
+
+    let target: CaseTarget;
+    if (existingCase) {
+      const existingTargetKey = `C:${existingCase.id}`;
+      const existingTarget = caseTargetsByKey.get(existingTargetKey);
+      target = existingTarget ?? {
+        key: existingTargetKey,
+        kind: 'existing',
+        rowIndex: basic.index,
+        existingId: existingCase.id,
+        existingCode: existingCase.caseCode,
+        name: basic.name,
+        status: targetStatus,
+        caseModelKey: modelPlan.key,
+      };
+      target.rowIndex = basic.index;
+      target.name = basic.name;
+      target.status = targetStatus;
+      target.caseModelKey = modelPlan.key;
+      registerCaseTarget(target);
+    } else {
+      target = registerCaseTarget({
+        key: `NC:${basic.index}`,
+        kind: 'new',
+        rowIndex: basic.index,
+        existingId: null,
+        existingCode: null,
+        name: basic.name,
+        status: targetStatus,
+        caseModelKey: modelPlan.key,
+      });
+    }
+
+    const infoMessages: string[] = [];
+    if (action === 'UPDATE') {
+      infoMessages.push('Case existente será atualizado.');
+    } else if (action === 'SKIP') {
+      infoMessages.push('Case existente será ignorado.');
+    }
+
+    const casePlan: CasePlan = {
+      rowIndex: basic.index,
+      basic,
+      action,
+      category: modelPlan.category,
+      name: basic.name,
+      inputCode: basic.code,
+      finalCode: existingCase
+        ? existingCase.caseCode
+        : (basic.code ?? null),
+      existingCase,
+      status: targetStatus,
+      notes: basic.notes,
+      serialNumber: basic.serialNumber,
+      weightKg: basic.weightKg,
+      heightCm: basic.heightCm,
+      lengthCm: basic.lengthCm,
+      widthCm: basic.widthCm,
+      caseModelKey: modelPlan.key,
+      target,
+      infoMessages,
+    };
+    casePlansByRow.set(basic.index, casePlan);
+    casePlanList.push(casePlan);
+    perRowMessages.set(basic.index, infoMessages);
+
+    const codeKey = (existingCase?.caseCode ?? basic.code ?? '').toLowerCase();
+    if (codeKey) caseTargetsByCode.set(codeKey, target);
+    if (target.kind === 'new' || !basic.code) {
+      const nameKey = normalizeImportKey(basic.name);
+      const list = caseTargetsByName.get(nameKey) ?? [];
+      if (!list.includes(target)) list.push(target);
+      caseTargetsByName.set(nameKey, list);
+    }
+  }
+
+  function resolveCaseTarget(rawRef: string): {
+    target: CaseTarget | null;
+    error: string | null;
+  } {
+    const trimmed = rawRef.trim();
+    if (!trimmed) return { target: null, error: null };
+    const lowerCode = trimmed.toLowerCase();
+    const planned = caseTargetsByCode.get(lowerCode);
+    if (planned) return { target: planned, error: null };
+
+    const existing = existingCaseByCode.get(lowerCode);
+    if (existing) {
+      return { target: targetFromExistingCase(existing), error: null };
+    }
+    const nameKey = normalizeImportKey(trimmed);
+    const byName = caseTargetsByName.get(nameKey) ?? [];
+    if (byName.length === 1) {
+      return { target: byName[0] ?? null, error: null };
+    }
+    if (byName.length > 1) {
+      return {
+        target: null,
+        error: `A referência "${trimmed}" corresponde a mais de um Case no arquivo.`,
+      };
+    }
+    return {
+      target: null,
+      error: `O Case "${trimmed}" não foi encontrado no arquivo nem no cadastro do Armazém.`,
+    };
+  }
+
+  // ---- Equipamentos -----------------------------------------------------
+  const equipmentBasicRows = basicRows.filter(
+    (row) => row.type === 'EQUIPAMENTO',
+  );
+  const equipmentCaseTargetByRow = new Map<number, CaseTarget | null>();
+  const equipmentCategoryByRow = new Map<number, ImportCategoryRef>();
+  const seenEquipmentCodeRows = new Map<string, number>();
+  const seenEquipmentSerialRows = new Map<string, number>();
+
+  for (const basic of equipmentBasicRows) {
+    if (basic.errors.length > 0) continue;
+    equipmentCategoryByRow.set(
+      basic.index,
+      resolveCategory(basic.categoryName),
+    );
+
+    if (basic.code) {
+      const lower = basic.code.toLowerCase();
+      const previous = seenEquipmentCodeRows.get(lower);
+      if (previous !== undefined) {
+        basic.errors.push(
+          `Código de equipamento "${basic.code}" repetido no arquivo (já informado na linha ${previous}).`,
+        );
+        continue;
+      }
+      seenEquipmentCodeRows.set(lower, basic.rowNumber);
+    }
+    if (basic.serialNumber) {
+      const lower = basic.serialNumber.toLowerCase();
+      const previous = seenEquipmentSerialRows.get(lower);
+      if (previous !== undefined) {
+        basic.errors.push(
+          `Número de série "${basic.serialNumber}" repetido no arquivo (já informado na linha ${previous}).`,
+        );
+        continue;
+      }
+      seenEquipmentSerialRows.set(lower, basic.rowNumber);
+    }
+
+    if (basic.caseRef) {
+      const resolved = resolveCaseTarget(basic.caseRef);
+      if (resolved.error || !resolved.target) {
+        basic.errors.push(
+          resolved.error ?? `Case "${basic.caseRef}" não encontrado.`,
+        );
+        continue;
+      }
+      equipmentCaseTargetByRow.set(basic.index, resolved.target);
+    } else {
+      equipmentCaseTargetByRow.set(basic.index, null);
+    }
+  }
+
+  type ModelGroup = {
+    key: string;
+    existing: ItemModelRow | null;
+    category: ImportCategoryRef;
+    normalizedName: string;
+    rowIndexes: number[];
+  };
+  const modelGroups = new Map<string, ModelGroup>();
+
+  for (const basic of equipmentBasicRows) {
+    if (basic.errors.length > 0) continue;
+    const category = equipmentCategoryByRow.get(basic.index);
+    if (!category) continue;
+    const normalizedName = normalizeImportKey(basic.name);
+    const lookup = `${category.key}|${normalizedName}`;
+    const existing = existingItemModelByLookup.get(lookup) ?? null;
+    const key = existing ? `IM:E:${existing.id}` : `IM:N:${lookup}`;
+    let group = modelGroups.get(key);
+    if (!group) {
+      group = {
+        key,
+        existing,
+        category,
+        normalizedName,
+        rowIndexes: [],
+      };
+      modelGroups.set(key, group);
+    }
+    group.rowIndexes.push(basic.index);
+  }
+
+  // Incompatibilidades de modelo existente que não dependem de unidades.
+  for (const group of modelGroups.values()) {
+    if (!group.existing) continue;
+    const rows = group.rowIndexes
+      .map((index) => basicRows[index])
+      .filter((row): row is ParsedBasicRow => Boolean(row));
+    if (!group.existing.trackByAsset) {
+      const message = `O modelo "${group.existing.name}" é controlado por quantidade e não permite unidades individuais.`;
+      for (const row of rows) row.errors.push(message);
+      continue;
+    }
+    if (!group.existing.isActive) {
+      const message = `O modelo "${group.existing.name}" está arquivado; reative-o antes de importar.`;
+      for (const row of rows) row.errors.push(message);
+      continue;
+    }
+    if (group.existing.equipmentMode !== 'EM_CASE') {
+      for (const row of rows) {
+        const target = equipmentCaseTargetByRow.get(row.index);
+        if (target) {
+          row.errors.push(
+            `Para vincular equipamentos a um Case, o modelo "${group.existing.name}" deve ser do tipo Em Case com controle individual.`,
+          );
+        }
+      }
+    }
+  }
+
+  const existingModelIdsForAssets = new Set<string>();
+  const explicitCodesLower = new Set<string>();
+  const explicitSerialsLower = new Set<string>();
+  for (const basic of equipmentBasicRows) {
+    if (basic.errors.length > 0) continue;
+    const category = equipmentCategoryByRow.get(basic.index);
+    if (!category) continue;
+    const existing = existingItemModelByLookup.get(
+      `${category.key}|${normalizeImportKey(basic.name)}`,
+    );
+    if (existing) existingModelIdsForAssets.add(existing.id);
+    if (basic.code) explicitCodesLower.add(basic.code.toLowerCase());
+    if (basic.serialNumber) {
+      explicitSerialsLower.add(basic.serialNumber.toLowerCase());
+    }
+  }
+
+  const assetConditions = [];
+  if (existingModelIdsForAssets.size > 0) {
+    assetConditions.push(
+      inArray(warehouseAssets.itemModelId, [...existingModelIdsForAssets]),
+    );
+  }
+  if (explicitCodesLower.size > 0) {
+    assetConditions.push(
+      inArray(
+        sql`lower(${warehouseAssets.assetCode})`,
+        [...explicitCodesLower],
+      ),
+    );
+  }
+  if (explicitSerialsLower.size > 0) {
+    assetConditions.push(
+      inArray(
+        sql`lower(${warehouseAssets.serialNumber})`,
+        [...explicitSerialsLower],
+      ),
+    );
+  }
+
+  const relevantAssets =
+    assetConditions.length === 0
+      ? []
+      : await executor
+          .select()
+          .from(warehouseAssets)
+          .where(or(...assetConditions))
+          .orderBy(asc(warehouseAssets.assetCode));
+
+  const assetByCodeLower = new Map<string, AssetRow>();
+  const assetBySerialLower = new Map<string, AssetRow>();
+  const assetsByModelId = new Map<string, AssetRow[]>();
+  const existingLinkedCountByCaseModel = new Map<string, number>();
+  for (const asset of relevantAssets) {
+    const lowerCode = asset.assetCode.toLowerCase();
+    if (!assetByCodeLower.has(lowerCode)) {
+      assetByCodeLower.set(lowerCode, asset);
+    }
+    if (asset.serialNumber) {
+      const lowerSerial = asset.serialNumber.toLowerCase();
+      if (!assetBySerialLower.has(lowerSerial)) {
+        assetBySerialLower.set(lowerSerial, asset);
+      }
+    }
+    const list = assetsByModelId.get(asset.itemModelId) ?? [];
+    list.push(asset);
+    assetsByModelId.set(asset.itemModelId, list);
+    if (asset.caseId) {
+      const key = `${asset.caseId}|E:${asset.itemModelId}`;
+      existingLinkedCountByCaseModel.set(
+        key,
+        (existingLinkedCountByCaseModel.get(key) ?? 0) + 1,
+      );
+    }
+  }
+
+  const claimedAssetIds = new Set<string>();
+  const equipmentPlansByRow = new Map<number, EquipmentRowPlan>();
+  const equipmentPlanList: EquipmentRowPlan[] = [];
+
+  function validateTargetForNewLink(
+    target: CaseTarget,
+    basic: ParsedBasicRow,
+  ): boolean {
+    if (target.status !== 'DISPONIVEL') {
+      basic.errors.push(
+        `Somente Cases disponíveis podem receber equipamentos. O Case "${target.existingCode ?? target.name}" está com status ${target.status}.`,
+      );
+      return false;
+    }
+    if (
+      target.kind === 'existing' &&
+      target.existingId &&
+      activeCaseAllocationIds.has(target.existingId)
+    ) {
+      basic.errors.push(
+        `O Case ${target.existingCode ?? target.name} está alocado ou em campo e não pode receber equipamentos.`,
+      );
+      return false;
+    }
+    return true;
+  }
+
+  for (const basic of equipmentBasicRows) {
+    if (basic.errors.length > 0) continue;
+    const category = equipmentCategoryByRow.get(basic.index);
+    if (!category) continue;
+    const lookup = `${category.key}|${normalizeImportKey(basic.name)}`;
+    const existingModel = existingItemModelByLookup.get(lookup) ?? null;
+    const groupKey = existingModel
+      ? `IM:E:${existingModel.id}`
+      : `IM:N:${lookup}`;
+    const caseTarget = equipmentCaseTargetByRow.get(basic.index) ?? null;
+
+    const newUnits: NewUnitPlan[] = [];
+    const existingUpdates: ExistingUnitUpdate[] = [];
+    let rowSelected: AssetRow[] = [];
+    let skippedExistingCount = 0;
+    const infoMessages: string[] = [];
+    const rowErrors: string[] = [];
+
+    function prepareNewUnit(
+      customCode: string | null,
+      serialNumber: string | null,
+    ): NewUnitPlan | null {
+      const status: WarehouseStatus = basic.status ?? 'DISPONIVEL';
+      const linkTarget = caseTarget;
+      if (linkTarget) {
+        if (status === 'BAIXADO') {
+          rowErrors.push(
+            'Equipamento baixado não pode ser vinculado a um Case.',
+          );
+          return null;
+        }
+        if (!validateTargetForNewLink(linkTarget, basic)) {
+          return null;
+        }
+      }
+      return {
+        customCode,
+        serialNumber,
+        status,
+        notes: basic.notes,
+        linkTarget,
+      };
+    }
+
+    if (basic.code || basic.serialNumber) {
+      const existingByCode = basic.code
+        ? (assetByCodeLower.get(basic.code.toLowerCase()) ?? null)
+        : null;
+      const existingBySerial = basic.serialNumber
+        ? (assetBySerialLower.get(basic.serialNumber.toLowerCase()) ?? null)
+        : null;
+
+      if (
+        existingByCode &&
+        existingBySerial &&
+        existingByCode.id !== existingBySerial.id
+      ) {
+        basic.errors.push(
+          'O Código e o Número de Série informados pertencem a equipamentos diferentes.',
+        );
+        continue;
+      }
+
+      const existingAsset = existingByCode ?? existingBySerial ?? null;
+      if (existingAsset) {
+        if (!existingModel || existingAsset.itemModelId !== existingModel.id) {
+          basic.errors.push(
+            existingByCode
+              ? `O Código "${basic.code}" já está vinculado a outro modelo de equipamento.`
+              : `O Número de Série "${basic.serialNumber}" já está vinculado a outro modelo de equipamento.`,
+          );
+          continue;
+        }
+
+        if (duplicateStrategy === 'SKIP') {
+          skippedExistingCount = 1;
+          infoMessages.push('Equipamento existente será ignorado.');
+        } else {
+          if (existingAsset.status === 'BAIXADO') {
+            basic.errors.push(
+              `O equipamento ${existingAsset.assetCode} está baixado e não pode ser atualizado.`,
+            );
+            continue;
+          }
+          const nextAssetCode = basic.code ?? existingAsset.assetCode;
+          const nextSerialNumber = basic.serialNumber ?? existingAsset.serialNumber;
+          const nextStatus = (basic.statusProvided
+            ? (basic.status ?? existingAsset.status)
+            : existingAsset.status) as WarehouseStatus;
+          const nextNotes = basic.notes ?? existingAsset.notes;
+
+          if (nextStatus !== existingAsset.status) {
+            if (
+              !WAREHOUSE_STATUS_TRANSITIONS[
+                existingAsset.status as WarehouseStatus
+              ].includes(nextStatus as WarehouseStatus)
+            ) {
+              basic.errors.push(
+                `Transição de status do equipamento ${existingAsset.assetCode} de ${existingAsset.status} para ${nextStatus} não permitida.`,
+              );
+              continue;
+            }
+            if (activeAssetAllocationIds.has(existingAsset.id)) {
+              basic.errors.push(
+                `O equipamento ${existingAsset.assetCode} está alocado ou em campo e não pode ter o status alterado.`,
+              );
+              continue;
+            }
+            if (nextStatus === 'BAIXADO' && existingAsset.caseId) {
+              basic.errors.push(
+                `Desvincule o equipamento ${existingAsset.assetCode} do Case antes de dar baixa.`,
+              );
+              continue;
+            }
+          }
+
+          let linkTarget: CaseTarget | null = null;
+          if (caseTarget) {
+            if (existingAsset.caseId) {
+              if (
+                caseTarget.kind !== 'existing' ||
+                caseTarget.existingId !== existingAsset.caseId
+              ) {
+                basic.errors.push(
+                  `O equipamento ${existingAsset.assetCode} já está vinculado a outro Case.`,
+                );
+                continue;
+              }
+            } else {
+              linkTarget = caseTarget;
+              if (nextStatus === 'BAIXADO') {
+                basic.errors.push(
+                  'Equipamento baixado não pode ser vinculado a um Case.',
+                );
+                continue;
+              }
+              if (!validateTargetForNewLink(caseTarget, basic)) continue;
+            }
+          }
+
+          existingUpdates.push({
+            asset: existingAsset,
+            nextAssetCode,
+            nextSerialNumber,
+            nextStatus,
+            nextNotes,
+            codeChanged: nextAssetCode !== existingAsset.assetCode,
+            serialChanged: nextSerialNumber !== existingAsset.serialNumber,
+            statusChanged: nextStatus !== existingAsset.status,
+            notesChanged: nextNotes !== existingAsset.notes,
+            statusProvided: basic.statusProvided,
+            linkTarget,
+          });
+          infoMessages.push('Equipamento existente será atualizado.');
+        }
+      } else {
+        const next = prepareNewUnit(
+          basic.code ?? null,
+          basic.serialNumber ?? null,
+        );
+        if (next) newUnits.push(next);
+      }
+    } else if (existingModel) {
+      let eligible: AssetRow[] = [];
+      if (caseTarget) {
+        if (caseTarget.kind === 'existing' && caseTarget.existingId) {
+          eligible = (assetsByModelId.get(existingModel.id) ?? []).filter(
+            (asset) =>
+              asset.caseId === caseTarget.existingId &&
+              !claimedAssetIds.has(asset.id),
+          );
+        }
+      } else {
+        eligible = (assetsByModelId.get(existingModel.id) ?? []).filter(
+          (asset) => asset.caseId === null && !claimedAssetIds.has(asset.id),
+        );
+      }
+
+      const selected = eligible.slice(0, basic.quantity);
+      const rowUpdates: ExistingUnitUpdate[] = [];
+
+      if (duplicateStrategy === 'SKIP') {
+        rowSelected.push(...selected);
+        skippedExistingCount += selected.length;
+        if (selected.length > 0) {
+          infoMessages.push(
+            `${selected.length} unidade(s) existente(s) serão ignoradas.`,
+          );
+        }
+      } else {
+        for (const asset of selected) {
+          if (asset.status === 'BAIXADO') {
+            rowErrors.push(
+              `O equipamento ${asset.assetCode} está baixado e não pode ser atualizado.`,
+            );
+            break;
+          }
+          const nextStatus = (basic.statusProvided
+            ? (basic.status ?? asset.status)
+            : asset.status) as WarehouseStatus;
+          if (nextStatus !== asset.status) {
+            if (
+              !WAREHOUSE_STATUS_TRANSITIONS[
+                asset.status as WarehouseStatus
+              ].includes(nextStatus as WarehouseStatus)
+            ) {
+              rowErrors.push(
+                `Transição de status do equipamento ${asset.assetCode} de ${asset.status} para ${nextStatus} não permitida.`,
+              );
+              break;
+            }
+            if (activeAssetAllocationIds.has(asset.id)) {
+              rowErrors.push(
+                `O equipamento ${asset.assetCode} está alocado ou em campo e não pode ter o status alterado.`,
+              );
+              break;
+            }
+            if (nextStatus === 'BAIXADO' && asset.caseId) {
+              rowErrors.push(
+                `Desvincule o equipamento ${asset.assetCode} do Case antes de dar baixa.`,
+              );
+              break;
+            }
+          }
+          const nextNotes = basic.notes ?? asset.notes;
+          rowUpdates.push({
+            asset,
+            nextAssetCode: asset.assetCode,
+            nextSerialNumber: asset.serialNumber,
+            nextStatus,
+            nextNotes,
+            codeChanged: false,
+            serialChanged: false,
+            statusChanged: nextStatus !== asset.status,
+            notesChanged: nextNotes !== asset.notes,
+            statusProvided: basic.statusProvided,
+            linkTarget: null,
+          });
+        }
+        if (rowErrors.length === 0) {
+          rowSelected = [...selected];
+          existingUpdates.push(...rowUpdates);
+          if (selected.length > 0) {
+            infoMessages.push(
+              `${selected.length} unidade(s) existente(s) serão atualizadas.`,
+            );
+          }
+        }
+      }
+
+      const remaining = basic.quantity - rowSelected.length;
+      if (remaining > 0) {
+        if (caseTarget && !validateTargetForNewLink(caseTarget, basic)) {
+          // erro de vínculo já registrado em basic.errors
+        } else {
+          for (let unitIndex = 0; unitIndex < remaining; unitIndex += 1) {
+            const next = prepareNewUnit(null, null);
+            if (next) newUnits.push(next);
+          }
+        }
+      }
+    } else {
+      for (let unitIndex = 0; unitIndex < basic.quantity; unitIndex += 1) {
+        const next = prepareNewUnit(null, null);
+        if (next) newUnits.push(next);
+      }
+    }
+
+    if (rowErrors.length > 0) {
+      basic.errors.push(...rowErrors);
+      continue;
+    }
+    if (basic.errors.length > 0) continue;
+
+    for (const asset of rowSelected) claimedAssetIds.add(asset.id);
+
+    let action: 'CREATE' | 'UPDATE' | 'SKIP';
+    if (newUnits.length > 0 && existingUpdates.length === 0) {
+      action = 'CREATE';
+    } else if (newUnits.length === 0 && existingUpdates.length > 0) {
+      action = 'UPDATE';
+    } else if (newUnits.length > 0 && existingUpdates.length > 0) {
+      action = 'UPDATE';
+    } else if (skippedExistingCount > 0) {
+      action = 'SKIP';
+    } else {
+      action = 'CREATE';
+    }
+
+    const plan: EquipmentRowPlan = {
+      rowIndex: basic.index,
+      basic,
+      category,
+      modelKey: groupKey,
+      caseTarget,
+      action,
+      newUnits,
+      existingUpdates,
+      skippedExistingCount,
+      infoMessages,
+    };
+    equipmentPlansByRow.set(basic.index, plan);
+    equipmentPlanList.push(plan);
+    perRowMessages.set(basic.index, infoMessages);
+  }
+
+  // ---- Finaliza planos de modelos de equipamento ------------------------
+  const itemModelPlanByKey = new Map<string, ItemModelPlan>();
+  const itemModelPlanList: ItemModelPlan[] = [];
+
+  for (const group of modelGroups.values()) {
+    const validRows = equipmentPlanList.filter(
+      (plan) => plan.modelKey === group.key,
+    );
+    if (validRows.length === 0) continue;
+
+    let brand: string | null = null;
+    let modelCode: string | null = null;
+    let description: string | null = null;
+    let weightKg: number | null = null;
+    let heightCm: number | null = null;
+    let lengthCm: number | null = null;
+    let widthCm: number | null = null;
+    for (const rowPlan of validRows) {
+      const basic = rowPlan.basic;
+      brand ??= basic.brand;
+      modelCode ??= basic.modelCode;
+      description ??= basic.notes;
+      weightKg ??= basic.weightKg;
+      heightCm ??= basic.heightCm;
+      lengthCm ??= basic.lengthCm;
+      widthCm ??= basic.widthCm;
+    }
+
+    const linkedModel = validRows.some((row) => row.caseTarget !== null);
+    const equipmentMode: 'INDIVIDUAL' | 'EM_CASE' = group.existing
+      ? (group.existing.equipmentMode as 'INDIVIDUAL' | 'EM_CASE')
+      : linkedModel
+        ? 'EM_CASE'
+        : 'INDIVIDUAL';
+
+    const plan: ItemModelPlan = {
+      key: group.key,
+      existing: group.existing,
+      category: group.category,
+      name: validRows[0]?.basic.name ?? group.normalizedName,
+      brand,
+      modelCode,
+      description,
+      weightKg,
+      heightCm,
+      lengthCm,
+      widthCm,
+      equipmentMode,
+      shouldCreate: group.existing === null,
+      shouldUpdate:
+        group.existing !== null && duplicateStrategy === 'UPDATE',
+    };
+    itemModelPlanByKey.set(plan.key, plan);
+    itemModelPlanList.push(plan);
+  }
+
+  // ---- Receitas de Case (Modelos de Case) -------------------------------
+  const recipeRequiredByCaseModelItem = new Map<
+    string,
+    {
+      caseModelKey: string;
+      itemModelKey: string;
+      requiredQuantity: number;
+    }
+  >();
+
+  for (const rowPlan of equipmentPlanList) {
+    const links = [
+      ...rowPlan.newUnits
+        .filter((unit) => unit.linkTarget !== null)
+        .map((unit) => unit.linkTarget as CaseTarget),
+      ...rowPlan.existingUpdates
+        .filter((update) => update.linkTarget !== null)
+        .map((update) => update.linkTarget as CaseTarget),
+    ];
+    if (links.length === 0) continue;
+    const countsByTarget = new Map<string, { target: CaseTarget; count: number }>();
+    for (const target of links) {
+      const current = countsByTarget.get(target.key);
+      if (current) current.count += 1;
+      else countsByTarget.set(target.key, { target, count: 1 });
+    }
+    for (const { target, count } of countsByTarget.values()) {
+      const caseModelPlan = caseModelPlans.get(target.caseModelKey);
+      if (!caseModelPlan) continue;
+      const existingModelId =
+        rowPlan.modelKey.startsWith('IM:E:')
+          ? rowPlan.modelKey.slice('IM:E:'.length)
+          : null;
+      const existingLinkedCount =
+        target.kind === 'existing' &&
+        target.existingId &&
+        existingModelId
+          ? (existingLinkedCountByCaseModel.get(
+              `${target.existingId}|E:${existingModelId}`,
+            ) ?? 0)
+          : 0;
+      const required = existingLinkedCount + count;
+      const recipeKey = `${caseModelPlan.key}|${rowPlan.modelKey}`;
+      const current = recipeRequiredByCaseModelItem.get(recipeKey);
+      if (!current || required > current.requiredQuantity) {
+        recipeRequiredByCaseModelItem.set(recipeKey, {
+          caseModelKey: caseModelPlan.key,
+          itemModelKey: rowPlan.modelKey,
+          requiredQuantity: required,
+        });
+      }
+    }
+  }
+
+  const recipeLines: RecipeLinePlan[] = [];
+  const modifiedExistingCaseModelIds = new Set<string>();
+  for (const requirement of recipeRequiredByCaseModelItem.values()) {
+    const existingCaseModelId = requirement.caseModelKey.startsWith('CM:E:')
+      ? requirement.caseModelKey.slice('CM:E:'.length)
+      : null;
+    const existingItemModelId = requirement.itemModelKey.startsWith('IM:E:')
+      ? requirement.itemModelKey.slice('IM:E:'.length)
+      : null;
+    const existingLine =
+      existingCaseModelId && existingItemModelId
+        ? existingCaseRecipeByKey.get(
+            `E:${existingCaseModelId}|E:${existingItemModelId}`,
+          )
+        : undefined;
+    if (existingLine) {
+      if (requirement.requiredQuantity > existingLine.expectedQuantity) {
+        recipeLines.push({
+          caseModelKey: requirement.caseModelKey,
+          itemModelKey: requirement.itemModelKey,
+          expectedQuantity: requirement.requiredQuantity,
+          mode: 'update',
+          existingLineId: existingLine.id,
+        });
+        if (existingCaseModelId) {
+          modifiedExistingCaseModelIds.add(existingCaseModelId);
+        }
+      }
+    } else {
+      recipeLines.push({
+        caseModelKey: requirement.caseModelKey,
+        itemModelKey: requirement.itemModelKey,
+        expectedQuantity: requirement.requiredQuantity,
+        mode: 'insert',
+        existingLineId: null,
+      });
+      if (existingCaseModelId) {
+        modifiedExistingCaseModelIds.add(existingCaseModelId);
+      }
+    }
+  }
+
+  // Mantém apenas categorias realmente necessárias para os planos válidos.
+  const usedCategoryKeys = new Set<string>();
+  for (const plan of caseModelPlanList) {
+    if (plan.shouldUpdate || plan.existing === null) {
+      usedCategoryKeys.add(plan.category.key);
+    }
+  }
+  for (const plan of itemModelPlanList) {
+    if (plan.shouldCreate || plan.shouldUpdate) {
+      usedCategoryKeys.add(plan.category.key);
+    }
+  }
+  const neededCategoriesToCreate = categoriesToCreate.filter((category) =>
+    usedCategoryKeys.has(category.key),
+  );
+
+  // ---- Prévia e resumo --------------------------------------------------
+  const previewRows: WarehouseImportPreviewRow[] = [];
+  let warningCount = 0;
+  let errorCount = 0;
+
+  for (const basic of basicRows) {
+    warningCount += basic.warnings.length;
+    const sheetPart = basic.sheetName ? { sheetName: basic.sheetName } : {};
+    if (basic.errors.length > 0) {
+      errorCount += 1;
+      previewRows.push({
+        rowNumber: basic.rowNumber,
+        ...sheetPart,
+        entityType: basic.entityType,
+        code: basic.code ?? '',
+        name: basic.name,
+        quantity: basic.quantity,
+        caseRef: basic.caseRef,
+        action: 'ERROR',
+        messages: uniqueMessages(basic.errors),
+      });
+      continue;
+    }
+
+    if (basic.type === 'CASE') {
+      const plan = casePlansByRow.get(basic.index);
+      if (!plan) {
+        errorCount += 1;
+        previewRows.push({
+          rowNumber: basic.rowNumber,
+          ...sheetPart,
+          entityType: 'CASE',
+          code: basic.code ?? '',
+          name: basic.name,
+          quantity: basic.quantity,
+          caseRef: basic.caseRef,
+          action: 'ERROR',
+          messages: ['Não foi possível planejar esta linha.'],
+        });
+        continue;
+      }
+      previewRows.push({
+        rowNumber: basic.rowNumber,
+        ...sheetPart,
+        entityType: 'CASE',
+        code:
+          plan.action === 'CREATE'
+            ? (plan.inputCode ?? '')
+            : (plan.existingCase?.caseCode ?? plan.inputCode ?? ''),
+        name: basic.name,
+        quantity: basic.quantity,
+        caseRef: basic.caseRef,
+        action: plan.action,
+        messages: uniqueMessages(plan.infoMessages),
+      });
+      continue;
+    }
+
+    if (basic.type === 'EQUIPAMENTO') {
+      const plan = equipmentPlansByRow.get(basic.index);
+      if (!plan) {
+        errorCount += 1;
+        previewRows.push({
+          rowNumber: basic.rowNumber,
+          ...sheetPart,
+          entityType: 'EQUIPAMENTO',
+          code: basic.code ?? '',
+          name: basic.name,
+          quantity: basic.quantity,
+          caseRef: basic.caseRef,
+          action: 'ERROR',
+          messages: ['Não foi possível planejar esta linha.'],
+        });
+        continue;
+      }
+      previewRows.push({
+        rowNumber: basic.rowNumber,
+        ...sheetPart,
+        entityType: 'EQUIPAMENTO',
+        code: basic.code ?? '',
+        name: basic.name,
+        quantity: basic.quantity,
+        caseRef: basic.caseRef,
+        action: plan.action,
+        messages: uniqueMessages(plan.infoMessages),
+      });
+      continue;
+    }
+
+    errorCount += 1;
+    previewRows.push({
+      rowNumber: basic.rowNumber,
+      ...sheetPart,
+      entityType: 'INVALID',
+      code: basic.code ?? '',
+      name: basic.name,
+      quantity: basic.quantity,
+      caseRef: basic.caseRef,
+      action: 'ERROR',
+      messages: uniqueMessages(basic.errors.length > 0 ? basic.errors : ['Tipo inválido.']),
+    });
+  }
+
+  const summary: WarehouseImportSummary = {
+    casesToCreate: casePlanList.filter((plan) => plan.action === 'CREATE')
+      .length,
+    casesToUpdate: casePlanList.filter((plan) => plan.action === 'UPDATE')
+      .length,
+    casesToSkip: casePlanList.filter((plan) => plan.action === 'SKIP').length,
+    equipmentModelsToCreate: itemModelPlanList.filter(
+      (plan) => plan.shouldCreate,
+    ).length,
+    equipmentModelsToUpdate: itemModelPlanList.filter(
+      (plan) => plan.shouldUpdate,
+    ).length,
+    equipmentUnitsToCreate: equipmentPlanList.reduce(
+      (total, plan) => total + plan.newUnits.length,
+      0,
+    ),
+    equipmentToSkip: equipmentPlanList.reduce(
+      (total, plan) => total + plan.skippedExistingCount,
+      0,
+    ),
+    linksToCreate: equipmentPlanList.reduce(
+      (total, plan) =>
+        total +
+        plan.newUnits.filter((unit) => unit.linkTarget !== null).length +
+        plan.existingUpdates.filter((update) => update.linkTarget !== null)
+          .length,
+      0,
+    ),
+    warningCount,
+    errorCount,
+  };
+
+  return {
+    fileFormat: parsed.fileFormat,
+    duplicateStrategy,
+    perRowMessages,
+    casePlans: casePlanList,
+    caseModelPlans: caseModelPlanList,
+    itemModelPlans: itemModelPlanList,
+    equipmentPlans: equipmentPlanList,
+    recipeLines,
+    modifiedExistingCaseModelIds: [...modifiedExistingCaseModelIds],
+    categoriesToCreate: neededCategoriesToCreate,
+    caseTargets: caseTargetList,
+    existingCaseCodes: caseRows.map((row) => row.caseCode.toLowerCase()),
+    existingAssetCodes: assetCodeRows.map((row) =>
+      row.assetCode.toLowerCase(),
+    ),
+    previewRows,
+    summary,
+  };
+}
+
+// ---- Aplicação transacional ---------------------------------------------
+
+export async function applyWarehouseImportPlan(
+  executor: WarehouseDb,
+  plan: WarehouseImportPlan,
+  actorUserId: string,
+): Promise<void> {
+  const categoryIdByKey = new Map<string, string>();
+  for (const category of plan.categoriesToCreate) {
+    const [inserted] = await executor
+      .insert(warehouseCategories)
+      .values({
+        name: category.name,
+        prefix: category.prefix,
+        color: category.color,
+        description: null,
+        isActive: true,
+        updatedAt: new Date(),
+      })
+      .returning({ id: warehouseCategories.id });
+    if (!inserted) throw new Error('Unable to create import category');
+    categoryIdByKey.set(category.key, inserted.id);
+  }
+
+  function categoryIdFor(ref: ImportCategoryRef): string {
+    if (ref.existingId) return ref.existingId;
+    const id = categoryIdByKey.get(ref.key);
+    if (!id) throw new Error(`Category not resolved for ${ref.key}`);
+    return id;
+  }
+
+  // Modelos de Case ------------------------------------------------------
+  const caseModelIdByKey = new Map<string, string>();
+  const caseModelPlanByKey = new Map(
+    plan.caseModelPlans.map((caseModel) => [caseModel.key, caseModel]),
+  );
+
+  for (const caseModel of plan.caseModelPlans) {
+    const categoryId = categoryIdFor(caseModel.category);
+    if (caseModel.existing) {
+      caseModelIdByKey.set(caseModel.key, caseModel.existing.id);
+      if (!caseModel.shouldUpdate) continue;
+      await executor
+        .update(warehouseCaseModels)
+        .set({
+          categoryId,
+          name: caseModel.name,
+          description: caseModel.description ?? caseModel.existing.description,
+          tareWeightKg:
+            caseModel.tareWeightKg !== null
+              ? String(caseModel.tareWeightKg)
+              : caseModel.existing.tareWeightKg,
+          heightCm:
+            caseModel.heightCm !== null
+              ? String(caseModel.heightCm)
+              : caseModel.existing.heightCm,
+          lengthCm:
+            caseModel.lengthCm !== null
+              ? String(caseModel.lengthCm)
+              : caseModel.existing.lengthCm,
+          widthCm:
+            caseModel.widthCm !== null
+              ? String(caseModel.widthCm)
+              : caseModel.existing.widthCm,
+          updatedAt: new Date(),
+        })
+        .where(eq(warehouseCaseModels.id, caseModel.existing.id));
+      continue;
+    }
+
+    const [inserted] = await executor
+      .insert(warehouseCaseModels)
+      .values({
+        categoryId,
+        name: caseModel.name,
+        caseType: 'INDIVIDUAL',
+        description: caseModel.description,
+        tareWeightKg:
+          caseModel.tareWeightKg === null
+            ? null
+            : String(caseModel.tareWeightKg),
+        heightCm:
+          caseModel.heightCm === null ? null : String(caseModel.heightCm),
+        lengthCm:
+          caseModel.lengthCm === null ? null : String(caseModel.lengthCm),
+        widthCm:
+          caseModel.widthCm === null ? null : String(caseModel.widthCm),
+        updatedAt: new Date(),
+      })
+      .returning({ id: warehouseCaseModels.id });
+    if (!inserted) throw new Error('Unable to create imported case model');
+    caseModelIdByKey.set(caseModel.key, inserted.id);
+  }
+
+  // Cases físicos --------------------------------------------------------
+  const targetInfoByKey = new Map<
+    string,
+    { caseId: string; caseCode: string; status: WarehouseStatus }
+  >();
+  for (const target of plan.caseTargets) {
+    if (target.kind === 'existing' && target.existingId) {
+      targetInfoByKey.set(target.key, {
+        caseId: target.existingId,
+        caseCode: target.existingCode ?? '',
+        status: target.status,
+      });
+    }
+  }
+
+  const usedCaseCodes = new Set(plan.existingCaseCodes);
+  for (const casePlan of plan.casePlans) {
+    if (casePlan.action === 'CREATE' && casePlan.inputCode) {
+      usedCaseCodes.add(casePlan.inputCode.toLowerCase());
+    }
+  }
+
+  const newCaseIds: string[] = [];
+  for (const casePlan of plan.casePlans) {
+    if (casePlan.action === 'SKIP') continue;
+    const categoryRef =
+      caseModelPlanByKey.get(casePlan.caseModelKey)?.category ??
+      casePlan.category;
+    const categoryId = categoryIdFor(categoryRef);
+    const caseModelId = caseModelIdByKey.get(casePlan.caseModelKey);
+    if (!caseModelId) throw new Error('Imported case model missing');
+
+    if (casePlan.action === 'UPDATE' && casePlan.existingCase) {
+      const existing = casePlan.existingCase;
+      const statusChanged = existing.status !== casePlan.status;
+      const now = new Date();
+      await executor
+        .update(warehouseCases)
+        .set({
+          status: casePlan.status,
+          notes: casePlan.notes ?? existing.notes,
+          serialNumber: casePlan.serialNumber ?? existing.serialNumber,
+          retiredAt:
+            casePlan.status === 'BAIXADO'
+              ? (existing.retiredAt ?? now)
+              : null,
+          retiredReason:
+            casePlan.status === 'BAIXADO'
+              ? (existing.retiredReason ??
+                casePlan.notes ??
+                'Case importado com status baixado.')
+              : null,
+          updatedAt: now,
+        })
+        .where(eq(warehouseCases.id, existing.id));
+
+      if (statusChanged) {
+        await addWarehouseHistory(executor, {
+          entityType: 'CASE',
+          caseId: existing.id,
+          action: casePlan.status === 'BAIXADO' ? 'RETIRED' : 'STATUS_CHANGED',
+          fromStatus: existing.status,
+          toStatus: casePlan.status,
+          notes:
+            casePlan.notes ?? 'Status do Case alterado por importação.',
+          actorUserId,
+        });
+      }
+      await addWarehouseHistory(executor, {
+        entityType: 'CASE',
+        caseId: existing.id,
+        action: 'UPDATED',
+        notes: 'Dados do Case atualizados por importação.',
+        actorUserId,
+      });
+      targetInfoByKey.set(casePlan.target.key, {
+        caseId: existing.id,
+        caseCode: existing.caseCode,
+        status: casePlan.status,
+      });
+      continue;
+    }
+
+    if (casePlan.action !== 'CREATE') continue;
+
+    let caseCode = casePlan.inputCode;
+    if (!caseCode) {
+      for (;;) {
+        const [allocated] = await allocateWarehouseNumbers(
+          executor,
+          categoryId,
+          'CASE',
+          1,
+        );
+        const candidate = formatWarehouseCode(
+          categoryRef.prefix,
+          allocated ?? 1,
+          'CASE',
+        );
+        if (!usedCaseCodes.has(candidate.toLowerCase())) {
+          caseCode = candidate;
+          break;
+        }
+      }
+    }
+    usedCaseCodes.add(caseCode.toLowerCase());
+    const now = new Date();
+    const [inserted] = await executor
+      .insert(warehouseCases)
+      .values({
+        caseCode,
+        caseModelId,
+        warehouseId: null,
+        status: casePlan.status,
+        integrityStatus: 'INCOMPLETO',
+        nickname: null,
+        serialNumber: casePlan.serialNumber,
+        locationLabel: null,
+        notes: casePlan.notes,
+        retiredAt: casePlan.status === 'BAIXADO' ? now : null,
+        retiredReason:
+          casePlan.status === 'BAIXADO'
+            ? (casePlan.notes ?? 'Case importado com status baixado.')
+            : null,
+        updatedAt: now,
+      })
+      .returning({ id: warehouseCases.id, caseCode: warehouseCases.caseCode });
+    if (!inserted) throw new Error('Unable to create imported case');
+    newCaseIds.push(inserted.id);
+    targetInfoByKey.set(casePlan.target.key, {
+      caseId: inserted.id,
+      caseCode: inserted.caseCode,
+      status: casePlan.status,
+    });
+    await addWarehouseHistory(executor, {
+      entityType: 'CASE',
+      caseId: inserted.id,
+      action: 'CREATED',
+      toStatus: casePlan.status,
+      notes: 'Case criado por importação.',
+      actorUserId,
+    });
+  }
+
+  // Modelos de Equipamento ----------------------------------------------
+  const itemModelIdByKey = new Map<string, string>();
+  const itemModelPlanByKey = new Map(
+    plan.itemModelPlans.map((itemModel) => [itemModel.key, itemModel]),
+  );
+  for (const itemModel of plan.itemModelPlans) {
+    const categoryId = categoryIdFor(itemModel.category);
+    if (itemModel.existing) {
+      itemModelIdByKey.set(itemModel.key, itemModel.existing.id);
+      if (!itemModel.shouldUpdate) continue;
+      await executor
+        .update(warehouseItemModels)
+        .set({
+          categoryId,
+          name: itemModel.name,
+          brand: itemModel.brand ?? itemModel.existing.brand,
+          modelCode: itemModel.modelCode ?? itemModel.existing.modelCode,
+          description:
+            itemModel.description ?? itemModel.existing.description,
+          weightKg:
+            itemModel.weightKg !== null
+              ? String(itemModel.weightKg)
+              : itemModel.existing.weightKg,
+          heightCm:
+            itemModel.heightCm !== null
+              ? String(itemModel.heightCm)
+              : itemModel.existing.heightCm,
+          lengthCm:
+            itemModel.lengthCm !== null
+              ? String(itemModel.lengthCm)
+              : itemModel.existing.lengthCm,
+          widthCm:
+            itemModel.widthCm !== null
+              ? String(itemModel.widthCm)
+              : itemModel.existing.widthCm,
+          updatedAt: new Date(),
+        })
+        .where(eq(warehouseItemModels.id, itemModel.existing.id));
+      continue;
+    }
+
+    const [inserted] = await executor
+      .insert(warehouseItemModels)
+      .values({
+        categoryId,
+        name: itemModel.name,
+        brand: itemModel.brand,
+        modelCode: itemModel.modelCode,
+        itemKind: 'EQUIPAMENTO',
+        equipmentMode: itemModel.equipmentMode,
+        trackByAsset: true,
+        bulkStockQuantity: 0,
+        description: itemModel.description,
+        weightKg:
+          itemModel.weightKg === null ? null : String(itemModel.weightKg),
+        heightCm:
+          itemModel.heightCm === null ? null : String(itemModel.heightCm),
+        lengthCm:
+          itemModel.lengthCm === null ? null : String(itemModel.lengthCm),
+        widthCm:
+          itemModel.widthCm === null ? null : String(itemModel.widthCm),
+        powerWatts: null,
+        isActive: true,
+        updatedAt: new Date(),
+      })
+      .returning({ id: warehouseItemModels.id });
+    if (!inserted) throw new Error('Unable to create imported item model');
+    itemModelIdByKey.set(itemModel.key, inserted.id);
+  }
+
+  // Unidades de Equipamento ---------------------------------------------
+  const pendingLinks: Array<{
+    assetId: string;
+    assetCode: string;
+    status: WarehouseStatus;
+    target: CaseTarget;
+  }> = [];
+  const usedAssetCodes = new Set(plan.existingAssetCodes);
+  for (const equipmentPlan of plan.equipmentPlans) {
+    for (const unit of equipmentPlan.newUnits) {
+      if (unit.customCode) usedAssetCodes.add(unit.customCode.toLowerCase());
+    }
+    for (const update of equipmentPlan.existingUpdates) {
+      if (update.codeChanged) {
+        usedAssetCodes.add(update.nextAssetCode.toLowerCase());
+      }
+    }
+  }
+
+  for (const equipmentPlan of plan.equipmentPlans) {
+    const modelPlan = itemModelPlanByKey.get(equipmentPlan.modelKey);
+    const itemModelId = itemModelIdByKey.get(equipmentPlan.modelKey);
+    if (!modelPlan || !itemModelId) {
+      throw new Error('Imported item model missing');
+    }
+    const categoryId = categoryIdFor(modelPlan.category);
+
+    for (const update of equipmentPlan.existingUpdates) {
+      const existing = update.asset;
+      const now = new Date();
+      await executor
+        .update(warehouseAssets)
+        .set({
+          assetCode: update.nextAssetCode,
+          serialNumber: update.nextSerialNumber,
+          status: update.nextStatus,
+          notes: update.nextNotes,
+          ...(update.statusChanged
+            ? {
+                retiredAt: update.nextStatus === 'BAIXADO' ? now : null,
+                retiredReason:
+                  update.nextStatus === 'BAIXADO'
+                    ? (update.nextNotes ??
+                      'Equipamento importado com status baixado.')
+                    : null,
+              }
+            : {}),
+          updatedAt: now,
+        })
+        .where(eq(warehouseAssets.id, existing.id));
+
+      if (
+        update.codeChanged ||
+        update.serialChanged ||
+        update.notesChanged
+      ) {
+        await addWarehouseHistory(executor, {
+          entityType: 'ASSET',
+          assetId: existing.id,
+          action: 'UPDATED',
+          notes: 'Dados do equipamento atualizados por importação.',
+          actorUserId,
+        });
+      }
+      if (update.statusChanged) {
+        await addWarehouseHistory(executor, {
+          entityType: 'ASSET',
+          assetId: existing.id,
+          action:
+            update.nextStatus === 'BAIXADO' ? 'RETIRED' : 'STATUS_CHANGED',
+          fromStatus: existing.status,
+          toStatus: update.nextStatus,
+          relatedCaseId: existing.caseId,
+          notes:
+            update.nextNotes ?? 'Status do equipamento alterado por importação.',
+          actorUserId,
+        });
+      }
+      if (update.linkTarget) {
+        pendingLinks.push({
+          assetId: existing.id,
+          assetCode: update.nextAssetCode,
+          status: update.nextStatus,
+          target: update.linkTarget,
+        });
+      }
+    }
+
+    for (const unit of equipmentPlan.newUnits) {
+      let assetCode = unit.customCode;
+      if (!assetCode) {
+        for (;;) {
+          const [allocated] = await allocateWarehouseNumbers(
+            executor,
+            categoryId,
+            'ASSET',
+            1,
+          );
+          const candidate = formatWarehouseCode(
+            modelPlan.category.prefix,
+            allocated ?? 1,
+            'ASSET',
+          );
+          if (!usedAssetCodes.has(candidate.toLowerCase())) {
+            assetCode = candidate;
+            break;
+          }
+        }
+      }
+      usedAssetCodes.add(assetCode.toLowerCase());
+      const now = new Date();
+      const [inserted] = await executor
+        .insert(warehouseAssets)
+        .values({
+          assetCode,
+          itemModelId,
+          caseId: null,
+          warehouseId: null,
+          status: unit.status,
+          serialNumber: unit.serialNumber,
+          acquiredAt: null,
+          locationLabel: null,
+          notes: unit.notes,
+          retiredAt: unit.status === 'BAIXADO' ? now : null,
+          retiredReason:
+            unit.status === 'BAIXADO'
+              ? (unit.notes ?? 'Equipamento importado com status baixado.')
+              : null,
+          updatedAt: now,
+        })
+        .returning({ id: warehouseAssets.id });
+      if (!inserted) throw new Error('Unable to create imported asset');
+      await addWarehouseHistory(executor, {
+        entityType: 'ASSET',
+        assetId: inserted.id,
+        action: 'CREATED',
+        toStatus: unit.status,
+        notes: 'Equipamento criado por importação.',
+        actorUserId,
+      });
+      if (unit.linkTarget) {
+        pendingLinks.push({
+          assetId: inserted.id,
+          assetCode,
+          status: unit.status,
+          target: unit.linkTarget,
+        });
+      }
+    }
+  }
+
+  // Receitas dos Modelos de Case ----------------------------------------
+  for (const line of plan.recipeLines) {
+    const caseModelId = caseModelIdByKey.get(line.caseModelKey);
+    const itemModelId = itemModelIdByKey.get(line.itemModelKey);
+    if (!caseModelId || !itemModelId) {
+      throw new Error('Recipe references unresolved model');
+    }
+    if (line.mode === 'update' && line.existingLineId) {
+      await executor
+        .update(warehouseCaseModelItems)
+        .set({ expectedQuantity: line.expectedQuantity })
+        .where(eq(warehouseCaseModelItems.id, line.existingLineId));
+    } else {
+      await executor.insert(warehouseCaseModelItems).values({
+        caseModelId,
+        itemModelId,
+        expectedQuantity: line.expectedQuantity,
+      });
+    }
+  }
+
+  // Vínculos Equipamento -> Case ----------------------------------------
+  for (const link of pendingLinks) {
+    const targetInfo = targetInfoByKey.get(link.target.key);
+    if (!targetInfo) throw new Error('Link target case missing');
+    await executor
+      .update(warehouseAssets)
+      .set({ caseId: targetInfo.caseId, updatedAt: new Date() })
+      .where(eq(warehouseAssets.id, link.assetId));
+    await addWarehouseHistory(executor, {
+      entityType: 'ASSET',
+      assetId: link.assetId,
+      action: 'LINKED_TO_CASE',
+      toStatus: link.status,
+      relatedCaseId: targetInfo.caseId,
+      notes: `Equipamento vinculado ao Case ${targetInfo.caseCode} por importação.`,
+      actorUserId,
+    });
+  }
+
+  // Integridade dos Cases ------------------------------------------------
+  const caseIdsToRecalc = new Set<string>(newCaseIds);
+  for (const link of pendingLinks) {
+    const targetInfo = targetInfoByKey.get(link.target.key);
+    if (targetInfo) caseIdsToRecalc.add(targetInfo.caseId);
+  }
+  if (plan.modifiedExistingCaseModelIds.length > 0) {
+    const affectedCases = await executor
+      .select({ id: warehouseCases.id, status: warehouseCases.status })
+      .from(warehouseCases)
+      .where(
+        inArray(warehouseCases.caseModelId, plan.modifiedExistingCaseModelIds),
+      );
+    for (const caseRow of affectedCases) {
+      if (caseRow.status !== 'BAIXADO') caseIdsToRecalc.add(caseRow.id);
+    }
+  }
+  for (const caseId of caseIdsToRecalc) {
+    await recalculateCaseIntegrity(executor, caseId);
+  }
+}
+
+function uniqueMessages(messages: string[]): string[] {
+  return [...new Set(messages.filter((message) => message.trim().length > 0))];
+}
+
+function buildCategoryPrefix(name: string, usedPrefixes: Set<string>): string {
+  const ascii = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  let base = ascii.slice(0, 4);
+  if (base.length < 2) base = `${base}GER`.slice(0, 3);
+  if (base.length < 2) base = 'IMP';
+  let candidate = base;
+  let suffix = 2;
+  while (usedPrefixes.has(candidate)) {
+    const suffixText = String(suffix);
+    const keep = Math.max(2, 8 - suffixText.length);
+    candidate = `${base.slice(0, keep)}${suffixText}`.slice(0, 8);
+    suffix += 1;
+  }
+  return candidate;
+}
+
+function normalizeStatus(
+  raw: string | null,
+): { status: WarehouseStatus | null; provided: boolean } {
+  if (!raw || raw.trim() === '') {
+    return { status: null, provided: false };
+  }
+  const key = normalizeImportKey(raw);
+  if (key === 'disponivel') return { status: 'DISPONIVEL', provided: true };
+  if (key === 'manutencao') return { status: 'MANUTENCAO', provided: true };
+  if (key === 'avariado') return { status: 'AVARIADO', provided: true };
+  if (key === 'baixado') return { status: 'BAIXADO', provided: true };
+  return { status: null, provided: true };
+}
+
+function parseDecimalCell(
+  raw: string | null,
+  label: string,
+  options: { allowZero: boolean },
+): { value: number | null; error: string | null } {
+  if (!raw || raw.trim() === '') return { value: null, error: null };
+  const normalized = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  const value = Number(normalized);
+  if (
+    !Number.isFinite(value) ||
+    value < 0 ||
+    (!options.allowZero && value <= 0) ||
+    value > 999_999.99
+  ) {
+    return {
+      value: null,
+      error: options.allowZero
+        ? `${label} inválido. Informe um número maior ou igual a 0.`
+        : `${label} inválido. Informe um número maior que 0.`,
+    };
+  }
+  return { value, error: null };
+}
+
+function parseBasicRow(
+  row: { rowNumber: number; sheetName?: string; cells: Partial<Record<WarehouseImportField, string>> },
+  index: number,
+): ParsedBasicRow {
+  const cells = row.cells;
+  const rawType = (cells.type ?? '').trim();
+  const typeKey = normalizeImportKey(rawType);
+  const type: 'CASE' | 'EQUIPAMENTO' | null =
+    typeKey === 'case' || typeKey === 'cases'
+      ? 'CASE'
+      : typeKey === 'equipamento' ||
+          typeKey === 'equipamentos' ||
+          typeKey === 'equipment' ||
+          typeKey === 'equipments'
+        ? 'EQUIPAMENTO'
+        : null;
+  const entityType: WarehouseImportEntityType = type ?? 'INVALID';
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!rawType) {
+    errors.push('Informe o Tipo (CASE ou EQUIPAMENTO).');
+  } else if (!type) {
+    errors.push(
+      `Tipo "${rawType.slice(0, 40)}" não aceito. Este importador aceita somente CASE (Cases) e EQUIPAMENTO (Equipamentos).`,
+    );
+  }
+
+  const nameRaw = (cells.name ?? '').trim();
+  let name = nameRaw;
+  if (!nameRaw) {
+    errors.push('Informe o Nome.');
+  } else if (nameRaw.length < 2) {
+    errors.push('O Nome deve ter pelo menos 2 caracteres.');
+  } else if (nameRaw.length > 160) {
+    errors.push('O Nome deve ter no máximo 160 caracteres.');
+    name = nameRaw.slice(0, 160);
+  }
+
+  const codeRaw = (cells.code ?? '').trim();
+  let code: string | null = codeRaw || null;
+  if (code && code.length > 200) {
+    errors.push('O Código deve ter no máximo 200 caracteres.');
+    code = code.slice(0, 200);
+  }
+
+  const categoryRaw = (cells.category ?? '').trim();
+  const categoryName = categoryRaw || 'Geral';
+  if (categoryName.length > 120) {
+    errors.push('A Categoria deve ter no máximo 120 caracteres.');
+  }
+
+  const brandRaw = (cells.brand ?? '').trim();
+  let brand: string | null = brandRaw || null;
+  if (brand && brand.length > 120) {
+    errors.push('A Marca deve ter no máximo 120 caracteres.');
+    brand = brand.slice(0, 120);
+  }
+
+  const modelCodeRaw = (cells.modelCode ?? '').trim();
+  let modelCode: string | null = modelCodeRaw || null;
+  if (modelCode && modelCode.length > 120) {
+    errors.push('O Código do modelo deve ter no máximo 120 caracteres.');
+    modelCode = modelCode.slice(0, 120);
+  }
+
+  const quantityRaw = (cells.quantity ?? '').trim();
+  let quantity = 1;
+  let quantityProvided = false;
+  if (quantityRaw) {
+    quantityProvided = true;
+    if (!/^[+-]?\d+$/.test(quantityRaw)) {
+      errors.push('Quantidade deve ser um número inteiro maior ou igual a 1.');
+      quantity = 0;
+    } else {
+      const parsed = Number(quantityRaw);
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 999) {
+        errors.push(
+          'Quantidade deve ser um número inteiro entre 1 e 999.',
+        );
+        quantity = parsed >= 0 && parsed <= 999 ? parsed : 0;
+      } else {
+        quantity = parsed;
+      }
+    }
+  }
+  if (type === 'CASE' && quantity > 0 && quantity !== 1) {
+    errors.push(
+      'Cada linha de CASE representa um Case; utilize Quantidade 1.',
+    );
+  }
+  if (
+    type === 'EQUIPAMENTO' &&
+    quantity > 1 &&
+    (code !== null || (cells.serialNumber ?? '').trim() !== '')
+  ) {
+    if (code !== null) {
+      errors.push(
+        'O Código específico só pode ser informado quando a Quantidade for 1.',
+      );
+    }
+    if ((cells.serialNumber ?? '').trim() !== '') {
+      errors.push(
+        'Número de Série só pode ser informado quando a Quantidade for 1.',
+      );
+    }
+  }
+
+  const serialRaw = (cells.serialNumber ?? '').trim();
+  let serialNumber: string | null = serialRaw || null;
+  if (serialNumber && serialNumber.length > 200) {
+    errors.push('O Número de Série deve ter no máximo 200 caracteres.');
+    serialNumber = serialNumber.slice(0, 200);
+  }
+
+  const caseRefRaw = (cells.caseRef ?? '').trim();
+  let caseRef: string | null = caseRefRaw || null;
+  if (caseRef && caseRef.length > 200) {
+    errors.push('O Código do Case deve ter no máximo 200 caracteres.');
+    caseRef = caseRef.slice(0, 200);
+  }
+
+  const notesRaw = (cells.notes ?? '').trim();
+  let notes: string | null = notesRaw || null;
+  if (notes && notes.length > 3_000) {
+    errors.push('As Observações devem ter no máximo 3000 caracteres.');
+    notes = notes.slice(0, 3_000);
+  }
+
+  const statusResult = normalizeStatus(cells.status ?? null);
+  if (statusResult.provided && !statusResult.status) {
+    errors.push(
+      'Status inválido. Use DISPONIVEL, MANUTENCAO, AVARIADO ou BAIXADO.',
+    );
+  }
+
+  const weightResult = parseDecimalCell(cells.weight ?? null, 'Peso', {
+    allowZero: true,
+  });
+  if (weightResult.error) errors.push(weightResult.error);
+  const heightResult = parseDecimalCell(cells.height ?? null, 'Altura', {
+    allowZero: false,
+  });
+  if (heightResult.error) errors.push(heightResult.error);
+  const lengthResult = parseDecimalCell(cells.length ?? null, 'Comprimento', {
+    allowZero: false,
+  });
+  if (lengthResult.error) errors.push(lengthResult.error);
+  const widthResult = parseDecimalCell(cells.width ?? null, 'Largura', {
+    allowZero: false,
+  });
+  if (widthResult.error) errors.push(widthResult.error);
+
+  return {
+    index,
+    rowNumber: row.rowNumber,
+    ...(row.sheetName ? { sheetName: row.sheetName } : {}),
+    rawType,
+    entityType,
+    type,
+    code,
+    name,
+    categoryName,
+    brand,
+    modelCode,
+    quantity,
+    quantityProvided,
+    serialNumber,
+    caseRef,
+    notes,
+    status: statusResult.status,
+    statusProvided: statusResult.provided,
+    weightKg: weightResult.value,
+    heightCm: heightResult.value,
+    lengthCm: lengthResult.value,
+    widthCm: widthResult.value,
+    errors,
+    warnings,
+  };
+}

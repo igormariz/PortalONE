@@ -125,6 +125,8 @@ import {
   warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueResponseSchema,
   warehouseSummaryResponseSchema,
+  warehouseImportExecuteResponseSchema,
+  warehouseImportPreviewResponseSchema,
   type AdminUser,
   type AgendaEventsQuery,
   type AgendaRow,
@@ -316,6 +318,10 @@ import {
   type WarehouseEquipmentListLookupQuery,
   type WarehouseEquipmentListLookupResponse,
   type WarehouseEquipmentListUnitMutationResponse,
+  type WarehouseImportDuplicateStrategy,
+  type WarehouseImportExecuteResponse,
+  type WarehouseImportFileFormat,
+  type WarehouseImportPreviewResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
@@ -3188,6 +3194,44 @@ export async function listWarehouseScanOptions(
 export async function fetchWarehouseMediaBlob(filename: string): Promise<Blob> {
   return apiFetchBlob(
     `/api/private/warehouse/media/${encodeURIComponent(filename)}`,
+  );
+}
+
+export async function fetchWarehouseImportTemplateBlob(
+  format: WarehouseImportFileFormat,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/settings/imports/warehouse/template?format=${format}`,
+  );
+}
+
+export async function previewWarehouseImport(
+  file: File,
+  duplicateStrategy: WarehouseImportDuplicateStrategy,
+): Promise<WarehouseImportPreviewResponse> {
+  const form = new FormData();
+  form.set('file', file, file.name);
+  form.set('duplicateStrategy', duplicateStrategy);
+  return apiUploadFormData(
+    '/api/private/settings/imports/warehouse/preview',
+    form,
+    warehouseImportPreviewResponseSchema,
+  );
+}
+
+export async function executeWarehouseImport(input: {
+  file: File;
+  duplicateStrategy: WarehouseImportDuplicateStrategy;
+  ignoreInvalidRows: boolean;
+}): Promise<WarehouseImportExecuteResponse> {
+  const form = new FormData();
+  form.set('file', input.file, input.file.name);
+  form.set('duplicateStrategy', input.duplicateStrategy);
+  form.set('ignoreInvalidRows', input.ignoreInvalidRows ? 'true' : 'false');
+  return apiUploadFormData(
+    '/api/private/settings/imports/warehouse/execute',
+    form,
+    warehouseImportExecuteResponseSchema,
   );
 }
 

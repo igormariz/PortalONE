@@ -54,6 +54,7 @@ import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { crmSettingsRoutes } from './crm.js';
+import { importsSettingsRoutes } from './imports.js';
 import { logisticsSettingsRoutes } from './logistics.js';
 import { warehouseSettingsRoutes } from './warehouses.js';
 
@@ -77,6 +78,7 @@ export const settingsRoutes: FastifyPluginAsync = async (app) => {
   await app.register(crmSettingsRoutes, { prefix: '/crm' });
   await app.register(logisticsSettingsRoutes, { prefix: '/logistics' });
   await app.register(warehouseSettingsRoutes, { prefix: '/warehouses' });
+  await app.register(importsSettingsRoutes, { prefix: '/imports' });
 
   app.get(
     '/general',

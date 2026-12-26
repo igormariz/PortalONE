@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PersonCategory, VenueType } from '@portalone/shared';
 import {
   Building2,
+  FileSpreadsheet,
   Kanban,
   Loader2,
   MapPin,
@@ -19,6 +20,7 @@ import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
 import { CrmSettingsPanel } from '@/components/settings/crm-settings-panel';
 import { GeneralSettingsPanel } from '@/components/settings/general-settings-panel';
+import { ImportsSettingsPanel } from '@/components/settings/imports/imports-settings-panel';
 import { LogisticsSettingsPanel } from '@/components/settings/logistics-settings-panel';
 import { ReferenceCatalogList } from '@/components/settings/reference-catalog-list';
 import {
@@ -49,7 +51,8 @@ type DomainTabId =
   | 'locations'
   | 'warehouse'
   | 'crm'
-  | 'logistics';
+  | 'logistics'
+  | 'imports';
 type SettingItem = PersonCategory | VenueType;
 type DeleteTarget =
   | { kind: 'person-category'; item: PersonCategory }
@@ -91,6 +94,11 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
   'team-templates': 'logistics',
   'logistics-team': 'logistics',
   equipes: 'logistics',
+  imports: 'imports',
+  importacoes: 'imports',
+  importacao: 'imports',
+  importar: 'imports',
+  'central-de-importacoes': 'imports',
 };
 
 const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
@@ -101,6 +109,7 @@ const DEFAULT_SUBTABS: Record<DomainTabId, string> = {
   warehouse: 'warehouses',
   crm: 'stages',
   logistics: 'team-templates',
+  imports: 'warehouse',
 };
 
 function normalizeTabKey(value: string | null): string {
@@ -461,7 +470,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="PARÂMETROS DO SISTEMA"
         title="Configurações de cadastros"
-        description="Gerencie parâmetros gerais, pessoas, usuários, locais, armazém e opções do CRM."
+        description="Gerencie parâmetros gerais, pessoas, usuários, locais, armazém, opções do CRM e importações."
       />
 
       {error ? (
@@ -525,6 +534,11 @@ export function SettingsPage() {
             label: 'Logística',
             icon: <Truck className="size-4" />,
           },
+          {
+            id: 'imports',
+            label: 'Importações',
+            icon: <FileSpreadsheet className="size-4" />,
+          },
         ]}
       />
 
@@ -536,6 +550,8 @@ export function SettingsPage() {
         <CrmSettingsPanel canManage={canManage} />
       ) : tab === 'logistics' ? (
         <LogisticsSettingsPanel canManage={canManage} />
+      ) : tab === 'imports' ? (
+        <ImportsSettingsPanel canManage={canManage} />
       ) : tab === 'warehouse' ? (
         <WarehousesSettingsPanel canManage={canManage} />
       ) : catalogDomain ? (

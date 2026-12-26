@@ -57,31 +57,33 @@ export function SettingsDomainShell({
 
       {beforeTabs}
 
-      <div
-        className="flex gap-2 overflow-x-auto pb-1"
-        data-settings-domain-tabs={domainId}
-      >
-        {tabs.map((tab) => {
-          const active = tab.id === activeTab;
+      {tabs.length > 0 ? (
+        <div
+          className="flex gap-2 overflow-x-auto pb-1"
+          data-settings-domain-tabs={domainId}
+        >
+          {tabs.map((tab) => {
+            const active = tab.id === activeTab;
 
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onTabChange(tab.id)}
-              className={cn(
-                'min-h-11 shrink-0 rounded-full border px-3.5 text-sm font-medium transition-colors',
-                active
-                  ? 'border-zinc-900 bg-zinc-900 text-white shadow-xs'
-                  : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
-              )}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onTabChange(tab.id)}
+                className={cn(
+                  'min-h-11 shrink-0 rounded-full border px-3.5 text-sm font-medium transition-colors',
+                  active
+                    ? 'border-zinc-900 bg-zinc-900 text-white shadow-xs'
+                    : 'border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div
         className="flex flex-wrap items-center justify-between gap-3"
