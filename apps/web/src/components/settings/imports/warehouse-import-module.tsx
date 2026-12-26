@@ -1123,7 +1123,7 @@ export function WarehouseImportModule({
               ref={fileInputRef}
               type="file"
               accept=".xlsx,.csv"
-              className="sr-only"
+              className="hidden"
               aria-label="Selecionar arquivo .xlsx ou .csv"
               data-import-file-input="true"
               onChange={handleFileInputChange}
