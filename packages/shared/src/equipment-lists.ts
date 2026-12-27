@@ -192,8 +192,14 @@ export type EquipmentListRemovedInLaterList = z.infer<
 
 export const warehouseSeparationListDetailItemSchema = z.object({
   id: z.uuid(),
+  targetType: equipmentListTargetTypeSchema.default('ITEM_MODEL'),
   equipmentId: z.uuid().nullable(),
+  caseModelId: z.uuid().nullable(),
   equipmentNameSnapshot: z.string().min(1),
+  categoryId: z.uuid().nullable().default(null),
+  categoryName: z.string().nullable().default(null),
+  modelCode: z.string().nullable().default(null),
+  notes: z.string().nullable().default(null),
   actionType: equipmentListActionTypeSchema,
   quantity: z.number().int().positive(),
   processedQuantity: z.number().int().nonnegative(),

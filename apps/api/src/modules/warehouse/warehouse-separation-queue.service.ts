@@ -17,6 +17,7 @@ import {
   gt,
   ilike,
   inArray,
+  isNotNull,
   ne,
   or,
   sql,
@@ -31,9 +32,13 @@ import {
   eventEquipmentLists,
   eventEventLines,
   events,
+  logisticsDemands,
   people,
   users,
   venues,
+  warehouseCaseModels,
+  warehouseCategories,
+  warehouseItemModels,
 } from '../../db/schema/index.js';
 import { normalizeCodeSearch } from '@portalone/shared';
 import { HttpError } from '../../lib/http-error.js';
@@ -342,6 +347,14 @@ export async function getWarehouseSeparationListDetail(
   const coordinatorPerson = alias(people, 'detail_coordinator_person');
   const producerUser = alias(users, 'detail_producer_user');
   const producerPerson = alias(people, 'detail_producer_person');
+  const itemCategory = alias(
+    warehouseCategories,
+    'separation_item_category',
+  );
+  const caseCategory = alias(
+    warehouseCategories,
+    'separation_case_category',
+  );
 
   const [row] = await db
     .select({
@@ -406,7 +419,7 @@ export async function getWarehouseSeparationListDetail(
     );
   }
 
-  const [itemRows, primaryEventLineRows] = await Promise.all([
+  const [itemRows, primaryEventLineRows, demandNoteRows] = await Promise.all([
     db
       .select({
         id: eventEquipmentListItems.id,
@@ -420,8 +433,29 @@ export async function getWarehouseSeparationListDetail(
         isChecked: eventEquipmentListItems.isChecked,
         processedAt: eventEquipmentListItems.processedAt,
         processedByUserId: eventEquipmentListItems.processedByUserId,
+        itemModelCode: warehouseItemModels.modelCode,
+        itemCategoryId: itemCategory.id,
+        itemCategoryName: itemCategory.name,
+        caseCategoryId: caseCategory.id,
+        caseCategoryName: caseCategory.name,
       })
       .from(eventEquipmentListItems)
+      .leftJoin(
+        warehouseItemModels,
+        and(
+          eq(eventEquipmentListItems.targetType, 'ITEM_MODEL'),
+          eq(warehouseItemModels.id, eventEquipmentListItems.equipmentId),
+        ),
+      )
+      .leftJoin(itemCategory, eq(itemCategory.id, warehouseItemModels.categoryId))
+      .leftJoin(
+        warehouseCaseModels,
+        and(
+          eq(eventEquipmentListItems.targetType, 'CASE_MODEL'),
+          eq(warehouseCaseModels.id, eventEquipmentListItems.caseModelId),
+        ),
+      )
+      .leftJoin(caseCategory, eq(caseCategory.id, warehouseCaseModels.categoryId))
       .where(eq(eventEquipmentListItems.listId, row.id))
       .orderBy(
         asc(eventEquipmentListItems.actionType),
@@ -438,6 +472,21 @@ export async function getWarehouseSeparationListDetail(
       .where(eq(eventEventLines.eventId, row.eventId))
       .orderBy(asc(crmEventLines.sortOrder), asc(crmEventLines.name))
       .limit(1),
+    db
+      .select({
+        targetType: logisticsDemands.targetType,
+        itemModelId: logisticsDemands.itemModelId,
+        caseModelId: logisticsDemands.caseModelId,
+        notes: logisticsDemands.notes,
+      })
+      .from(logisticsDemands)
+      .where(
+        and(
+          eq(logisticsDemands.eventId, row.eventId),
+          isNotNull(logisticsDemands.notes),
+        ),
+      )
+      .orderBy(asc(logisticsDemands.createdAt), asc(logisticsDemands.id)),
   ]);
 
   const itemIds = itemRows.map((item) => item.id);
@@ -510,6 +559,21 @@ export async function getWarehouseSeparationListDetail(
     const list = unitsByItem.get(unit.listItemId) ?? [];
     list.push(unit);
     unitsByItem.set(unit.listItemId, list);
+  }
+
+  const notesByTarget = new Map<string, string[]>();
+  for (const demand of demandNoteRows) {
+    const note = demand.notes?.trim();
+    if (!note) continue;
+    const modelId =
+      demand.targetType === 'CASE_MODEL'
+        ? demand.caseModelId
+        : demand.itemModelId;
+    if (!modelId) continue;
+    const key = `${demand.targetType}:${modelId}`;
+    const notes = notesByTarget.get(key) ?? [];
+    if (!notes.includes(note)) notes.push(note);
+    notesByTarget.set(key, notes);
   }
 
   const laterRemovedByTarget = new Map<
@@ -597,8 +661,12 @@ export async function getWarehouseSeparationListDetail(
       : null,
     eventLineName: primaryEventLineRows[0]?.name ?? null,
     items: itemRows.map((item) => {
-      const itemTargetKey =
+      const targetType =
         item.targetType === 'CASE_MODEL'
+          ? ('CASE_MODEL' as const)
+          : ('ITEM_MODEL' as const);
+      const itemTargetKey =
+        targetType === 'CASE_MODEL'
           ? `CASE_MODEL:${item.caseModelId}`
           : `ITEM_MODEL:${item.equipmentId}`;
       const removedInLaterLists =
@@ -618,10 +686,28 @@ export async function getWarehouseSeparationListDetail(
           processedAt: unit.processedAt.toISOString(),
           processedByName: userName(unit.processedByUserId),
         }));
+      const targetNotes = notesByTarget.get(itemTargetKey) ?? [];
+      const categoryId =
+        targetType === 'CASE_MODEL'
+          ? item.caseCategoryId
+          : item.itemCategoryId;
+      const categoryName =
+        targetType === 'CASE_MODEL'
+          ? item.caseCategoryName
+          : item.itemCategoryName;
       return {
         id: item.id,
+        targetType,
         equipmentId: item.equipmentId,
+        caseModelId: item.caseModelId,
         equipmentNameSnapshot: item.equipmentNameSnapshot,
+        categoryId: categoryId ?? null,
+        categoryName: categoryName ?? null,
+        modelCode:
+          targetType === 'ITEM_MODEL'
+            ? (item.itemModelCode?.trim() || null)
+            : null,
+        notes: targetNotes.length > 0 ? targetNotes.join(' · ') : null,
         actionType:
           item.actionType as WarehouseSeparationListDetail['items'][number]['actionType'],
         quantity: item.quantity,

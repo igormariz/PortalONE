@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
   CheckCircle2,
   ImageOff,
   Loader2,
   QrCode,
   ScanLine,
+  Search,
   X,
 } from 'lucide-react';
 import type {
@@ -27,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { getErrorMessage } from '@/lib/format';
 import {
   confirmWarehouseEquipmentListUnit,
@@ -35,6 +38,51 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import { EquipmentListQrScannerDialog } from './equipment-list-qr-scanner-dialog';
+
+function normalizeSingleListText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function strippedNumericText(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  return trimmed.replace(/^0+(?=\d)/, '');
+}
+
+function itemCategoryFilterValue(
+  item: WarehouseSeparationListDetailItem,
+): string {
+  if (item.categoryId) return `id:${item.categoryId}`;
+  if (item.categoryName) return `name:${item.categoryName}`;
+  return '';
+}
+
+function itemMatchesFilters(
+  item: WarehouseSeparationListDetailItem,
+  normalizedQuery: string,
+  queryDigits: string | null,
+): boolean {
+  if (!normalizedQuery) return true;
+  const codes = [
+    item.modelCode ?? '',
+    ...item.separatedUnits.map((unit) => unit.unitCode),
+  ];
+  const haystack = normalizeSingleListText(
+    [
+      item.equipmentNameSnapshot,
+      item.categoryName ?? '',
+      item.notes ?? '',
+      ...codes,
+    ].join(' '),
+  );
+  if (haystack.includes(normalizedQuery)) return true;
+  if (!queryDigits) return false;
+  return codes.some((code) => strippedNumericText(code) === queryDigits);
+}
 
 function UnitConfirmPhoto({
   photoUrl,
@@ -89,168 +137,444 @@ function SingleEquipmentListItemRow({
 }) {
   const laterRemoved = item.laterRemovedTotalQty > 0;
   const fulfilled = item.processedQuantity >= item.quantity;
-  const percent =
-    item.quantity > 0
-      ? Math.min(
-          100,
-          Math.round((item.processedQuantity / item.quantity) * 100),
-        )
-      : 0;
   const isRemovedLine = item.actionType === 'REMOVED';
+  const isCase =
+    item.targetType === 'CASE_MODEL' || Boolean(item.caseModelId);
+  const status =
+    item.processedQuantity <= 0
+      ? 'pending'
+      : fulfilled
+        ? 'done'
+        : 'partial';
 
   return (
-    <li
+    <tr
       data-single-list-item={item.id}
       data-item-action={item.actionType}
+      data-item-type={isCase ? 'CASE' : 'ITEM'}
       data-item-checked={item.isChecked ? 'true' : 'false'}
       data-item-processed={`${item.processedQuantity}/${item.quantity}`}
       data-item-red={laterRemoved ? 'true' : 'false'}
       data-item-later-removed-qty={item.laterRemovedTotalQty}
+      data-item-status={status}
       className={cn(
-        'min-w-0 rounded-2xl border p-3 shadow-2xs sm:p-4',
+        'align-middle transition-colors',
         laterRemoved
-          ? 'border-red-300 bg-red-50/95 shadow-[inset_4px_0_0_0_#dc2626,0_1px_2px_rgba(0,0,0,0.05)] ring-1 ring-red-200'
-          : 'border-zinc-200/85 bg-white',
+          ? 'bg-red-50/95'
+          : fulfilled
+            ? 'bg-emerald-50/35'
+            : 'bg-white hover:bg-amber-50/25',
       )}
     >
-      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <p
-              data-item-name="true"
-              className={cn(
-                'break-words text-sm font-bold sm:text-base',
-                laterRemoved ? 'text-red-950' : 'text-zinc-900',
-              )}
-            >
-              {item.equipmentNameSnapshot}
-            </p>
-            {isRemovedLine ? (
-              <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
-                Devolver ao estoque
-              </span>
-            ) : null}
-            {laterRemoved
-              ? item.removedInLaterLists.map((entry) => (
-                  <span
-                    key={entry.listId}
-                    data-later-removed-badge="true"
-                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-800"
-                  >
-                    Retirado na {entry.listLabel} (-{entry.quantity} un.)
-                  </span>
-                ))
-              : null}
-          </div>
-
-          <div
-            data-item-unit-codes="true"
-            className="flex min-w-0 flex-wrap items-center gap-1.5"
+      <td
+        className={cn(
+          'min-w-0 px-2 py-2 align-middle sm:px-3 sm:py-2',
+          laterRemoved && 'border-l-2 border-l-red-500',
+        )}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <p
+            data-item-name="true"
+            className={cn(
+              'min-w-0 text-xs leading-snug font-semibold break-words sm:text-sm',
+              laterRemoved ? 'text-red-950' : 'text-zinc-900',
+            )}
           >
-            {item.separatedUnits.length > 0 ? (
-              item.separatedUnits.map((unit) => (
+            {item.equipmentNameSnapshot}
+          </p>
+          {isRemovedLine ? (
+            <span
+              data-item-removed-badge="true"
+              className="inline-flex shrink-0 items-center rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] leading-none font-semibold text-rose-800"
+            >
+              Devolver ao estoque
+            </span>
+          ) : null}
+          {laterRemoved
+            ? item.removedInLaterLists.map((entry) => (
                 <span
-                  key={unit.id}
-                  data-separated-unit-code={unit.unitCode}
-                  title={`${unit.unitName} · ${unit.processedByName ?? 'Armazém'}`}
-                  className={cn(
-                    'inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold',
-                    isRemovedLine
-                      ? 'border-sky-300/80 bg-sky-50 text-sky-950'
-                      : 'border-amber-300/80 bg-amber-50 text-amber-950',
-                  )}
+                  key={entry.listId}
+                  data-later-removed-badge="true"
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-red-300 bg-red-100 px-1.5 py-0.5 text-[9px] leading-none font-bold text-red-800"
                 >
-                  <span className="break-all">{unit.unitCode}</span>
-                  <button
-                    type="button"
-                    aria-label={`Estornar unidade ${unit.unitCode}`}
-                    title="Estornar unidade"
-                    data-remove-unit={unit.id}
-                    disabled={locked || !canManage || busy}
-                    onClick={() => onRemoveUnit(item, unit.id)}
-                    className={cn(
-                      'inline-flex size-5 shrink-0 items-center justify-center rounded-full border-0 bg-white/70 text-current transition-colors hover:bg-white',
-                      (locked || !canManage || busy) &&
-                        'cursor-not-allowed opacity-50',
-                    )}
-                  >
-                    {removingUnitId === unit.id ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <X className="size-3" />
-                    )}
-                  </button>
+                  Retirado na {entry.listLabel} (-{entry.quantity} un.)
                 </span>
               ))
-            ) : (
-              <span className="text-[11px] text-zinc-500">
-                {isRemovedLine
-                  ? 'Nenhum item devolvido ainda'
-                  : 'Nenhum item separado ainda'}
+            : null}
+        </div>
+
+        <div className="mt-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-[10px] leading-3 text-zinc-500">
+          {isCase ? (
+            <span
+              data-item-type-badge="true"
+              className="inline-flex h-4 shrink-0 items-center rounded-full border border-amber-300/80 bg-amber-50 px-1.5 text-[9px] leading-none font-bold text-amber-900"
+            >
+              Case
+            </span>
+          ) : null}
+          {item.categoryName ? (
+            <span
+              data-item-category="true"
+              title={item.categoryName}
+              className="inline-flex min-w-0 shrink items-center rounded-full border border-zinc-200/80 bg-[#faf9f6] px-1.5 py-0.5 text-[9px] leading-none font-semibold text-zinc-600"
+            >
+              <span className="truncate">{item.categoryName}</span>
+            </span>
+          ) : null}
+          {item.notes ? (
+            <span
+              data-item-observation="true"
+              title={item.notes}
+              className="min-w-0 flex-1 truncate text-[10px] leading-3 font-medium text-zinc-600"
+            >
+              {item.notes}
+            </span>
+          ) : null}
+        </div>
+
+        {item.separatedUnits.length > 0 ? (
+          <div
+            data-item-unit-codes="true"
+            className="mt-1 flex min-w-0 flex-wrap items-center gap-1"
+          >
+            {item.separatedUnits.map((unit) => (
+              <span
+                key={unit.id}
+                data-separated-unit-code={unit.unitCode}
+                title={`${unit.unitName} · ${unit.processedByName ?? 'Armazém'}`}
+                className={cn(
+                  'inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[10px] leading-none font-bold',
+                  isRemovedLine
+                    ? 'border-sky-300/80 bg-sky-50 text-sky-950'
+                    : 'border-amber-300/80 bg-amber-50 text-amber-950',
+                )}
+              >
+                <span className="break-all">{unit.unitCode}</span>
+                <button
+                  type="button"
+                  aria-label={`Estornar unidade ${unit.unitCode}`}
+                  title="Estornar unidade"
+                  data-remove-unit={unit.id}
+                  disabled={locked || !canManage || busy}
+                  onClick={() => onRemoveUnit(item, unit.id)}
+                  className={cn(
+                    'inline-flex size-5 shrink-0 items-center justify-center rounded-full border-0 bg-white/70 text-current transition-colors hover:bg-white',
+                    (locked || !canManage || busy) &&
+                      'cursor-not-allowed opacity-50',
+                  )}
+                >
+                  {removingUnitId === unit.id ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <X className="size-3" />
+                  )}
+                </button>
               </span>
-            )}
+            ))}
           </div>
-        </div>
+        ) : null}
+      </td>
 
-        <div className="flex min-w-0 shrink-0 flex-wrap items-stretch gap-2 sm:flex-nowrap">
-          <div
-            data-item-needed-box="true"
-            className="min-w-24 flex-1 rounded-xl border border-zinc-200/90 bg-[#faf9f6] px-3 py-2 sm:flex-none"
+      <td className="px-1 py-2 text-center align-middle sm:px-2 sm:py-2">
+        <span
+          data-item-needed={item.quantity}
+          className="sv-stencil inline-block text-xs font-bold tabular-nums text-zinc-700 sm:text-sm"
+        >
+          {item.quantity}
+        </span>
+      </td>
+
+      <td className="px-1 py-2 text-center align-middle sm:px-2 sm:py-2">
+        {item.processedQuantity <= 0 ? (
+          <span
+            data-item-separated={item.processedQuantity}
+            className="sv-stencil inline-block text-xs font-bold tabular-nums text-zinc-400 sm:text-sm"
           >
-            <p className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500">
-              Precisa
-            </p>
-            <p
-              data-item-needed={item.quantity}
-              className="sv-stencil mt-0.5 text-lg leading-none font-bold text-zinc-900"
-            >
-              {item.quantity}
-            </p>
-          </div>
-          <div
-            data-item-separated-box="true"
+            0
+          </span>
+        ) : fulfilled ? (
+          <span
+            data-item-separated={item.processedQuantity}
+            className="sv-stencil inline-flex items-center justify-center gap-0.5 rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] leading-none font-bold tabular-nums text-emerald-800 sm:text-xs"
+          >
+            <Check className="size-3 shrink-0" />
+            {item.processedQuantity}
+          </span>
+        ) : (
+          <span
+            data-item-separated={item.processedQuantity}
+            className="sv-stencil inline-flex items-center justify-center rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] leading-none font-bold tabular-nums text-amber-800 sm:text-xs"
+          >
+            {item.processedQuantity}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function SingleEquipmentListBlock({
+  mode,
+  items,
+  totalQty,
+  canManage,
+  locked,
+  busy,
+  removingUnitId,
+  onRemoveUnit,
+  lookupBar,
+}: {
+  mode: EquipmentListActionType;
+  items: WarehouseSeparationListDetailItem[];
+  totalQty: number;
+  canManage: boolean;
+  locked: boolean;
+  busy: boolean;
+  removingUnitId: string | null;
+  onRemoveUnit: (item: WarehouseSeparationListDetailItem, unitId: string) => void;
+  lookupBar: ReactNode;
+}) {
+  const isRemoved = mode === 'REMOVED';
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState({
+    value: '',
+    label: 'Todas as categorias',
+  });
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of items) {
+      const value = itemCategoryFilterValue(item);
+      if (value && item.categoryName) map.set(value, item.categoryName);
+    }
+    const options = [...map.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((left, right) =>
+        left.label.localeCompare(right.label, 'pt-BR', {
+          sensitivity: 'base',
+        }),
+      );
+    if (
+      categoryFilter.value &&
+      !options.some((option) => option.value === categoryFilter.value)
+    ) {
+      options.push({
+        value: categoryFilter.value,
+        label: categoryFilter.label,
+      });
+    }
+    return options;
+  }, [items, categoryFilter]);
+
+  const normalizedQuery = normalizeSingleListText(search);
+  const queryDigits = strippedNumericText(search);
+  const hasActiveFilter =
+    normalizedQuery.length > 0 || categoryFilter.value.length > 0;
+  const filteredItems = items.filter((item) => {
+    if (
+      categoryFilter.value &&
+      itemCategoryFilterValue(item) !== categoryFilter.value
+    ) {
+      return false;
+    }
+    return itemMatchesFilters(item, normalizedQuery, queryDigits);
+  });
+
+  function clearFilters() {
+    setSearch('');
+    setCategoryFilter({ value: '', label: 'Todas as categorias' });
+  }
+
+  const Icon = isRemoved ? ArrowDownToLine : ArrowUpFromLine;
+
+  return (
+    <section
+      data-single-list-block={isRemoved ? 'removed' : 'added'}
+      className={cn(
+        'min-w-0 space-y-3 rounded-3xl border p-3 sm:p-5',
+        isRemoved
+          ? 'border-rose-200/90 bg-rose-50/50'
+          : 'border-emerald-200/90 bg-emerald-50/40',
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3
+          className={cn(
+            'flex items-center gap-2 text-sm font-bold sm:text-base',
+            isRemoved ? 'text-rose-950' : 'text-emerald-950',
+          )}
+        >
+          <Icon
             className={cn(
-              'min-w-24 flex-1 rounded-xl border px-3 py-2 sm:flex-none',
-              fulfilled
-                ? 'border-emerald-300/90 bg-emerald-50'
-                : 'border-zinc-200/90 bg-[#faf9f6]',
+              'size-4 shrink-0',
+              isRemoved ? 'text-rose-600' : 'text-emerald-600',
             )}
-          >
-            <p
-              className={cn(
-                'font-mono text-[9px] font-semibold tracking-wider',
-                fulfilled ? 'text-emerald-700' : 'text-zinc-500',
-              )}
-            >
-              {isRemovedLine ? 'Devolvidos' : 'Separados'}
-            </p>
-            <p
-              data-item-separated={item.processedQuantity}
-              className={cn(
-                'sv-stencil mt-0.5 text-lg leading-none font-bold',
-                fulfilled ? 'text-emerald-700' : 'text-zinc-900',
-              )}
-            >
-              {item.processedQuantity}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200/80">
+          />
+          {isRemoved
+            ? 'Equipamentos retirados (Devolver ao estoque)'
+            : 'Equipamentos adicionados (Separar para o evento)'}
+        </h3>
         <span
           className={cn(
-            'block h-full rounded-full transition-[width]',
-            fulfilled
-              ? 'bg-emerald-500'
-              : item.actionType === 'REMOVED'
-                ? 'bg-rose-500'
-                : 'bg-amber-500',
+            'sv-stencil rounded-full border bg-white/70 px-2.5 py-0.5 text-[11px] font-bold',
+            isRemoved
+              ? 'border-rose-200 text-rose-900'
+              : 'border-emerald-200 text-emerald-900',
           )}
-          style={{ width: `${percent}%` }}
-        />
+        >
+          {items.length} linha(s) · {totalQty} unidade(s)
+        </span>
       </div>
-    </li>
+
+      {lookupBar}
+
+      <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_190px]">
+        <div className="relative min-w-0">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar por nome, código ou observação..."
+            aria-label={
+              isRemoved
+                ? 'Buscar itens retirados'
+                : 'Buscar itens adicionados'
+            }
+            data-single-list-search={mode}
+            autoComplete="off"
+            className="h-11 rounded-xl bg-white pr-9 pl-9 md:h-9"
+          />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Limpar busca"
+              data-single-list-search-clear={mode}
+              className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+        <Select
+          value={categoryFilter.value}
+          onChange={(event) => {
+            const value = event.target.value;
+            const option = categoryOptions.find(
+              (entry) => entry.value === value,
+            );
+            setCategoryFilter({
+              value,
+              label: option?.label ?? 'Todas as categorias',
+            });
+          }}
+          aria-label={
+            isRemoved
+              ? 'Filtrar itens retirados por categoria'
+              : 'Filtrar itens adicionados por categoria'
+          }
+          data-single-list-category={mode}
+          className="h-11 rounded-xl bg-white md:h-9"
+        >
+          <option value="">Todas as categorias</option>
+          {categoryOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {hasActiveFilter ? (
+        <div
+          data-single-list-filter-feedback={mode}
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5 text-[11px] leading-4 text-amber-950"
+        >
+          <span
+            data-single-list-filter-summary={mode}
+            data-visible-lines={filteredItems.length}
+            data-total-lines={items.length}
+          >
+            {`Mostrando ${filteredItems.length} de ${items.length} linha(s)`}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-11 min-h-11 rounded-lg px-2 text-[11px] text-amber-900 hover:bg-amber-100 md:h-7 md:min-h-7"
+            onClick={clearFilters}
+            data-single-list-clear-filters={mode}
+          >
+            Limpar filtros
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
+        <table
+          data-single-list-table={mode}
+          className="w-full min-w-0 table-fixed border-collapse text-left"
+        >
+          <colgroup>
+            <col />
+            <col className="w-[44px] sm:w-[72px]" />
+            <col className="w-[54px] sm:w-[88px]" />
+          </colgroup>
+          <thead>
+            <tr className="border-b border-zinc-200/80 bg-[#faf9f6] text-[9px] font-bold tracking-wider text-zinc-500 uppercase">
+              <th scope="col" className="px-2 py-1.5 text-left font-semibold sm:px-3">
+                Item
+              </th>
+              <th scope="col" className="px-1 py-1.5 text-center font-semibold">
+                <span className="sm:hidden">Prec.</span>
+                <span className="hidden sm:inline">Precisa</span>
+              </th>
+              <th scope="col" className="px-1 py-1.5 text-center font-semibold">
+                <span className="sm:hidden">Sep.</span>
+                <span className="hidden sm:inline">Separados</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="min-w-0 divide-y divide-zinc-100">
+            {filteredItems.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={3}
+                  data-single-list-filter-empty={mode}
+                  className="px-3 py-6 text-center text-xs leading-5 text-zinc-500"
+                >
+                  Nenhum equipamento corresponde aos filtros aplicados.
+                  <div className="mt-2 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl"
+                      onClick={clearFilters}
+                      data-single-list-clear-filters-empty={mode}
+                    >
+                      Limpar filtros
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              filteredItems.map((item) => (
+                <SingleEquipmentListItemRow
+                  key={item.id}
+                  item={item}
+                  canManage={canManage}
+                  locked={locked}
+                  busy={busy}
+                  removingUnitId={removingUnitId}
+                  onRemoveUnit={onRemoveUnit}
+                />
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -275,7 +599,7 @@ function UnitLookupBar({
   return (
     <div
       data-unit-lookup-bar={mode}
-      className="min-w-0 rounded-2xl border border-amber-200/80 bg-white/90 p-2.5 shadow-2xs sm:p-3"
+      className="min-w-0 rounded-2xl border border-amber-200/80 bg-white/90 p-2 shadow-2xs sm:p-3"
     >
       <form
         noValidate
@@ -283,7 +607,7 @@ function UnitLookupBar({
           event.preventDefault();
           onConfirm();
         }}
-        className="flex min-w-0 flex-row items-center gap-2"
+        className="flex min-w-0 flex-row items-center gap-1 sm:gap-2"
       >
         <Button
           type="button"
@@ -305,7 +629,7 @@ function UnitLookupBar({
         <Input
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          placeholder="Digite o código (ex.: 1 ou 00001) do item / case..."
+          placeholder="Digite o código"
           aria-label={
             isRemoved
               ? 'ID do item ou case para devolver'
@@ -314,18 +638,18 @@ function UnitLookupBar({
           data-unit-code-input={mode}
           autoComplete="off"
           disabled={disabled}
-          className="min-h-11 min-w-0 flex-1 rounded-xl bg-white font-mono text-sm"
+          className="min-h-11 min-w-0 flex-1 rounded-xl bg-white px-2 font-mono text-[11px] sm:px-3 sm:text-sm"
         />
         <Button
           type="submit"
-          className="min-h-11 w-auto shrink-0 rounded-xl px-3 font-bold sm:px-4"
+          className="min-h-11 w-auto shrink-0 gap-1 rounded-xl px-1.5 text-xs font-bold sm:gap-1.5 sm:px-4 sm:text-sm"
           data-unit-confirm-button={mode}
           disabled={disabled || busy}
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
-            <ScanLine className="size-4" />
+            <ScanLine className="size-4 shrink-0" />
           )}
           Confirmar
         </Button>
@@ -490,69 +814,35 @@ export function SingleEquipmentListItems({
       ) : null}
 
       {removedItems.length > 0 ? (
-        <section
-          data-single-list-block="removed"
-          className="min-w-0 space-y-3 rounded-3xl border border-rose-200/90 bg-rose-50/50 p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-rose-950 sm:text-base">
-              <ArrowDownToLine className="size-4 shrink-0 text-rose-600" />
-              Equipamentos retirados (Devolver ao estoque)
-            </h3>
-            <span className="sv-stencil rounded-full border border-rose-200 bg-white/70 px-2.5 py-0.5 text-[11px] font-bold text-rose-900">
-              {removedItems.length} linha(s) · {detail.removedTotalQty} unidade(s)
-            </span>
-          </div>
-          {renderLookupBar('REMOVED')}
-          <ul className="space-y-2.5">
-            {removedItems.map((item) => (
-              <SingleEquipmentListItemRow
-                key={item.id}
-                item={item}
-                canManage={canManage}
-                locked={locked}
-                busy={removingUnitId !== null}
-                removingUnitId={removingUnitId}
-                onRemoveUnit={(target, unitId) =>
-                  void handleRemoveUnit(target, unitId)
-                }
-              />
-            ))}
-          </ul>
-        </section>
+        <SingleEquipmentListBlock
+          mode="REMOVED"
+          items={removedItems}
+          totalQty={detail.removedTotalQty}
+          canManage={canManage}
+          locked={locked}
+          busy={removingUnitId !== null}
+          removingUnitId={removingUnitId}
+          onRemoveUnit={(target, unitId) =>
+            void handleRemoveUnit(target, unitId)
+          }
+          lookupBar={renderLookupBar('REMOVED')}
+        />
       ) : null}
 
       {addedItems.length > 0 ? (
-        <section
-          data-single-list-block="added"
-          className="min-w-0 space-y-3 rounded-3xl border border-emerald-200/90 bg-emerald-50/40 p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-emerald-950 sm:text-base">
-              <ArrowUpFromLine className="size-4 shrink-0 text-emerald-600" />
-              Equipamentos adicionados (Separar para o evento)
-            </h3>
-            <span className="sv-stencil rounded-full border border-emerald-200 bg-white/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
-              {addedItems.length} linha(s) · {detail.addedTotalQty} unidade(s)
-            </span>
-          </div>
-          {renderLookupBar('ADDED')}
-          <ul className="space-y-2.5">
-            {addedItems.map((item) => (
-              <SingleEquipmentListItemRow
-                key={item.id}
-                item={item}
-                canManage={canManage}
-                locked={locked}
-                busy={removingUnitId !== null}
-                removingUnitId={removingUnitId}
-                onRemoveUnit={(target, unitId) =>
-                  void handleRemoveUnit(target, unitId)
-                }
-              />
-            ))}
-          </ul>
-        </section>
+        <SingleEquipmentListBlock
+          mode="ADDED"
+          items={addedItems}
+          totalQty={detail.addedTotalQty}
+          canManage={canManage}
+          locked={locked}
+          busy={removingUnitId !== null}
+          removingUnitId={removingUnitId}
+          onRemoveUnit={(target, unitId) =>
+            void handleRemoveUnit(target, unitId)
+          }
+          lookupBar={renderLookupBar('ADDED')}
+        />
       ) : null}
 
       {detail.items.length === 0 ? (
