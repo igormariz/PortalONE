@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Briefcase,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -44,6 +45,7 @@ import {
   LogisticsDemandDialog,
   LogisticsDemandEditDialog,
   LogisticsKitApplyDialog,
+  LogisticsWindowDialog,
 } from '@/components/logistics/logistics-dialogs';
 import { ActionConfirmDialog } from '@/components/ui/action-confirm-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -110,6 +112,41 @@ function sortCatalogModels(
       }) ||
       left.targetType.localeCompare(right.targetType) ||
       left.id.localeCompare(right.id),
+  );
+}
+
+function clampQuantity(value: number, min: number, max: number): number {
+  const safeMax = Math.max(min, Math.trunc(max));
+  const parsed = Number.isFinite(value) ? Math.trunc(value) : min;
+  return Math.min(safeMax, Math.max(min, parsed));
+}
+
+function catalogModelAvailableQuantity(model: LogisticsCatalogModel): number {
+  return Math.max(
+    0,
+    model.availableToAdd ??
+      Math.max(0, model.availableForEvent - model.requestedQuantity),
+  );
+}
+
+function catalogKitAvailableQuantity(kit: LogisticsKit): number {
+  return Math.max(
+    0,
+    kit.availableKitsInWindow ??
+      kit.availableForEvent ??
+      kit.maxPhysicalKits,
+  );
+}
+
+function demandMaximumQuantity(demand: LogisticsDemand): number {
+  const additionalAvailable = Math.max(
+    0,
+    demand.availableToAdd ??
+      Math.max(0, demand.availableForEvent - demand.quantity),
+  );
+  return Math.max(
+    demand.quantity,
+    Math.min(999, demand.quantity + additionalAvailable),
   );
 }
 
@@ -362,15 +399,48 @@ function LogisticsCatalogBuilder({
     void loadCatalogRef.current(true);
   }, [refreshKey]);
 
-  function getQty(id: string): number {
-    return draftQuantities[id] ?? 1;
+  useEffect(() => {
+    setDraftQuantities((current) => {
+      const next = { ...current };
+      let changed = false;
+
+      for (const model of models) {
+        const key = catalogModelQuantityKey(model);
+        const available = catalogModelAvailableQuantity(model);
+        const desired =
+          available <= 0
+            ? 0
+            : clampQuantity(current[key] ?? 1, 1, available);
+        if (next[key] !== desired) {
+          next[key] = desired;
+          changed = true;
+        }
+      }
+
+      for (const kit of kits) {
+        const key = `kit:${kit.id}`;
+        const available = Math.min(99, catalogKitAvailableQuantity(kit));
+        const desired =
+          available <= 0
+            ? 0
+            : clampQuantity(current[key] ?? 1, 1, available);
+        if (next[key] !== desired) {
+          next[key] = desired;
+          changed = true;
+        }
+      }
+
+      return changed ? next : current;
+    });
+  }, [models, kits]);
+
+  function effectiveQuantity(key: string, max: number): number {
+    if (max <= 0) return 0;
+    return clampQuantity(draftQuantities[key] ?? 1, 1, max);
   }
 
-  function stepQty(id: string, delta: number) {
-    setDraftQuantities((current) => {
-      const base = current[id] ?? 1;
-      return { ...current, [id]: Math.max(1, Math.min(99, base + delta)) };
-    });
+  function setDraftQuantity(key: string, value: number) {
+    setDraftQuantities((current) => ({ ...current, [key]: value }));
   }
 
   return (
@@ -530,17 +600,20 @@ function LogisticsCatalogBuilder({
           <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
             {kits.map((kit) => {
               const qtyKey = `kit:${kit.id}`;
-              const qty = getQty(qtyKey);
-              const available =
-                kit.availableKitsInWindow ??
-                kit.availableForEvent ??
-                kit.maxPhysicalKits;
+              const available = catalogKitAvailableQuantity(kit);
+              const maxMultiplier = Math.min(99, available);
+              const unavailable = maxMultiplier <= 0;
+              const qty = effectiveQuantity(qtyKey, maxMultiplier);
               const actionKey = `kit:${kit.id}`;
               return (
                 <div
                   key={kit.id}
                   data-catalog-kit-row={kit.id}
-                  className="rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300"
+                  data-catalog-available={available}
+                  className={cn(
+                    'rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300',
+                    unavailable && 'border-rose-200/90 bg-rose-50/30',
+                  )}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
@@ -602,19 +675,70 @@ function LogisticsCatalogBuilder({
                     <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                       <button
                         type="button"
-                        onClick={() => stepQty(qtyKey, -1)}
-                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                        disabled={
+                          Boolean(busy) ||
+                          locked ||
+                          unavailable ||
+                          qty <= 1
+                        }
+                        onClick={() =>
+                          setDraftQuantity(
+                            qtyKey,
+                            clampQuantity(qty - 1, 1, maxMultiplier),
+                          )
+                        }
+                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Diminuir multiplicador de ${kit.name}`}
                       >
                         <Minus className="size-3.5" />
                       </button>
-                      <span className="sv-stencil min-w-10 px-2 text-center text-xs font-bold text-zinc-900">
-                        {qty}x
-                      </span>
+                      <Input
+                        type="number"
+                        min={unavailable ? 0 : 1}
+                        max={maxMultiplier}
+                        step={1}
+                        inputMode="numeric"
+                        value={qty}
+                        disabled={Boolean(busy) || locked || unavailable}
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          if (unavailable) {
+                            setDraftQuantity(qtyKey, 0);
+                            return;
+                          }
+                          if (raw.trim() === '') {
+                            setDraftQuantity(qtyKey, 1);
+                            return;
+                          }
+                          const parsed = Number(raw);
+                          if (!Number.isFinite(parsed)) return;
+                          setDraftQuantity(
+                            qtyKey,
+                            clampQuantity(parsed, 1, maxMultiplier),
+                          );
+                        }}
+                        className={cn(
+                          'sv-stencil h-8 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0',
+                          unavailable && 'text-rose-700',
+                        )}
+                        aria-label={`Multiplicador de ${kit.name}`}
+                        data-catalog-kit-quantity={kit.id}
+                      />
                       <button
                         type="button"
-                        onClick={() => stepQty(qtyKey, 1)}
-                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                        disabled={
+                          Boolean(busy) ||
+                          locked ||
+                          unavailable ||
+                          qty >= maxMultiplier
+                        }
+                        onClick={() =>
+                          setDraftQuantity(
+                            qtyKey,
+                            clampQuantity(qty + 1, 1, maxMultiplier),
+                          )
+                        }
+                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
                         aria-label={`Aumentar multiplicador de ${kit.name}`}
                       >
                         <Plus className="size-3.5" />
@@ -625,7 +749,13 @@ function LogisticsCatalogBuilder({
                       type="button"
                       size="sm"
                       className="rounded-xl"
-                      disabled={Boolean(busy) || locked || kit.items.length === 0}
+                      disabled={
+                        Boolean(busy) ||
+                        locked ||
+                        unavailable ||
+                        kit.items.length === 0 ||
+                        qty < 1
+                      }
                       onClick={() => void onQuickApplyKit(kit, qty)}
                     >
                       {busy === actionKey ? (
@@ -649,14 +779,20 @@ function LogisticsCatalogBuilder({
         <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
           {models.map((model) => {
             const qtyKey = catalogModelQuantityKey(model);
-            const qty = getQty(qtyKey);
+            const available = catalogModelAvailableQuantity(model);
+            const unavailable = available <= 0;
+            const qty = effectiveQuantity(qtyKey, available);
             const actionKey = `model:${model.targetType}:${model.id}`;
             return (
               <div
                 key={`${model.targetType}:${model.id}`}
                 data-catalog-model-row={model.id}
                 data-catalog-model-type={model.targetType}
-                className="flex flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between"
+                data-catalog-available={available}
+                className={cn(
+                  'flex flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
+                  unavailable && 'border-rose-200/90 bg-rose-50/30',
+                )}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <WarehouseModelImage
@@ -693,15 +829,14 @@ function LogisticsCatalogBuilder({
                         />
                       ) : null}
                       <AvailabilityBadge
-                        available={
-                          model.availableToAdd ??
-                          Math.max(
-                            0,
-                            model.availableForEvent - model.requestedQuantity,
-                          )
-                        }
+                        available={available}
                         total={model.operationalStock}
                       />
+                      {unavailable ? (
+                        <Badge variant="destructive" className="text-[10px]">
+                          Indisponível no período
+                        </Badge>
+                      ) : null}
                       {model.requestedQuantity > 0 ? (
                         <span className="sv-stencil rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
                           Na lista: {model.requestedQuantity}
@@ -715,19 +850,70 @@ function LogisticsCatalogBuilder({
                   <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                     <button
                       type="button"
-                      onClick={() => stepQty(qtyKey, -1)}
-                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                      disabled={
+                        Boolean(busy) ||
+                        locked ||
+                        unavailable ||
+                        qty <= 1
+                      }
+                      onClick={() =>
+                        setDraftQuantity(
+                          qtyKey,
+                          clampQuantity(qty - 1, 1, available),
+                        )
+                      }
+                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label={`Diminuir quantidade de ${model.name}`}
                     >
                       <Minus className="size-3.5" />
                     </button>
-                    <span className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900">
-                      {qty}
-                    </span>
+                    <Input
+                      type="number"
+                      min={unavailable ? 0 : 1}
+                      max={available}
+                      step={1}
+                      inputMode="numeric"
+                      value={qty}
+                      disabled={Boolean(busy) || locked || unavailable}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        if (unavailable) {
+                          setDraftQuantity(qtyKey, 0);
+                          return;
+                        }
+                        if (raw.trim() === '') {
+                          setDraftQuantity(qtyKey, 1);
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (!Number.isFinite(parsed)) return;
+                        setDraftQuantity(
+                          qtyKey,
+                          clampQuantity(parsed, 1, available),
+                        );
+                      }}
+                      className={cn(
+                        'sv-stencil h-8 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0',
+                        unavailable && 'text-rose-700',
+                      )}
+                      aria-label={`Quantidade de ${model.name}`}
+                      data-catalog-model-quantity={model.id}
+                    />
                     <button
                       type="button"
-                      onClick={() => stepQty(qtyKey, 1)}
-                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
+                      disabled={
+                        Boolean(busy) ||
+                        locked ||
+                        unavailable ||
+                        qty >= available
+                      }
+                      onClick={() =>
+                        setDraftQuantity(
+                          qtyKey,
+                          clampQuantity(qty + 1, 1, available),
+                        )
+                      }
+                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label={`Aumentar quantidade de ${model.name}`}
                     >
                       <Plus className="size-3.5" />
@@ -738,7 +924,17 @@ function LogisticsCatalogBuilder({
                     type="button"
                     size="sm"
                     className="rounded-xl"
-                    disabled={Boolean(busy) || locked}
+                    disabled={
+                      Boolean(busy) ||
+                      locked ||
+                      unavailable ||
+                      qty < 1
+                    }
+                    title={
+                      unavailable
+                        ? 'Sem disponibilidade no período'
+                        : undefined
+                    }
                     onClick={() => void onQuickAddModel(model, qty)}
                   >
                     {busy === actionKey ? (
@@ -782,6 +978,7 @@ export function LogisticsEventPage() {
 
   const [demandDialog, setDemandDialog] = useState(false);
   const [kitDialog, setKitDialog] = useState(false);
+  const [windowDialog, setWindowDialog] = useState(false);
   const [editDemand, setEditDemand] = useState<LogisticsDemand | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'delete-demand'; demand: LogisticsDemand }
@@ -913,11 +1110,33 @@ export function LogisticsEventPage() {
     }
   }
 
+  function showStockValidationError(message: string) {
+    setError(message);
+    showValidationAlert({
+      title: 'Estoque insuficiente na janela logística',
+      messages: [message],
+      tone: 'error',
+    });
+  }
+
   async function handleQuickAddModel(
     model: LogisticsCatalogModel,
     quantity: number,
   ) {
     if (!eventId) return;
+    const available = catalogModelAvailableQuantity(model);
+    if (available <= 0) {
+      showStockValidationError(
+        `O item "${model.name}" está sem disponibilidade no período.`,
+      );
+      return;
+    }
+    if (quantity < 1 || quantity > available) {
+      showStockValidationError(
+        `A quantidade solicitada (${quantity}) excede a disponibilidade do período (${available} un.).`,
+      );
+      return;
+    }
     await runAction(
       `model:${model.targetType}:${model.id}`,
       () =>
@@ -934,6 +1153,19 @@ export function LogisticsEventPage() {
 
   async function handleQuickApplyKit(kit: LogisticsKit, multiplier: number) {
     if (!eventId) return;
+    const available = Math.min(99, catalogKitAvailableQuantity(kit));
+    if (available <= 0) {
+      showStockValidationError(
+        `O Kit de equipamentos "${kit.name}" está sem disponibilidade no período.`,
+      );
+      return;
+    }
+    if (multiplier < 1 || multiplier > available) {
+      showStockValidationError(
+        `O multiplicador solicitado (${multiplier}) excede a disponibilidade do Kit de equipamentos no período (${available}).`,
+      );
+      return;
+    }
     await runAction(
       `kit:${kit.id}`,
       () => applyLogisticsKit(eventId, { kitId: kit.id, multiplier }),
@@ -947,6 +1179,13 @@ export function LogisticsEventPage() {
   ) {
     const nextQty = demand.quantity + delta;
     if (nextQty < 0 || nextQty > 999) return;
+    const maxQuantity = demandMaximumQuantity(demand);
+    if (nextQty > maxQuantity) {
+      showStockValidationError(
+        `A quantidade máxima disponível para este item é ${maxQuantity} unidade(s).`,
+      );
+      return;
+    }
     await runAction(
       `${demand.id}:step`,
       () => updateLogisticsDemand(demand.id, { quantity: nextQty }),
@@ -1033,6 +1272,7 @@ export function LogisticsEventPage() {
     const separated = demand.trackByAsset
       ? demand.allocatedCount
       : (demand.bulkCheckout?.checkedOutQuantity ?? 0);
+    const maxQuantity = demandMaximumQuantity(demand);
     const thumbPath =
       demand.targetType === 'CASE_MODEL'
         ? demand.caseModelThumbPath
@@ -1112,23 +1352,38 @@ export function LogisticsEventPage() {
               <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
                 <button
                   type="button"
-                  disabled={Boolean(busy) || demandsLocked}
+                  disabled={
+                    Boolean(busy) || demandsLocked || demand.quantity <= 0
+                  }
                   onClick={() => void handleStepDemandQuantity(demand, -1)}
-                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
+                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={`Diminuir demanda de ${
                     demand.itemModelName ?? demand.caseModelName
                   }`}
                 >
                   <Minus className="size-3.5" />
                 </button>
-                <span className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900">
+                <span
+                  data-demand-quantity={demand.quantity}
+                  className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900"
+                >
                   {demand.quantity}
                 </span>
                 <button
                   type="button"
-                  disabled={Boolean(busy) || demandsLocked || demand.quantity >= 999}
+                  disabled={
+                    Boolean(busy) ||
+                    demandsLocked ||
+                    demand.quantity >= maxQuantity ||
+                    demand.quantity >= 999
+                  }
+                  title={
+                    demand.quantity >= maxQuantity
+                      ? `Limite disponível: ${maxQuantity} un.`
+                      : undefined
+                  }
                   onClick={() => void handleStepDemandQuantity(demand, 1)}
-                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:opacity-40"
+                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={`Aumentar demanda de ${
                     demand.itemModelName ?? demand.caseModelName
                   }`}
@@ -1232,6 +1487,23 @@ export function LogisticsEventPage() {
             <EventStatusBadges summary={event.statusSummary} compact />
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
           </>
+        }
+        actions={
+          canManage && !terminal ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 w-full justify-center rounded-xl border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100 sm:w-auto"
+              onClick={() => setWindowDialog(true)}
+              data-open-logistics-window="true"
+            >
+              <CalendarClock className="size-4 text-amber-700" />
+              {windowDefined
+                ? 'Editar janela logística'
+                : 'Definir janela logística'}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -1613,6 +1885,14 @@ export function LogisticsEventPage() {
         demand={editDemand}
         onSaved={(message) => {
           setEditDemand(null);
+          handleSaved(message);
+        }}
+      />
+      <LogisticsWindowDialog
+        open={windowDialog}
+        onOpenChange={setWindowDialog}
+        event={event}
+        onSaved={(message) => {
           handleSaved(message);
         }}
       />

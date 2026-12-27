@@ -428,9 +428,12 @@ export async function assertLogisticsWindowStock(
     message = `Estoque insuficiente na janela logística: faltam ${formatShortageList(parts)}.`;
   }
 
-  throw new HttpError(409, 'LOGISTICS_INSUFFICIENT_STOCK', message, {
-    shortages,
-  });
+  throw new HttpError(
+    params.actionContext === 'window' ? 409 : 400,
+    'LOGISTICS_INSUFFICIENT_STOCK',
+    message,
+    { shortages },
+  );
 }
 
 export async function loadModelAvailability(

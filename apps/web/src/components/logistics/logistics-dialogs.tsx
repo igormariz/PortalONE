@@ -92,6 +92,41 @@ function DialogError({ message }: { message: string | null }) {
   );
 }
 
+function clampQuantity(value: number, min: number, max: number): number {
+  const safeMax = Math.max(min, Math.trunc(max));
+  const parsed = Number.isFinite(value) ? Math.trunc(value) : min;
+  return Math.min(safeMax, Math.max(min, parsed));
+}
+
+function catalogModelAvailableQuantity(model: LogisticsCatalogModel): number {
+  return Math.max(
+    0,
+    model.availableToAdd ??
+      Math.max(0, model.availableForEvent - model.requestedQuantity),
+  );
+}
+
+function kitAvailableQuantity(kit: LogisticsKit): number {
+  return Math.max(
+    0,
+    kit.availableKitsInWindow ??
+      kit.availableForEvent ??
+      kit.maxPhysicalKits,
+  );
+}
+
+function demandMaximumQuantity(demand: LogisticsDemand): number {
+  const additionalAvailable = Math.max(
+    0,
+    demand.availableToAdd ??
+      Math.max(0, demand.availableForEvent - demand.quantity),
+  );
+  return Math.max(
+    0,
+    Math.min(999, demand.quantity + additionalAvailable),
+  );
+}
+
 export function LogisticsDemandDialog({
   open,
   onOpenChange,
@@ -132,12 +167,10 @@ export function LogisticsDemandDialog({
 
   const requestedQuantity = Number(quantity);
   const availableToAdd = selectedModel
-    ? (selectedModel.availableToAdd ??
-      Math.max(
-        0,
-        selectedModel.availableForEvent - selectedModel.requestedQuantity,
-      ))
+    ? catalogModelAvailableQuantity(selectedModel)
     : 0;
+  const selectedModelUnavailable = Boolean(selectedModel) && availableToAdd <= 0;
+  const maxQuantity = selectedModel ? availableToAdd : 999;
   const liveShortage = selectedModel
     ? Math.max(
         0,
@@ -145,6 +178,16 @@ export function LogisticsDemandDialog({
           availableToAdd,
       )
     : 0;
+
+  useEffect(() => {
+    if (!open || !selectedModel) return;
+    setQuantity((current) => {
+      if (availableToAdd <= 0) return '0';
+      const parsed = Number(current);
+      if (!Number.isFinite(parsed)) return '1';
+      return String(clampQuantity(parsed, 1, availableToAdd));
+    });
+  }, [open, selectedModel, availableToAdd]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -167,7 +210,12 @@ export function LogisticsDemandDialog({
       });
     }
     const numericQuantity = Number(quantity);
-    if (
+    if (selectedModelUnavailable) {
+      issues.push({
+        fieldId: 'logistics-demand-quantity',
+        message: 'Este item está sem disponibilidade no período selecionado.',
+      });
+    } else if (
       !Number.isInteger(numericQuantity) ||
       numericQuantity < 1 ||
       numericQuantity > 999
@@ -175,6 +223,11 @@ export function LogisticsDemandDialog({
       issues.push({
         fieldId: 'logistics-demand-quantity',
         message: 'Informe uma quantidade inteira entre 1 e 999.',
+      });
+    } else if (selectedModel && numericQuantity > availableToAdd) {
+      issues.push({
+        fieldId: 'logistics-demand-quantity',
+        message: `A quantidade solicitada (${numericQuantity}) ultrapassa a disponibilidade do período (${availableToAdd} un.). Ajuste para no máximo ${availableToAdd} unidade(s).`,
       });
     }
     setAttempted(true);
@@ -372,9 +425,22 @@ export function LogisticsDemandDialog({
                   variant="outline"
                   size="icon"
                   className="size-11 shrink-0"
+                  disabled={
+                    submitting ||
+                    selectedModelUnavailable ||
+                    (selectedModel ? availableToAdd <= 1 : false) ||
+                    (Number(quantity) || 1) <= 1
+                  }
                   onClick={() => {
+                    if (selectedModelUnavailable) return;
                     const current = Number(quantity) || 1;
-                    setQuantity(String(Math.max(1, current - 1)));
+                    setQuantity(
+                      String(
+                        selectedModel
+                          ? clampQuantity(current - 1, 1, availableToAdd)
+                          : Math.max(1, current - 1),
+                      ),
+                    );
                   }}
                   aria-label="Diminuir quantidade"
                 >
@@ -383,12 +449,38 @@ export function LogisticsDemandDialog({
                 <Input
                   id="logistics-demand-quantity"
                   type="number"
-                  min="1"
-                  max="999"
+                  min={selectedModelUnavailable ? 0 : 1}
+                  max={maxQuantity}
                   step="1"
                   inputMode="numeric"
-                  value={quantity}
-                  onChange={(event) => setQuantity(event.target.value)}
+                  value={selectedModelUnavailable ? '0' : quantity}
+                  disabled={submitting || selectedModelUnavailable}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    if (selectedModel) {
+                      if (selectedModelUnavailable) {
+                        setQuantity('0');
+                        return;
+                      }
+                      if (raw.trim() === '') {
+                        setQuantity('1');
+                        return;
+                      }
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed)) return;
+                      setQuantity(
+                        String(clampQuantity(parsed, 1, availableToAdd)),
+                      );
+                      return;
+                    }
+                    if (raw.trim() === '') {
+                      setQuantity('1');
+                      return;
+                    }
+                    const parsed = Number(raw);
+                    if (!Number.isFinite(parsed)) return;
+                    setQuantity(String(clampQuantity(parsed, 1, 999)));
+                  }}
                   className="sv-stencil text-center font-bold"
                   required
                 />
@@ -397,9 +489,23 @@ export function LogisticsDemandDialog({
                   variant="outline"
                   size="icon"
                   className="size-11 shrink-0"
+                  disabled={
+                    submitting ||
+                    selectedModelUnavailable ||
+                    (selectedModel
+                      ? (Number(quantity) || 0) >= availableToAdd
+                      : (Number(quantity) || 1) >= 999)
+                  }
                   onClick={() => {
+                    if (selectedModelUnavailable) return;
                     const current = Number(quantity) || 1;
-                    setQuantity(String(Math.min(999, current + 1)));
+                    setQuantity(
+                      String(
+                        selectedModel
+                          ? clampQuantity(current + 1, 1, availableToAdd)
+                          : Math.min(999, current + 1),
+                      ),
+                    );
                   }}
                   aria-label="Aumentar quantidade"
                 >
@@ -429,7 +535,10 @@ export function LogisticsDemandDialog({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button
+              type="submit"
+              disabled={submitting || selectedModelUnavailable}
+            >
               {submitting ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
@@ -473,6 +582,22 @@ export function LogisticsKitApplyDialog({
     setError(null);
   }, [open]);
 
+  const selectedKitAvailable = selectedKit
+    ? Math.min(99, kitAvailableQuantity(selectedKit))
+    : 99;
+  const selectedKitUnavailable =
+    Boolean(selectedKit) && selectedKitAvailable <= 0;
+
+  useEffect(() => {
+    if (!open || !selectedKit) return;
+    setMultiplier((current) => {
+      if (selectedKitAvailable <= 0) return '0';
+      const parsed = Number(current);
+      if (!Number.isFinite(parsed)) return '1';
+      return String(clampQuantity(parsed, 1, selectedKitAvailable));
+    });
+  }, [open, selectedKit, selectedKitAvailable]);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -489,7 +614,13 @@ export function LogisticsKitApplyDialog({
       });
     }
     const numericMultiplier = Number(multiplier);
-    if (
+    if (selectedKitUnavailable) {
+      issues.push({
+        fieldId: 'logistics-kit-multiplier',
+        message:
+          'Este Kit de equipamentos está sem disponibilidade no período selecionado.',
+      });
+    } else if (
       !Number.isInteger(numericMultiplier) ||
       numericMultiplier < 1 ||
       numericMultiplier > 99
@@ -497,6 +628,11 @@ export function LogisticsKitApplyDialog({
       issues.push({
         fieldId: 'logistics-kit-multiplier',
         message: 'Informe um multiplicador inteiro entre 1 e 99.',
+      });
+    } else if (selectedKit && numericMultiplier > selectedKitAvailable) {
+      issues.push({
+        fieldId: 'logistics-kit-multiplier',
+        message: `O multiplicador solicitado (${numericMultiplier}) ultrapassa a disponibilidade do Kit no período (${selectedKitAvailable}). Ajuste para no máximo ${selectedKitAvailable}.`,
       });
     }
     setAttempted(true);
@@ -663,9 +799,26 @@ export function LogisticsKitApplyDialog({
                   variant="outline"
                   size="icon"
                   className="size-11 shrink-0"
+                  disabled={
+                    submitting ||
+                    selectedKitUnavailable ||
+                    (selectedKit ? selectedKitAvailable <= 1 : false) ||
+                    (Number(multiplier) || 1) <= 1
+                  }
                   onClick={() => {
+                    if (selectedKitUnavailable) return;
                     const current = Number(multiplier) || 1;
-                    setMultiplier(String(Math.max(1, current - 1)));
+                    setMultiplier(
+                      String(
+                        selectedKit
+                          ? clampQuantity(
+                              current - 1,
+                              1,
+                              selectedKitAvailable,
+                            )
+                          : Math.max(1, current - 1),
+                      ),
+                    );
                   }}
                   aria-label="Diminuir multiplicador"
                 >
@@ -674,12 +827,40 @@ export function LogisticsKitApplyDialog({
                 <Input
                   id="logistics-kit-multiplier"
                   type="number"
-                  min="1"
-                  max="99"
+                  min={selectedKitUnavailable ? 0 : 1}
+                  max={selectedKitAvailable}
                   step="1"
                   inputMode="numeric"
-                  value={multiplier}
-                  onChange={(event) => setMultiplier(event.target.value)}
+                  value={selectedKitUnavailable ? '0' : multiplier}
+                  disabled={submitting || selectedKitUnavailable}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    if (selectedKit) {
+                      if (selectedKitUnavailable) {
+                        setMultiplier('0');
+                        return;
+                      }
+                      if (raw.trim() === '') {
+                        setMultiplier('1');
+                        return;
+                      }
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed)) return;
+                      setMultiplier(
+                        String(
+                          clampQuantity(parsed, 1, selectedKitAvailable),
+                        ),
+                      );
+                      return;
+                    }
+                    if (raw.trim() === '') {
+                      setMultiplier('1');
+                      return;
+                    }
+                    const parsed = Number(raw);
+                    if (!Number.isFinite(parsed)) return;
+                    setMultiplier(String(clampQuantity(parsed, 1, 99)));
+                  }}
                   className="sv-stencil text-center font-bold"
                   required
                 />
@@ -688,9 +869,27 @@ export function LogisticsKitApplyDialog({
                   variant="outline"
                   size="icon"
                   className="size-11 shrink-0"
+                  disabled={
+                    submitting ||
+                    selectedKitUnavailable ||
+                    (selectedKit
+                      ? (Number(multiplier) || 0) >= selectedKitAvailable
+                      : (Number(multiplier) || 1) >= 99)
+                  }
                   onClick={() => {
+                    if (selectedKitUnavailable) return;
                     const current = Number(multiplier) || 1;
-                    setMultiplier(String(Math.min(99, current + 1)));
+                    setMultiplier(
+                      String(
+                        selectedKit
+                          ? clampQuantity(
+                              current + 1,
+                              1,
+                              selectedKitAvailable,
+                            )
+                          : Math.min(99, current + 1),
+                      ),
+                    );
                   }}
                   aria-label="Aumentar multiplicador"
                 >
@@ -712,7 +911,10 @@ export function LogisticsKitApplyDialog({
             >
               Cancelar
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button
+              type="submit"
+              disabled={submitting || selectedKitUnavailable}
+            >
               {submitting ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
@@ -1131,9 +1333,17 @@ export function LogisticsDemandEditDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const maxQuantity = demand ? demandMaximumQuantity(demand) : 0;
+
   useEffect(() => {
     if (!open || !demand) return;
-    setQuantity(String(demand.quantity));
+    setQuantity(
+      String(
+        demandMaximumQuantity(demand) > 0
+          ? clampQuantity(demand.quantity, 0, demandMaximumQuantity(demand))
+          : 0,
+      ),
+    );
     setNotes(demand.notes ?? '');
     setError(null);
   }, [open, demand]);
@@ -1154,6 +1364,11 @@ export function LogisticsDemandEditDialog({
       issues.push({
         fieldId: 'logistics-demand-edit-quantity',
         message: 'Informe uma quantidade inteira entre 0 e 999.',
+      });
+    } else if (numericQuantity > maxQuantity) {
+      issues.push({
+        fieldId: 'logistics-demand-edit-quantity',
+        message: `A quantidade solicitada (${numericQuantity}) ultrapassa o disponível para esta linha (${maxQuantity} un.). Ajuste para no máximo ${maxQuantity}.`,
       });
     }
     if (validation.showIssues(issues, { form, title: 'Revise a demanda' })) {
@@ -1212,13 +1427,26 @@ export function LogisticsDemandEditDialog({
                 id="logistics-demand-edit-quantity"
                 type="number"
                 min={0}
-                max="999"
+                max={maxQuantity}
                 step="1"
                 value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  if (raw.trim() === '') {
+                    setQuantity('0');
+                    return;
+                  }
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  setQuantity(String(clampQuantity(parsed, 0, maxQuantity)));
+                }}
                 className="sv-stencil font-bold"
                 required
               />
+              <p className="text-[11px] text-zinc-500">
+                Disponível para esta linha: {maxQuantity} unidade(s). Reduções são
+                sempre permitidas.
+              </p>
               {demand && demand.allocatedCount > 0 ? (
                 <p className="text-[11px] text-zinc-500">
                   Já separadas pelo Armazém: {demand.allocatedCount}. Você pode
