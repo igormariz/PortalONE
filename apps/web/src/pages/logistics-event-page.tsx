@@ -49,7 +49,6 @@ import {
 } from '@/components/logistics/logistics-common';
 import { EquipmentListsPanel } from '@/components/logistics/equipment-lists-panel';
 import { EventStatusBadges } from '@/components/events/event-status-badges';
-import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
 import { EventEquipmentListPrintView } from '@/components/events/event-equipment-list-print-view';
 import {
   LogisticsDemandDialog,
@@ -1249,7 +1248,6 @@ export function LogisticsEventPage() {
   );
   const [listsLoading, setListsLoading] = useState(true);
   const [printList, setPrintList] = useState<EquipmentList | null>(null);
-  const [timelineRefreshKey, setTimelineRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1294,7 +1292,6 @@ export function LogisticsEventPage() {
       setDetail(response);
       setListsData(listsResponse);
       setCatalogRefreshKey((current) => current + 1);
-      setTimelineRefreshKey((current) => current + 1);
     } catch (caught) {
       if (!silent) setError(getErrorMessage(caught));
     } finally {
@@ -2575,11 +2572,6 @@ export function LogisticsEventPage() {
           confirmAction?.kind === 'send-list' ? 'default' : 'destructive'
         }
         onConfirm={handleConfirmAction}
-      />
-
-      <EventTimelinePanel
-        eventId={event.id}
-        refreshKey={timelineRefreshKey}
       />
 
       {printList ? (
