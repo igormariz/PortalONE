@@ -286,7 +286,7 @@ export function LogisticsDemandDialog({
             <DialogError message={error} />
             <div className="space-y-1.5">
               <Label>Tipo de modelo *</Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
                 {[
                   {
                     value: 'CASE_MODEL' as const,
@@ -313,13 +313,13 @@ export function LogisticsDemandDialog({
                         setSelectedModel(null);
                       }}
                       className={cn(
-                        'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors',
+                        'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-center text-sm font-semibold whitespace-normal transition-colors',
                         active
                           ? 'border-amber-400 bg-amber-50 text-amber-950 shadow-2xs'
                           : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900',
                       )}
                     >
-                      <Icon className="size-4 text-amber-600" />
+                      <Icon className="size-4 shrink-0 text-amber-600" />
                       {option.label}
                     </button>
                   );
@@ -729,12 +729,12 @@ export function LogisticsKitApplyDialog({
 
             {selectedKit ? (
               <div className="space-y-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="sv-stencil rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-bold text-zinc-700">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <span className="sv-stencil shrink-0 rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-bold text-zinc-700">
                       {selectedKit.code}
                     </span>
-                    <p className="font-semibold text-zinc-900">
+                    <p className="min-w-0 font-semibold break-words text-zinc-900">
                       {selectedKit.name}
                     </p>
                     {selectedKit.categoryName ? (
@@ -758,7 +758,7 @@ export function LogisticsKitApplyDialog({
                 (selectedKit.availableKitsInWindow ??
                   selectedKit.availableForEvent ??
                   selectedKit.maxPhysicalKits) === 0 ? (
-                  <p className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950">
+                  <p className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] break-words text-amber-950">
                     <strong>Limitado na janela por:</strong>{' '}
                     {selectedKit.limitingItems
                       .map(
@@ -772,9 +772,9 @@ export function LogisticsKitApplyDialog({
                   {selectedKit.items.map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-zinc-700"
+                      className="flex min-w-0 items-center justify-between gap-2 px-3 py-2 text-zinc-700"
                     >
-                      <span className="min-w-0 truncate">
+                      <span className="min-w-0 flex-1 break-words">
                         <strong className="sv-stencil text-zinc-900">
                           {item.quantity}x
                         </strong>{' '}

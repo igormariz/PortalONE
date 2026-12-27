@@ -132,7 +132,9 @@ export function StudioPageHeader({
         ) : null}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {actions}
+        </div>
       ) : null}
     </header>
   );
@@ -420,10 +422,13 @@ export function EventCallSheetHeader({
   actions?: ReactNode;
 }) {
   return (
-    <section className="sv-surface sv-spotlight-cone rounded-3xl p-4 sm:p-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+    <section
+      data-event-call-sheet-header="true"
+      className="sv-surface sv-spotlight-cone min-w-0 rounded-3xl p-4 sm:p-6"
+    >
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 space-y-2 lg:flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button asChild variant="outline" size="sm" className="rounded-full">
               <Link to={backTo}>
                 <ArrowLeft className="size-4" />
@@ -436,20 +441,20 @@ export function EventCallSheetHeader({
             {badges}
           </div>
 
-          <h1 className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+          <h1 className="break-words text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
             {eventName}
           </h1>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-600 sm:text-sm">
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <UserRound className="size-4 shrink-0 text-amber-600" />
-              <span className="truncate font-medium text-zinc-800">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-600 sm:text-sm">
+            <span className="inline-flex min-w-0 max-w-full items-start gap-1.5">
+              <UserRound className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <span className="min-w-0 break-words font-medium text-zinc-800">
                 {clientName}
               </span>
             </span>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <MapPin className="size-4 shrink-0 text-amber-600" />
-              <span className="truncate">
+            <span className="inline-flex min-w-0 max-w-full items-start gap-1.5">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <span className="min-w-0 break-words">
                 {venueName}
                 {venueCityUf ? ` · ${venueCityUf}` : ''}
               </span>
@@ -458,47 +463,62 @@ export function EventCallSheetHeader({
         </div>
 
         {actions ? (
-          <div className="sv-no-print flex flex-wrap items-center gap-2">
+          <div className="sv-no-print flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:shrink-0">
             {actions}
           </div>
         ) : null}
       </div>
 
-      <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
-          <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            <CalendarClock className="size-3.5 text-amber-600" />
+      <div
+        data-call-sheet-dates="true"
+        className="mt-5 grid min-w-0 grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 xl:grid-cols-4"
+      >
+        <div
+          data-call-sheet-date-card="departure"
+          className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3"
+        >
+          <p className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            <CalendarClock className="size-3.5 shrink-0 text-amber-600" />
             Saída / Retirada
           </p>
-          <p className="sv-stencil mt-1 truncate text-xs font-semibold text-zinc-900 sm:text-sm">
+          <p className="sv-stencil mt-1 text-xs leading-snug font-semibold break-words text-zinc-900 sm:text-sm">
             {departureAt ? formatDateTime(departureAt) : 'Janela pendente'}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+        <div
+          data-call-sheet-date-card="start"
+          className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3"
+        >
           <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Início do Evento
           </p>
-          <p className="sv-stencil mt-1 truncate text-xs font-semibold text-zinc-900 sm:text-sm">
+          <p className="sv-stencil mt-1 text-xs leading-snug font-semibold break-words text-zinc-900 sm:text-sm">
             {formatDateTime(eventStartAt)}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3">
+        <div
+          data-call-sheet-date-card="end"
+          className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3"
+        >
           <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Fim do Evento
           </p>
-          <p className="sv-stencil mt-1 truncate text-xs font-semibold text-zinc-900 sm:text-sm">
+          <p className="sv-stencil mt-1 text-xs leading-snug font-semibold break-words text-zinc-900 sm:text-sm">
             {formatDateTime(eventEndAt)}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-amber-300/70 bg-amber-50/70 p-3">
-          <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-800">
-            <CalendarClock className="size-3.5 text-amber-600" />
+        <div
+          data-call-sheet-date-card="return"
+          className="min-w-0 rounded-2xl border border-amber-300/70 bg-amber-50/70 p-3"
+        >
+          <p className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+            <CalendarClock className="size-3.5 shrink-0 text-amber-600" />
             Retorno ao Armazém
           </p>
-          <p className="sv-stencil mt-1 truncate text-xs font-semibold text-amber-950 sm:text-sm">
+          <p className="sv-stencil mt-1 text-xs leading-snug font-semibold break-words text-amber-950 sm:text-sm">
             {returnAt ? formatDateTime(returnAt) : 'Janela pendente'}
           </p>
         </div>

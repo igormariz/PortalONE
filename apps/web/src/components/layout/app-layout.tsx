@@ -357,7 +357,11 @@ export function AppLayout() {
   const sidebarOverlayRef = useRef<HTMLDivElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const isAgendaRoute = location.pathname === '/agenda-de-eventos';
+  const isLogisticsRoute =
+    location.pathname === '/logistica' ||
+    location.pathname.startsWith('/logistica/');
+  const isCompactSidebarRoute =
+    location.pathname === '/agenda-de-eventos' || isLogisticsRoute;
 
   useEffect(() => {
     setAgendaSidebarExpanded(false);
@@ -406,7 +410,7 @@ export function AppLayout() {
 
   return (
     <div className="flex h-dvh max-w-full overflow-hidden bg-[#f6f5f1]">
-      {isAgendaRoute ? (
+      {isCompactSidebarRoute ? (
         <div
           aria-hidden="true"
           data-agenda-sidebar-spacer="true"
@@ -416,13 +420,13 @@ export function AppLayout() {
       <aside
         ref={sidebarOverlayRef}
         data-app-sidebar="true"
-        data-agenda-sidebar-overlay={isAgendaRoute ? 'true' : undefined}
-        data-sidebar-expanded={isAgendaRoute ? (agendaSidebarExpanded ? 'true' : 'false') : undefined}
+        data-agenda-sidebar-overlay={isCompactSidebarRoute ? 'true' : undefined}
+        data-sidebar-expanded={isCompactSidebarRoute ? (agendaSidebarExpanded ? 'true' : 'false') : undefined}
         onMouseEnter={
-          isAgendaRoute ? () => setAgendaSidebarExpanded(true) : undefined
+          isCompactSidebarRoute ? () => setAgendaSidebarExpanded(true) : undefined
         }
         onMouseLeave={
-          isAgendaRoute
+          isCompactSidebarRoute
             ? () => {
                 const activeElement = document.activeElement;
                 if (
@@ -436,10 +440,10 @@ export function AppLayout() {
             : undefined
         }
         onFocusCapture={
-          isAgendaRoute ? () => setAgendaSidebarExpanded(true) : undefined
+          isCompactSidebarRoute ? () => setAgendaSidebarExpanded(true) : undefined
         }
         onBlurCapture={
-          isAgendaRoute
+          isCompactSidebarRoute
             ? (event) => {
                 const nextTarget = event.relatedTarget as Node | null;
                 if (
@@ -453,7 +457,7 @@ export function AppLayout() {
         }
         className={cn(
           'sv-no-print hidden h-dvh shrink-0 border-r border-zinc-200/80 bg-[#fcfbf9] lg:block',
-          isAgendaRoute
+          isCompactSidebarRoute
             ? cn(
                 'fixed inset-y-0 left-0 z-40 overflow-hidden transition-[width,box-shadow] duration-200 ease-out',
                 agendaSidebarExpanded
@@ -464,7 +468,7 @@ export function AppLayout() {
         )}
       >
         <SidebarContent
-          collapsed={isAgendaRoute && !agendaSidebarExpanded}
+          collapsed={isCompactSidebarRoute && !agendaSidebarExpanded}
         />
       </aside>
 
@@ -553,7 +557,7 @@ export function AppLayout() {
         </header>
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-          {isAgendaRoute ? (
+          {isCompactSidebarRoute ? (
             <div className="w-full min-w-0 px-3 py-3 sm:px-4 sm:py-4">
               <Outlet />
             </div>

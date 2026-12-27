@@ -448,14 +448,14 @@ function LogisticsCatalogBuilder({
       data-logistics-catalog="true"
       className="sv-surface flex min-w-0 flex-col space-y-3.5 rounded-3xl p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
           <p className="sv-eyebrow">CATÁLOGO DISPONÍVEL NO PERÍODO</p>
-          <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
+          <h2 className="mt-0.5 text-base font-bold break-words text-zinc-900 sm:text-lg">
             Adicionar à Lista de equipamentos
           </h2>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex min-w-0 flex-wrap gap-1.5">
           <Button
             type="button"
             variant="outline"
@@ -597,7 +597,7 @@ function LogisticsCatalogBuilder({
             selecionados.
           </div>
         ) : (
-          <div className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
+          <div className="sv-subtle-scroll max-h-[560px] min-w-0 space-y-2.5 overflow-y-auto pr-1">
             {kits.map((kit) => {
               const qtyKey = `kit:${kit.id}`;
               const available = catalogKitAvailableQuantity(kit);
@@ -611,20 +611,23 @@ function LogisticsCatalogBuilder({
                   data-catalog-kit-row={kit.id}
                   data-catalog-available={available}
                   className={cn(
-                    'rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300',
+                    'min-w-0 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300',
                     unavailable && 'border-rose-200/90 bg-rose-50/30',
                   )}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span
                           data-catalog-kit-code={kit.code}
                           className="sv-stencil shrink-0 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900"
                         >
                           {kit.code}
                         </span>
-                        <p className="truncate text-sm font-bold text-zinc-900">
+                        <p
+                          title={kit.name}
+                          className="min-w-0 break-words text-sm font-bold text-zinc-900"
+                        >
                           {kit.name}
                         </p>
                         {kit.categoryName ? (
@@ -634,7 +637,7 @@ function LogisticsCatalogBuilder({
                           />
                         ) : null}
                       </div>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[11px] break-words text-zinc-500">
                         {kit.items.length} componente(s):{' '}
                         {kit.items
                           .map(
@@ -648,7 +651,7 @@ function LogisticsCatalogBuilder({
                       {kit.limitingItems &&
                       kit.limitingItems.length > 0 &&
                       available === 0 ? (
-                        <p className="text-[11px] font-medium text-rose-700">
+                        <p className="text-[11px] font-medium break-words text-rose-700">
                           Sem saldo na janela:{' '}
                           {kit.limitingItems
                             .map(
@@ -671,8 +674,8 @@ function LogisticsCatalogBuilder({
                     )}
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-2.5">
-                    <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
+                  <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-2.5">
+                    <div className="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                       <button
                         type="button"
                         disabled={
@@ -687,7 +690,7 @@ function LogisticsCatalogBuilder({
                             clampQuantity(qty - 1, 1, maxMultiplier),
                           )
                         }
-                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                         aria-label={`Diminuir multiplicador de ${kit.name}`}
                       >
                         <Minus className="size-3.5" />
@@ -718,7 +721,7 @@ function LogisticsCatalogBuilder({
                           );
                         }}
                         className={cn(
-                          'sv-stencil h-8 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0',
+                          'sv-stencil h-11 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0 md:h-8',
                           unavailable && 'text-rose-700',
                         )}
                         aria-label={`Multiplicador de ${kit.name}`}
@@ -738,7 +741,7 @@ function LogisticsCatalogBuilder({
                             clampQuantity(qty + 1, 1, maxMultiplier),
                           )
                         }
-                        className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                         aria-label={`Aumentar multiplicador de ${kit.name}`}
                       >
                         <Plus className="size-3.5" />
@@ -748,7 +751,7 @@ function LogisticsCatalogBuilder({
                     <Button
                       type="button"
                       size="sm"
-                      className="rounded-xl"
+                      className="min-w-0 rounded-xl"
                       disabled={
                         Boolean(busy) ||
                         locked ||
@@ -776,7 +779,7 @@ function LogisticsCatalogBuilder({
           Nenhum modelo encontrado para os filtros selecionados.
         </div>
       ) : (
-        <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
+        <div className="sv-subtle-scroll max-h-[560px] min-w-0 space-y-2 overflow-y-auto pr-1">
           {models.map((model) => {
             const qtyKey = catalogModelQuantityKey(model);
             const available = catalogModelAvailableQuantity(model);
@@ -790,20 +793,23 @@ function LogisticsCatalogBuilder({
                 data-catalog-model-type={model.targetType}
                 data-catalog-available={available}
                 className={cn(
-                  'flex flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
+                  'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
                   unavailable && 'border-rose-200/90 bg-rose-50/30',
                 )}
               >
-                <div className="flex min-w-0 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <WarehouseModelImage
                     path={model.thumbPath}
                     alt={model.name}
                     className="size-11 rounded-xl"
                     icon={model.targetType === 'CASE_MODEL' ? 'case' : 'item'}
                   />
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="truncate text-sm font-semibold text-zinc-900">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <p
+                        title={model.name}
+                        className="min-w-0 text-sm font-semibold break-words text-zinc-900"
+                      >
                         {model.name}
                       </p>
                       {model.targetType === 'CASE_MODEL' ? (
@@ -821,7 +827,7 @@ function LogisticsCatalogBuilder({
                         </Badge>
                       ) : null}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {model.categoryName ? (
                         <CategoryPill
                           name={model.categoryName}
@@ -846,8 +852,8 @@ function LogisticsCatalogBuilder({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-end gap-1.5">
-                  <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-white p-0.5">
+                <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  <div className="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-white p-0.5">
                     <button
                       type="button"
                       disabled={
@@ -862,7 +868,7 @@ function LogisticsCatalogBuilder({
                           clampQuantity(qty - 1, 1, available),
                         )
                       }
-                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                       aria-label={`Diminuir quantidade de ${model.name}`}
                     >
                       <Minus className="size-3.5" />
@@ -893,7 +899,7 @@ function LogisticsCatalogBuilder({
                         );
                       }}
                       className={cn(
-                        'sv-stencil h-8 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0',
+                        'sv-stencil h-11 w-12 rounded-lg border-0 bg-transparent px-1 text-center text-xs font-bold shadow-none focus-visible:ring-0 md:h-8',
                         unavailable && 'text-rose-700',
                       )}
                       aria-label={`Quantidade de ${model.name}`}
@@ -913,7 +919,7 @@ function LogisticsCatalogBuilder({
                           clampQuantity(qty + 1, 1, available),
                         )
                       }
-                      className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                       aria-label={`Aumentar quantidade de ${model.name}`}
                     >
                       <Plus className="size-3.5" />
@@ -923,7 +929,7 @@ function LogisticsCatalogBuilder({
                   <Button
                     type="button"
                     size="sm"
-                    className="rounded-xl"
+                    className="min-w-0 rounded-xl"
                     disabled={
                       Boolean(busy) ||
                       locked ||
@@ -1288,12 +1294,15 @@ export function LogisticsEventPage() {
           <WarehouseModelImage
             path={thumbPath}
             alt={demand.itemModelName ?? demand.caseModelName ?? 'Modelo'}
-            className="size-11 rounded-xl"
+            className="size-11 shrink-0 rounded-xl"
             icon={demand.targetType === 'CASE_MODEL' ? 'case' : 'item'}
           />
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="truncate text-sm font-bold text-zinc-900">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <p
+                title={demand.itemModelName ?? demand.caseModelName ?? undefined}
+                className="min-w-0 text-sm font-bold break-words text-zinc-900"
+              >
                 {demand.itemModelName ?? demand.caseModelName}
               </p>
               <Badge variant="outline" className="text-[10px]">
@@ -1339,8 +1348,8 @@ export function LogisticsEventPage() {
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
-          <span className="text-[11px] text-zinc-500">
+        <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
+          <span className="min-w-0 text-[11px] break-words text-zinc-500">
             Separado pelo Armazém:{' '}
             <strong className="sv-stencil text-zinc-800">
               {separated}/{demand.quantity}
@@ -1348,15 +1357,15 @@ export function LogisticsEventPage() {
           </span>
 
           {canManage && !terminal ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+              <div className="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
                 <button
                   type="button"
                   disabled={
                     Boolean(busy) || demandsLocked || demand.quantity <= 0
                   }
                   onClick={() => void handleStepDemandQuantity(demand, -1)}
-                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                   aria-label={`Diminuir demanda de ${
                     demand.itemModelName ?? demand.caseModelName
                   }`}
@@ -1383,7 +1392,7 @@ export function LogisticsEventPage() {
                       : undefined
                   }
                   onClick={() => void handleStepDemandQuantity(demand, 1)}
-                  className="flex size-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
                   aria-label={`Aumentar demanda de ${
                     demand.itemModelName ?? demand.caseModelName
                   }`}
@@ -1468,7 +1477,11 @@ export function LogisticsEventPage() {
   const event = detail.event;
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div
+      data-logistics-event-page="true"
+      data-logistics-event-id={event.id}
+      className="min-w-0 space-y-4 sm:space-y-5"
+    >
       <EventCallSheetHeader
         backTo="/logistica"
         backLabel="Logística"
@@ -1494,7 +1507,7 @@ export function LogisticsEventPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="min-h-11 w-full justify-center rounded-xl border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100 sm:w-auto"
+              className="min-h-11 w-full max-w-full justify-center rounded-xl border-amber-300 bg-amber-50/70 text-center whitespace-normal text-amber-950 hover:bg-amber-100 sm:w-auto"
               onClick={() => setWindowDialog(true)}
               data-open-logistics-window="true"
             >
@@ -1557,9 +1570,9 @@ export function LogisticsEventPage() {
       </div>
 
       {tab === 'list' ? (
-        <div className="grid min-w-0 gap-5 lg:grid-cols-12">
+        <div className="grid min-w-0 gap-4 min-[1360px]:grid-cols-12 min-[1360px]:gap-5">
           {canManage && !terminal ? (
-            <div className="min-w-0 lg:col-span-7">
+            <div className="min-w-0 min-[1360px]:col-span-7">
               <LogisticsCatalogBuilder
                 eventId={event.id}
                 refreshKey={catalogRefreshKey}
@@ -1576,10 +1589,12 @@ export function LogisticsEventPage() {
           <div
             className={cn(
               'min-w-0 space-y-3.5',
-              canManage && !terminal ? 'lg:col-span-5' : 'lg:col-span-12',
+              canManage && !terminal
+                ? 'min-[1360px]:col-span-5'
+                : 'min-[1360px]:col-span-12',
             )}
           >
-            <section className="sv-surface space-y-3.5 rounded-3xl p-4 sm:p-5">
+            <section className="sv-surface min-w-0 space-y-3.5 rounded-3xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="sv-eyebrow">LISTA DE EQUIPAMENTOS DO EVENTO</p>

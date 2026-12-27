@@ -180,7 +180,7 @@ function ListCard({
               : 'border-zinc-200/85',
       )}
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 p-3.5 sm:p-4">
+      <div className="flex min-w-0 flex-col gap-2 p-3.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:p-4">
         <button
           type="button"
           onClick={onToggle}
@@ -233,7 +233,7 @@ function ListCard({
           </span>
         </button>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -458,7 +458,7 @@ export function EquipmentListsPanel({
       data-equipment-lists-panel="true"
       className="sv-surface min-w-0 space-y-4 rounded-3xl p-4 sm:p-5"
     >
-      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0 space-y-1">
           <p className="sv-eyebrow flex items-center gap-1.5">
             <Layers className="size-3.5 text-amber-600" />

@@ -153,15 +153,18 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
       new Date(event.logisticsListSentAt!).getTime();
 
   return (
-    <article className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4 sm:p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-start gap-3.5">
+    <article
+      data-logistics-event-card={event.id}
+      className="sv-surface sv-surface-interactive min-w-0 rounded-3xl p-4 sm:p-5"
+    >
+      <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-3.5">
           <DateTicketStamp
             isoDate={event.logisticsDepartureAt ?? event.eventStartAt}
             highlight={event.logisticsListStatus === 'ENVIADA'}
           />
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
                 {event.eventCode}
               </span>
@@ -189,19 +192,20 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
 
             <Link
               to={`/logistica/eventos/${event.id}`}
+              title={event.name}
               className="block truncate text-base font-bold text-zinc-900 hover:text-amber-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:text-lg"
             >
               {event.name}
             </Link>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
-              <span className="inline-flex min-w-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
                 <UserRound className="size-3.5 shrink-0 text-amber-600" />
                 <span className="truncate font-medium text-zinc-800">
                   {event.clientDisplayName}
                 </span>
               </span>
-              <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
                 <MapPin className="size-3.5 shrink-0 text-amber-600" />
                 <span className="truncate">
                   {event.venueName}
@@ -212,7 +216,7 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
           </div>
         </div>
 
-        <div className="grid gap-3 border-t border-zinc-200/70 pt-3 sm:grid-cols-2 lg:w-[460px] lg:shrink-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+        <div className="grid min-w-0 gap-3 border-t border-zinc-200/70 pt-3 sm:grid-cols-2 xl:w-[440px] xl:shrink-0 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-5 2xl:w-[460px]">
           <div className="min-w-0 space-y-1">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Janela Logística
@@ -533,7 +537,11 @@ export function LogisticsPage() {
   }, [notice]);
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div
+      data-logistics-page="true"
+      data-logistics-tab={tab}
+      className="min-w-0 space-y-4 sm:space-y-5"
+    >
       <StudioPageHeader
         eyebrow="OPERAÇÃO & PLANEJAMENTO"
         title="Logística & Reservas"
@@ -543,7 +551,7 @@ export function LogisticsPage() {
             <Button
               type="button"
               onClick={() => setNewKitTrigger((current) => current + 1)}
-              className="rounded-xl"
+              className="w-full rounded-xl sm:w-auto"
             >
               <Plus className="size-4" />
               Novo Kit de equipamentos
@@ -710,7 +718,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
         <StudioKpiCard
           label="Janela Pendente"
           value={summary?.pendingWindow ?? '—'}
@@ -760,8 +768,8 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
         </div>
       ) : null}
 
-      <section className="sv-glass-bar space-y-3.5 rounded-3xl p-4">
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <section className="sv-glass-bar min-w-0 space-y-3.5 rounded-3xl p-4">
+        <div className="flex min-w-0 flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
@@ -1189,8 +1197,8 @@ function LogisticsKitsTab({
         </div>
       </section>
 
-      <section className="sv-glass-bar space-y-3 rounded-3xl p-4">
-        <div className="grid gap-2.5 lg:grid-cols-[1fr_280px_auto]">
+      <section className="sv-glass-bar min-w-0 space-y-3 rounded-3xl p-4">
+        <div className="grid min-w-0 gap-2.5 xl:grid-cols-[minmax(0,1fr)_280px_auto]">
           <div className="relative min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
@@ -1311,7 +1319,7 @@ function LogisticsKitsTab({
           }
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid min-w-0 gap-4 xl:grid-cols-2">
           {kits.map((kit) => {
             const totalUnits = kit.items.reduce(
               (sum, item) => sum + item.quantity,
@@ -1342,7 +1350,10 @@ function LogisticsKitsTab({
                           {kit.isActive ? 'Ativo' : 'Arquivado'}
                         </Badge>
                       </div>
-                      <h3 className="truncate text-base font-bold text-zinc-900 sm:text-lg">
+                      <h3
+                        title={kit.name}
+                        className="truncate text-base font-bold text-zinc-900 sm:text-lg"
+                      >
                         {kit.name}
                       </h3>
                       <p className="text-xs text-zinc-500">
