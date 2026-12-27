@@ -223,9 +223,9 @@ async function validateBundleItems(
   );
   if (caseOnlyEquipment) {
     throw new HttpError(
-      409,
+      400,
       'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
-      `Equipamentos do tipo 'Em Case' não podem ser reservados avulsos (${caseOnlyEquipment.name}). Reserve o Case correspondente.`,
+      `Equipamentos do tipo 'Em Case' não podem compor Kits de equipamentos (${caseOnlyEquipment.name}). Utilize o Case correspondente.`,
       { itemModelId: caseOnlyEquipment.id },
     );
   }
