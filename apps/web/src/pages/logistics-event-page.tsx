@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type {
   EquipmentList,
   EquipmentListsResponse,
@@ -32,6 +39,7 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react';
+
 import { Link, useParams } from 'react-router-dom';
 import {
   LogisticsAllocationStatusBadge,
@@ -62,7 +70,6 @@ import {
   EventCallSheetHeader,
   PhysicalWarehouseChip,
   RomaneioPackingSheet,
-  StudioAccordion,
   StudioEmptyState,
   StudioSlidingTabs,
 } from '@/components/warehouse/studio-primitives';
@@ -152,6 +159,221 @@ function demandMaximumQuantity(demand: LogisticsDemand): number {
 
 function isTerminal(event: LogisticsEventSummary): boolean {
   return event.status === 'FINALIZADO' || event.status === 'CANCELADO';
+}
+
+function DemandQuantityStepper({
+  demand,
+  maxQuantity,
+  disabled,
+  onStep,
+  onCommit,
+}: {
+  demand: LogisticsDemand;
+  maxQuantity: number;
+  disabled: boolean;
+  onStep: (delta: number) => void;
+  onCommit: (quantity: number) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState(String(demand.quantity));
+  const focusedRef = useRef(false);
+  const itemName = demand.itemModelName ?? demand.caseModelName ?? 'Item';
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(String(demand.quantity));
+      return;
+    }
+    setDraft((current) => {
+      if (current.trim() === '') return current;
+      const parsed = Number(current);
+      if (!Number.isFinite(parsed)) return String(demand.quantity);
+      return String(clampQuantity(parsed, 0, maxQuantity));
+    });
+  }, [demand.quantity, maxQuantity]);
+
+  function handleBlur() {
+    focusedRef.current = false;
+    const raw = draft.trim();
+    const parsed = raw === '' ? 0 : Number(raw);
+    const next = clampQuantity(
+      Number.isFinite(parsed) ? parsed : demand.quantity,
+      0,
+      maxQuantity,
+    );
+    setDraft(String(next));
+    if (next !== demand.quantity) {
+      void onCommit(next).then((ok) => {
+        if (!ok) setDraft(String(demand.quantity));
+      });
+    }
+  }
+
+  return (
+    <div className="inline-flex shrink-0 items-center rounded-lg border border-zinc-200 bg-[#faf9f6] p-0.5">
+      <button
+        type="button"
+        disabled={disabled || demand.quantity <= 0}
+        onClick={() => onStep(-1)}
+        className="flex size-11 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
+        aria-label={`Diminuir demanda de ${itemName}`}
+      >
+        <Minus className="size-3.5" />
+      </button>
+      <Input
+        type="number"
+        min={0}
+        max={maxQuantity}
+        step={1}
+        inputMode="numeric"
+        value={draft}
+        disabled={disabled}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
+        onChange={(event) => {
+          const raw = event.target.value;
+          if (raw.trim() === '') {
+            setDraft('');
+            return;
+          }
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) return;
+          setDraft(String(clampQuantity(parsed, 0, maxQuantity)));
+        }}
+        onBlur={handleBlur}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        className="sv-stencil h-11 w-10 min-w-0 rounded-md border-0 bg-transparent px-0.5 text-center text-xs font-bold shadow-none focus-visible:ring-0 md:h-7 md:w-9 md:text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        aria-label={`Quantidade da demanda de ${itemName}`}
+        data-demand-quantity-input={demand.id}
+      />
+      <button
+        type="button"
+        disabled={
+          disabled || demand.quantity >= maxQuantity || demand.quantity >= 999
+        }
+        onClick={() => onStep(1)}
+        title={
+          demand.quantity >= maxQuantity
+            ? `Limite disponível: ${maxQuantity} un.`
+            : undefined
+        }
+        className="flex size-11 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
+        aria-label={`Aumentar demanda de ${itemName}`}
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function DemandItemsTable({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-w-0 overflow-x-hidden">
+      <table
+        data-demands-table="true"
+        className="block w-full min-w-0 border-collapse text-left md:table md:table-fixed"
+      >
+        <colgroup className="hidden md:table-column-group">
+          <col />
+          <col className="w-[68px]" />
+          <col className="w-[128px]" />
+          <col className="w-[88px]" />
+        </colgroup>
+        <thead className="hidden md:table-header-group">
+          <tr className="border-b border-zinc-200/80 bg-[#faf9f6] text-[9px] font-bold tracking-wider text-zinc-500 uppercase">
+            <th scope="col" className="px-3 py-1.5 font-semibold">
+              Item
+            </th>
+            <th scope="col" className="px-1.5 py-1.5 text-center font-semibold">
+              Disp.
+            </th>
+            <th scope="col" className="px-1.5 py-1.5 text-center font-semibold">
+              Qtd.
+            </th>
+            <th scope="col" className="px-2 py-1.5 text-right font-semibold">
+              Ações
+            </th>
+          </tr>
+        </thead>
+        <tbody className="block min-w-0 divide-y divide-zinc-100 md:table-row-group">
+          {children}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DemandGroupSection({
+  groupId,
+  isKit,
+  open,
+  onToggle,
+  icon,
+  title,
+  lineCount,
+  countTitle,
+  actions,
+  children,
+}: {
+  groupId: string;
+  isKit: boolean;
+  open: boolean;
+  onToggle: () => void;
+  icon: ReactNode;
+  title: string;
+  lineCount: number;
+  countTitle?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      data-kit-group={isKit ? groupId : undefined}
+      data-loose-group={isKit ? undefined : 'true'}
+      data-demand-group={isKit ? 'kit' : 'loose'}
+      className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-xs"
+    >
+      <div className="flex min-w-0 items-center gap-1.5 border-b border-zinc-200/70 bg-[#faf9f6]/90 px-2 py-0.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          data-demand-group-toggle={isKit ? 'kit' : 'loose'}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-1 text-left transition-colors hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none md:min-h-8"
+        >
+          <ChevronDown
+            className={cn(
+              'size-3.5 shrink-0 text-zinc-500 transition-transform duration-200',
+              open && 'rotate-180 text-amber-600',
+            )}
+          />
+          <span className="shrink-0 text-amber-600">{icon}</span>
+          <span
+            title={title}
+            className="min-w-0 flex-1 truncate text-xs font-bold text-zinc-900"
+          >
+            {title}
+          </span>
+          <span
+            data-demand-group-line-count={lineCount}
+            title={countTitle}
+            className="sv-stencil shrink-0 rounded-full border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] leading-none font-semibold text-zinc-600"
+          >
+            {lineCount} linha(s)
+          </span>
+        </button>
+        {actions ? (
+          <div className="flex shrink-0 items-center">{actions}</div>
+        ) : null}
+      </div>
+      {open ? <div className="min-w-0">{children}</div> : null}
+    </section>
+  );
 }
 
 function ReadonlyAllocationSnapshot({
@@ -1095,7 +1317,7 @@ export function LogisticsEventPage() {
     key: string,
     action: () => Promise<void>,
     successMessage: string,
-  ) {
+  ): Promise<boolean> {
     setBusy(key);
     setError(null);
     setNotice(null);
@@ -1103,6 +1325,7 @@ export function LogisticsEventPage() {
       await action();
       setNotice(successMessage);
       await load();
+      return true;
     } catch (caught) {
       const message = getErrorMessage(caught);
       setError(message);
@@ -1111,6 +1334,7 @@ export function LogisticsEventPage() {
         messages: [message],
         tone: 'error',
       });
+      return false;
     } finally {
       setBusy(null);
     }
@@ -1201,6 +1425,35 @@ export function LogisticsEventPage() {
     );
   }
 
+  async function handleSetDemandQuantity(
+    demand: LogisticsDemand,
+    quantity: number,
+  ): Promise<boolean> {
+    const maxQuantity = demandMaximumQuantity(demand);
+    if (quantity < 0 || quantity > 999) {
+      showStockValidationError(
+        `Informe uma quantidade entre 0 e 999 para ${
+          demand.itemModelName ?? demand.caseModelName ?? 'o item'
+        }.`,
+      );
+      return false;
+    }
+    if (quantity > maxQuantity) {
+      showStockValidationError(
+        `A quantidade máxima disponível para este item é ${maxQuantity} unidade(s).`,
+      );
+      return false;
+    }
+    if (quantity === demand.quantity) return true;
+    return runAction(
+      `${demand.id}:quantity`,
+      () => updateLogisticsDemand(demand.id, { quantity }),
+      quantity === 0
+        ? 'Demanda zerada; a diferença será enviada como item retirado na próxima lista.'
+        : 'Quantidade atualizada.',
+    );
+  }
+
   function handleDeleteDemand(demand: LogisticsDemand) {
     setConfirmAction({ kind: 'delete-demand', demand });
   }
@@ -1275,173 +1528,155 @@ export function LogisticsEventPage() {
   }
 
   function renderDemandRow(demand: LogisticsDemand) {
-    const separated = demand.trackByAsset
-      ? demand.allocatedCount
-      : (demand.bulkCheckout?.checkedOutQuantity ?? 0);
     const maxQuantity = demandMaximumQuantity(demand);
+    const itemName = demand.itemModelName ?? demand.caseModelName ?? 'Item';
     const thumbPath =
       demand.targetType === 'CASE_MODEL'
         ? demand.caseModelThumbPath
         : demand.itemModelThumbPath;
+    const editable = canManage && !terminal;
+    const availabilityClass =
+      demand.shortage > 0 || demand.availableForEvent <= 0
+        ? 'border-rose-200 bg-rose-50 text-rose-700'
+        : demand.availableForEvent <=
+            Math.max(1, Math.floor(demand.operationalStock * 0.25))
+          ? 'border-amber-200 bg-amber-50 text-amber-800'
+          : 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800';
+    const availabilityTitle = [
+      `Disponível no período: ${demand.availableForEvent}`,
+      `Estoque operacional: ${demand.operationalStock}`,
+      demand.shortage > 0 ? `Faltam ${demand.shortage}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
     return (
-      <div
+      <tr
         key={demand.id}
         data-demand-id={demand.id}
-        className="min-w-0 rounded-2xl border border-zinc-200/90 bg-white p-3.5"
+        data-demand-row="true"
+        data-demand-quantity={demand.quantity}
+        className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-2 px-3 py-2 transition-colors hover:bg-amber-50/35 md:table-row md:px-0 md:py-0"
       >
-        <div className="flex min-w-0 items-start gap-3">
-          <WarehouseModelImage
-            path={thumbPath}
-            alt={demand.itemModelName ?? demand.caseModelName ?? 'Modelo'}
-            className="size-11 shrink-0 rounded-xl"
-            icon={demand.targetType === 'CASE_MODEL' ? 'case' : 'item'}
-          />
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <td className="block min-w-0 md:table-cell md:px-3 md:py-2">
+          <div className="flex min-w-0 items-start gap-2">
+            <WarehouseModelImage
+              path={thumbPath}
+              alt={itemName}
+              className="size-7 shrink-0 rounded-lg"
+              icon={demand.targetType === 'CASE_MODEL' ? 'case' : 'item'}
+            />
+            <div className="min-w-0 flex-1">
               <p
-                title={demand.itemModelName ?? demand.caseModelName ?? undefined}
-                className="min-w-0 text-sm font-bold break-words text-zinc-900"
+                title={itemName}
+                className="line-clamp-2 min-w-0 text-xs leading-4 font-bold break-words text-zinc-900"
               >
-                {demand.itemModelName ?? demand.caseModelName}
+                {itemName}
               </p>
-              <Badge variant="outline" className="text-[10px]">
-                {demand.targetType === 'CASE_MODEL' ? 'Case' : 'Equipamento'}
-              </Badge>
-              {!demand.trackByAsset ? (
-                <Badge variant="warning" className="text-[10px]">
-                  Por quantidade
-                </Badge>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-              {demand.categoryName ? (
-                <CategoryPill
-                  name={demand.categoryName}
-                  color={demand.categoryColor}
-                />
-              ) : null}
-              <span>
-                Disp:{' '}
-                <strong className="sv-stencil text-zinc-800">
-                  {demand.availableForEvent}
-                </strong>
-              </span>
-              <span>·</span>
-              <span>
-                Est:{' '}
-                <strong className="sv-stencil text-zinc-800">
-                  {demand.operationalStock}
-                </strong>
-              </span>
-              {demand.shortage > 0 ? (
-                <span className="sv-stencil rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                  Faltam {demand.shortage}
-                </span>
-              ) : null}
-            </div>
-
-            {demand.notes ? (
-              <p className="text-xs text-zinc-600">{demand.notes}</p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
-          <span className="min-w-0 text-[11px] break-words text-zinc-500">
-            Separado pelo Armazém:{' '}
-            <strong className="sv-stencil text-zinc-800">
-              {separated}/{demand.quantity}
-            </strong>
-          </span>
-
-          {canManage && !terminal ? (
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-              <div className="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-[#faf9f6] p-0.5">
-                <button
-                  type="button"
-                  disabled={
-                    Boolean(busy) || demandsLocked || demand.quantity <= 0
-                  }
-                  onClick={() => void handleStepDemandQuantity(demand, -1)}
-                  className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
-                  aria-label={`Diminuir demanda de ${
-                    demand.itemModelName ?? demand.caseModelName
-                  }`}
-                >
-                  <Minus className="size-3.5" />
-                </button>
-                <span
-                  data-demand-quantity={demand.quantity}
-                  className="sv-stencil min-w-8 px-1.5 text-center text-xs font-bold text-zinc-900"
-                >
-                  {demand.quantity}
-                </span>
-                <button
-                  type="button"
-                  disabled={
-                    Boolean(busy) ||
-                    demandsLocked ||
-                    demand.quantity >= maxQuantity ||
-                    demand.quantity >= 999
-                  }
-                  title={
-                    demand.quantity >= maxQuantity
-                      ? `Limite disponível: ${maxQuantity} un.`
-                      : undefined
-                  }
-                  onClick={() => void handleStepDemandQuantity(demand, 1)}
-                  className="flex size-11 items-center justify-center rounded-lg text-zinc-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 md:size-8"
-                  aria-label={`Aumentar demanda de ${
-                    demand.itemModelName ?? demand.caseModelName
-                  }`}
-                >
-                  <Plus className="size-3.5" />
-                </button>
+              <div className="mt-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-[10px] leading-3 text-zinc-500">
+                {demand.targetType === 'CASE_MODEL' ? (
+                  <Badge
+                    variant="outline"
+                    className="h-4 shrink-0 px-1.5 py-0 text-[9px] leading-none"
+                  >
+                    Case
+                  </Badge>
+                ) : null}
+                {!demand.trackByAsset ? (
+                  <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] leading-none font-semibold text-amber-800">
+                    Por quantidade
+                  </span>
+                ) : null}
+                {demand.categoryName ? (
+                  <CategoryPill
+                    name={demand.categoryName}
+                    color={demand.categoryColor}
+                    className="min-w-0 shrink py-0 text-[9px] leading-3"
+                  />
+                ) : null}
+                {demand.notes ? (
+                  <span
+                    data-demand-observation="true"
+                    title={demand.notes}
+                    className="min-w-0 flex-1 truncate text-[10px] leading-3 font-medium text-zinc-600"
+                  >
+                    {demand.notes}
+                  </span>
+                ) : null}
               </div>
+            </div>
+          </div>
+        </td>
 
+        <td className="col-start-2 row-start-1 block justify-self-end text-right md:col-auto md:row-auto md:table-cell md:px-1.5 md:py-2 md:text-center">
+          <span
+            data-demand-availability={`${demand.availableForEvent}/${demand.operationalStock}`}
+            title={availabilityTitle}
+            aria-label={availabilityTitle}
+            className={cn(
+              'sv-stencil inline-flex items-center justify-center rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-bold whitespace-nowrap',
+              availabilityClass,
+            )}
+          >
+            {demand.availableForEvent}/{demand.operationalStock}
+          </span>
+        </td>
+
+        <td className="col-start-1 row-start-2 block min-w-0 md:col-auto md:row-auto md:table-cell md:px-1.5 md:py-2 md:text-center">
+          {editable ? (
+            <DemandQuantityStepper
+              demand={demand}
+              maxQuantity={maxQuantity}
+              disabled={Boolean(busy) || demandsLocked}
+              onStep={(delta) => void handleStepDemandQuantity(demand, delta)}
+              onCommit={(quantity) =>
+                handleSetDemandQuantity(demand, quantity)
+              }
+            />
+          ) : (
+            <span className="sv-stencil inline-flex min-h-7 min-w-9 items-center justify-center rounded-lg border border-zinc-200 bg-[#faf9f6] px-2 text-xs font-bold text-zinc-800">
+              {demand.quantity}x
+            </span>
+          )}
+        </td>
+
+        <td className="col-start-2 row-start-2 block justify-self-end md:col-auto md:row-auto md:table-cell md:px-1.5 md:py-2 md:text-right">
+          {editable ? (
+            <div className="inline-flex items-center justify-end gap-0.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="rounded-lg text-zinc-600 hover:bg-amber-50 hover:text-amber-900 md:size-7"
                 onClick={() => setEditDemand(demand)}
                 disabled={Boolean(busy) || demandsLocked}
-                aria-label={`Editar demanda ${
-                  demand.itemModelName ?? demand.caseModelName
-                }`}
+                title="Editar demanda"
+                aria-label={`Editar demanda ${itemName}`}
               >
                 <Edit3 className="size-3.5" />
               </Button>
-
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="text-rose-700 hover:text-rose-800"
+                className="rounded-lg text-rose-700 hover:bg-rose-50 hover:text-rose-800 md:size-7"
                 onClick={() => void handleDeleteDemand(demand)}
                 disabled={Boolean(busy) || demandsLocked}
                 title={
                   demandsLocked
                     ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
-                    : separated > 0
-                      ? 'Remover demanda (as unidades já separadas viram itens retirados na próxima lista)'
-                      : 'Remover demanda'
+                    : 'Remover demanda'
                 }
-                aria-label={`Remover demanda ${
-                  demand.itemModelName ?? demand.caseModelName
-                }`}
+                aria-label={`Remover demanda ${itemName}`}
               >
                 <Trash2 className="size-3.5" />
               </Button>
             </div>
           ) : (
-            <span className="sv-stencil rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-bold text-zinc-800">
-              {demand.quantity}x
-            </span>
+            <span className="text-[10px] text-zinc-400">—</span>
           )}
-        </div>
-      </div>
+        </td>
+      </tr>
     );
   }
 
@@ -1572,7 +1807,7 @@ export function LogisticsEventPage() {
       {tab === 'list' ? (
         <div className="grid min-w-0 gap-4 min-[1360px]:grid-cols-12 min-[1360px]:gap-5">
           {canManage && !terminal ? (
-            <div className="min-w-0 min-[1360px]:col-span-7">
+            <div className="min-w-0 min-[1360px]:col-span-6">
               <LogisticsCatalogBuilder
                 eventId={event.id}
                 refreshKey={catalogRefreshKey}
@@ -1590,21 +1825,35 @@ export function LogisticsEventPage() {
             className={cn(
               'min-w-0 space-y-3.5',
               canManage && !terminal
-                ? 'min-[1360px]:col-span-5'
+                ? 'min-[1360px]:col-span-6'
                 : 'min-[1360px]:col-span-12',
             )}
           >
-            <section className="sv-surface min-w-0 space-y-3.5 rounded-3xl p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
+            <section
+              data-demands-panel="true"
+              className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5"
+            >
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
                   <p className="sv-eyebrow">LISTA DE EQUIPAMENTOS DO EVENTO</p>
-                  <h2 className="mt-0.5 text-base font-bold text-zinc-900 sm:text-lg">
+                  <h2 className="mt-0.5 text-base font-bold break-words text-zinc-900 sm:text-lg">
                     Demandas Planejadas
                   </h2>
                 </div>
-                <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950">
-                  Total: {event.counts.demandedUnits} un.
-                </span>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  <span
+                    data-demands-total={event.counts.demandedUnits}
+                    className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950"
+                  >
+                    Total: {event.counts.demandedUnits} un.
+                  </span>
+                  <span
+                    data-demands-line-count={detail.demands.length}
+                    className="sv-stencil rounded-full border border-zinc-200/80 bg-[#faf9f6] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-600"
+                  >
+                    {detail.demands.length} linha(s)
+                  </span>
+                </div>
               </div>
 
               {demandsLocked && blockingSentList ? (
@@ -1667,7 +1916,7 @@ export function LogisticsEventPage() {
                   description="Selecione Kits de equipamentos ou itens de Equipamentos e Cases no catálogo ao lado para montar a lista deste evento."
                 />
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5" data-demands-list="true">
                   {kitGroups.map((group) => {
                     const isOpen = !collapsedGroups[group.groupId];
                     const kitUnits = group.demands.reduce(
@@ -1676,69 +1925,58 @@ export function LogisticsEventPage() {
                     );
 
                     return (
-                      <div
+                      <DemandGroupSection
                         key={group.groupId}
-                        data-kit-group={group.groupId}
-                        className="min-w-0"
-                      >
-                        <StudioAccordion
-                          open={isOpen}
-                          onToggle={() =>
-                            setCollapsedGroups((current) => ({
-                              ...current,
-                              [group.groupId]: !current[group.groupId],
-                            }))
-                          }
-                          header={
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Layers className="size-4 shrink-0 text-amber-600" />
-                                <span className="truncate text-sm font-bold text-zinc-900">
-                                  {group.kitName}
-                                </span>
-                                <span className="sv-stencil rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                                  {kitUnits} un.
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-zinc-500">
-                                Kit de equipamentos explodido ·{' '}
-                                {group.demands.length} linha(s) editáveis
-                              </p>
-                            </div>
-                          }
-                          actions={
-                            canManage && !terminal ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="rounded-xl text-rose-700"
-                                onClick={() =>
-                                  void handleDeleteGroup(group.groupId)
-                                }
-                                disabled={Boolean(busy) || demandsLocked}
-                                title={
-                                  demandsLocked
-                                    ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
-                                    : 'Remover kit de equipamentos (unidades já separadas viram itens retirados na próxima lista)'
-                                }
-                              >
-                                <Trash2 className="size-3.5" />
+                        groupId={group.groupId}
+                        isKit
+                        open={isOpen}
+                        onToggle={() =>
+                          setCollapsedGroups((current) => ({
+                            ...current,
+                            [group.groupId]: !current[group.groupId],
+                          }))
+                        }
+                        icon={<Layers className="size-3.5" />}
+                        title={group.kitName}
+                        lineCount={group.demands.length}
+                        countTitle={`${kitUnits} unidade(s) no kit`}
+                        actions={
+                          canManage && !terminal ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-11 min-h-11 rounded-lg px-2 text-[11px] text-rose-700 hover:bg-rose-50 hover:text-rose-800 md:h-7 md:min-h-7"
+                              onClick={() =>
+                                void handleDeleteGroup(group.groupId)
+                              }
+                              disabled={Boolean(busy) || demandsLocked}
+                              title={
+                                demandsLocked
+                                  ? 'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas.'
+                                  : 'Remover kit de equipamentos'
+                              }
+                              aria-label="Remover kit de equipamentos"
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span className="hidden sm:inline">
                                 Remover kit de equipamentos
-                              </Button>
-                            ) : undefined
-                          }
-                        >
-                          <div className="space-y-2.5">
-                            {group.demands.map(renderDemandRow)}
-                          </div>
-                        </StudioAccordion>
-                      </div>
+                              </span>
+                            </Button>
+                          ) : undefined
+                        }
+                      >
+                        <DemandItemsTable>
+                          {group.demands.map(renderDemandRow)}
+                        </DemandItemsTable>
+                      </DemandGroupSection>
                     );
                   })}
 
                   {looseDemands.length > 0 ? (
-                    <StudioAccordion
+                    <DemandGroupSection
+                      groupId="loose"
+                      isKit={false}
                       open={!collapsedGroups['loose']}
                       onToggle={() =>
                         setCollapsedGroups((current) => ({
@@ -1746,27 +1984,14 @@ export function LogisticsEventPage() {
                           loose: !current['loose'],
                         }))
                       }
-                      header={
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Briefcase className="size-4 shrink-0 text-amber-600" />
-                            <span className="truncate text-sm font-bold text-zinc-900">
-                              Cases e Equipamentos Avulsos
-                            </span>
-                            <span className="sv-stencil rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold text-zinc-700">
-                              {looseDemands.length} linha(s)
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-500">
-                            Itens adicionados individualmente à reserva
-                          </p>
-                        </div>
-                      }
+                      icon={<Briefcase className="size-3.5" />}
+                      title="Cases e Equipamentos Avulsos"
+                      lineCount={looseDemands.length}
                     >
-                      <div className="space-y-2.5">
+                      <DemandItemsTable>
                         {looseDemands.map(renderDemandRow)}
-                      </div>
-                    </StudioAccordion>
+                      </DemandItemsTable>
+                    </DemandGroupSection>
                   ) : null}
                 </div>
               )}
