@@ -51,8 +51,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   executeWarehouseImport,
+  fetchWarehouseExportBlob,
   fetchWarehouseImportTemplateBlob,
   getWarehouseImportStats,
   previewWarehouseImport,
@@ -70,6 +72,10 @@ const EMPTY_STATS: WarehouseImportStats = {
   categoriesCount: 0,
   linkedEventItemsCount: 0,
 };
+
+const IMPORT_FILE_SIZE_LIMIT_LABEL = `${Math.round(
+  WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES / (1024 * 1024),
+)} MB`;
 
 const TEMPLATE_COLUMN_HIGHLIGHTS = [
   'Tipo',
@@ -482,6 +488,12 @@ export function WarehouseImportModule({
   const [dragging, setDragging] = useState(false);
   const [templateDownloading, setTemplateDownloading] =
     useState<WarehouseImportFileFormat | null>(null);
+  const [exportingFormat, setExportingFormat] =
+    useState<WarehouseImportFileFormat | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const [stats, setStats] = useState<WarehouseImportStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
@@ -516,6 +528,14 @@ export function WarehouseImportModule({
     if (!canManage) return;
     void loadStats();
   }, [canManage, loadStats]);
+
+  useRealtimeSubscription({
+    domains: ['warehouse_inventory', 'settings'],
+    debounceMs: 250,
+    onEvent: () => {
+      if (canManage) void loadStats(true);
+    },
+  });
 
   const busy = previewing || executing || templateDownloading !== null;
   const confirmationMatches = confirmationText.trim() === 'APAGAR TUDO';
@@ -564,7 +584,9 @@ export function WarehouseImportModule({
       return;
     }
     if (file.size > WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES) {
-      setFileError('O arquivo excede o limite de 10 MB.');
+      setFileError(
+        `O arquivo excede o limite de ${IMPORT_FILE_SIZE_LIMIT_LABEL}.`,
+      );
       setSelectedFile(null);
       resetPreview();
       return;
@@ -643,6 +665,31 @@ export function WarehouseImportModule({
       setError(getErrorMessage(caught));
     } finally {
       setTemplateDownloading(null);
+    }
+  }
+
+  async function handleExport(format: WarehouseImportFileFormat) {
+    if (exportingFormat || !hasExportData) return;
+    setExportingFormat(format);
+    setExportFeedback(null);
+    try {
+      const blob = await fetchWarehouseExportBlob(format);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `portalone-armazem-${dateStamp}.${format}`);
+      setExportFeedback({
+        tone: 'success',
+        message:
+          format === 'xlsx'
+            ? 'Exportação concluída: arquivo Excel (.xlsx) gerado com toda a base do banco.'
+            : 'Exportação concluída: arquivo CSV (.csv) gerado com toda a base do banco.',
+      });
+    } catch (caught) {
+      setExportFeedback({
+        tone: 'error',
+        message: getErrorMessage(caught),
+      });
+    } finally {
+      setExportingFormat(null);
     }
   }
 
@@ -785,6 +832,120 @@ export function WarehouseImportModule({
   const hasErrors = (preview?.summary.errorCount ?? 0) > 0;
   const displayedError = fileError ?? error;
   const modalStats = purgeStats;
+  const hasExportData = Boolean(
+    stats &&
+      (stats.casesCount > 0 ||
+        stats.equipmentUnitsCount > 0 ||
+        stats.kitsCount > 0),
+  );
+  const exportDisabled = exportingFormat !== null || !hasExportData;
+  const exportStatsLabel =
+    statsLoading && !stats
+      ? 'Carregando contagens do banco...'
+      : stats
+        ? `${stats.casesCount} Cases · ${stats.equipmentModelsCount} Modelos (${stats.equipmentUnitsCount} unidades) · ${stats.kitsCount} Kits de equipamentos`
+        : (statsError ?? 'Contagens indisponíveis.');
+
+  const exportCard = (
+    <section
+      className="sv-surface sv-spotlight-cone min-w-0 space-y-4 rounded-3xl p-4 sm:p-5"
+      data-warehouse-export-card="true"
+    >
+      <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-amber-200/80 bg-amber-50 text-amber-700">
+            <FileSpreadsheet className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="sv-eyebrow">EXPORTAÇÃO DO BANCO DE DADOS</p>
+            <h4 className="mt-1 text-base font-bold tracking-tight text-zinc-950">
+              Exportar lista completa de Equipamentos, Cases e Kits de
+              equipamentos
+            </h4>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-600 sm:text-sm">
+              Baixe toda a base atual do banco com códigos numéricos (00001…),
+              vínculos de Cases e itens de Kits de equipamentos no mesmo padrão
+              oficial: 3 abas no .xlsx ou coluna Tipo no .csv, pronto para
+              backup, edição e reimportação.
+            </p>
+          </div>
+        </div>
+        <div className="flex min-w-0 shrink-0 flex-col gap-2 sm:flex-row xl:flex-col 2xl:flex-row">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleExport('xlsx')}
+            disabled={exportDisabled}
+            className="w-full border-amber-200/90 bg-white/85 sm:w-auto"
+            data-warehouse-export-format="xlsx"
+          >
+            {exportingFormat === 'xlsx' ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Download className="size-4" />
+            )}
+            {exportingFormat === 'xlsx'
+              ? 'Exportando...'
+              : 'Exportar banco (.xlsx)'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleExport('csv')}
+            disabled={exportDisabled}
+            className="w-full border-amber-200/90 bg-white/85 sm:w-auto"
+            data-warehouse-export-format="csv"
+          >
+            {exportingFormat === 'csv' ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Download className="size-4" />
+            )}
+            {exportingFormat === 'csv'
+              ? 'Exportando...'
+              : 'Exportar banco (.csv)'}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-2.5 border-t border-zinc-200/80 pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <p
+          className="sv-stencil inline-flex w-fit max-w-full items-center rounded-full border border-zinc-200/80 bg-[#faf9f6] px-3 py-1.5 text-[11px] leading-4 font-semibold break-words text-zinc-700"
+          data-warehouse-export-stats="true"
+        >
+          {exportStatsLabel}
+        </p>
+        {!statsLoading && stats && !hasExportData ? (
+          <p
+            className="text-xs font-medium text-zinc-500"
+            data-warehouse-export-empty="true"
+          >
+            Nenhum registro cadastrado no banco para exportar
+          </p>
+        ) : null}
+      </div>
+
+      {exportFeedback ? (
+        <div
+          role={exportFeedback.tone === 'error' ? 'alert' : 'status'}
+          data-warehouse-export-feedback={exportFeedback.tone}
+          className={cn(
+            'flex items-start gap-2 rounded-2xl border px-3 py-2.5 text-xs leading-5',
+            exportFeedback.tone === 'success'
+              ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
+              : 'border-red-200 bg-red-50/80 text-red-700',
+          )}
+        >
+          {exportFeedback.tone === 'success' ? (
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          )}
+          <span className="min-w-0 break-words">{exportFeedback.message}</span>
+        </div>
+      ) : null}
+    </section>
+  );
 
   return (
     <div className="min-w-0 space-y-4" data-import-module="warehouse">
@@ -828,6 +989,7 @@ export function WarehouseImportModule({
       ) : null}
 
       {result ? (
+        <>
         <section
           className="sv-surface sv-spotlight-cone min-w-0 space-y-4 rounded-3xl p-4 sm:p-5"
           data-import-success="true"
@@ -927,6 +1089,8 @@ export function WarehouseImportModule({
             </div>
           ) : null}
         </section>
+        {exportCard}
+        </>
       ) : (
         <>
           {displayedError ? (
@@ -958,7 +1122,7 @@ export function WarehouseImportModule({
                   <strong>00001</strong> ou <strong>1</strong>); em branco, são
                   gerados automaticamente pela sequência única do Armazém. Cada
                   linha KIT adiciona um item ao kit pelo Nome repetido. Tamanho
-                  máximo de 10 MB.
+                  máximo de {IMPORT_FILE_SIZE_LIMIT_LABEL}.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {TEMPLATE_COLUMN_HIGHLIGHTS.map((column) => (
@@ -1005,6 +1169,8 @@ export function WarehouseImportModule({
               </div>
             </div>
           </section>
+
+          {exportCard}
 
           <section className="sv-surface min-w-0 space-y-4 rounded-3xl p-4 sm:p-5">
             <div className="min-w-0">
@@ -1103,8 +1269,9 @@ export function WarehouseImportModule({
                     : 'Arraste e solte o arquivo aqui'}
                 </p>
                 <p className="max-w-md text-xs leading-5 text-zinc-600">
-                  Aceita .xlsx ou .csv até 10 MB. Clique em qualquer lugar desta
-                  área para abrir o seletor do computador.
+                  Aceita .xlsx ou .csv até {IMPORT_FILE_SIZE_LIMIT_LABEL}. Clique
+                  em qualquer lugar desta área para abrir o seletor do
+                  computador.
                 </p>
                 <Button
                   type="button"

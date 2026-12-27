@@ -266,7 +266,9 @@ export async function parseWarehouseImportFile(
     throw new HttpError(
       400,
       'IMPORT_FILE_TOO_LARGE',
-      'O arquivo deve ter no máximo 10 MB.',
+      `O arquivo deve ter no máximo ${Math.round(
+        WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES / (1024 * 1024),
+      )} MB.`,
     );
   }
 

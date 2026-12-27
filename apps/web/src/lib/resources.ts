@@ -3209,6 +3209,14 @@ export async function fetchWarehouseImportTemplateBlob(
   );
 }
 
+export async function fetchWarehouseExportBlob(
+  format: WarehouseImportFileFormat,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/settings/imports/warehouse/export?format=${format}`,
+  );
+}
+
 export async function previewWarehouseImport(
   file: File,
   duplicateStrategy: WarehouseImportDuplicateStrategy,

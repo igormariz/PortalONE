@@ -18,7 +18,7 @@ const IMPORT_MODULES: ReadonlyArray<ImportModuleDefinition> = [
     id: 'warehouse',
     title: 'Equipamentos, Cases e Kits de equipamentos',
     description:
-      'Importe modelos, unidades de equipamentos, Cases, vínculos, Kits de equipamentos e itens de kit a partir de uma planilha .xlsx ou .csv.',
+      'Importe cadastros ou exporte a base completa de modelos, unidades de equipamentos, Cases, vínculos, Kits de equipamentos e itens de kit em .xlsx ou .csv.',
     icon: Boxes,
   },
 ];
@@ -35,19 +35,19 @@ export function ImportsSettingsPanel({
     <SettingsDomainShell
       domainId="imports"
       icon={FileSpreadsheet}
-      title="Central de Importações"
-      description="Importe cadastros em lote com pré-validação completa antes da gravação e atualização automática das telas abertas."
+      title="Central de Import/Export"
+      description="Importe cadastros em lote com pré-validação completa ou exporte toda a base de dados em Excel e CSV."
       tabs={[]}
       activeTab=""
       onTabChange={() => undefined}
-      sectionTitle="Importadores disponíveis"
-      sectionDescription="Selecione o tipo de cadastro que deseja importar."
+      sectionTitle="Módulos disponíveis"
+      sectionDescription="Selecione o tipo de cadastro para importar ou exportar."
     >
       <div className="min-w-0 space-y-4">
         <div
           className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
           role="group"
-          aria-label="Tipos de importação"
+          aria-label="Módulos de importação e exportação"
         >
           {IMPORT_MODULES.map((module) => {
             const active = module.id === activeModuleId;

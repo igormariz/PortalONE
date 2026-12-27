@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { WarehouseImportFileFormat } from '@portalone/shared';
 
-const TEMPLATE_HEADERS = [
+export const WAREHOUSE_IMPORT_HEADERS = [
   'Tipo',
   'Código',
   'Nome',
@@ -113,7 +113,7 @@ const TEMPLATE_SAMPLE_ROWS: string[][] = [
   ],
 ];
 
-const TEMPLATE_COLUMN_WIDTHS = [
+export const WAREHOUSE_IMPORT_COLUMN_WIDTHS = [
   14, 18, 32, 16, 18, 12, 18, 18, 14, 10, 10, 10, 13, 42, 24, 16,
 ];
 
@@ -135,7 +135,7 @@ export async function buildWarehouseImportTemplate(
 ): Promise<WarehouseImportTemplateFile> {
   if (format === 'csv') {
     const lines = [
-      TEMPLATE_HEADERS.map(csvEscape).join(';'),
+      WAREHOUSE_IMPORT_HEADERS.map(csvEscape).join(';'),
       ...TEMPLATE_SAMPLE_ROWS.map((row) => row.map(csvEscape).join(';')),
     ];
     return {
@@ -155,12 +155,12 @@ export async function buildWarehouseImportTemplate(
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 
-  TEMPLATE_HEADERS.forEach((_, index) => {
+  WAREHOUSE_IMPORT_HEADERS.forEach((_, index) => {
     worksheet.getColumn(index + 1).width =
-      TEMPLATE_COLUMN_WIDTHS[index] ?? 16;
+      WAREHOUSE_IMPORT_COLUMN_WIDTHS[index] ?? 16;
   });
 
-  const headerRow = worksheet.addRow([...TEMPLATE_HEADERS]);
+  const headerRow = worksheet.addRow([...WAREHOUSE_IMPORT_HEADERS]);
   headerRow.height = 26;
   headerRow.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: 'FF18181B' }, size: 11 };
@@ -189,7 +189,7 @@ export async function buildWarehouseImportTemplate(
 
   worksheet.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: 1, column: TEMPLATE_HEADERS.length },
+    to: { row: 1, column: WAREHOUSE_IMPORT_HEADERS.length },
   };
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();

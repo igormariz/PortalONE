@@ -1,13 +1,17 @@
 import { z } from 'zod';
 
-export const WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-export const WAREHOUSE_IMPORT_MAX_ROWS = 2_000;
+export const WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
+export const WAREHOUSE_IMPORT_MAX_ROWS = 50_000;
 
 export const warehouseImportDuplicateStrategySchema = z.enum(['SKIP', 'UPDATE']);
 
 export const warehouseImportFileFormatSchema = z.enum(['xlsx', 'csv']);
 
 export const warehouseImportTemplateQuerySchema = z.object({
+  format: warehouseImportFileFormatSchema,
+});
+
+export const warehouseImportExportQuerySchema = z.object({
   format: warehouseImportFileFormatSchema,
 });
 
@@ -154,6 +158,9 @@ export type WarehouseImportFileFormat = z.infer<
 >;
 export type WarehouseImportTemplateQuery = z.infer<
   typeof warehouseImportTemplateQuerySchema
+>;
+export type WarehouseImportExportQuery = z.infer<
+  typeof warehouseImportExportQuerySchema
 >;
 export type WarehouseImportPreviewFields = z.infer<
   typeof warehouseImportPreviewFieldsSchema

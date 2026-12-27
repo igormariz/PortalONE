@@ -1726,6 +1726,10 @@ export async function buildWarehouseImportPlan(
     }
   >();
 
+  const linkCountsByModelAndTarget = new Map<
+    string,
+    { target: CaseTarget; modelKey: string; count: number }
+  >();
   for (const rowPlan of equipmentPlanList) {
     const links = [
       ...rowPlan.newUnits
@@ -1735,38 +1739,42 @@ export async function buildWarehouseImportPlan(
         .filter((update) => update.linkTarget !== null)
         .map((update) => update.linkTarget as CaseTarget),
     ];
-    if (links.length === 0) continue;
-    const countsByTarget = new Map<string, { target: CaseTarget; count: number }>();
     for (const target of links) {
-      const current = countsByTarget.get(target.key);
+      const key = `${rowPlan.modelKey}|${target.key}`;
+      const current = linkCountsByModelAndTarget.get(key);
       if (current) current.count += 1;
-      else countsByTarget.set(target.key, { target, count: 1 });
-    }
-    for (const { target, count } of countsByTarget.values()) {
-      const caseModelPlan = caseModelPlans.get(target.caseModelKey);
-      if (!caseModelPlan) continue;
-      const existingModelId =
-        rowPlan.modelKey.startsWith('IM:E:')
-          ? rowPlan.modelKey.slice('IM:E:'.length)
-          : null;
-      const existingLinkedCount =
-        target.kind === 'existing' &&
-        target.existingId &&
-        existingModelId
-          ? (existingLinkedCountByCaseModel.get(
-              `${target.existingId}|E:${existingModelId}`,
-            ) ?? 0)
-          : 0;
-      const required = existingLinkedCount + count;
-      const recipeKey = `${caseModelPlan.key}|${rowPlan.modelKey}`;
-      const current = recipeRequiredByCaseModelItem.get(recipeKey);
-      if (!current || required > current.requiredQuantity) {
-        recipeRequiredByCaseModelItem.set(recipeKey, {
-          caseModelKey: caseModelPlan.key,
-          itemModelKey: rowPlan.modelKey,
-          requiredQuantity: required,
+      else {
+        linkCountsByModelAndTarget.set(key, {
+          target,
+          modelKey: rowPlan.modelKey,
+          count: 1,
         });
       }
+    }
+  }
+  for (const { target, modelKey, count } of linkCountsByModelAndTarget.values()) {
+    const caseModelPlan = caseModelPlans.get(target.caseModelKey);
+    if (!caseModelPlan) continue;
+    const existingModelId = modelKey.startsWith('IM:E:')
+      ? modelKey.slice('IM:E:'.length)
+      : null;
+    const existingLinkedCount =
+      target.kind === 'existing' &&
+      target.existingId &&
+      existingModelId
+        ? (existingLinkedCountByCaseModel.get(
+            `${target.existingId}|E:${existingModelId}`,
+          ) ?? 0)
+        : 0;
+    const required = existingLinkedCount + count;
+    const recipeKey = `${caseModelPlan.key}|${modelKey}`;
+    const current = recipeRequiredByCaseModelItem.get(recipeKey);
+    if (!current || required > current.requiredQuantity) {
+      recipeRequiredByCaseModelItem.set(recipeKey, {
+        caseModelKey: caseModelPlan.key,
+        itemModelKey: modelKey,
+        requiredQuantity: required,
+      });
     }
   }
 

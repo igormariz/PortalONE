@@ -95,6 +95,8 @@ const LEGACY_TAB_ALIASES: Record<string, DomainTabId> = {
   'logistics-team': 'logistics',
   equipes: 'logistics',
   imports: 'imports',
+  'import-export': 'imports',
+  'import/export': 'imports',
   importacoes: 'imports',
   importacao: 'imports',
   importar: 'imports',
@@ -470,7 +472,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="PARÂMETROS DO SISTEMA"
         title="Configurações de cadastros"
-        description="Gerencie parâmetros gerais, pessoas, usuários, locais, armazém, opções do CRM e importações."
+        description="Gerencie parâmetros gerais, pessoas, usuários, locais, armazém, opções do CRM e import/export."
       />
 
       {error ? (
@@ -536,7 +538,7 @@ export function SettingsPage() {
           },
           {
             id: 'imports',
-            label: 'Importações',
+            label: 'Import/Export',
             icon: <FileSpreadsheet className="size-4" />,
           },
         ]}

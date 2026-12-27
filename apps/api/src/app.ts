@@ -99,7 +99,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(multipart, {
     limits: {
-      fileSize: 20 * 1024 * 1024,
+      fileSize: 50 * 1024 * 1024,
       files: 10,
       fields: 20,
     },

@@ -1,6 +1,7 @@
 import {
   warehouseImportExecuteFieldsSchema,
   warehouseImportExecuteResponseSchema,
+  warehouseImportExportQuerySchema,
   warehouseImportPreviewFieldsSchema,
   warehouseImportPreviewResponseSchema,
   warehouseImportPurgeRequestSchema,
@@ -25,6 +26,7 @@ import {
   getWarehouseImportStats,
   purgeWarehouseDatabase,
 } from '../../../modules/settings/imports/warehouse-import-purge.service.js';
+import { buildWarehouseExport } from '../../../modules/settings/imports/warehouse-export.service.js';
 import {
   executeWarehouseImport,
   getWarehouseImportTemplate,
@@ -86,7 +88,9 @@ async function readImportUpload(request: FastifyRequest): Promise<ImportUpload> 
           throw new HttpError(
             400,
             'IMPORT_FILE_TOO_LARGE',
-            'O arquivo deve ter no máximo 10 MB.',
+            `O arquivo deve ter no máximo ${Math.round(
+              WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES / (1024 * 1024),
+            )} MB.`,
           );
         }
         uploadedFile = {
@@ -104,7 +108,9 @@ async function readImportUpload(request: FastifyRequest): Promise<ImportUpload> 
       throw new HttpError(
         400,
         'IMPORT_FILE_TOO_LARGE',
-        'O arquivo deve ter no máximo 10 MB.',
+        `O arquivo deve ter no máximo ${Math.round(
+          WAREHOUSE_IMPORT_MAX_FILE_SIZE_BYTES / (1024 * 1024),
+        )} MB.`,
       );
     }
     throw error;
@@ -160,6 +166,42 @@ export const importsSettingsRoutes: FastifyPluginAsync = async (app) => {
         .header('Cache-Control', 'private, no-store')
         .header('Content-Length', String(template.buffer.length))
         .send(template.buffer);
+    },
+  );
+
+  app.get(
+    '/warehouse/export',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const query = parseInput(warehouseImportExportQuerySchema, request.query);
+      const file = await buildWarehouseExport(query.format);
+      const metadata = getRequestMetadata(request);
+
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'warehouse.export.executed',
+          resource: 'warehouse_exports',
+          resourceId: null,
+          metadata: {
+            format: query.format,
+            ...file.counts,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+
+      return reply
+        .header('Content-Type', file.contentType)
+        .header(
+          'Content-Disposition',
+          `attachment; filename="${file.fileName}"`,
+        )
+        .header('Cache-Control', 'private, no-store')
+        .header('Content-Length', String(file.buffer.length))
+        .send(file.buffer);
     },
   );
 
