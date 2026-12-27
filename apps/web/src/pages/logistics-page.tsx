@@ -36,9 +36,8 @@ import {
   UserRound,
   UsersRound,
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
-import { LogisticsKitDialog } from '@/components/logistics/kit-dialog';
 import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
 import {
   LogisticsEventStatusBadge,
@@ -507,7 +506,6 @@ export function LogisticsPage() {
   const focusEventId = searchParams.get('eventId');
   const canManage = usePermission('logistics:manage');
   const [notice, setNotice] = useState<string | null>(null);
-  const [newKitTrigger, setNewKitTrigger] = useState(0);
 
   useEffect(() => {
     if (rawTab === tab) return;
@@ -546,18 +544,6 @@ export function LogisticsPage() {
         eyebrow="OPERAÇÃO & PLANEJAMENTO"
         title="Logística & Reservas"
         subtitle="Defina janelas logísticas, monte listas de equipamentos por evento aplicando Kits de equipamentos ou modelos e acompanhe a separação física do Armazém."
-        actions={
-          tab === 'equipment-kits' && canManage ? (
-            <Button
-              type="button"
-              onClick={() => setNewKitTrigger((current) => current + 1)}
-              className="w-full rounded-xl sm:w-auto"
-            >
-              <Plus className="size-4" />
-              Novo Kit de equipamentos
-            </Button>
-          ) : undefined
-        }
       />
 
       <StudioSlidingTabs<TabId>
@@ -586,11 +572,7 @@ export function LogisticsPage() {
       {tab === 'equipment-lists' ? (
         <LogisticsEventsTab canManage={canManage} />
       ) : tab === 'equipment-kits' ? (
-        <LogisticsKitsTab
-          canManage={canManage}
-          onNotice={setNotice}
-          newKitTrigger={newKitTrigger}
-        />
+        <LogisticsKitsTab canManage={canManage} onNotice={setNotice} />
       ) : (
         <TeamsKanbanBoard
           focusEventId={focusEventId}
@@ -1062,12 +1044,11 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
 function LogisticsKitsTab({
   canManage,
   onNotice,
-  newKitTrigger,
 }: {
   canManage: boolean;
   onNotice: (message: string) => void;
-  newKitTrigger: number;
 }) {
+  const navigate = useNavigate();
   const canDeleteRecords = useCanDeleteRecords();
   const [kits, setKits] = useState<LogisticsKit[]>([]);
   const [deleteKitTarget, setDeleteKitTarget] = useState<LogisticsKit | null>(
@@ -1081,16 +1062,6 @@ function LogisticsKitsTab({
   const [selectedCategory, setSelectedCategory] =
     useState<SearchableSelectOption | null>(null);
   const [isActive, setIsActive] = useState<'all' | 'true' | 'false'>('true');
-  const [dialog, setDialog] = useState<{
-    open: boolean;
-    kit: LogisticsKit | null;
-  }>({ open: false, kit: null });
-
-  useEffect(() => {
-    if (newKitTrigger > 0) {
-      setDialog({ open: true, kit: null });
-    }
-  }, [newKitTrigger]);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) {
@@ -1258,7 +1229,8 @@ function LogisticsKitsTab({
                 type="button"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setDialog({ open: true, kit: null })}
+                onClick={() => navigate('/logistica/kits/novo')}
+                data-kit-new-button="true"
               >
                 <Plus className="size-4" />
                 Novo Kit de equipamentos
@@ -1310,7 +1282,8 @@ function LogisticsKitsTab({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setDialog({ open: true, kit: null })}
+                onClick={() => navigate('/logistica/kits/novo')}
+                data-kit-create-first-button="true"
               >
                 <Plus className="size-4" />
                 Criar Primeiro Kit de equipamentos
@@ -1451,7 +1424,7 @@ function LogisticsKitsTab({
                           variant="outline"
                           size="sm"
                           className="rounded-xl"
-                          onClick={() => setDialog({ open: true, kit })}
+                          onClick={() => navigate(`/logistica/kits/${kit.id}`)}
                         >
                           <Edit3 className="size-3.5" />
                           Editar Kit de equipamentos
@@ -1491,18 +1464,6 @@ function LogisticsKitsTab({
           })}
         </div>
       )}
-
-      <LogisticsKitDialog
-        open={dialog.open}
-        onOpenChange={(open) =>
-          setDialog({ open, kit: open ? dialog.kit : null })
-        }
-        kit={dialog.kit}
-        onSaved={(message) => {
-          onNotice(message);
-          void load();
-        }}
-      />
 
       <ConfirmDeleteDialog
         open={Boolean(deleteKitTarget)}

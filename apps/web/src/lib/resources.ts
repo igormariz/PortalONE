@@ -2485,6 +2485,13 @@ export async function listLogisticsKits(
   return response.kits;
 }
 
+export async function getLogisticsKit(id: string): Promise<LogisticsKit> {
+  const response = await apiRequest(`/api/private/logistics/kits/${id}`, {
+    schema: logisticsKitResponseSchema,
+  });
+  return response.kit;
+}
+
 export async function createLogisticsKit(
   input: LogisticsKitCreateRequest,
 ): Promise<LogisticsKit> {

@@ -22,6 +22,7 @@ import { DashboardPage } from '@/pages/dashboard-page';
 import { EventDetailPage } from '@/pages/event-detail-page';
 import { EventsPage } from '@/pages/events-page';
 import { LogisticsEventPage } from '@/pages/logistics-event-page';
+import { LogisticsKitPage } from '@/pages/logistics-kit-page';
 import { LogisticsPage } from '@/pages/logistics-page';
 import { LoginPage } from '@/pages/login-page';
 import { MyEventsPage } from '@/pages/my-events-page';
@@ -200,6 +201,22 @@ export function App() {
                 element={
                   <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
                     <LogisticsEventPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="logistica/kits/novo"
+                element={
+                  <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
+                    <LogisticsKitPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="logistica/kits/:kitId"
+                element={
+                  <RequirePermission anyOf={['logistics:read', 'logistics:manage']}>
+                    <LogisticsKitPage />
                   </RequirePermission>
                 }
               />
