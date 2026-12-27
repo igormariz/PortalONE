@@ -15,12 +15,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   Briefcase,
-  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Edit3,
-  ExternalLink,
   Eye,
   FileText,
   Layers,
@@ -29,14 +27,11 @@ import {
   Minus,
   PackageCheck,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
   Truck,
-  UsersRound,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '@/auth/auth-context';
 import {
   LogisticsAllocationStatusBadge,
   LogisticsEventStatusBadge,
@@ -49,7 +44,6 @@ import {
   LogisticsDemandDialog,
   LogisticsDemandEditDialog,
   LogisticsKitApplyDialog,
-  LogisticsWindowDialog,
 } from '@/components/logistics/logistics-dialogs';
 import { ActionConfirmDialog } from '@/components/ui/action-confirm-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -60,7 +54,6 @@ import {
   SearchableSelect,
   type SearchableSelectOption,
 } from '@/components/ui/searchable-select';
-import { Switch } from '@/components/ui/switch';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -69,7 +62,6 @@ import {
   RomaneioPackingSheet,
   StudioAccordion,
   StudioEmptyState,
-  StudioKpiCard,
   StudioSlidingTabs,
 } from '@/components/warehouse/studio-primitives';
 import {
@@ -96,7 +88,6 @@ import {
   reopenEventEquipmentList,
   sendEventEquipmentList,
   updateLogisticsDemand,
-  updateLogisticsEventTravel,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 
@@ -769,11 +760,7 @@ function LogisticsCatalogBuilder({
 
 export function LogisticsEventPage() {
   const { eventId } = useParams<{ eventId: string }>();
-  const { hasPermission } = useAuth();
   const { showValidationAlert } = useValidationAlert();
-  const canViewEvents = ['events:read', 'events:manage'].some((permission) =>
-    hasPermission(permission),
-  );
   const [detail, setDetail] = useState<LogisticsEventDetailResponse | null>(
     null,
   );
@@ -788,7 +775,6 @@ export function LogisticsEventPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('list');
   const [busy, setBusy] = useState<string | null>(null);
-  const [travelBusy, setTravelBusy] = useState(false);
   const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
@@ -796,7 +782,6 @@ export function LogisticsEventPage() {
 
   const [demandDialog, setDemandDialog] = useState(false);
   const [kitDialog, setKitDialog] = useState(false);
-  const [windowDialog, setWindowDialog] = useState(false);
   const [editDemand, setEditDemand] = useState<LogisticsDemand | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'delete-demand'; demand: LogisticsDemand }
@@ -853,43 +838,6 @@ export function LogisticsEventPage() {
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-
-  async function handleToggleTravel(checked: boolean) {
-    if (!detail || travelBusy) return;
-
-    const previous = detail.event.isTravel;
-    setTravelBusy(true);
-    setError(null);
-    setDetail((current) =>
-      current
-        ? { ...current, event: { ...current.event, isTravel: checked } }
-        : current,
-    );
-
-    try {
-      await updateLogisticsEventTravel(detail.event.id, checked);
-      setNotice(
-        checked
-          ? 'Evento marcado como viagem.'
-          : 'Evento desmarcado como viagem.',
-      );
-    } catch (caught) {
-      setDetail((current) =>
-        current
-          ? { ...current, event: { ...current.event, isTravel: previous } }
-          : current,
-      );
-      const message = getErrorMessage(caught);
-      setError(message);
-      showValidationAlert({
-        title: 'Não foi possível atualizar a viagem',
-        messages: [message],
-        tone: 'error',
-      });
-    } finally {
-      setTravelBusy(false);
-    }
-  }
 
   const windowDefined = Boolean(
     detail?.event.logisticsDepartureAt && detail?.event.logisticsReturnAt,
@@ -1285,78 +1233,6 @@ export function LogisticsEventPage() {
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
           </>
         }
-        actions={
-          <>
-            <div className="flex min-h-10 items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3">
-              <span
-                id="logistics-event-is-travel-label"
-                className="text-xs font-semibold text-amber-950"
-              >
-                Evento é viagem
-              </span>
-              <Switch
-                checked={event.isTravel}
-                onCheckedChange={(checked) => void handleToggleTravel(checked)}
-                disabled={!canManage || terminal || travelBusy}
-                aria-label="Evento é viagem"
-                aria-labelledby="logistics-event-is-travel-label"
-                data-logistics-event-travel="true"
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-xl"
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              <RefreshCw
-                className={loading ? 'size-4 animate-spin' : 'size-4'}
-              />
-              Atualizar
-            </Button>
-            {canViewEvents ? (
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className="rounded-xl"
-              >
-                <Link to={`/eventos/${event.id}`}>
-                  <ExternalLink className="size-4" />
-                  Abrir Evento
-                </Link>
-              </Button>
-            ) : null}
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="rounded-xl"
-            >
-              <Link
-                to={`/logistica?tab=teams&eventId=${event.id}`}
-                data-open-event-team="true"
-              >
-                <UsersRound className="size-4 text-amber-600" />
-                Equipes do evento
-              </Link>
-            </Button>
-            {canManage && !terminal ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-xl"
-                onClick={() => setWindowDialog(true)}
-              >
-                <CalendarClock className="size-4 text-amber-600" />
-                Janela Logística
-              </Button>
-            ) : null}
-          </>
-        }
       />
 
       <div className="sv-no-print">
@@ -1380,38 +1256,6 @@ export function LogisticsEventPage() {
           {error}
         </div>
       ) : null}
-
-      <div className="sv-no-print grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
-        <StudioKpiCard
-          label="Unidades Planejadas"
-          value={event.counts.demandedUnits}
-          caption={`${detail.demands.length} linha(s) na lista`}
-          tone="amber"
-          spotlight
-          icon={<Layers className="size-4" />}
-        />
-        <StudioKpiCard
-          label="Separadas no Armazém"
-          value={event.counts.allocatedUnits}
-          caption="Equipamentos e cases alocados"
-          tone="emerald"
-          icon={<PackageCheck className="size-4" />}
-        />
-        <StudioKpiCard
-          label="Em Campo"
-          value={event.counts.checkedOutUnits}
-          caption={`Devolvidas: ${event.counts.returnedUnits}`}
-          tone="blue"
-          icon={<Truck className="size-4" />}
-        />
-        <StudioKpiCard
-          label="Avarias"
-          value={event.counts.damagedUnits}
-          caption="Registradas na conferência"
-          tone={event.counts.damagedUnits > 0 ? 'rose' : 'default'}
-          icon={<AlertTriangle className="size-4" />}
-        />
-      </div>
 
       <div className="sv-no-print">
         <StudioSlidingTabs<TabId>
@@ -1769,14 +1613,6 @@ export function LogisticsEventPage() {
         demand={editDemand}
         onSaved={(message) => {
           setEditDemand(null);
-          handleSaved(message);
-        }}
-      />
-      <LogisticsWindowDialog
-        open={windowDialog}
-        onOpenChange={setWindowDialog}
-        event={event}
-        onSaved={(message) => {
           handleSaved(message);
         }}
       />
