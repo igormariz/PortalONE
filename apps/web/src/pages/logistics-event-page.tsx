@@ -30,6 +30,7 @@ import {
   Eye,
   FileText,
   Layers,
+  List,
   Loader2,
   Lock,
   Minus,
@@ -38,6 +39,7 @@ import {
   Search,
   Trash2,
   Truck,
+  X,
 } from 'lucide-react';
 
 import { Link, useParams } from 'react-router-dom';
@@ -60,6 +62,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import {
   SearchableSelect,
   type SearchableSelectOption,
@@ -93,7 +96,9 @@ import {
   getLogisticsEvent,
   listLogisticsCatalogModels,
   listLogisticsKits,
+  listWarehouseCaseModels,
   listWarehouseCategories,
+  listWarehouseItemModels,
   reopenEventEquipmentList,
   sendEventEquipmentList,
   updateLogisticsDemand,
@@ -102,6 +107,54 @@ import { cn } from '@/lib/utils';
 
 type TabId = 'list' | 'tracking' | 'romaneio';
 type CatalogSubTab = 'kits' | 'equipment_cases';
+type DemandViewTab = 'groups' | 'full';
+type DemandModelCodeIndex = {
+  items: Record<string, string[]>;
+  cases: Record<string, string[]>;
+};
+
+const EMPTY_DEMAND_CODE_INDEX: DemandModelCodeIndex = {
+  items: {},
+  cases: {},
+};
+
+function normalizeDemandText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function strippedNumericText(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  return trimmed.replace(/^0+(?=\d)/, '');
+}
+
+function demandItemName(demand: LogisticsDemand): string {
+  return demand.itemModelName ?? demand.caseModelName ?? 'Item';
+}
+
+function demandCategoryFilterValue(demand: LogisticsDemand): string {
+  if (demand.categoryId) return `id:${demand.categoryId}`;
+  if (demand.categoryName) return `name:${demand.categoryName}`;
+  return '';
+}
+
+function demandCodeValues(
+  demand: LogisticsDemand,
+  codeIndex: DemandModelCodeIndex,
+): string[] {
+  const values: string[] = [];
+  if (demand.itemModelId) {
+    values.push(...(codeIndex.items[demand.itemModelId] ?? []));
+  }
+  if (demand.caseModelId) {
+    values.push(...(codeIndex.cases[demand.caseModelId] ?? []));
+  }
+  return [...new Set(values)];
+}
 
 function catalogModelQuantityKey(
   model: Pick<LogisticsCatalogModel, 'id' | 'targetType'>,
@@ -313,6 +366,7 @@ function DemandGroupSection({
   isKit,
   open,
   onToggle,
+  toggleDisabled = false,
   icon,
   title,
   lineCount,
@@ -324,6 +378,7 @@ function DemandGroupSection({
   isKit: boolean;
   open: boolean;
   onToggle: () => void;
+  toggleDisabled?: boolean;
   icon: ReactNode;
   title: string;
   lineCount: number;
@@ -342,9 +397,10 @@ function DemandGroupSection({
         <button
           type="button"
           onClick={onToggle}
+          disabled={toggleDisabled}
           aria-expanded={open}
           data-demand-group-toggle={isKit ? 'kit' : 'loose'}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-1 text-left transition-colors hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none md:min-h-8"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-1 text-left transition-colors hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-amber-400/50 focus-visible:outline-none disabled:cursor-default md:min-h-8"
         >
           <ChevronDown
             className={cn(
@@ -1203,6 +1259,14 @@ export function LogisticsEventPage() {
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({});
+  const [demandView, setDemandView] = useState<DemandViewTab>('groups');
+  const [demandSearch, setDemandSearch] = useState('');
+  const [demandCategoryId, setDemandCategoryId] = useState('');
+  const [warehouseCategories, setWarehouseCategories] = useState<
+    Array<{ id: string; name: string; isActive: boolean }>
+  >([]);
+  const [demandCodeIndex, setDemandCodeIndex] =
+    useState<DemandModelCodeIndex>(EMPTY_DEMAND_CODE_INDEX);
 
   const [demandDialog, setDemandDialog] = useState(false);
   const [kitDialog, setKitDialog] = useState(false);
@@ -1244,6 +1308,55 @@ export function LogisticsEventPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!eventId) return;
+    let active = true;
+    void Promise.all([
+      listWarehouseCategories(),
+      listWarehouseItemModels({ isActive: 'all', limit: 100 }),
+      listWarehouseCaseModels({ isActive: 'all', limit: 100 }),
+    ])
+      .then(([categories, itemModels, caseModels]) => {
+        if (!active) return;
+        setWarehouseCategories(
+          categories.map((category) => ({
+            id: category.id,
+            name: category.name,
+            isActive: category.isActive,
+          })),
+        );
+        const itemCodes: Record<string, string[]> = {};
+        for (const model of itemModels) {
+          const codes = [
+            model.modelCode?.trim() ?? '',
+            model.categoryPrefix?.trim() ?? '',
+          ].filter(Boolean);
+          if (codes.length > 0) {
+            itemCodes[model.id] = [...new Set(codes)];
+          }
+        }
+        const caseCodes: Record<string, string[]> = {};
+        for (const model of caseModels) {
+          const codes = [
+            model.codePrefix?.trim() ?? '',
+            model.categoryPrefix?.trim() ?? '',
+          ].filter(Boolean);
+          if (codes.length > 0) {
+            caseCodes[model.id] = [...new Set(codes)];
+          }
+        }
+        setDemandCodeIndex({ items: itemCodes, cases: caseCodes });
+      })
+      .catch(() => {
+        if (!active) return;
+        setWarehouseCategories([]);
+        setDemandCodeIndex(EMPTY_DEMAND_CODE_INDEX);
+      });
+    return () => {
+      active = false;
+    };
+  }, [eventId]);
 
   useRealtimeSubscription({
     domains: [
@@ -1312,6 +1425,116 @@ export function LogisticsEventPage() {
       totalShortage: shortageSum,
     };
   }, [detail?.demands]);
+
+  const demandKitNameByGroup = new Map(
+    kitGroups.map((group) => [group.groupId, group.kitName]),
+  );
+  const allDemandEntries = (detail?.demands ?? []).map((demand) => ({
+    demand,
+    kitName: demand.bundleGroupId
+      ? (demand.sourceBundleName ??
+        demandKitNameByGroup.get(demand.bundleGroupId) ??
+        'Kit de equipamentos aplicado')
+      : null,
+  }));
+  const demandCategoryOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const category of warehouseCategories) {
+      if (category.isActive) {
+        map.set(`id:${category.id}`, category.name);
+      }
+    }
+    for (const demand of detail?.demands ?? []) {
+      const value = demandCategoryFilterValue(demand);
+      if (value && !map.has(value)) {
+        map.set(value, demand.categoryName ?? 'Sem categoria');
+      }
+    }
+    return [...map.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((left, right) =>
+        left.label.localeCompare(right.label, 'pt-BR', {
+          sensitivity: 'base',
+        }),
+      );
+  }, [warehouseCategories, detail?.demands]);
+  const normalizedDemandQuery = normalizeDemandText(demandSearch);
+  const demandQueryDigits = strippedNumericText(demandSearch);
+  const hasDemandFilter =
+    normalizedDemandQuery.length > 0 || demandCategoryId.length > 0;
+
+  function demandMatchesFilters(
+    demand: LogisticsDemand,
+    kitName: string | null,
+  ): boolean {
+    if (
+      demandCategoryId &&
+      demandCategoryFilterValue(demand) !== demandCategoryId
+    ) {
+      return false;
+    }
+    if (!normalizedDemandQuery) return true;
+    const codes = demandCodeValues(demand, demandCodeIndex);
+    const searchSource = normalizeDemandText(
+      [
+        demandItemName(demand),
+        demand.categoryName ?? '',
+        demand.notes ?? '',
+        kitName ?? '',
+        ...codes,
+      ].join(' '),
+    );
+    if (searchSource.includes(normalizedDemandQuery)) return true;
+    if (!demandQueryDigits) return false;
+    return codes.some(
+      (code) => strippedNumericText(code) === demandQueryDigits,
+    );
+  }
+
+  const filteredKitGroups = kitGroups
+    .map((group) => ({
+      ...group,
+      visibleDemands: group.demands.filter((demand) =>
+        demandMatchesFilters(demand, group.kitName),
+      ),
+    }))
+    .filter((group) => group.visibleDemands.length > 0);
+  const filteredLooseDemands = looseDemands.filter((demand) =>
+    demandMatchesFilters(demand, null),
+  );
+  const fullDemandEntries = [...allDemandEntries]
+    .sort((left, right) => {
+      const byName = demandItemName(left.demand).localeCompare(
+        demandItemName(right.demand),
+        'pt-BR',
+        { sensitivity: 'base' },
+      );
+      if (byName !== 0) return byName;
+      const byKit = (left.kitName ?? '').localeCompare(
+        right.kitName ?? '',
+        'pt-BR',
+        { sensitivity: 'base' },
+      );
+      if (byKit !== 0) return byKit;
+      const byType = left.demand.targetType.localeCompare(
+        right.demand.targetType,
+      );
+      if (byType !== 0) return byType;
+      return left.demand.id.localeCompare(right.demand.id);
+    })
+    .filter((entry) => demandMatchesFilters(entry.demand, entry.kitName));
+  const visibleDemandCount =
+    demandView === 'full'
+      ? fullDemandEntries.length
+      : filteredKitGroups.reduce(
+          (sum, group) => sum + group.visibleDemands.length,
+          0,
+        ) + filteredLooseDemands.length;
+
+  function clearDemandFilters() {
+    setDemandSearch('');
+    setDemandCategoryId('');
+  }
 
   async function runAction(
     key: string,
@@ -1527,9 +1750,15 @@ export function LogisticsEventPage() {
     void load();
   }
 
-  function renderDemandRow(demand: LogisticsDemand) {
+  function renderDemandRow(
+    demand: LogisticsDemand,
+    options?: { kitName?: string | null },
+  ) {
+    const kitName = options?.kitName ?? null;
     const maxQuantity = demandMaximumQuantity(demand);
-    const itemName = demand.itemModelName ?? demand.caseModelName ?? 'Item';
+    const itemName = demandItemName(demand);
+    const primaryCode =
+      demandCodeValues(demand, demandCodeIndex)[0] ?? null;
     const thumbPath =
       demand.targetType === 'CASE_MODEL'
         ? demand.caseModelThumbPath
@@ -1556,6 +1785,8 @@ export function LogisticsEventPage() {
         data-demand-id={demand.id}
         data-demand-row="true"
         data-demand-quantity={demand.quantity}
+        data-demand-kit-name={kitName ?? undefined}
+        data-demand-model-code={primaryCode ?? undefined}
         className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-2 px-3 py-2 transition-colors hover:bg-amber-50/35 md:table-row md:px-0 md:py-0"
       >
         <td className="block min-w-0 md:table-cell md:px-3 md:py-2">
@@ -1573,7 +1804,7 @@ export function LogisticsEventPage() {
               >
                 {itemName}
               </p>
-              <div className="mt-0.5 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-[10px] leading-3 text-zinc-500">
+              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] leading-3 text-zinc-500 md:flex-nowrap md:overflow-hidden">
                 {demand.targetType === 'CASE_MODEL' ? (
                   <Badge
                     variant="outline"
@@ -1581,6 +1812,17 @@ export function LogisticsEventPage() {
                   >
                     Case
                   </Badge>
+                ) : null}
+                {kitName ? (
+                  <span
+                    data-demand-kit-badge="true"
+                    data-demand-kit-name={kitName}
+                    title={`Kit de equipamentos: ${kitName}`}
+                    className="inline-flex max-w-[140px] min-w-0 shrink-0 items-center gap-1 rounded-full border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[9px] leading-none font-semibold text-amber-900"
+                  >
+                    <Layers className="size-2.5 shrink-0" />
+                    <span className="truncate">{kitName}</span>
+                  </span>
                 ) : null}
                 {!demand.trackByAsset ? (
                   <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] leading-none font-semibold text-amber-800">
@@ -1598,7 +1840,7 @@ export function LogisticsEventPage() {
                   <span
                     data-demand-observation="true"
                     title={demand.notes}
-                    className="min-w-0 flex-1 truncate text-[10px] leading-3 font-medium text-zinc-600"
+                    className="min-w-0 basis-full truncate text-[10px] leading-3 font-medium text-zinc-600 md:flex-1 md:basis-auto"
                   >
                     {demand.notes}
                   </span>
@@ -1831,6 +2073,8 @@ export function LogisticsEventPage() {
           >
             <section
               data-demands-panel="true"
+              data-demands-view={demandView}
+              data-demands-filter-active={hasDemandFilter ? 'true' : 'false'}
               className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5"
             >
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -1855,6 +2099,121 @@ export function LogisticsEventPage() {
                   </span>
                 </div>
               </div>
+
+              {detail.demands.length > 0 ? (
+                <>
+                  <div
+                    role="tablist"
+                    aria-label="Visualizações das Demandas Planejadas"
+                    className="grid grid-cols-2 gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1"
+                  >
+                    {(
+                      [
+                        {
+                          id: 'groups' as const,
+                          label: 'Por Kits e Avulsos',
+                          icon: Layers,
+                        },
+                        {
+                          id: 'full' as const,
+                          label: 'Lista Completa',
+                          icon: List,
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      const active = demandView === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          data-demands-view-tab={item.id}
+                          onClick={() => setDemandView(item.id)}
+                          className={cn(
+                            'inline-flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 text-center text-[10px] leading-3 font-semibold transition-all sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs',
+                            active
+                              ? 'bg-white text-zinc-900 shadow-2xs ring-1 ring-zinc-900/10'
+                              : 'text-zinc-600 hover:text-zinc-900',
+                          )}
+                        >
+                          <Icon className="size-3.5 shrink-0 text-amber-600" />
+                          <span className="leading-tight break-words whitespace-normal">
+                            {item.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_190px]">
+                    <div className="relative min-w-0">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+                      <Input
+                        id="logistics-demands-search"
+                        value={demandSearch}
+                        onChange={(event) => setDemandSearch(event.target.value)}
+                        placeholder="Buscar na lista por código (ex.: 1 ou 00001), nome, kit ou observação..."
+                        className="rounded-xl bg-white pr-9 pl-9"
+                        aria-label="Buscar nas demandas planejadas"
+                        autoComplete="off"
+                        data-demands-search="true"
+                      />
+                      {demandSearch ? (
+                        <button
+                          type="button"
+                          onClick={() => setDemandSearch('')}
+                          aria-label="Limpar busca das demandas"
+                          className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
+                    <Select
+                      id="logistics-demands-category-filter"
+                      value={demandCategoryId}
+                      onChange={(event) => setDemandCategoryId(event.target.value)}
+                      aria-label="Filtrar demandas planejadas por categoria"
+                      className="rounded-xl bg-white"
+                      data-demands-category-filter="true"
+                    >
+                      <option value="">Todas as categorias</option>
+                      {demandCategoryOptions.map((category) => (
+                        <option key={category.value} value={category.value}>
+                          {category.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  {hasDemandFilter ? (
+                    <div
+                      data-demands-filter-feedback="true"
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] leading-4 text-amber-950"
+                    >
+                      <span
+                        data-demands-filter-summary="true"
+                        data-visible-lines={visibleDemandCount}
+                        data-total-lines={detail.demands.length}
+                      >
+                        {`Mostrando ${visibleDemandCount} de ${detail.demands.length} linha(s)`}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-11 min-h-11 rounded-lg px-2 text-[11px] text-amber-900 hover:bg-amber-100 md:h-7 md:min-h-7"
+                        onClick={clearDemandFilters}
+                        data-demands-clear-filters="true"
+                      >
+                        Limpar filtros
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
 
               {demandsLocked && blockingSentList ? (
                 <div
@@ -1915,11 +2274,49 @@ export function LogisticsEventPage() {
                   title="Lista de equipamentos vazia"
                   description="Selecione Kits de equipamentos ou itens de Equipamentos e Cases no catálogo ao lado para montar a lista deste evento."
                 />
+              ) : hasDemandFilter && visibleDemandCount === 0 ? (
+                <div
+                  data-demands-filter-empty="true"
+                  className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] px-4 py-8 text-center"
+                >
+                  <Search className="mx-auto size-5 text-amber-500" />
+                  <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-zinc-500">
+                    Nenhum item da lista corresponde aos filtros aplicados.
+                  </p>
+                  <div className="mt-3 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl"
+                      onClick={clearDemandFilters}
+                      data-demands-clear-filters-empty="true"
+                    >
+                      Limpar filtros
+                    </Button>
+                  </div>
+                </div>
+              ) : demandView === 'full' ? (
+                <div
+                  className="min-w-0 space-y-2.5"
+                  data-demands-full-list="true"
+                >
+                  <div className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-xs">
+                    <DemandItemsTable>
+                      {fullDemandEntries.map((entry) =>
+                        renderDemandRow(entry.demand, {
+                          kitName: entry.kitName,
+                        }),
+                      )}
+                    </DemandItemsTable>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-2.5" data-demands-list="true">
-                  {kitGroups.map((group) => {
-                    const isOpen = !collapsedGroups[group.groupId];
-                    const kitUnits = group.demands.reduce(
+                  {filteredKitGroups.map((group) => {
+                    const isOpen =
+                      hasDemandFilter || !collapsedGroups[group.groupId];
+                    const kitUnits = group.visibleDemands.reduce(
                       (sum, item) => sum + item.quantity,
                       0,
                     );
@@ -1930,6 +2327,7 @@ export function LogisticsEventPage() {
                         groupId={group.groupId}
                         isKit
                         open={isOpen}
+                        toggleDisabled={hasDemandFilter}
                         onToggle={() =>
                           setCollapsedGroups((current) => ({
                             ...current,
@@ -1938,7 +2336,7 @@ export function LogisticsEventPage() {
                         }
                         icon={<Layers className="size-3.5" />}
                         title={group.kitName}
-                        lineCount={group.demands.length}
+                        lineCount={group.visibleDemands.length}
                         countTitle={`${kitUnits} unidade(s) no kit`}
                         actions={
                           canManage && !terminal ? (
@@ -1967,17 +2365,20 @@ export function LogisticsEventPage() {
                         }
                       >
                         <DemandItemsTable>
-                          {group.demands.map(renderDemandRow)}
+                          {group.visibleDemands.map((demand) =>
+                            renderDemandRow(demand),
+                          )}
                         </DemandItemsTable>
                       </DemandGroupSection>
                     );
                   })}
 
-                  {looseDemands.length > 0 ? (
+                  {filteredLooseDemands.length > 0 ? (
                     <DemandGroupSection
                       groupId="loose"
                       isKit={false}
-                      open={!collapsedGroups['loose']}
+                      open={hasDemandFilter || !collapsedGroups['loose']}
+                      toggleDisabled={hasDemandFilter}
                       onToggle={() =>
                         setCollapsedGroups((current) => ({
                           ...current,
@@ -1986,10 +2387,12 @@ export function LogisticsEventPage() {
                       }
                       icon={<Briefcase className="size-3.5" />}
                       title="Cases e Equipamentos Avulsos"
-                      lineCount={looseDemands.length}
+                      lineCount={filteredLooseDemands.length}
                     >
                       <DemandItemsTable>
-                        {looseDemands.map(renderDemandRow)}
+                        {filteredLooseDemands.map((demand) =>
+                          renderDemandRow(demand),
+                        )}
                       </DemandItemsTable>
                     </DemandGroupSection>
                   ) : null}
