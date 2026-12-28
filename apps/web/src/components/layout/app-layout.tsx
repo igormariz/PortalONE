@@ -361,6 +361,7 @@ export function AppLayout() {
     location.pathname === '/logistica' ||
     location.pathname.startsWith('/logistica/');
   const isAgendaRoute = location.pathname === '/agenda-de-eventos';
+  const isCoordinatorListRoute = location.pathname === '/coordenador';
   const isCompactSidebarRoute = isAgendaRoute || isLogisticsRoute;
 
   useEffect(() => {
@@ -563,6 +564,10 @@ export function AppLayout() {
             </div>
           ) : isCompactSidebarRoute ? (
             <div className="w-full min-w-0 px-3 py-3 sm:px-4 sm:py-4">
+              <Outlet />
+            </div>
+          ) : isCoordinatorListRoute ? (
+            <div className="w-full min-w-0 p-3 sm:p-5 lg:px-5 lg:py-5">
               <Outlet />
             </div>
           ) : (

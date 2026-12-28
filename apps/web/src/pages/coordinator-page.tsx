@@ -5,25 +5,21 @@ import type {
 } from '@portalone/shared';
 import {
   ArrowRight,
-  CalendarDays,
-  CalendarRange,
   ClipboardCheck,
   Clock3,
   Loader2,
   MapPin,
   RefreshCw,
   Search,
-  UserRound,
-  UsersRound,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { EventStatusBadges } from '@/components/events/event-status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   StudioEmptyState,
@@ -33,105 +29,334 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import { useRealtimeSubscription } from '@/lib/realtime';
 import { listCoordinatorEvents } from '@/lib/resources';
-import { formatWeekdayDate } from '@/components/coordinator/coordinator-ui';
 
-function CoordinatorEventCard({ event }: { event: CoordinatorEventListItem }) {
+const EVENT_DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+const EVENT_WEEKDAY_LONG_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'long',
+});
+const EVENT_WEEKDAY_SHORT_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'short',
+});
+
+function capitalizeFirst(value: string): string {
+  return value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : value;
+}
+
+function formatCoordinatorEventDate(value: string): {
+  date: string;
+  weekdayLong: string;
+  weekdayShort: string;
+  title: string;
+} {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      date: '—',
+      weekdayLong: '',
+      weekdayShort: '',
+      title: 'Data inválida',
+    };
+  }
+  const date = EVENT_DATE_FORMATTER.format(parsed);
+  const weekdayLong = capitalizeFirst(
+    EVENT_WEEKDAY_LONG_FORMATTER.format(parsed),
+  );
+  const weekdayShort = capitalizeFirst(
+    EVENT_WEEKDAY_SHORT_FORMATTER.format(parsed).replace(/\.$/, ''),
+  );
+  return {
+    date,
+    weekdayLong,
+    weekdayShort,
+    title: `${weekdayLong}, ${date}`,
+  };
+}
+
+function extractVenueCityUf(address: string): string | null {
+  const segments = address
+    .split(' - ')
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+    if (segment && /^[^/]+\/[A-Za-z]{2}$/.test(segment)) {
+      return segment;
+    }
+  }
+  return null;
+}
+
+const HEADER_CELL_CLASS =
+  'border-b border-zinc-200/80 bg-[#faf9f6] px-1.5 py-2 text-left align-middle text-[10px] leading-3 font-bold tracking-[0.04em] text-zinc-500 uppercase sm:px-2 lg:px-1.5 xl:px-2.5';
+const BODY_CELL_CLASS =
+  'px-1.5 py-1.5 align-top sm:px-2 sm:py-2.5 lg:px-1.5 lg:py-2 xl:px-2.5 xl:py-2.5';
+
+function CoordinatorEventsTable({
+  events,
+  onOpenEvent,
+}: {
+  events: CoordinatorEventListItem[];
+  onOpenEvent: (eventId: string) => void;
+}) {
   return (
-    <article
-      data-coordinator-event-card={event.eventId}
-      data-coordinator-event-code={event.code}
-      className="sv-surface sv-surface-interactive flex min-w-0 flex-col gap-3 rounded-3xl p-4 sm:p-5"
+    <section
+      className="sv-surface min-w-0 overflow-hidden rounded-3xl"
+      data-coordinator-events-table-card="true"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
-            {event.code}
-          </span>
-          {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
-        </div>
-        <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-zinc-600">
-          <CalendarDays className="size-3.5 shrink-0 text-amber-600" />
-          <span className="break-words">{formatWeekdayDate(event.eventDate)}</span>
-        </span>
-      </div>
+      <table
+        data-coordinator-events-table="true"
+        className="w-full table-fixed border-collapse text-left text-xs"
+      >
+        <thead>
+          <tr>
+            <th
+              scope="col"
+              data-coordinator-column="date"
+              className={`${HEADER_CELL_CLASS} w-[78px] sm:w-[92px] lg:w-[11%]`}
+            >
+              <span className="lg:hidden">DATA</span>
+              <span className="hidden lg:inline">DATA DO EVENTO</span>
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="event"
+              className={`${HEADER_CELL_CLASS} lg:w-[25.5%]`}
+            >
+              EVENTO
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="venue"
+              className={`${HEADER_CELL_CLASS} hidden lg:table-cell lg:w-[14.5%]`}
+            >
+              LOCAL
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="producer"
+              className={`${HEADER_CELL_CLASS} hidden lg:table-cell lg:w-[11.5%]`}
+            >
+              PRODUTOR
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="status"
+              className={`${HEADER_CELL_CLASS} hidden lg:table-cell lg:w-[16%]`}
+            >
+              STATUS
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="field"
+              className={`${HEADER_CELL_CLASS} hidden lg:table-cell lg:w-[10.5%]`}
+            >
+              CAMPO
+            </th>
+            <th
+              scope="col"
+              data-coordinator-column="action"
+              className={`${HEADER_CELL_CLASS} w-[76px] text-right sm:w-[92px] lg:w-[11%]`}
+            >
+              AÇÃO
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-200/70 bg-white">
+          {events.map((event) => {
+            const dateInfo = formatCoordinatorEventDate(event.eventDate);
+            const venueCityUf = extractVenueCityUf(event.venueAddress);
+            const venueLocation = venueCityUf ?? event.venueAddress;
+            return (
+              <tr
+                key={event.eventId}
+                data-coordinator-event-row={event.eventId}
+                data-coordinator-event-code={event.code}
+                onClick={(clickEvent) => {
+                  const target = clickEvent.target as HTMLElement | null;
+                  if (target?.closest('a,button')) return;
+                  onOpenEvent(event.eventId);
+                }}
+                className="group cursor-pointer transition-colors hover:bg-amber-50/45"
+              >
+                <td
+                  className={`${BODY_CELL_CLASS} whitespace-nowrap`}
+                  title={dateInfo.title}
+                >
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      data-coordinator-event-date="true"
+                      className="text-[11px] font-semibold whitespace-nowrap text-zinc-900 tabular-nums sm:text-xs"
+                    >
+                      {dateInfo.date}
+                    </span>
+                    {dateInfo.weekdayLong ? (
+                      <>
+                        <span className="hidden text-[10px] leading-3 font-medium text-zinc-500 lg:block">
+                          {dateInfo.weekdayLong}
+                        </span>
+                        <span className="text-[10px] leading-3 font-medium text-zinc-500 lg:hidden">
+                          {dateInfo.weekdayShort}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                </td>
 
-      <div className="min-w-0 space-y-1">
-        <h2 className="text-base leading-snug font-bold break-words text-zinc-900 sm:text-lg">
-          {event.name}
-        </h2>
-        <p className="text-xs text-zinc-500">
-          {event.eventTypeName}
-          {event.eventLineName ? ` · ${event.eventLineName}` : ''}
-        </p>
-      </div>
+                <td className={BODY_CELL_CLASS}>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span
+                        data-coordinator-event-code-badge="true"
+                        className="sv-stencil inline-flex shrink-0 items-center rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-amber-950"
+                      >
+                        {event.code}
+                      </span>
+                      {event.isTravel ? (
+                        <Badge
+                          variant="warning"
+                          className="px-1.5 py-0 text-[9px]"
+                        >
+                          Viagem
+                        </Badge>
+                      ) : null}
+                      <span
+                        data-coordinator-event-name="true"
+                        className="min-w-0 text-xs leading-4 font-bold break-words text-zinc-900 sm:text-[13px]"
+                      >
+                        {event.name}
+                      </span>
+                    </div>
+                    <p className="hidden text-[11px] leading-4 break-words text-zinc-500 lg:block">
+                      {event.eventTypeName}
+                      {event.eventLineName ? ` · ${event.eventLineName}` : ''}
+                    </p>
+                    <div className="min-w-0 space-y-0.5 lg:hidden">
+                      <div className="flex min-w-0 items-start gap-1.5">
+                        <p
+                          data-coordinator-event-mobile-location="true"
+                          className="flex min-w-0 flex-1 items-start gap-1 text-[10px] leading-4 text-zinc-500"
+                          title={event.venueAddress || undefined}
+                        >
+                          <MapPin className="mt-0.5 size-3 shrink-0 text-amber-600" />
+                          <span className="min-w-0 break-words">
+                            {event.venueName}
+                            {venueCityUf && venueCityUf !== event.venueName
+                              ? ` · ${venueCityUf}`
+                              : ''}
+                          </span>
+                        </p>
+                        <span
+                          data-coordinator-event-mobile-stages="true"
+                          className="shrink-0 text-[10px] leading-4 font-semibold whitespace-nowrap text-zinc-600 tabular-nums"
+                        >
+                          {event.finishedDaysCount}/{event.daysCount} etapas
+                        </span>
+                      </div>
+                      <EventStatusBadges
+                        summary={event.statusSummary}
+                        compact
+                        className="flex-wrap gap-1"
+                      />
+                    </div>
+                  </div>
+                </td>
 
-      <EventStatusBadges summary={event.statusSummary} compact />
+                <td
+                  className={`${BODY_CELL_CLASS} hidden lg:table-cell`}
+                  title={event.venueAddress || undefined}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[11px] leading-4 font-semibold break-words text-zinc-800 xl:text-xs">
+                      {event.venueName}
+                    </p>
+                    <p className="text-[10px] leading-3 break-words text-zinc-500">
+                      {venueLocation || '—'}
+                    </p>
+                  </div>
+                </td>
 
-      <div className="min-w-0 space-y-1.5 text-xs text-zinc-600">
-        <p className="flex min-w-0 items-start gap-1.5">
-          <MapPin className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-          <span className="min-w-0 break-words">
-            <span className="font-semibold text-zinc-800">{event.venueName}</span>
-            <span className="block text-[11px] leading-4 text-zinc-500">
-              {event.venueAddress}
-            </span>
-          </span>
-        </p>
-        <p className="flex min-w-0 items-start gap-1.5">
-          <UserRound className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-          <span className="min-w-0 break-words">
-            Produtor: {event.producerName ?? 'Não informado'}
-          </span>
-        </p>
-        {event.coordinatorName ? (
-          <p className="flex min-w-0 items-start gap-1.5">
-            <ClipboardCheck className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-            <span className="min-w-0 break-words">
-              Coordenador: {event.coordinatorName}
-            </span>
-          </p>
-        ) : null}
-      </div>
+                <td
+                  className={`${BODY_CELL_CLASS} hidden lg:table-cell`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[11px] leading-4 font-semibold break-words text-zinc-800 xl:text-xs">
+                      {event.producerName ?? 'Não informado'}
+                    </p>
+                    {event.coordinatorName ? (
+                      <p className="text-[10px] leading-3 break-words text-zinc-500">
+                        Coordenador: {event.coordinatorName}
+                      </p>
+                    ) : null}
+                  </div>
+                </td>
 
-      <div className="mt-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-        <div className="min-w-0 space-y-0.5 text-[11px] text-zinc-600">
-          <p
-            data-coordinator-event-summary="true"
-            className="inline-flex flex-wrap items-center gap-1 font-semibold"
-          >
-            <CalendarRange className="size-3.5 shrink-0 text-amber-600" />
-            <span>
-              {event.finishedDaysCount}/{event.daysCount} etapas ·{' '}
-              {event.presentCount} presentes
-            </span>
-          </p>
-          <p className="flex flex-wrap items-center gap-1 text-[10px] text-zinc-500">
-            <UsersRound className="size-3 shrink-0 text-amber-600" />
-            <span>
-              {event.presentCount} presente{event.presentCount === 1 ? '' : 's'} ·{' '}
-              {event.absentCount} ausente{event.absentCount === 1 ? '' : 's'} ·{' '}
-              {event.totalAssignments} vínculo
-              {event.totalAssignments === 1 ? '' : 's'}
-            </span>
-          </p>
-        </div>
-        <Button
-          asChild
-          size="sm"
-          className="min-h-11 rounded-xl bg-zinc-900 text-white"
-        >
-          <Link to={`/coordenador/eventos/${event.eventId}`}>
-            Abrir evento
-            <ArrowRight className="size-3.5" />
-          </Link>
-        </Button>
-      </div>
-    </article>
+                <td
+                  className={`${BODY_CELL_CLASS} hidden lg:table-cell`}
+                >
+                  <EventStatusBadges
+                    summary={event.statusSummary}
+                    compact
+                    className="flex-wrap gap-1"
+                  />
+                </td>
+
+                <td
+                  className={`${BODY_CELL_CLASS} hidden lg:table-cell`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p
+                      data-coordinator-event-summary="true"
+                      className="text-[11px] leading-4 font-semibold whitespace-nowrap text-zinc-800 tabular-nums"
+                    >
+                      {event.finishedDaysCount}/{event.daysCount} etapas
+                    </p>
+                    <p
+                      data-coordinator-event-presence="true"
+                      className="text-[10px] leading-3 break-words text-zinc-500 tabular-nums"
+                    >
+                      {event.presentCount} pres. · {event.absentCount} aus. ·{' '}
+                      {event.totalAssignments} vínc.
+                    </p>
+                  </div>
+                </td>
+
+                <td
+                  className={`${BODY_CELL_CLASS} text-right align-middle`}
+                >
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="inline-flex h-9 min-h-[36px] min-w-[44px] rounded-xl border-zinc-300/90 bg-white px-1.5 text-[11px] font-bold text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50 xl:px-2"
+                  >
+                    <Link
+                      to={`/coordenador/eventos/${event.eventId}`}
+                      data-coordinator-open-event={event.eventId}
+                      aria-label={`Abrir evento ${event.code}`}
+                      onClick={(clickEvent) => clickEvent.stopPropagation()}
+                    >
+                      <span className="hidden 2xl:inline">Abrir evento</span>
+                      <span className="2xl:hidden">Abrir</span>
+                      <ArrowRight className="size-3.5" />
+                    </Link>
+                  </Button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
 export function CoordinatorPage() {
   const { hasPermission } = useAuth();
+  const navigate = useNavigate();
   const [response, setResponse] = useState<CoordinatorEventsResponse | null>(
     null,
   );
@@ -220,11 +445,20 @@ export function CoordinatorPage() {
         </div>
       ) : null}
 
-      <section className="sv-glass-bar min-w-0 rounded-3xl p-4">
-        <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
+      <section
+        className="sv-glass-bar min-w-0 rounded-3xl p-3 sm:p-4"
+        data-coordinator-filters="true"
+      >
+        <div className="grid min-w-0 gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)] lg:items-end">
+          <div className="relative min-w-0 md:col-span-2 lg:col-span-1">
+            <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-zinc-400">
+              <Search
+                data-coordinator-search-icon="true"
+                className="size-4"
+              />
+            </span>
             <Input
+              data-coordinator-search-input="true"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Buscar por código (ex.: E00001 ou 1), nome ou local..."
@@ -250,21 +484,27 @@ export function CoordinatorPage() {
 
           {canViewAll ? (
             <div className="min-w-0 space-y-1.5">
-              <p className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">
+              <Label
+                htmlFor="coordinator-filter"
+                className="font-mono text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+              >
                 Coordenador
-              </p>
-              <SearchableSelect
-                value={coordinatorUserId}
-                onChange={(value) => setCoordinatorUserId(value ?? null)}
-                placeholder="Todos os coordenadores"
-                searchPlaceholder="Buscar coordenador..."
-                allowClear
-                options={(response?.coordinators ?? []).map((coordinator) => ({
-                  value: coordinator.userId,
-                  label: coordinator.name,
-                }))}
+              </Label>
+              <Select
+                id="coordinator-filter"
+                value={coordinatorUserId ?? ''}
+                onChange={(event) =>
+                  setCoordinatorUserId(event.target.value || null)
+                }
                 aria-label="Filtrar por coordenador"
-              />
+              >
+                <option value="">Todos os coordenadores</option>
+                {(response?.coordinators ?? []).map((coordinator) => (
+                  <option key={coordinator.userId} value={coordinator.userId}>
+                    {coordinator.name}
+                  </option>
+                ))}
+              </Select>
             </div>
           ) : null}
         </div>
@@ -296,11 +536,10 @@ export function CoordinatorPage() {
           }
         />
       ) : (
-        <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {events.map((event) => (
-            <CoordinatorEventCard key={event.eventId} event={event} />
-          ))}
-        </div>
+        <CoordinatorEventsTable
+          events={events}
+          onOpenEvent={(eventId) => navigate(`/coordenador/eventos/${eventId}`)}
+        />
       )}
 
       {response ? (
