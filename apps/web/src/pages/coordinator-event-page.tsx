@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
-import type {
-  CoordinatorAssignment,
-  CoordinatorAssignmentCreateRequest,
-  CoordinatorCheckpointRequest,
-  CoordinatorCheckpointType,
-  CoordinatorDay,
-  CoordinatorDayCreateRequest,
-  CoordinatorEligibleFunction,
-  CoordinatorCandidate,
-  CoordinatorEventDetail,
-  EventTeamAttendanceStatus,
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  EVENT_TEAM_STAGE_LABELS,
+  type CoordinatorAssignment,
+  type CoordinatorAssignmentCreateRequest,
+  type CoordinatorCheckpointRequest,
+  type CoordinatorCheckpointType,
+  type CoordinatorDay,
+  type CoordinatorDayCreateRequest,
+  type CoordinatorEligibleFunction,
+  type CoordinatorCandidate,
+  type CoordinatorEventDetail,
+  type EventTeamAttendanceStatus,
+  type EventTeamStageType,
 } from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowLeft,
   CalendarDays,
   CalendarRange,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Loader2,
   MapPin,
@@ -30,9 +35,12 @@ import { CoordinatorAddDayDialog } from '@/components/coordinator/coordinator-ad
 import { CoordinatorAddPersonDialog } from '@/components/coordinator/coordinator-add-person-dialog';
 import { CoordinatorCheckpointDialog } from '@/components/coordinator/coordinator-checkpoint-dialog';
 import { CoordinatorDayCard } from '@/components/coordinator/coordinator-day-card';
-import { formatWeekdayDate } from '@/components/coordinator/coordinator-ui';
+import {
+  formatDateBr,
+  formatDateTimePlain,
+  formatWeekdayDate,
+} from '@/components/coordinator/coordinator-ui';
 import { EventStatusBadges } from '@/components/events/event-status-badges';
-import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useValidationAlert } from '@/components/ui/floating-alert';
@@ -47,6 +55,56 @@ import {
   updateCoordinatorAttendance,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
+
+const COORDINATOR_STAGE_ORDER: Record<EventTeamStageType, number> = {
+  MONTAGEM: 0,
+  EXECUCAO: 1,
+  DESMONTAGEM: 2,
+};
+
+function sortCoordinatorDays(days: CoordinatorDay[]): CoordinatorDay[] {
+  return [...days].sort(
+    (left, right) =>
+      COORDINATOR_STAGE_ORDER[left.stageType] -
+        COORDINATOR_STAGE_ORDER[right.stageType] ||
+      left.dayNumber - right.dayNumber ||
+      left.workDate.localeCompare(right.workDate) ||
+      left.id.localeCompare(right.id),
+  );
+}
+
+function attendanceCountsForDay(day: CoordinatorDay): {
+  present: number;
+  absent: number;
+} {
+  let present = 0;
+  let absent = 0;
+  for (const assignment of day.assignments) {
+    if (assignment.attendanceStatus === 'PRESENT') present += 1;
+    else if (assignment.attendanceStatus === 'ABSENT') absent += 1;
+  }
+  return { present, absent };
+}
+
+function attendanceStatusLabel(
+  status: CoordinatorAssignment['attendanceStatus'],
+): string {
+  if (status === 'PRESENT') return 'Presente';
+  if (status === 'ABSENT') return 'Ausente';
+  return 'Pendente';
+}
+
+function completedAttendanceChipClass(
+  status: CoordinatorAssignment['attendanceStatus'],
+): string {
+  if (status === 'PRESENT') {
+    return 'border-emerald-200/90 bg-emerald-50 text-emerald-800';
+  }
+  if (status === 'ABSENT') {
+    return 'border-rose-200/90 bg-rose-50 text-rose-800';
+  }
+  return 'border-zinc-200 bg-zinc-50 text-zinc-600';
+}
 
 function equipmentListStatusLabel(status: string): string {
   if (status === 'IN_SEPARATION') return 'Em separação';
@@ -84,6 +142,7 @@ export function CoordinatorEventPage() {
   } | null>(null);
   const [addDayOpen, setAddDayOpen] = useState(false);
   const [addPersonDayId, setAddPersonDayId] = useState<string | null>(null);
+  const [completedExpanded, setCompletedExpanded] = useState(false);
 
   const load = useCallback(
     async (silent = false) => {
@@ -139,6 +198,30 @@ export function CoordinatorEventPage() {
   const addPersonDay = addPersonDayId
     ? (detail?.days.find((day) => day.id === addPersonDayId) ?? null)
     : null;
+
+  const orderedDays = useMemo(
+    () => sortCoordinatorDays(detail?.days ?? []),
+    [detail?.days],
+  );
+  const completedDays = useMemo(
+    () => orderedDays.filter((day) => Boolean(day.finishedAt)),
+    [orderedDays],
+  );
+  const activeDay = useMemo(
+    () => orderedDays.find((day) => !day.finishedAt) ?? null,
+    [orderedDays],
+  );
+  const totalDays = orderedDays.length;
+  const completedCount = completedDays.length;
+  const activeDayId = activeDay?.id ?? null;
+  const allCompleted = totalDays > 0 && activeDay === null;
+  const activeStepNumber = activeDay
+    ? orderedDays.findIndex((day) => day.id === activeDay.id) + 1
+    : totalDays;
+
+  useEffect(() => {
+    setCompletedExpanded(false);
+  }, [activeDayId, completedCount]);
 
   async function runImmediateCheckpoint(
     day: CoordinatorDay,
@@ -483,16 +566,35 @@ export function CoordinatorEventPage() {
       <section className="min-w-0 space-y-3">
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <p className="sv-eyebrow flex items-center gap-1.5">
-              <CalendarRange className="size-3.5 text-amber-600" />
-              ETAPAS MULTI-DIA E PRESENÇA
-            </p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <p className="sv-eyebrow flex items-center gap-1.5">
+                <CalendarRange className="size-3.5 text-amber-600" />
+                ETAPAS MULTI-DIA E PRESENÇA
+              </p>
+              {totalDays > 0 ? (
+                <span
+                  data-coordinator-stage-progress="true"
+                  data-coordinator-stage-current={activeStepNumber}
+                  data-coordinator-stage-total={totalDays}
+                  data-coordinator-all-completed={allCompleted ? 'true' : 'false'}
+                  className={cn(
+                    'sv-stencil inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold',
+                    allCompleted
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-300/80 bg-amber-50 text-amber-950',
+                  )}
+                >
+                  {allCompleted ? <CheckCircle2 className="size-3" /> : null}
+                  Etapa {activeStepNumber} de {totalDays}
+                </span>
+              ) : null}
+            </div>
             <h2 className="mt-0.5 text-lg font-bold text-zinc-900 sm:text-xl">
               Status de campo e lista de presença
             </h2>
             <p className="mt-0.5 max-w-2xl text-xs leading-5 text-zinc-500">
-              Inicie e finalize cada etapa, adicione dias e pessoas em campo e
-              registre a presença da equipe.
+              Inicie e finalize a etapa vigente, registre a presença da equipe e
+              adicione dias em campo quando necessário.
             </p>
           </div>
           {detail.canManage ? (
@@ -532,11 +634,11 @@ export function CoordinatorEventPage() {
             }
           />
         ) : (
-          <div className="min-w-0 space-y-4">
-            {detail.days.map((day) => (
+          <div className="min-w-0 space-y-3">
+            {activeDay ? (
               <CoordinatorDayCard
-                key={day.id}
-                day={day}
+                key={activeDay.id}
+                day={activeDay}
                 canManage={detail.canManage}
                 checkpointBusyKey={checkpointBusyKey}
                 onRequestCheckpoint={handleRequestCheckpoint}
@@ -545,16 +647,141 @@ export function CoordinatorEventPage() {
                   setAddPersonDayId(selectedDay.id)
                 }
               />
-            ))}
+            ) : (
+              <section
+                data-coordinator-completion-card="true"
+                data-coordinator-completed-count={completedCount}
+                className="sv-surface sv-warm-amber-glow min-w-0 overflow-hidden rounded-3xl p-4 sm:p-5"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-700">
+                    <CheckCircle2 className="size-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="sv-eyebrow">STATUS DE CAMPO</p>
+                    <h3 className="text-base font-bold break-words text-zinc-900">
+                      Todas as etapas de campo foram concluídas
+                    </h3>
+                    <p className="mt-0.5 text-xs leading-5 text-zinc-600">
+                      {completedCount}{' '}
+                      {completedCount === 1
+                        ? 'etapa finalizada'
+                        : 'etapas finalizadas'}{' '}
+                      de {totalDays}. Se precisar registrar um dia extra, use{' '}
+                      <span className="font-semibold text-zinc-900">
+                        Adicionar dia em campo
+                      </span>
+                      .
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {completedCount > 0 ? (
+              <div
+                data-coordinator-completed-section="true"
+                className="min-w-0"
+              >
+                <button
+                  type="button"
+                  data-coordinator-completed-toggle="true"
+                  aria-expanded={completedExpanded}
+                  aria-controls="coordinator-completed-stages"
+                  onClick={() => setCompletedExpanded((current) => !current)}
+                  className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white px-3 py-1 text-[11px] font-semibold text-zinc-600 shadow-2xs transition-colors hover:border-amber-300 hover:text-amber-900 focus-visible:ring-2 focus-visible:ring-amber-400/60 focus-visible:outline-none"
+                >
+                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                  <span>Etapas concluídas ({completedCount})</span>
+                  {completedExpanded ? (
+                    <ChevronUp className="size-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="size-3.5 shrink-0" />
+                  )}
+                </button>
+                {completedExpanded ? (
+                  <div
+                    id="coordinator-completed-stages"
+                    data-coordinator-completed-panel="true"
+                    className="mt-2.5 grid min-w-0 gap-2 sm:grid-cols-2"
+                  >
+                    {completedDays.map((day) => {
+                      const counts = attendanceCountsForDay(day);
+                      return (
+                        <article
+                          key={day.id}
+                          data-coordinator-completed-day={day.id}
+                          className="min-w-0 space-y-1.5 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+                            <p className="min-w-0 text-xs font-bold break-words text-zinc-900">
+                              {EVENT_TEAM_STAGE_LABELS[day.stageType]} · Dia{' '}
+                              {day.dayNumber} — {formatDateBr(day.workDate)}
+                            </p>
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-emerald-800">
+                              <CheckCircle2 className="size-3" />
+                              Finalizada
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-4 text-zinc-500">
+                            {day.startedAt
+                              ? `Iniciada em ${formatDateTimePlain(day.startedAt)}`
+                              : 'Início não registrado'}
+                            {day.finishedAt
+                              ? ` · Finalizada em ${formatDateTimePlain(day.finishedAt)}`
+                              : ''}
+                          </p>
+                          <p
+                            data-coordinator-completed-attendance-summary={day.id}
+                            className="text-xs font-medium text-zinc-600"
+                          >
+                            {`Presentes: ${counts.present} · Ausentes: ${counts.absent}`}
+                          </p>
+                          {day.assignments.length > 0 ? (
+                            <ul className="flex min-w-0 flex-wrap gap-1">
+                              {day.assignments.map((assignment) => (
+                                <li
+                                  key={assignment.id}
+                                  data-coordinator-completed-assignment={
+                                    assignment.id
+                                  }
+                                  data-attendance-status={
+                                    assignment.attendanceStatus
+                                  }
+                                  className={cn(
+                                    'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] leading-3 font-semibold',
+                                    completedAttendanceChipClass(
+                                      assignment.attendanceStatus,
+                                    ),
+                                  )}
+                                >
+                                  <span className="max-w-44 truncate">
+                                    {assignment.userName}
+                                  </span>
+                                  <span className="shrink-0 opacity-70">
+                                    ·{' '}
+                                    {attendanceStatusLabel(
+                                      assignment.attendanceStatus,
+                                    )}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-zinc-400">
+                              Sem pessoas vinculadas.
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
       </section>
-
-      <EventTimelinePanel
-        eventId={detail.eventId}
-        providedLogs={detail.statusLogs}
-        onRefresh={() => void load()}
-      />
 
       <CoordinatorCheckpointDialog
         open={Boolean(
