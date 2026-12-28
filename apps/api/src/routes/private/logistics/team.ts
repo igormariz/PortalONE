@@ -18,6 +18,7 @@ import {
   eventTeamPickerResponseSchema,
   eventTeamResponseSchema,
   eventTeamTechnicalExecutionSyncRequestSchema,
+  eventTeamTechnicalExecutionUsersQuerySchema,
   eventTeamTechnicalExecutionUsersResponseSchema,
   idParamSchema,
 } from '@portalone/shared';
@@ -135,8 +136,12 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/team/technical-execution-users',
     { preHandler: readPermission },
-    async () => {
-      const users = await getEventTechnicalExecutionUsers();
+    async (request) => {
+      const query = parseInput(
+        eventTeamTechnicalExecutionUsersQuerySchema,
+        request.query,
+      );
+      const users = await getEventTechnicalExecutionUsers(query.eventId);
       return eventTeamTechnicalExecutionUsersResponseSchema.parse({
         users,
         items: users,

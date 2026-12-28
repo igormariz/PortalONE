@@ -58,6 +58,48 @@ export const scheduleBlockCreateRequestSchema = z
     }
   });
 
+function formatAgendaDateLabel(value: string): string {
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
+/**
+ * Rótulo legível do período bloqueado. `startDate` e `endDate` são datas civis
+ * inclusivas (YYYY-MM-DD), sem conversão de fuso.
+ */
+export function formatScheduleBlockPeriodLabel(
+  startDate: string,
+  endDate: string,
+): string {
+  return startDate === endDate
+    ? formatAgendaDateLabel(startDate)
+    : `${formatAgendaDateLabel(startDate)} a ${formatAgendaDateLabel(endDate)}`;
+}
+
+/**
+ * Regra única de sobreposição entre um bloqueio de agenda (intervalo de dias
+ * civis inclusivo em America/Sao_Paulo) e o dia de uma etapa (`workDate`).
+ */
+export function scheduleBlockOverlapsWorkDate(
+  block: Pick<ScheduleBlockConflict, 'startDate' | 'endDate'>,
+  workDate: string,
+): boolean {
+  return block.startDate <= workDate && workDate <= block.endDate;
+}
+
+export const scheduleBlockConflictSchema = z.object({
+  id: z.uuid(),
+  startDate: agendaDateStringSchema,
+  endDate: agendaDateStringSchema,
+  startAt: z.iso.datetime(),
+  endAt: z.iso.datetime(),
+  reason: z.string(),
+  periodLabel: z.string().min(1),
+});
+export type ScheduleBlockConflict = z.infer<
+  typeof scheduleBlockConflictSchema
+>;
+
 export const agendaSourceTypeSchema = z.enum([
   'EVENT',
   'LEAD',

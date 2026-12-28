@@ -81,6 +81,11 @@ import {
   listEventStatusLogs,
 } from '../logistics/event-equipment-lists.service.js';
 import { computeAgendaWarningsForTargets } from '../logistics/event-team-agenda.service.js';
+import {
+  assertUserNotScheduleBlockedForWorkDate,
+  loadScheduleBlocksForUsers,
+  scheduleBlocksForWorkDate,
+} from '../agenda/schedule-block-conflicts.service.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
 import { getCurrentTechnicalProjectSummaries } from '../events/event-technical-projects.service.js';
 import { getSeparatedEquipmentSummary } from '../events/event-separated-equipment-pdf.service.js';
@@ -1531,25 +1536,40 @@ async function loadCoordinatorCandidates(
     );
 
   const targetId = `__coord_candidate__:${eventId}:${workDate}`;
-  const warningMap = await computeAgendaWarningsForTargets(
-    eligibleUsers.map((user) => ({
-      userId: user.userId,
-      target: {
-        id: targetId,
-        eventId,
-        workDate,
-        startTime: null,
-      },
-    })),
-  );
+  const [warningMap, blocksByUser] = await Promise.all([
+    computeAgendaWarningsForTargets(
+      eligibleUsers.map((user) => ({
+        userId: user.userId,
+        target: {
+          id: targetId,
+          eventId,
+          workDate,
+          startTime: null,
+        },
+      })),
+    ),
+    loadScheduleBlocksForUsers(
+      executor,
+      eligibleUsers.map((user) => user.userId),
+      { startDate: workDate, endDate: workDate },
+    ),
+  ]);
 
-  return eligibleUsers.map((user) => ({
-    userId: user.userId,
-    name: user.name,
-    email: user.email,
-    eligibleFunctions: user.functions,
-    agendaWarnings: warningMap.get(`${user.userId}|${targetId}`) ?? [],
-  }));
+  return eligibleUsers.map((user) => {
+    const scheduleBlocks = scheduleBlocksForWorkDate(
+      blocksByUser.get(user.userId) ?? [],
+      workDate,
+    );
+    return {
+      userId: user.userId,
+      name: user.name,
+      email: user.email,
+      eligibleFunctions: user.functions,
+      agendaWarnings: warningMap.get(`${user.userId}|${targetId}`) ?? [],
+      isScheduleBlocked: scheduleBlocks.length > 0,
+      scheduleBlocks,
+    };
+  });
 }
 
 export async function listCoordinatorCandidates(
@@ -1754,6 +1774,13 @@ export async function createCoordinatorAssignment(
           isPf: userRow.personIsPf,
           isPj: userRow.personIsPj,
         }) ?? 'Usuário';
+
+      await assertUserNotScheduleBlockedForWorkDate(tx, {
+        userId: userRow.id,
+        userName,
+        workDate: day.workDate,
+      });
+
       const now = new Date();
       const notes = (input.notes ?? '').trim();
 

@@ -31,6 +31,7 @@ import {
   type EventTeamTechnicalExecutionSyncPayload,
   type EventTeamTechnicalExecutionUser,
   type LogisticsTeamSuggestedTeam,
+  type ScheduleBlockConflict,
 } from '@portalone/shared';
 import {
   and,
@@ -76,6 +77,12 @@ import {
 import { listLogisticsTeamTemplates } from '../settings/logistics-team-templates.service.js';
 import { assertEventLogisticsMutable } from './logistics-shared.service.js';
 import { computeAgendaWarningsForTargets } from './event-team-agenda.service.js';
+import {
+  assertNoScheduleBlockConflictsForAssignments,
+  assertUserNotScheduleBlockedForWorkDate,
+  loadScheduleBlocksForUsers,
+  scheduleBlocksForWorkDate,
+} from '../agenda/schedule-block-conflicts.service.js';
 
 type EventTeamDb = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -1133,6 +1140,12 @@ export async function createEventTeamAssignment(
         );
       }
 
+      await assertUserNotScheduleBlockedForWorkDate(tx, {
+        userId: user.userId,
+        userName: user.name,
+        workDate: day.workDate,
+      });
+
       const feeCents =
         input.feeCents !== undefined
           ? input.feeCents
@@ -1482,25 +1495,40 @@ export async function listEventTeamCandidates(
     );
 
   const targetId = `__candidate__:${query.eventId}:${effectiveWorkDate}`;
-  const warningMap = await computeAgendaWarningsForTargets(
-    eligibleUsers.map((user) => ({
-      userId: user.userId,
-      target: {
-        id: targetId,
-        eventId: query.eventId,
-        workDate: effectiveWorkDate,
-        startTime: null,
-      },
-    })),
-  );
+  const [warningMap, blocksByUser] = await Promise.all([
+    computeAgendaWarningsForTargets(
+      eligibleUsers.map((user) => ({
+        userId: user.userId,
+        target: {
+          id: targetId,
+          eventId: query.eventId,
+          workDate: effectiveWorkDate,
+          startTime: null,
+        },
+      })),
+    ),
+    loadScheduleBlocksForUsers(
+      db,
+      eligibleUsers.map((user) => user.userId),
+      { startDate: effectiveWorkDate, endDate: effectiveWorkDate },
+    ),
+  ]);
 
-  return eligibleUsers.map((user) => ({
-    userId: user.userId,
-    name: user.name,
-    email: user.email,
-    eligibleFunctions: user.functions,
-    agendaWarnings: warningMap.get(`${user.userId}|${targetId}`) ?? [],
-  }));
+  return eligibleUsers.map((user) => {
+    const scheduleBlocks = scheduleBlocksForWorkDate(
+      blocksByUser.get(user.userId) ?? [],
+      effectiveWorkDate,
+    );
+    return {
+      userId: user.userId,
+      name: user.name,
+      email: user.email,
+      eligibleFunctions: user.functions,
+      agendaWarnings: warningMap.get(`${user.userId}|${targetId}`) ?? [],
+      isScheduleBlocked: scheduleBlocks.length > 0,
+      scheduleBlocks,
+    };
+  });
 }
 
 function formatCepDigits(value: string): string {
@@ -1784,6 +1812,7 @@ async function loadUserTechnicalExecutionRoles(
 
 export async function listTechnicalExecutionUsers(
   executor: EventTeamDb = db,
+  options: { eventId?: string } = {},
 ): Promise<EventTeamTechnicalExecutionUser[]> {
   const rows = await executor
     .select({
@@ -1871,6 +1900,37 @@ export async function listTechnicalExecutionUsers(
     activeEligibleUsers.map((user) => [user.userId, user.functions]),
   );
 
+  const userIds = [...usersById.keys()];
+  let executionWorkDates: string[] | null = null;
+  if (options.eventId) {
+    const executionDayRows = await executor
+      .select({ workDate: eventTeamDays.workDate })
+      .from(eventTeamDays)
+      .where(
+        and(
+          eq(eventTeamDays.eventId, options.eventId),
+          eq(eventTeamDays.stageType, 'EXECUCAO'),
+        ),
+      )
+      .orderBy(asc(eventTeamDays.workDate));
+    executionWorkDates = [
+      ...new Set(executionDayRows.map((day) => day.workDate)),
+    ].sort();
+  }
+
+  const blockRange =
+    executionWorkDates && executionWorkDates.length > 0
+      ? {
+          startDate: executionWorkDates[0],
+          endDate: executionWorkDates[executionWorkDates.length - 1],
+        }
+      : undefined;
+  const blocksByUser: Map<string, ScheduleBlockConflict[]> =
+    userIds.length > 0 && (!options.eventId || blockRange)
+      ? await loadScheduleBlocksForUsers(executor, userIds, blockRange)
+      : new Map<string, ScheduleBlockConflict[]>();
+  const today = formatDateSaoPaulo(new Date());
+
   return [...usersById.values()]
     .map((user): EventTeamTechnicalExecutionUser | null => {
       const roles = [...user.roles.values()].sort(
@@ -1884,6 +1944,20 @@ export async function listTechnicalExecutionUsers(
       if (!primaryRole) {
         return null;
       }
+      const allBlocks = blocksByUser.get(user.userId) ?? [];
+      let scheduleBlocks = allBlocks;
+      if (options.eventId) {
+        const relevantById = new Map<string, (typeof allBlocks)[number]>();
+        for (const workDate of executionWorkDates ?? []) {
+          for (const block of scheduleBlocksForWorkDate(allBlocks, workDate)) {
+            relevantById.set(block.id, block);
+          }
+        }
+        scheduleBlocks = [...relevantById.values()];
+      }
+      const isScheduleBlocked = options.eventId
+        ? scheduleBlocks.length > 0
+        : scheduleBlocks.some((block) => scheduleBlocksForWorkDate([block], today).length > 0);
       return {
         userId: user.userId,
         name: user.name,
@@ -1897,6 +1971,8 @@ export async function listTechnicalExecutionUsers(
         })),
         defaultJobFunctionId: primaryRole.functionId,
         eligibleFunctions: eligibleFunctionsByUser.get(user.userId) ?? [],
+        isScheduleBlocked,
+        scheduleBlocks,
       };
     })
     .filter(
@@ -1911,10 +1987,10 @@ export async function listTechnicalExecutionUsers(
     );
 }
 
-export async function getEventTechnicalExecutionUsers(): Promise<
-  EventTeamTechnicalExecutionUser[]
-> {
-  return listTechnicalExecutionUsers(db);
+export async function getEventTechnicalExecutionUsers(
+  eventId?: string,
+): Promise<EventTeamTechnicalExecutionUser[]> {
+  return listTechnicalExecutionUsers(db, { eventId });
 }
 
 export async function syncEventTechnicalExecutionTeam(
@@ -2002,6 +2078,7 @@ export async function syncEventTechnicalExecutionTeam(
         ...new Set([...desired.values()].map((item) => item.userId)),
       ];
       const rolesByUser = new Map<string, TechnicalExecutionRoleOption[]>();
+      const userNamesById = new Map<string, string>();
       for (const userId of desiredUserIds) {
         const userRow = await loadUserWithPerson(tx, userId);
         if (!userRow) {
@@ -2018,6 +2095,7 @@ export async function syncEventTechnicalExecutionTeam(
             'Usuário informado está inativo.',
           );
         }
+        userNamesById.set(userId, displayNameFromUserRow(userRow));
         const roles = await loadUserTechnicalExecutionRoles(tx, userId);
         if (roles.length === 0) {
           throw new HttpError(
@@ -2028,6 +2106,22 @@ export async function syncEventTechnicalExecutionTeam(
         }
         rolesByUser.set(userId, roles);
       }
+
+      // Somente novos vínculos são bloqueados por agenda. Vínculos já salvos
+      // antes do bloqueio continuam editáveis/removíveis (o payload de sync
+      // pode mantê-los ou omiti-los sem travar a edição dos demais membros).
+      const newAssignmentItems = [...desired.values()]
+        .filter((item) => !existingByPair.has(`${item.dayId}|${item.userId}`))
+        .map((item) => ({
+          userId: item.userId,
+          userName: userNamesById.get(item.userId) ?? 'Usuário',
+          workDate: dayMap.get(item.dayId)?.workDate ?? '',
+        }))
+        .filter((item) => item.workDate.length > 0);
+      await assertNoScheduleBlockConflictsForAssignments(
+        tx,
+        newAssignmentItems,
+      );
 
       for (const want of desired.values()) {
         const roles = rolesByUser.get(want.userId) ?? [];
@@ -2729,17 +2823,35 @@ export async function getEventTeamPicker(
       },
     })),
   );
-  const warningMap =
+  const workDates = sortedDays.map((day) => day.workDate).sort();
+  const [warningMap, blocksByUser] = await Promise.all([
     warningTargets.length > 0
-      ? await computeAgendaWarningsForTargets(warningTargets)
-      : new Map<string, EventTeamAgendaWarning[]>();
+      ? computeAgendaWarningsForTargets(warningTargets)
+      : Promise.resolve(new Map<string, EventTeamAgendaWarning[]>()),
+    sortedDays.length > 0
+      ? loadScheduleBlocksForUsers(
+          db,
+          eligibleUsers.map((user) => user.userId),
+          {
+            startDate: workDates[0],
+            endDate: workDates[workDates.length - 1],
+          },
+        )
+      : Promise.resolve(new Map<string, ScheduleBlockConflict[]>()),
+  ]);
 
   const candidates: EventTeamPickerCandidate[] = eligibleUsers.map((user) => {
     const assignedForUser = assignedDayIdsByUser.get(user.userId) ?? new Set<string>();
     const assignedDayIds: string[] = [];
+    const userBlocks = blocksByUser.get(user.userId) ?? [];
+    const candidateBlocksById = new Map<string, (typeof userBlocks)[number]>();
     const stageStatuses: EventTeamPickerStageStatus[] = sortedDays.map((day) => {
       const isAssigned = assignedForUser.has(day.id);
       if (isAssigned) assignedDayIds.push(day.id);
+      const dayBlocks = scheduleBlocksForWorkDate(userBlocks, day.workDate);
+      for (const block of dayBlocks) {
+        candidateBlocksById.set(block.id, block);
+      }
       return {
         dayId: day.id,
         stageType: day.stageType as EventTeamStageType,
@@ -2747,8 +2859,11 @@ export async function getEventTeamPicker(
         startTime: day.startTime,
         isAssigned,
         warnings: warningMap.get(`${user.userId}|${day.id}`) ?? [],
+        isScheduleBlocked: dayBlocks.length > 0,
+        scheduleBlocks: dayBlocks,
       };
     });
+    const scheduleBlocks = [...candidateBlocksById.values()];
     return {
       userId: user.userId,
       name: user.name,
@@ -2759,6 +2874,8 @@ export async function getEventTeamPicker(
         stageStatuses.flatMap((status) => status.warnings),
       ),
       stageStatuses,
+      isScheduleBlocked: scheduleBlocks.length > 0,
+      scheduleBlocks,
     };
   });
 

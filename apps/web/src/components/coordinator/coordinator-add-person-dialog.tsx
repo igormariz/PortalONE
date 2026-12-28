@@ -16,8 +16,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  ScheduleBlockedBadge,
+  ScheduleBlockedDetails,
+} from '@/components/schedule/schedule-blocked';
 import { Input } from '@/components/ui/input';
 import { getErrorMessage, initials } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import { getCoordinatorCandidates } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import {
@@ -52,27 +57,40 @@ export function CoordinatorAddPersonDialog({
   const [addingUserId, setAddingUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const loadCandidates = useCallback(async () => {
-    if (!day) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const list = await getCoordinatorCandidates(eventId, {
-        workDate: day.workDate,
-      });
-      setCandidates(list);
-      const defaults: Record<string, string> = {};
-      for (const candidate of list) {
-        const first = candidate.eligibleFunctions[0];
-        if (first) defaults[candidate.userId] = first.id;
+  const loadCandidates = useCallback(
+    async (silent = false) => {
+      if (!day) return;
+      if (!silent) {
+        setLoading(true);
+        setLoadError(null);
       }
-      setSelectedFunctions(defaults);
-    } catch (caught) {
-      setLoadError(getErrorMessage(caught));
-    } finally {
-      setLoading(false);
-    }
-  }, [eventId, day]);
+      try {
+        const list = await getCoordinatorCandidates(eventId, {
+          workDate: day.workDate,
+        });
+        setCandidates(list);
+        setSelectedFunctions((current) => {
+          const defaults: Record<string, string> = {};
+          for (const candidate of list) {
+            const first = candidate.eligibleFunctions[0];
+            if (!first) continue;
+            const previous = current[candidate.userId];
+            defaults[candidate.userId] =
+              previous &&
+              candidate.eligibleFunctions.some((fn) => fn.id === previous)
+                ? previous
+                : first.id;
+          }
+          return defaults;
+        });
+      } catch (caught) {
+        if (!silent) setLoadError(getErrorMessage(caught));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [eventId, day],
+  );
 
   useEffect(() => {
     if (!open || !day) return;
@@ -83,6 +101,20 @@ export function CoordinatorAddPersonDialog({
     setAddingUserId(null);
     void loadCandidates();
   }, [open, day?.id, day?.workDate, loadCandidates]);
+
+  useRealtimeSubscription({
+    domains: ['coordinator', 'events', 'logistics_team'],
+    debounceMs: 150,
+    onEvent: (envelope) => {
+      if (!open || !day) return;
+      if (
+        envelope.action === 'resync' ||
+        envelope.action.startsWith('agenda.schedule_block')
+      ) {
+        void loadCandidates(true);
+      }
+    },
+  });
 
   const filteredCandidates = useMemo(() => {
     const normalized = normalizeText(search);
@@ -101,7 +133,7 @@ export function CoordinatorAddPersonDialog({
   const stageLabel = EVENT_TEAM_STAGE_LABELS[day.stageType];
 
   async function handleAdd(candidate: CoordinatorCandidate) {
-    if (addingUserId) return;
+    if (addingUserId || candidate.isScheduleBlocked) return;
     const functions = candidate.eligibleFunctions;
     const selectedFunction =
       functions.find(
@@ -137,7 +169,8 @@ export function CoordinatorAddPersonDialog({
           <DialogTitle>Adicionar pessoa em campo</DialogTitle>
           <DialogDescription>
             {stageLabel} · Dia {day.dayNumber} — {formatDateBr(day.workDate)}.
-            Os avisos de agenda são apenas informativos e não impedem o vínculo.
+            Avisos de agenda são informativos; pessoas com agenda bloqueada no
+            período desta etapa não podem ser vinculadas.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -191,6 +224,8 @@ export function CoordinatorAddPersonDialog({
             <div className="space-y-2">
               {filteredCandidates.map((candidate) => {
                 const busy = addingUserId === candidate.userId;
+                const blocked = candidate.isScheduleBlocked;
+                const blockedBlocks = candidate.scheduleBlocks;
                 const selectedFunctionId =
                   selectedFunctions[candidate.userId] ??
                   candidate.eligibleFunctions[0]?.id;
@@ -198,30 +233,69 @@ export function CoordinatorAddPersonDialog({
                   <div
                     key={candidate.userId}
                     data-coordinator-candidate={candidate.userId}
-                    className="min-w-0 space-y-2 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
+                    data-schedule-blocked={blocked ? 'true' : 'false'}
+                    className={cn(
+                      'min-w-0 space-y-2 rounded-2xl border p-3 shadow-2xs',
+                      blocked
+                        ? 'border-red-300 bg-red-50'
+                        : 'border-zinc-200/85 bg-white',
+                    )}
                   >
                     <button
                       type="button"
-                      className="flex min-h-11 w-full min-w-0 items-start gap-2.5 text-left"
-                      aria-label={`Vincular ${candidate.name}`}
-                      onClick={() => void handleAdd(candidate)}
-                      disabled={addingUserId !== null}
+                      className={cn(
+                        'flex min-h-11 w-full min-w-0 items-start gap-2.5 text-left',
+                        blocked && 'cursor-not-allowed',
+                      )}
+                      aria-label={
+                        blocked
+                          ? `${candidate.name} — agenda bloqueada`
+                          : `Vincular ${candidate.name}`
+                      }
+                      aria-disabled={blocked ? 'true' : undefined}
+                      onClick={() => {
+                        if (!blocked) void handleAdd(candidate);
+                      }}
+                      disabled={addingUserId !== null || blocked}
                     >
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[11px] font-bold text-amber-900">
+                      <span
+                        className={cn(
+                          'flex size-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold',
+                          blocked
+                            ? 'border-red-300 bg-red-100 text-red-800'
+                            : 'border-amber-200/80 bg-amber-50 text-amber-900',
+                        )}
+                      >
                         {initials(candidate.name)}
                       </span>
                       <span className="min-w-0 flex-1 space-y-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-bold break-words text-zinc-900">
+                          <span
+                            className={cn(
+                              'text-sm font-bold break-words',
+                              blocked ? 'text-red-800' : 'text-zinc-900',
+                            )}
+                          >
                             {candidate.name}
                           </span>
+                          {blocked ? (
+                            <ScheduleBlockedBadge blocks={blockedBlocks} />
+                          ) : null}
                           <AgendaWarningTags
                             warnings={candidate.agendaWarnings}
                           />
                         </span>
-                        <span className="block text-[11px] leading-4 break-words text-zinc-500">
+                        <span
+                          className={cn(
+                            'block text-[11px] leading-4 break-words',
+                            blocked ? 'text-red-700' : 'text-zinc-500',
+                          )}
+                        >
                           {candidate.email}
                         </span>
+                        {blocked ? (
+                          <ScheduleBlockedDetails blocks={blockedBlocks} />
+                        ) : null}
                       </span>
                     </button>
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -233,8 +307,9 @@ export function CoordinatorAddPersonDialog({
                           <button
                             key={fn.id}
                             type="button"
-                            disabled={busy || !multiple}
+                            disabled={busy || !multiple || blocked}
                             aria-pressed={selected}
+                            aria-disabled={blocked ? 'true' : undefined}
                             onClick={() =>
                               setSelectedFunctions((current) => ({
                                 ...current,
@@ -243,10 +318,13 @@ export function CoordinatorAddPersonDialog({
                             }
                             className={cn(
                               'inline-flex min-h-7 max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] leading-3 font-semibold',
-                              selected
-                                ? 'border-amber-300 bg-amber-50 text-amber-950'
-                                : 'border-zinc-200 bg-white text-zinc-600',
-                              multiple &&
+                              blocked
+                                ? 'cursor-not-allowed border-red-300 bg-red-50 text-red-700'
+                                : selected
+                                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                  : 'border-zinc-200 bg-white text-zinc-600',
+                              !blocked &&
+                                multiple &&
                                 'cursor-pointer hover:border-amber-300',
                             )}
                           >
@@ -259,11 +337,19 @@ export function CoordinatorAddPersonDialog({
                       type="button"
                       size="sm"
                       variant="default"
-                      className="min-h-11 w-full rounded-xl bg-amber-500 text-amber-950 hover:bg-amber-400"
+                      className={cn(
+                        'min-h-11 w-full rounded-xl',
+                        blocked
+                          ? 'cursor-not-allowed bg-red-100 text-red-800 hover:bg-red-100'
+                          : 'bg-amber-500 text-amber-950 hover:bg-amber-400',
+                      )}
                       data-coordinator-add-candidate={candidate.userId}
                       aria-label={`Adicionar ${candidate.name}`}
-                      onClick={() => void handleAdd(candidate)}
-                      disabled={addingUserId !== null}
+                      aria-disabled={blocked ? 'true' : undefined}
+                      onClick={() => {
+                        if (!blocked) void handleAdd(candidate);
+                      }}
+                      disabled={addingUserId !== null || blocked}
                     >
                       {busy ? (
                         <Loader2 className="size-4 animate-spin" />

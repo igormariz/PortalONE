@@ -37,6 +37,26 @@ function sanitizeFilename(filename: string): string {
   return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
 }
 
+function publishScheduleBlockChanged(
+  actorUserId: string,
+  action: 'agenda.schedule_block.created' | 'agenda.schedule_block.deleted',
+  blockId: string,
+): void {
+  for (const domain of [
+    'events',
+    'logistics_team',
+    'logistics_events',
+    'coordinator',
+  ] as const) {
+    publishRealtime({
+      domain,
+      action,
+      entityId: blockId,
+      actorUserId,
+    });
+  }
+}
+
 async function readInvoiceUpload(request: FastifyRequest): Promise<{
   buffer: Buffer;
   originalFilename: string;
@@ -146,12 +166,11 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
       actorUserId: auth.user.id,
       targetUserIds: [auth.user.id],
     });
-    publishRealtime({
-      domain: 'events',
-      action: 'agenda.schedule_block.created',
-      entityId: block.id,
-      actorUserId: auth.user.id,
-    });
+    publishScheduleBlockChanged(
+      auth.user.id,
+      'agenda.schedule_block.created',
+      block.id,
+    );
 
     return reply.code(201).send(scheduleBlockResponseSchema.parse({ block }));
   });
@@ -188,12 +207,11 @@ export const myEventsRoutes: FastifyPluginAsync = async (app) => {
       actorUserId: auth.user.id,
       targetUserIds: [auth.user.id],
     });
-    publishRealtime({
-      domain: 'events',
-      action: 'agenda.schedule_block.deleted',
-      entityId: block.id,
-      actorUserId: auth.user.id,
-    });
+    publishScheduleBlockChanged(
+      auth.user.id,
+      'agenda.schedule_block.deleted',
+      block.id,
+    );
 
     return successResponseSchema.parse({ success: true });
   });

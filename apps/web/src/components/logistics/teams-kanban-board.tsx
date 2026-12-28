@@ -71,8 +71,16 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  ScheduleBlockedBadge,
+  ScheduleBlockedDetails,
+} from '@/components/schedule/schedule-blocked';
 import { StudioEmptyState } from '@/components/warehouse/studio-primitives';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import {
+  scheduleBlocksForDate,
+  scheduleBlocksTooltip,
+} from '@/lib/schedule-blocks';
 import {
   formatCurrencyCents,
   getErrorMessage,
@@ -946,7 +954,10 @@ function TeamPickerDialog({
   const [activePlanDayId, setActivePlanDayId] = useState<string | null>(null);
   const [pendingConfirmEvaluation, setPendingConfirmEvaluation] =
     useState<LogisticsTeamPlanEvaluation | null>(null);
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const initialAssignedRef = useRef<Record<string, string[]>>({});
+  const dataRef = useRef<EventTeamPickerResponse | null>(null);
+  dataRef.current = data;
   const technicalOccupiedPairs = useMemo(() => {
     const pairs = new Set<string>();
     for (const day of event.days) {
@@ -974,8 +985,63 @@ function TeamPickerDialog({
               [...candidate.assignedDayIds],
             ]),
           );
+          setData(response);
+          setBlockedNotice(null);
+          return;
         }
-        setData(response);
+
+        const previous = dataRef.current;
+        const removedMessages: string[] = [];
+        let merged = response;
+        if (previous) {
+          const initial = initialAssignedRef.current;
+          const mergedCandidates = response.candidates.map((candidate) => {
+            const previousCandidate = previous.candidates.find(
+              (item) => item.userId === candidate.userId,
+            );
+            const initiallySavedDays = new Set(
+              initial[candidate.userId] ?? [],
+            );
+            const assignedDayIds: string[] = [];
+            const stageStatuses = candidate.stageStatuses.map((status) => {
+              const previousStatus = previousCandidate?.stageStatuses.find(
+                (item) => item.dayId === status.dayId,
+              );
+              const initiallySaved = initiallySavedDays.has(status.dayId);
+              let isAssigned = status.isAssigned;
+
+              if (initiallySaved) {
+                if (previousStatus && previousStatus.isAssigned === false) {
+                  isAssigned = false;
+                }
+              } else if (previousStatus?.isAssigned) {
+                if (status.isScheduleBlocked) {
+                  removedMessages.push(
+                    `${candidate.name} foi desmarcado(a) de ${
+                      EVENT_TEAM_STAGE_LABELS[status.stageType]
+                    } / ${formatDateBr(status.workDate)} porque a agenda foi bloqueada.`,
+                  );
+                  isAssigned = false;
+                } else {
+                  isAssigned = true;
+                }
+              }
+
+              if (isAssigned) assignedDayIds.push(status.dayId);
+              return { ...status, isAssigned };
+            });
+            return { ...candidate, assignedDayIds, stageStatuses };
+          });
+          merged = {
+            ...response,
+            candidates: mergedCandidates,
+            items: mergedCandidates,
+          };
+        }
+        setData(merged);
+        setBlockedNotice(
+          removedMessages.length > 0 ? removedMessages.join(' ') : null,
+        );
       } catch (caught) {
         if (!silent) setError(getErrorMessage(caught));
       } finally {
@@ -992,12 +1058,27 @@ function TeamPickerDialog({
     setError(null);
     setData(null);
     setSaving(false);
+    setBlockedNotice(null);
     setPendingConfirmEvaluation(null);
     setActivePlanDayId(event.days[0]?.id ?? null);
     initialAssignedRef.current = {};
     void loadPicker(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, event.eventId]);
+
+  useRealtimeSubscription({
+    domains: ['events', 'logistics_team'],
+    debounceMs: 180,
+    onEvent: (envelope) => {
+      if (!open) return;
+      if (
+        envelope.action === 'resync' ||
+        envelope.action.startsWith('agenda.schedule_block')
+      ) {
+        void loadPicker(true);
+      }
+    },
+  });
 
   const filteredCandidates = useMemo(() => {
     const normalized = normalizeText(search);
@@ -1066,6 +1147,13 @@ function TeamPickerDialog({
     checked: boolean,
   ) {
     if (!canEdit || saving) return;
+    if (status.isScheduleBlocked) {
+      if (checked) return;
+      const initiallySaved = (
+        initialAssignedRef.current[candidate.userId] ?? []
+      ).includes(status.dayId);
+      if (!initiallySaved) return;
+    }
     setData((current) =>
       current
         ? {
@@ -1196,8 +1284,9 @@ function TeamPickerDialog({
           <DialogHeader>
             <DialogTitle>Definir equipe</DialogTitle>
             <DialogDescription>
-              {event.code} · {event.name} — marque as etapas de cada pessoa. Os
-              avisos de agenda são apenas informativos e nunca bloqueiam o vínculo.
+              {event.code} · {event.name} — marque as etapas de cada pessoa.
+              Avisos de agenda são informativos; pessoas com agenda bloqueada
+              no período da etapa não podem ser incluídas.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
@@ -1253,6 +1342,16 @@ function TeamPickerDialog({
               </div>
             ) : null}
 
+            {blockedNotice ? (
+              <p
+                role="status"
+                data-team-picker-blocked-notice="true"
+                className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium leading-5 text-amber-900"
+              >
+                {blockedNotice}
+              </p>
+            ) : null}
+
             {loading && !data ? (
               <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-8 text-xs text-zinc-500">
                 <Loader2 className="size-4 animate-spin text-amber-600" />
@@ -1267,16 +1366,33 @@ function TeamPickerDialog({
                 {filteredCandidates.map((candidate) => {
                   const assigned = candidate.assignedDayIds.length > 0;
                   const expanded = expandedUserId === candidate.userId;
+                  const blockedStageStatuses = candidate.stageStatuses.filter(
+                    (status) => status.isScheduleBlocked,
+                  );
+                  const anyStageBlocked = blockedStageStatuses.length > 0;
+                  const allStagesBlocked =
+                    candidate.stageStatuses.length > 0 &&
+                    blockedStageStatuses.length ===
+                      candidate.stageStatuses.length;
+                  const candidateBlockedBlocks = candidate.scheduleBlocks;
                   return (
                     <div
                       key={candidate.userId}
                       data-team-picker-person={candidate.userId}
                       data-assigned={assigned ? 'true' : 'false'}
+                      data-schedule-blocked={
+                        anyStageBlocked ? 'true' : 'false'
+                      }
+                      data-all-stages-blocked={
+                        allStagesBlocked ? 'true' : 'false'
+                      }
                       className={cn(
                         'min-w-0 overflow-hidden rounded-2xl border shadow-2xs transition-colors',
-                        assigned
-                          ? 'border-emerald-300/80 bg-emerald-50/70'
-                          : 'border-zinc-200/80 bg-white',
+                        allStagesBlocked
+                          ? 'border-red-300 bg-red-50'
+                          : assigned
+                            ? 'border-emerald-300/80 bg-emerald-50/70'
+                            : 'border-zinc-200/80 bg-white',
                       )}
                     >
                       <button
@@ -1290,18 +1406,32 @@ function TeamPickerDialog({
                         <span
                           className={cn(
                             'flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                            assigned
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-amber-100 text-amber-900',
+                            allStagesBlocked
+                              ? 'bg-red-100 text-red-800'
+                              : assigned
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-amber-100 text-amber-900',
                           )}
                         >
                           {initials(candidate.name)}
                         </span>
                         <span className="min-w-0 flex-1 space-y-0.5">
                           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold break-words text-zinc-900">
+                            <span
+                              className={cn(
+                                'text-sm font-semibold break-words',
+                                anyStageBlocked
+                                  ? 'text-red-800'
+                                  : 'text-zinc-900',
+                              )}
+                            >
                               {candidate.name}
                             </span>
+                            {anyStageBlocked ? (
+                              <ScheduleBlockedBadge
+                                blocks={candidateBlockedBlocks}
+                              />
+                            ) : null}
                             <AgendaWarningTags
                               warnings={candidate.overallWarnings}
                             />
@@ -1337,29 +1467,58 @@ function TeamPickerDialog({
                                 const label = `${stageLabel} / ${formatDateBr(
                                   status.workDate,
                                 )}`;
+                                const blocked = status.isScheduleBlocked;
+                                const initiallySaved = (
+                                  initialAssignedRef.current[
+                                    candidate.userId
+                                  ] ?? []
+                                ).includes(status.dayId);
+                                const canRemoveBlocked =
+                                  blocked && status.isAssigned && initiallySaved;
+                                const checkboxDisabled =
+                                  !canEdit ||
+                                  saving ||
+                                  occupiedByTechnical ||
+                                  (blocked && !canRemoveBlocked);
                                 return (
                                   <label
                                     key={status.dayId}
                                     data-team-picker-stage={status.dayId}
                                     data-picker-stage-label={label}
+                                    data-stage-type={status.stageType}
+                                    data-work-date={status.workDate}
+                                    data-schedule-blocked={
+                                      blocked ? 'true' : 'false'
+                                    }
                                     data-team-picker-technical-occupied={
                                       occupiedByTechnical ? 'true' : undefined
                                     }
+                                    aria-disabled={blocked ? 'true' : undefined}
+                                    title={
+                                      blocked
+                                        ? scheduleBlocksTooltip(
+                                            status.scheduleBlocks,
+                                          )
+                                        : undefined
+                                    }
                                     className={cn(
                                       'flex min-h-11 items-start gap-2.5 rounded-xl border px-2.5 py-2 transition-colors',
-                                      occupiedByTechnical
-                                        ? 'cursor-default border-blue-200/80 bg-blue-50/60 text-blue-950'
-                                        : status.isAssigned
-                                          ? 'cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-950'
-                                          : 'cursor-pointer border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
+                                      blocked
+                                        ? canRemoveBlocked
+                                          ? 'cursor-pointer border-red-300 bg-red-50 text-red-800'
+                                          : 'cursor-not-allowed border-red-300 bg-red-50 text-red-800'
+                                        : occupiedByTechnical
+                                          ? 'cursor-default border-blue-200/80 bg-blue-50/60 text-blue-950'
+                                          : status.isAssigned
+                                            ? 'cursor-pointer border-emerald-300 bg-emerald-50 text-emerald-950'
+                                            : 'cursor-pointer border-zinc-200/80 bg-white text-zinc-800 hover:border-amber-200',
                                     )}
                                   >
                                     <Checkbox
                                       checked={status.isAssigned}
-                                      disabled={
-                                        !canEdit ||
-                                        saving ||
-                                        occupiedByTechnical
+                                      disabled={checkboxDisabled}
+                                      aria-disabled={
+                                        checkboxDisabled ? 'true' : undefined
                                       }
                                       onCheckedChange={(checked) =>
                                         handleToggle(
@@ -1377,16 +1536,35 @@ function TeamPickerDialog({
                                     />
                                     <span className="min-w-0 flex-1 space-y-1">
                                       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                        <span className="text-xs font-semibold">
+                                        <span
+                                          className={cn(
+                                            'text-xs font-semibold',
+                                            blocked
+                                              ? 'text-red-800'
+                                              : 'text-zinc-900',
+                                          )}
+                                        >
                                           {stageLabel} /{' '}
                                           {formatDateBr(status.workDate)}
                                           {status.startTime ? (
-                                            <span className="font-normal text-zinc-500">
+                                            <span
+                                              className={cn(
+                                                'font-normal',
+                                                blocked
+                                                  ? 'text-red-700'
+                                                  : 'text-zinc-500',
+                                              )}
+                                            >
                                               {' '}
                                               · {status.startTime}
                                             </span>
                                           ) : null}
                                         </span>
+                                        {blocked ? (
+                                          <ScheduleBlockedBadge
+                                            blocks={status.scheduleBlocks}
+                                          />
+                                        ) : null}
                                         <AgendaWarningTags
                                           warnings={status.warnings}
                                         />
@@ -1400,6 +1578,19 @@ function TeamPickerDialog({
                                           </span>
                                         ) : null}
                                       </span>
+                                      {blocked ? (
+                                        <>
+                                          <ScheduleBlockedDetails
+                                            blocks={status.scheduleBlocks}
+                                          />
+                                          {canRemoveBlocked ? (
+                                            <span className="block text-[10px] leading-4 font-medium text-red-700">
+                                              Vínculo já salvo: desmarque para
+                                              remover.
+                                            </span>
+                                          ) : null}
+                                        </>
+                                      ) : null}
                                     </span>
                                   </label>
                                 );
@@ -1505,27 +1696,91 @@ function ExecutionTeamDialog({
   const [creatingDay, setCreatingDay] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
   const [activePlanDayId, setActivePlanDayId] = useState<string | null>(null);
   const [pendingConfirmEvaluation, setPendingConfirmEvaluation] =
     useState<LogisticsTeamPlanEvaluation | null>(null);
   const initialSelectionsRef = useRef<
     Record<string, { dayIds: string[]; technicalJobRoleId: string }>
   >({});
+  const selectionsRef = useRef<
+    Record<string, { dayIds: string[]; technicalJobRoleId: string }>
+  >({});
+  selectionsRef.current = selections;
 
-  const loadUsers = useCallback(async (silent = false) => {
-    if (!silent) {
-      setLoadingUsers(true);
-      setUsersError(null);
-    }
-    try {
-      const list = await getEventTeamTechnicalExecutionUsers();
-      setUsers(list);
-    } catch (caught) {
-      if (!silent) setUsersError(getErrorMessage(caught));
-    } finally {
-      if (!silent) setLoadingUsers(false);
-    }
-  }, []);
+  const loadUsers = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoadingUsers(true);
+        setUsersError(null);
+      }
+      try {
+        const list = await getEventTeamTechnicalExecutionUsers(
+          event.eventId,
+        );
+        setUsers(list);
+        if (silent) {
+          const initial = initialSelectionsRef.current;
+          const currentSelections = selectionsRef.current;
+          const executionDaysList = event.days.filter(
+            (day) => day.stageType === 'EXECUCAO',
+          );
+          const removedNames = new Set<string>();
+          let changed = false;
+          const next: Record<
+            string,
+            { dayIds: string[]; technicalJobRoleId: string }
+          > = {};
+          for (const [userId, selection] of Object.entries(
+            currentSelections,
+          )) {
+            const user = list.find((item) => item.userId === userId);
+            if (!user) {
+              changed = true;
+              continue;
+            }
+            const keptDays = selection.dayIds.filter((dayId) => {
+              const day = executionDaysList.find((item) => item.id === dayId);
+              if (!day) return true;
+              const blocked =
+                scheduleBlocksForDate(user.scheduleBlocks, day.workDate)
+                  .length > 0;
+              const initiallySaved = (
+                initial[userId]?.dayIds ?? []
+              ).includes(dayId);
+              if (blocked && !initiallySaved) {
+                removedNames.add(user.name);
+                changed = true;
+                return false;
+              }
+              return true;
+            });
+            if (keptDays.length === 0) {
+              if (selection.dayIds.length > 0) changed = true;
+              continue;
+            }
+            if (keptDays.length !== selection.dayIds.length) changed = true;
+            next[userId] = { ...selection, dayIds: keptDays };
+          }
+          if (changed) setSelections(next);
+          setBlockedNotice(
+            removedNames.size > 0
+              ? `${[...removedNames].join(', ')} ${
+                  removedNames.size === 1
+                    ? 'foi desmarcado(a)'
+                    : 'foram desmarcados(as)'
+                } da equipe de execução porque a agenda foi bloqueada no período da etapa.`
+              : null,
+          );
+        }
+      } catch (caught) {
+        if (!silent) setUsersError(getErrorMessage(caught));
+      } finally {
+        if (!silent) setLoadingUsers(false);
+      }
+    },
+    [event.eventId, event.days],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -1534,6 +1789,7 @@ function ExecutionTeamDialog({
     setSelectedRoleFilter([]);
     setError(null);
     setSaving(false);
+    setBlockedNotice(null);
     setPendingConfirmEvaluation(null);
     setQuickDate(isoDateSaoPaulo(event.eventDate));
     const initialExecutionDay = event.days.find(
@@ -1571,6 +1827,7 @@ function ExecutionTeamDialog({
       }
     }
     setSelections(initialSelections);
+    selectionsRef.current = initialSelections;
     initialSelectionsRef.current = JSON.parse(
       JSON.stringify(initialSelections),
     ) as Record<string, { dayIds: string[]; technicalJobRoleId: string }>;
@@ -1905,6 +2162,17 @@ function ExecutionTeamDialog({
     const key = `${user.userId}|${day.id}`;
     const occupiedRegular = regularOccupiedPairs.has(key);
     const checked = selectedDayIds.includes(day.id);
+    const blockedBlocks = scheduleBlocksForDate(
+      user.scheduleBlocks,
+      day.workDate,
+    );
+    const blocked = blockedBlocks.length > 0;
+    const initiallySaved = (
+      initialSelectionsRef.current[user.userId]?.dayIds ?? []
+    ).includes(day.id);
+    const blockedLocked = blocked && !(checked && initiallySaved);
+    const disabled =
+      !canEdit || saving || occupiedRegular || blockedLocked;
     const label = compact
       ? `Dia ${day.dayNumber} · ${formatShortDateBr(day.workDate)}`
       : `Execução · Dia ${day.dayNumber} · ${formatDateBr(day.workDate)}`;
@@ -1916,40 +2184,72 @@ function ExecutionTeamDialog({
         role="checkbox"
         aria-checked={checked}
         aria-label={`${user.name} em Execução dia ${day.dayNumber} (${formatDateBr(day.workDate)})${
-          occupiedRegular ? ' — já está na equipe regular' : ''
+          blocked
+            ? ` — agenda bloqueada: ${scheduleBlocksTooltip(blockedBlocks)}`
+            : occupiedRegular
+              ? ' — já está na equipe regular'
+              : ''
         }`}
+        aria-disabled={disabled ? 'true' : undefined}
         data-execution-team-day-option={key}
         data-regular-occupied={occupiedRegular ? 'true' : undefined}
-        disabled={!canEdit || saving || occupiedRegular}
-        onClick={() => toggleUserDay(user, day.id, !checked)}
+        data-schedule-blocked={blocked ? 'true' : 'false'}
+        disabled={disabled}
+        onClick={() => {
+          if (blockedLocked || (blocked && !checked)) return;
+          toggleUserDay(user, day.id, !checked);
+        }}
         className={cn(
           'inline-flex min-w-0 items-center gap-2 rounded-xl border text-left text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-blue-400/60 focus-visible:outline-none disabled:cursor-not-allowed',
           compact
             ? 'min-h-10 flex-1 basis-[calc(50%-0.25rem)] px-2.5 py-1.5 sm:flex-none sm:basis-auto sm:px-3'
             : 'min-h-11 w-full justify-center px-3 sm:w-auto sm:shrink-0 sm:justify-start',
-          occupiedRegular
-            ? 'border-zinc-200/80 bg-zinc-50 text-zinc-500'
-            : checked
-              ? 'border-blue-300 bg-blue-50 text-blue-950'
-              : 'border-zinc-200/90 bg-white text-zinc-700 hover:border-blue-200 hover:bg-blue-50/40',
+          blocked
+            ? blockedLocked
+              ? 'cursor-not-allowed border-red-300 bg-red-50 text-red-800'
+              : 'cursor-pointer border-red-300 bg-red-50 text-red-800'
+            : occupiedRegular
+              ? 'border-zinc-200/80 bg-zinc-50 text-zinc-500'
+              : checked
+                ? 'border-blue-300 bg-blue-50 text-blue-950'
+                : 'border-zinc-200/90 bg-white text-zinc-700 hover:border-blue-200 hover:bg-blue-50/40',
         )}
       >
         <span
           data-slot="checkbox"
           className={cn(
             'flex size-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors',
-            checked
-              ? 'border-blue-600 bg-blue-600 text-white'
-              : 'border-zinc-300 bg-white text-transparent',
+            blocked
+              ? checked
+                ? 'border-red-500 bg-red-500 text-white'
+                : 'border-red-400 bg-red-50 text-transparent'
+              : checked
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-zinc-300 bg-white text-transparent',
           )}
         >
           <Check className="size-3" strokeWidth={3} />
         </span>
         <span className="min-w-0">
-          <span className="block leading-4 font-semibold break-words">
+          <span
+            className={cn(
+              'block leading-4 font-semibold break-words',
+              blocked && 'text-red-800',
+            )}
+          >
             {label}
           </span>
-          {occupiedRegular ? (
+          {blocked ? (
+            <span className="mt-1 block space-y-0.5">
+              <ScheduleBlockedBadge blocks={blockedBlocks} />
+              <ScheduleBlockedDetails blocks={blockedBlocks} />
+              {checked && initiallySaved ? (
+                <span className="block text-[10px] leading-3 font-medium text-red-700">
+                  Vínculo já salvo: clique para remover.
+                </span>
+              ) : null}
+            </span>
+          ) : occupiedRegular ? (
             <span
               data-execution-team-regular-occupied="true"
               className="mt-0.5 block text-[10px] leading-3 font-medium text-zinc-500"
@@ -1992,6 +2292,16 @@ function ExecutionTeamDialog({
             >
               {error}
             </div>
+          ) : null}
+
+          {blockedNotice ? (
+            <p
+              role="status"
+              data-execution-team-blocked-notice="true"
+              className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium leading-5 text-amber-900"
+            >
+              {blockedNotice}
+            </p>
           ) : null}
 
           {executionDays.length === 0 ? (
@@ -2205,6 +2515,20 @@ function ExecutionTeamDialog({
                     const onlyExecutionDay = singleExecutionDay
                       ? (executionDays[0] ?? null)
                       : null;
+                    const blockedBlocksById = new Map<
+                      string,
+                      (typeof user.scheduleBlocks)[number]
+                    >();
+                    for (const day of executionDays) {
+                      for (const block of scheduleBlocksForDate(
+                        user.scheduleBlocks,
+                        day.workDate,
+                      )) {
+                        blockedBlocksById.set(block.id, block);
+                      }
+                    }
+                    const userBlockedBlocks = [...blockedBlocksById.values()];
+                    const userBlocked = userBlockedBlocks.length > 0;
 
                     return (
                       <article
@@ -2214,11 +2538,16 @@ function ExecutionTeamDialog({
                         data-execution-team-selected-count={
                           selectedDayIds.length
                         }
+                        data-schedule-blocked={
+                          userBlocked ? 'true' : 'false'
+                        }
                         className={cn(
                           'min-w-0 rounded-2xl border p-3 transition-colors',
-                          isSelected
-                            ? 'border-blue-300 bg-blue-50/40 shadow-[0_2px_10px_-6px_rgba(37,99,235,0.35)]'
-                            : 'border-zinc-200/80 bg-white hover:border-blue-200/80',
+                          userBlocked
+                            ? 'border-red-300 bg-red-50'
+                            : isSelected
+                              ? 'border-blue-300 bg-blue-50/40 shadow-[0_2px_10px_-6px_rgba(37,99,235,0.35)]'
+                              : 'border-zinc-200/80 bg-white hover:border-blue-200/80',
                         )}
                       >
                         <div
@@ -2233,16 +2562,32 @@ function ExecutionTeamDialog({
                             <span
                               className={cn(
                                 'flex size-8 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition-colors',
-                                isSelected
-                                  ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-blue-200/80 bg-blue-50 text-blue-800',
+                                userBlocked
+                                  ? 'border-red-300 bg-red-100 text-red-800'
+                                  : isSelected
+                                    ? 'border-blue-600 bg-blue-600 text-white'
+                                    : 'border-blue-200/80 bg-blue-50 text-blue-800',
                               )}
                             >
                               {initials(user.name)}
                             </span>
                             <div className="min-w-0 flex-1 space-y-1">
-                              <span className="block text-sm leading-4 font-bold break-words text-zinc-900">
-                                {user.name}
+                              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'text-sm leading-4 font-bold break-words',
+                                    userBlocked
+                                      ? 'text-red-800'
+                                      : 'text-zinc-900',
+                                  )}
+                                >
+                                  {user.name}
+                                </span>
+                                {userBlocked ? (
+                                  <ScheduleBlockedBadge
+                                    blocks={userBlockedBlocks}
+                                  />
+                                ) : null}
                               </span>
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                 {user.technicalJobRoles.map((role) => (

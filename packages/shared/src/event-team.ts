@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scheduleBlockConflictSchema } from './agenda.js';
 import {
   logisticsTeamSuggestedTeamSchema,
   logisticsTeamTemplateSchema,
@@ -176,6 +177,8 @@ export const eventTeamCandidateSchema = z.object({
   email: z.string().min(1),
   eligibleFunctions: z.array(eventTeamEligibleFunctionSchema),
   agendaWarnings: z.array(eventTeamAgendaWarningSchema),
+  isScheduleBlocked: z.boolean(),
+  scheduleBlocks: z.array(scheduleBlockConflictSchema),
 });
 
 export const eventTeamCandidatesResponseSchema = z.object({
@@ -424,6 +427,12 @@ export const eventTeamTechnicalExecutionUserSchema = z.object({
   technicalJobRoles: z.array(eventTeamTechnicalRoleSchema).min(1),
   defaultJobFunctionId: z.uuid().nullable(),
   eligibleFunctions: z.array(eventTeamEligibleFunctionSchema),
+  isScheduleBlocked: z.boolean(),
+  scheduleBlocks: z.array(scheduleBlockConflictSchema),
+});
+
+export const eventTeamTechnicalExecutionUsersQuerySchema = z.object({
+  eventId: z.uuid().optional(),
 });
 
 export const eventTeamTechnicalExecutionUsersResponseSchema = z.object({
@@ -518,6 +527,8 @@ export const eventTeamPickerStageStatusSchema = z.object({
   startTime: timeSchema.nullable(),
   isAssigned: z.boolean(),
   warnings: z.array(eventTeamAgendaWarningSchema),
+  isScheduleBlocked: z.boolean(),
+  scheduleBlocks: z.array(scheduleBlockConflictSchema),
 });
 
 export const eventTeamPickerCandidateSchema = z.object({
@@ -528,6 +539,8 @@ export const eventTeamPickerCandidateSchema = z.object({
   assignedDayIds: z.array(z.uuid()),
   overallWarnings: z.array(eventTeamAgendaWarningSchema),
   stageStatuses: z.array(eventTeamPickerStageStatusSchema),
+  isScheduleBlocked: z.boolean(),
+  scheduleBlocks: z.array(scheduleBlockConflictSchema),
 });
 
 export const eventTeamPickerResponseSchema = z.object({
@@ -608,6 +621,9 @@ export type EventTeamTechnicalExecutionUser = z.infer<
 >;
 export type EventTeamTechnicalExecutionUsersResponse = z.infer<
   typeof eventTeamTechnicalExecutionUsersResponseSchema
+>;
+export type EventTeamTechnicalExecutionUsersQuery = z.infer<
+  typeof eventTeamTechnicalExecutionUsersQuerySchema
 >;
 export type EventTeamTechnicalExecutionSyncRequest = z.input<
   typeof eventTeamTechnicalExecutionSyncRequestSchema

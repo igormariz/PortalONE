@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scheduleBlockConflictSchema } from './agenda.js';
 import {
   equipmentListStatusSchema,
   eventStatusLogSchema,
@@ -293,6 +294,8 @@ export const coordinatorCandidateSchema = z.object({
   email: z.string().min(1),
   eligibleFunctions: z.array(coordinatorEligibleFunctionSchema),
   agendaWarnings: z.array(eventTeamAgendaWarningSchema),
+  isScheduleBlocked: z.boolean(),
+  scheduleBlocks: z.array(scheduleBlockConflictSchema),
 });
 export type CoordinatorCandidate = z.infer<typeof coordinatorCandidateSchema>;
 

@@ -2060,11 +2060,14 @@ export async function deleteEventTeamAssignment(
   return response.team;
 }
 
-export async function getEventTeamTechnicalExecutionUsers(): Promise<
-  EventTeamTechnicalExecutionUser[]
-> {
+export async function getEventTeamTechnicalExecutionUsers(
+  eventId?: string,
+): Promise<EventTeamTechnicalExecutionUser[]> {
+  const params = new URLSearchParams();
+  if (eventId) params.set('eventId', eventId);
+  const suffix = params.toString();
   const response = await apiRequest(
-    '/api/private/logistics/team/technical-execution-users',
+    `/api/private/logistics/team/technical-execution-users${suffix ? `?${suffix}` : ''}`,
     { schema: eventTeamTechnicalExecutionUsersResponseSchema },
   );
   return response.users;
