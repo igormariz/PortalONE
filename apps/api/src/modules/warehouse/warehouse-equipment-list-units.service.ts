@@ -1,5 +1,9 @@
 import type {
   EquipmentListActionType,
+  WarehouseEquipmentListAvailableItem,
+  WarehouseEquipmentListAvailableItemsResponse,
+  WarehouseEquipmentListConfirmSelectionRequest,
+  WarehouseEquipmentListConfirmSelectionResponse,
   WarehouseEquipmentListConfirmUnitRequest,
   WarehouseEquipmentListLookupQuery,
   WarehouseEquipmentListLookupResponse,
@@ -1051,4 +1055,547 @@ export async function removeWarehouseEquipmentListUnit(
 
   publishUnitMutation(result.eventId, listId, actor.userId);
   return loadUnitMutationResponse(result.eventId, listId, itemId);
+}
+
+type SeparationItemContext = {
+  ctx: ListContext;
+  item: ListItemRow;
+  targetType: 'CASE_MODEL' | 'ITEM_MODEL';
+  modelId: string;
+  categoryName: string | null;
+  trackByAsset: boolean;
+  bulkStockQuantity: number;
+};
+
+async function loadSeparationItemContext(
+  executor: Executor,
+  listId: string,
+  itemId: string,
+  lock = false,
+): Promise<SeparationItemContext> {
+  const ctx = await loadListContext(executor, listId, lock);
+  const itemQuery = executor
+    .select()
+    .from(eventEquipmentListItems)
+    .where(
+      and(
+        eq(eventEquipmentListItems.listId, listId),
+        eq(eventEquipmentListItems.id, itemId),
+      ),
+    )
+    .limit(1);
+  const [item] = lock ? await itemQuery.for('update') : await itemQuery;
+  if (!item) {
+    throw new HttpError(
+      404,
+      'EQUIPMENT_LIST_ITEM_NOT_FOUND',
+      'Item da lista de equipamentos não encontrado.',
+    );
+  }
+  if (item.actionType !== 'ADDED') {
+    throw new HttpError(
+      400,
+      'ITEM_NOT_ADDED',
+      'Apenas linhas de adição (separar para o evento) permitem selecionar itens para saída.',
+    );
+  }
+
+  if (item.targetType === 'CASE_MODEL') {
+    if (!item.caseModelId) {
+      throw new HttpError(
+        400,
+        'CASE_MODEL_REQUIRED',
+        'A linha não possui um modelo de case válido.',
+      );
+    }
+    const [model] = await executor
+      .select({ categoryName: warehouseCategories.name })
+      .from(warehouseCaseModels)
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseCaseModels.categoryId),
+      )
+      .where(eq(warehouseCaseModels.id, item.caseModelId))
+      .limit(1);
+    return {
+      ctx,
+      item,
+      targetType: 'CASE_MODEL',
+      modelId: item.caseModelId,
+      categoryName: model?.categoryName ?? null,
+      trackByAsset: true,
+      bulkStockQuantity: 0,
+    };
+  }
+
+  if (!item.equipmentId) {
+    throw new HttpError(
+      400,
+      'ITEM_MODEL_REQUIRED',
+      'A linha não possui um modelo de equipamento válido.',
+    );
+  }
+  const [model] = await executor
+    .select({
+      categoryName: warehouseCategories.name,
+      trackByAsset: warehouseItemModels.trackByAsset,
+      bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+    })
+    .from(warehouseItemModels)
+    .innerJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseItemModels.categoryId),
+    )
+    .where(eq(warehouseItemModels.id, item.equipmentId))
+    .limit(1);
+  if (!model) {
+    throw new HttpError(
+      404,
+      'WAREHOUSE_ITEM_MODEL_NOT_FOUND',
+      'Modelo de item do Armazém não encontrado.',
+    );
+  }
+  return {
+    ctx,
+    item,
+    targetType: 'ITEM_MODEL',
+    modelId: item.equipmentId,
+    categoryName: model.categoryName ?? null,
+    trackByAsset: model.trackByAsset,
+    bulkStockQuantity: model.bulkStockQuantity,
+  };
+}
+
+async function loadEventUnitNetCounts(
+  executor: Executor,
+  eventId: string,
+): Promise<{
+  cases: Map<string, number>;
+  assets: Map<string, number>;
+  codes: Map<string, number>;
+}> {
+  const rows = await executor
+    .select({
+      unitCode: eventEquipmentListItemUnits.unitCode,
+      physicalCaseId: eventEquipmentListItemUnits.physicalCaseId,
+      equipmentUnitId: eventEquipmentListItemUnits.equipmentUnitId,
+      actionType: eventEquipmentListItemUnits.actionType,
+    })
+    .from(eventEquipmentListItemUnits)
+    .where(eq(eventEquipmentListItemUnits.eventId, eventId));
+  const cases = new Map<string, number>();
+  const assets = new Map<string, number>();
+  const codes = new Map<string, number>();
+  for (const row of rows) {
+    const delta = row.actionType === 'ADDED' ? 1 : -1;
+    if (row.physicalCaseId) {
+      cases.set(
+        row.physicalCaseId,
+        (cases.get(row.physicalCaseId) ?? 0) + delta,
+      );
+    }
+    if (row.equipmentUnitId) {
+      assets.set(
+        row.equipmentUnitId,
+        (assets.get(row.equipmentUnitId) ?? 0) + delta,
+      );
+    }
+    if (row.unitCode) {
+      codes.set(row.unitCode, (codes.get(row.unitCode) ?? 0) + delta);
+    }
+  }
+  return { cases, assets, codes };
+}
+
+async function loadActiveAllocatedCaseIds(
+  executor: Executor,
+  caseIds: string[],
+): Promise<Set<string>> {
+  if (caseIds.length === 0) return new Set();
+  const rows = await executor
+    .select({ entityId: logisticsAllocations.caseId })
+    .from(logisticsAllocations)
+    .innerJoin(events, eq(events.id, logisticsAllocations.eventId))
+    .where(
+      and(
+        isNull(logisticsAllocations.parentAllocationId),
+        inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+        ne(events.status, 'CANCELADO'),
+        ne(events.status, 'FINALIZADO'),
+        eq(logisticsAllocations.entityType, 'CASE'),
+        inArray(logisticsAllocations.caseId, caseIds),
+      ),
+    );
+  return new Set(
+    rows
+      .map((row) => row.entityId)
+      .filter((entityId): entityId is string => Boolean(entityId)),
+  );
+}
+
+async function loadActiveAllocatedAssetIds(
+  executor: Executor,
+  assetIds: string[],
+): Promise<Set<string>> {
+  if (assetIds.length === 0) return new Set();
+  const rows = await executor
+    .select({ entityId: logisticsAllocations.assetId })
+    .from(logisticsAllocations)
+    .innerJoin(events, eq(events.id, logisticsAllocations.eventId))
+    .where(
+      and(
+        isNull(logisticsAllocations.parentAllocationId),
+        inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+        ne(events.status, 'CANCELADO'),
+        ne(events.status, 'FINALIZADO'),
+        eq(logisticsAllocations.entityType, 'ASSET'),
+        inArray(logisticsAllocations.assetId, assetIds),
+      ),
+    );
+  return new Set(
+    rows
+      .map((row) => row.entityId)
+      .filter((entityId): entityId is string => Boolean(entityId)),
+  );
+}
+
+function sortAvailableEquipmentListItems(
+  items: WarehouseEquipmentListAvailableItem[],
+): WarehouseEquipmentListAvailableItem[] {
+  return [...items].sort(
+    (left, right) =>
+      left.code.localeCompare(right.code, undefined, { numeric: true }) ||
+      left.id.localeCompare(right.id),
+  );
+}
+
+export async function listAvailableWarehouseEquipmentListItems(
+  listId: string,
+  itemId: string,
+): Promise<WarehouseEquipmentListAvailableItemsResponse> {
+  const context = await loadSeparationItemContext(db, listId, itemId);
+  const neededQty = context.item.quantity;
+  const separatedQty = context.item.processedQuantity;
+  const remainingQty = Math.max(0, neededQty - separatedQty);
+  const baseResponse = {
+    listItemId: context.item.id,
+    itemName: context.item.equipmentName,
+    targetType: context.targetType,
+    categoryName: context.categoryName,
+    neededQty,
+    separatedQty,
+    remainingQty,
+  } as const;
+
+  if (context.targetType === 'ITEM_MODEL' && !context.trackByAsset) {
+    return {
+      ...baseResponse,
+      mode: 'BULK',
+      availableQuantity: Math.max(0, context.bulkStockQuantity),
+      items: [],
+    };
+  }
+
+  const isCase = context.targetType === 'CASE_MODEL';
+  const candidates = isCase
+    ? await db
+        .select({
+          id: warehouseCases.id,
+          code: warehouseCases.caseCode,
+          serialNumber: warehouseCases.serialNumber,
+          notes: warehouseCases.notes,
+          status: warehouseCases.status,
+        })
+        .from(warehouseCases)
+        .where(
+          and(
+            eq(warehouseCases.caseModelId, context.modelId),
+            eq(warehouseCases.status, 'DISPONIVEL'),
+          ),
+        )
+        .orderBy(asc(warehouseCases.caseCode))
+    : await db
+        .select({
+          id: warehouseAssets.id,
+          code: warehouseAssets.assetCode,
+          serialNumber: warehouseAssets.serialNumber,
+          notes: warehouseAssets.notes,
+          status: warehouseAssets.status,
+        })
+        .from(warehouseAssets)
+        .where(
+          and(
+            eq(warehouseAssets.itemModelId, context.modelId),
+            eq(warehouseAssets.status, 'DISPONIVEL'),
+            isNull(warehouseAssets.caseId),
+          ),
+        )
+        .orderBy(asc(warehouseAssets.assetCode));
+
+  if (candidates.length === 0) {
+    return {
+      ...baseResponse,
+      mode: 'SERIALIZED',
+      availableQuantity: 0,
+      items: [],
+    };
+  }
+
+  const candidateIds = candidates.map((candidate) => candidate.id);
+  const [netCounts, allocatedIds] = await Promise.all([
+    loadEventUnitNetCounts(db, context.ctx.eventId),
+    isCase
+      ? loadActiveAllocatedCaseIds(db, candidateIds)
+      : loadActiveAllocatedAssetIds(db, candidateIds),
+  ]);
+  const netById = isCase ? netCounts.cases : netCounts.assets;
+  const items = sortAvailableEquipmentListItems(
+    candidates
+      .filter((candidate) => {
+        if (allocatedIds.has(candidate.id)) return false;
+        if ((netById.get(candidate.id) ?? 0) > 0) return false;
+        if ((netCounts.codes.get(candidate.code) ?? 0) > 0) return false;
+        return true;
+      })
+      .map((candidate) => ({
+        id: candidate.id,
+        code: candidate.code,
+        serialNumber: candidate.serialNumber ?? null,
+        notes: candidate.notes ?? null,
+        status: candidate.status,
+      })),
+  );
+
+  return {
+    ...baseResponse,
+    mode: 'SERIALIZED',
+    availableQuantity: items.length,
+    items,
+  };
+}
+
+export async function confirmWarehouseEquipmentListSelection(
+  listId: string,
+  itemId: string,
+  input: WarehouseEquipmentListConfirmSelectionRequest,
+  actor: LogisticsActor,
+): Promise<WarehouseEquipmentListConfirmSelectionResponse> {
+  let eventId = '';
+  let confirmedCodes: string[] = [];
+  try {
+    const result = await db.transaction(async (tx) => {
+      const initial = await loadListContext(tx, listId);
+      await lockEventForLogistics(tx, initial.eventId);
+      try {
+        await assertWarehouseCanSeparateEvent(tx, initial.eventId, listId);
+      } catch (error) {
+        if (
+          error instanceof HttpError &&
+          error.statusCode === 409 &&
+          ['LIST_BEING_EDITED', 'SEPARATION_NOT_STARTED', 'LIST_NOT_SENT'].includes(
+            error.code,
+          )
+        ) {
+          throw new HttpError(400, error.code, error.message);
+        }
+        throw error;
+      }
+
+      const context = await loadSeparationItemContext(
+        tx,
+        listId,
+        itemId,
+        true,
+      );
+      const { ctx, item } = context;
+      const remainingQty = Math.max(0, item.quantity - item.processedQuantity);
+      const now = new Date();
+
+      if (context.targetType === 'ITEM_MODEL' && !context.trackByAsset) {
+        if (input.quantity === undefined) {
+          throw new HttpError(
+            400,
+            'SELECTION_QUANTITY_REQUIRED',
+            'Informe a quantidade para confirmar a saída deste item controlado por quantidade.',
+          );
+        }
+        const quantity = input.quantity;
+        if (quantity > remainingQty) {
+          throw new HttpError(
+            400,
+            'SELECTION_EXCEEDS_REMAINING',
+            `Você selecionou ${quantity} item(ns), mas esta linha precisa de no máximo ${remainingQty}.`,
+          );
+        }
+        const availableQuantity = Math.max(0, context.bulkStockQuantity);
+        if (quantity > availableQuantity) {
+          throw new HttpError(
+            409,
+            'BULK_STOCK_INSUFFICIENT',
+            `A quantidade solicitada (${quantity}) excede o saldo disponível (${availableQuantity}).`,
+          );
+        }
+        const nextProcessed = Math.min(
+          item.quantity,
+          item.processedQuantity + quantity,
+        );
+        await applyEquipmentListProgress(tx, {
+          eventId: ctx.eventId,
+          listId,
+          itemId: item.id,
+          nextProcessed,
+          nextChecked: nextProcessed >= item.quantity,
+          actorUserId: actor.userId,
+          now,
+        });
+        return { eventId: ctx.eventId, confirmedCodes: [] as string[] };
+      }
+
+      if (!input.codes || input.codes.length === 0) {
+        throw new HttpError(
+          400,
+          'SELECTION_CODES_REQUIRED',
+          'Informe os códigos dos itens para confirmar a saída.',
+        );
+      }
+
+      const normalizedCodes: string[] = [];
+      const seenCodes = new Set<string>();
+      for (const rawCode of input.codes) {
+        const code = normalizeUnitCode(rawCode);
+        if (!code) {
+          throw new HttpError(
+            400,
+            'SELECTION_CODE_INVALID',
+            'Informe códigos válidos para confirmar a saída.',
+          );
+        }
+        if (seenCodes.has(code)) {
+          throw new HttpError(
+            400,
+            'SELECTION_DUPLICATE_CODES',
+            `O código ${code} foi informado mais de uma vez.`,
+          );
+        }
+        seenCodes.add(code);
+        normalizedCodes.push(code);
+      }
+      normalizedCodes.sort((left, right) =>
+        left.localeCompare(right, undefined, { numeric: true }),
+      );
+
+      if (normalizedCodes.length > remainingQty) {
+        throw new HttpError(
+          400,
+          'SELECTION_EXCEEDS_REMAINING',
+          `Você selecionou ${normalizedCodes.length} item(ns), mas esta linha precisa de no máximo ${remainingQty}.`,
+        );
+      }
+
+      const isCaseLine = context.targetType === 'CASE_MODEL';
+      const confirmed: string[] = [];
+      for (const code of normalizedCodes) {
+        const physical = await resolvePhysicalUnit(tx, code, true);
+        if (!physical) {
+          throw new HttpError(
+            409,
+            'UNIT_UNAVAILABLE',
+            `O item ${code} não está mais disponível para saída.`,
+          );
+        }
+        const belongsToLineModel = isCaseLine
+          ? physical.entityType === 'CASE' &&
+            physical.modelId === context.modelId
+          : physical.entityType === 'ASSET' &&
+            physical.modelId === context.modelId;
+        if (!belongsToLineModel) {
+          throw new HttpError(
+            400,
+            'UNIT_NOT_IN_LIST',
+            `O item ${physical.code} não pertence ao modelo desta linha.`,
+          );
+        }
+        if (!isCaseLine && physical.caseId) {
+          throw new HttpError(
+            400,
+            'UNIT_NOT_IN_LIST',
+            'Este equipamento pertence a um case. Selecione o case correspondente.',
+          );
+        }
+        const duplicate = await checkUnitDuplicate(tx, ctx, physical, 'ADDED');
+        if (duplicate.alreadySelected) {
+          throw new HttpError(
+            409,
+            'UNIT_ALREADY_SELECTED',
+            duplicate.reason
+              ? `O item ${physical.code} não está disponível: ${duplicate.reason}`
+              : `O item ${physical.code} já foi selecionado para este evento.`,
+          );
+        }
+        if (physical.status !== 'DISPONIVEL') {
+          throw new HttpError(
+            409,
+            'WAREHOUSE_UNIT_UNAVAILABLE',
+            `O item ${physical.code} não está disponível no Armazém.`,
+          );
+        }
+
+        try {
+          await checkoutOrAllocateUnit(tx, ctx, physical, actor);
+        } catch (error) {
+          if (error instanceof HttpError) {
+            throw new HttpError(
+              error.statusCode,
+              error.code,
+              `O item ${physical.code} não está disponível para saída: ${error.message}`,
+            );
+          }
+          throw error;
+        }
+        await tx.insert(eventEquipmentListItemUnits).values({
+          listItemId: item.id,
+          eventId: ctx.eventId,
+          unitCode: physical.code,
+          physicalCaseId: physical.entityType === 'CASE' ? physical.id : null,
+          equipmentUnitId: physical.entityType === 'ASSET' ? physical.id : null,
+          unitNameSnapshot: physical.name,
+          actionType: 'ADDED',
+          processedAt: now,
+          processedByUserId: actor.userId,
+        });
+        confirmed.push(physical.code);
+      }
+
+      const nextProcessed = Math.min(
+        item.quantity,
+        item.processedQuantity + confirmed.length,
+      );
+      await applyEquipmentListProgress(tx, {
+        eventId: ctx.eventId,
+        listId,
+        itemId: item.id,
+        nextProcessed,
+        nextChecked: nextProcessed >= item.quantity,
+        actorUserId: actor.userId,
+        now,
+      });
+      return { eventId: ctx.eventId, confirmedCodes: confirmed };
+    });
+    eventId = result.eventId;
+    confirmedCodes = result.confirmedCodes;
+  } catch (error) {
+    mapOverbookingDatabaseError(error);
+  }
+
+  publishUnitMutation(eventId, listId, actor.userId);
+  const base = await loadUnitMutationResponse(eventId, listId, itemId);
+  return {
+    success: true,
+    item: base.item,
+    list: base.list,
+    statusSummary: base.statusSummary,
+    separatedQty: base.item.processedQuantity,
+    remainingQty: Math.max(0, base.item.quantity - base.item.processedQuantity),
+    confirmedCodes,
+  };
 }

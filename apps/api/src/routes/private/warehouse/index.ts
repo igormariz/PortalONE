@@ -54,6 +54,9 @@ import {
   warehouseScanOptionsResponseSchema,
   warehouseScanRequestSchema,
   warehouseScanResponseSchema,
+  warehouseEquipmentListAvailableItemsResponseSchema,
+  warehouseEquipmentListConfirmSelectionRequestSchema,
+  warehouseEquipmentListConfirmSelectionResponseSchema,
   warehouseEquipmentListConfirmUnitRequestSchema,
   warehouseEquipmentListItemUpdateRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
@@ -157,7 +160,9 @@ import {
   updateWarehouseEquipmentListItem,
 } from '../../../modules/logistics/event-equipment-lists.service.js';
 import {
+  confirmWarehouseEquipmentListSelection,
   confirmWarehouseEquipmentListUnit,
+  listAvailableWarehouseEquipmentListItems,
   lookupWarehouseEquipmentListUnit,
   removeWarehouseEquipmentListUnit,
 } from '../../../modules/warehouse/warehouse-equipment-list-units.service.js';
@@ -1132,6 +1137,72 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       );
       return reply.send(
         warehouseEquipmentListUnitMutationResponseSchema.parse(response),
+      );
+    },
+  );
+
+  app.get(
+    '/equipment-lists/:listId/items/:itemId/available-items',
+    { preHandler: readPermission },
+    async (request) => {
+      const params = parseInput(
+        z.object({
+          listId: idParamSchema.shape.id,
+          itemId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      return warehouseEquipmentListAvailableItemsResponseSchema.parse(
+        await listAvailableWarehouseEquipmentListItems(
+          params.listId,
+          params.itemId,
+        ),
+      );
+    },
+  );
+
+  app.post(
+    '/equipment-lists/:listId/items/:itemId/confirm-selection',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        z.object({
+          listId: idParamSchema.shape.id,
+          itemId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      const input = parseInput(
+        warehouseEquipmentListConfirmSelectionRequestSchema,
+        request.body,
+      );
+      const response = await confirmWarehouseEquipmentListSelection(
+        params.listId,
+        params.itemId,
+        input,
+        actorFrom(request),
+      );
+      const auth = getAuthContext(request);
+      const metadata = getRequestMetadata(request);
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'warehouse.equipment_list.selection.confirm',
+          resource: 'event_equipment_list_items',
+          resourceId: response.item.id,
+          metadata: {
+            listId: params.listId,
+            listStatus: response.list.status,
+            confirmedCodes: response.confirmedCodes,
+            separatedQty: response.separatedQty,
+            remainingQty: response.remainingQty,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      return warehouseEquipmentListConfirmSelectionResponseSchema.parse(
+        response,
       );
     },
   );

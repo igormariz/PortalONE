@@ -361,6 +361,94 @@ export type WarehouseEquipmentListUnitMutationResponse = z.infer<
   typeof warehouseEquipmentListUnitMutationResponseSchema
 >;
 
+export const warehouseEquipmentListAvailableModeSchema = z.enum([
+  'SERIALIZED',
+  'BULK',
+]);
+export type WarehouseEquipmentListAvailableMode = z.infer<
+  typeof warehouseEquipmentListAvailableModeSchema
+>;
+
+export const warehouseEquipmentListAvailableItemSchema = z.object({
+  id: z.uuid(),
+  code: z.string().min(1),
+  serialNumber: z.string().nullable().default(null),
+  notes: z.string().nullable().default(null),
+  status: z.string().min(1),
+});
+export type WarehouseEquipmentListAvailableItem = z.infer<
+  typeof warehouseEquipmentListAvailableItemSchema
+>;
+
+export const warehouseEquipmentListAvailableItemsResponseSchema = z.object({
+  listItemId: z.uuid(),
+  itemName: z.string().min(1),
+  targetType: equipmentListTargetTypeSchema,
+  mode: warehouseEquipmentListAvailableModeSchema,
+  categoryName: z.string().nullable(),
+  neededQty: z.number().int().nonnegative(),
+  separatedQty: z.number().int().nonnegative(),
+  remainingQty: z.number().int().nonnegative(),
+  availableQuantity: z.number().int().nonnegative(),
+  items: z.array(warehouseEquipmentListAvailableItemSchema),
+});
+export type WarehouseEquipmentListAvailableItemsResponse = z.infer<
+  typeof warehouseEquipmentListAvailableItemsResponseSchema
+>;
+
+export const warehouseEquipmentListConfirmSelectionRequestSchema = z
+  .object({
+    codes: z
+      .array(z.string().trim().min(1).max(300))
+      .max(999)
+      .optional(),
+    quantity: z.coerce.number().int().min(1).max(9_999).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const hasCodes = value.codes !== undefined;
+    const hasQuantity = value.quantity !== undefined;
+    if (!hasCodes && !hasQuantity) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'Informe os códigos dos itens ou a quantidade para confirmar a saída.',
+      });
+      return;
+    }
+    if (hasCodes && hasQuantity) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'Informe apenas os códigos dos itens ou a quantidade, não ambos.',
+      });
+      return;
+    }
+    if (hasCodes && value.codes?.length === 0) {
+      context.addIssue({
+        code: 'custom',
+        path: ['codes'],
+        message: 'Selecione ao menos um item para confirmar a saída.',
+      });
+    }
+  });
+export type WarehouseEquipmentListConfirmSelectionRequest = z.infer<
+  typeof warehouseEquipmentListConfirmSelectionRequestSchema
+>;
+
+export const warehouseEquipmentListConfirmSelectionResponseSchema = z.object({
+  success: z.literal(true),
+  item: warehouseSeparationListDetailItemSchema,
+  list: equipmentListSchema,
+  statusSummary: eventStatusSummarySchema,
+  separatedQty: z.number().int().nonnegative(),
+  remainingQty: z.number().int().nonnegative(),
+  confirmedCodes: z.array(z.string().min(1)),
+});
+export type WarehouseEquipmentListConfirmSelectionResponse = z.infer<
+  typeof warehouseEquipmentListConfirmSelectionResponseSchema
+>;
+
 export const eventStatusLogCategorySchema = z.enum([
   'EQUIPMENT_LIST',
   'WAREHOUSE',

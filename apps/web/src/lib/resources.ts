@@ -116,6 +116,9 @@ import {
   warehouseBulkCheckoutResponseSchema,
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListResponseSchema,
+  warehouseEquipmentListAvailableItemsResponseSchema,
+  warehouseEquipmentListConfirmSelectionRequestSchema,
+  warehouseEquipmentListConfirmSelectionResponseSchema,
   warehouseEquipmentListConfirmUnitRequestSchema,
   warehouseEquipmentListItemUpdateResponseSchema,
   warehouseEquipmentListLookupResponseSchema,
@@ -314,6 +317,9 @@ import {
   type WarehouseDispatchEventDetailResponse,
   type WarehouseDispatchEventListQuery,
   type WarehouseDispatchEventListResponse,
+  type WarehouseEquipmentListAvailableItemsResponse,
+  type WarehouseEquipmentListConfirmSelectionRequest,
+  type WarehouseEquipmentListConfirmSelectionResponse,
   type WarehouseEquipmentListConfirmUnitRequest,
   type WarehouseEquipmentListItemUpdateRequest,
   type WarehouseEquipmentListItemUpdateResponse,
@@ -2249,6 +2255,32 @@ export async function confirmWarehouseEquipmentListUnit(
       method: 'POST',
       body,
       schema: warehouseEquipmentListUnitMutationResponseSchema,
+    },
+  );
+}
+
+export async function listWarehouseEquipmentListAvailableItems(
+  listId: string,
+  itemId: string,
+): Promise<WarehouseEquipmentListAvailableItemsResponse> {
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/items/${itemId}/available-items`,
+    { schema: warehouseEquipmentListAvailableItemsResponseSchema },
+  );
+}
+
+export async function confirmWarehouseEquipmentListSelection(
+  listId: string,
+  itemId: string,
+  input: WarehouseEquipmentListConfirmSelectionRequest,
+): Promise<WarehouseEquipmentListConfirmSelectionResponse> {
+  const body = warehouseEquipmentListConfirmSelectionRequestSchema.parse(input);
+  return apiRequest(
+    `/api/private/warehouse/equipment-lists/${listId}/items/${itemId}/confirm-selection`,
+    {
+      method: 'POST',
+      body,
+      schema: warehouseEquipmentListConfirmSelectionResponseSchema,
     },
   );
 }

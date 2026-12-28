@@ -38,6 +38,7 @@ import {
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import { EquipmentListQrScannerDialog } from './equipment-list-qr-scanner-dialog';
+import { SeparationItemPickerDialog } from './separation-item-picker-dialog';
 
 function normalizeSingleListText(value: string): string {
   return value
@@ -127,6 +128,7 @@ function SingleEquipmentListItemRow({
   busy,
   removingUnitId,
   onRemoveUnit,
+  onSelectItem,
 }: {
   item: WarehouseSeparationListDetailItem;
   canManage: boolean;
@@ -134,6 +136,7 @@ function SingleEquipmentListItemRow({
   busy: boolean;
   removingUnitId: string | null;
   onRemoveUnit: (item: WarehouseSeparationListDetailItem, unitId: string) => void;
+  onSelectItem?: (item: WarehouseSeparationListDetailItem) => void;
 }) {
   const laterRemoved = item.laterRemovedTotalQty > 0;
   const fulfilled = item.processedQuantity >= item.quantity;
@@ -146,6 +149,13 @@ function SingleEquipmentListItemRow({
       : fulfilled
         ? 'done'
         : 'partial';
+  const remainingQty = Math.max(0, item.quantity - item.processedQuantity);
+  const canSelectForOutput =
+    !isRemovedLine &&
+    !locked &&
+    canManage &&
+    remainingQty > 0 &&
+    Boolean(onSelectItem);
 
   return (
     <tr
@@ -285,7 +295,24 @@ function SingleEquipmentListItemRow({
       </td>
 
       <td className="px-1 py-2 text-center align-middle sm:px-2 sm:py-2">
-        {item.processedQuantity <= 0 ? (
+        {canSelectForOutput ? (
+          <button
+            type="button"
+            onClick={() => onSelectItem?.(item)}
+            title="Selecionar itens disponíveis para saída"
+            aria-label={`Selecionar itens disponíveis para saída de ${item.equipmentNameSnapshot}`}
+            data-item-separated={item.processedQuantity}
+            data-item-sep-picker="true"
+            className={cn(
+              'sv-stencil inline-flex min-h-[36px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border px-1.5 py-0.5 text-xs leading-none font-bold tabular-nums transition-colors focus-visible:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400/30 focus-visible:outline-none',
+              item.processedQuantity <= 0
+                ? 'border-zinc-200/80 bg-white text-zinc-600 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900'
+                : 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-400 hover:bg-amber-100',
+            )}
+          >
+            {item.processedQuantity}
+          </button>
+        ) : item.processedQuantity <= 0 ? (
           <span
             data-item-separated={item.processedQuantity}
             className="sv-stencil inline-block text-xs font-bold tabular-nums text-zinc-400 sm:text-sm"
@@ -322,6 +349,7 @@ function SingleEquipmentListBlock({
   busy,
   removingUnitId,
   onRemoveUnit,
+  onSelectItem,
   lookupBar,
 }: {
   mode: EquipmentListActionType;
@@ -332,6 +360,7 @@ function SingleEquipmentListBlock({
   busy: boolean;
   removingUnitId: string | null;
   onRemoveUnit: (item: WarehouseSeparationListDetailItem, unitId: string) => void;
+  onSelectItem?: (item: WarehouseSeparationListDetailItem) => void;
   lookupBar: ReactNode;
 }) {
   const isRemoved = mode === 'REMOVED';
@@ -568,6 +597,9 @@ function SingleEquipmentListBlock({
                   busy={busy}
                   removingUnitId={removingUnitId}
                   onRemoveUnit={onRemoveUnit}
+                  onSelectItem={
+                    isRemoved ? undefined : onSelectItem
+                  }
                 />
               ))
             )}
@@ -687,12 +719,17 @@ export function SingleEquipmentListItems({
   const [scannerMode, setScannerMode] = useState<EquipmentListActionType | null>(
     null,
   );
+  const [pickerItemId, setPickerItemId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const addedItems = detail.items.filter((item) => item.actionType === 'ADDED');
   const removedItems = detail.items.filter(
     (item) => item.actionType === 'REMOVED',
   );
+  const pickerItem =
+    pickerItemId === null
+      ? null
+      : (addedItems.find((item) => item.id === pickerItemId) ?? null);
   const lookupDisabled = locked || !canManage || removingUnitId !== null;
 
   async function handleLookup(rawCode: string, mode: EquipmentListActionType) {
@@ -841,9 +878,23 @@ export function SingleEquipmentListItems({
           onRemoveUnit={(target, unitId) =>
             void handleRemoveUnit(target, unitId)
           }
+          onSelectItem={(target) => setPickerItemId(target.id)}
           lookupBar={renderLookupBar('ADDED')}
         />
       ) : null}
+
+      <SeparationItemPickerDialog
+        open={pickerItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setPickerItemId(null);
+        }}
+        listId={detail.id}
+        item={pickerItem}
+        onConfirmed={async () => {
+          await onRefresh();
+          onNotice?.('Saída confirmada na separação.');
+        }}
+      />
 
       {detail.items.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] px-4 py-6 text-center text-xs text-zinc-500">
