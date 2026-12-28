@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  FileText,
   Layers,
   ListFilter,
   MapPin,
@@ -39,6 +40,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
+import { TechnicalProjectDialog } from '@/components/logistics/technical-project-dialog';
 import {
   LogisticsEventStatusBadge,
   LogisticsProgress,
@@ -142,7 +144,13 @@ function FilterPill<T extends string>({
   );
 }
 
-function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
+function LogisticsCallSheetCard({
+  event,
+  onOpenTechnicalProject,
+}: {
+  event: LogisticsEventSummary;
+  onOpenTechnicalProject: (event: LogisticsEventSummary) => void;
+}) {
   const windowDefined = Boolean(
     event.logisticsDepartureAt && event.logisticsReturnAt,
   );
@@ -215,51 +223,78 @@ function LogisticsCallSheetCard({ event }: { event: LogisticsEventSummary }) {
           </div>
         </div>
 
-        <div className="grid min-w-0 gap-3 border-t border-zinc-200/70 pt-3 sm:grid-cols-2 xl:w-[440px] xl:shrink-0 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-5 2xl:w-[460px]">
-          <div className="min-w-0 space-y-1">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Janela Logística
-            </p>
-            {windowDefined ? (
-              <div className="space-y-0.5 text-xs text-zinc-700">
-                <p className="sv-stencil truncate">
-                  Saída: <strong>{formatDateTime(event.logisticsDepartureAt)}</strong>
-                </p>
-                <p className="sv-stencil truncate text-amber-900">
-                  Retorno: <strong>{formatDateTime(event.logisticsReturnAt)}</strong>
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <Badge variant="warning">Janela pendente</Badge>
-                <p className="truncate text-[11px] text-zinc-500">
-                  Evento: {formatDateTime(event.eventStartAt)}
-                </p>
-              </div>
-            )}
+        <div className="flex min-w-0 flex-col gap-3 border-t border-zinc-200/70 pt-3 xl:w-[440px] xl:shrink-0 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-5 2xl:w-[460px]">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Janela Logística
+              </p>
+              {windowDefined ? (
+                <div className="space-y-0.5 text-xs text-zinc-700">
+                  <p className="sv-stencil truncate">
+                    Saída:{' '}
+                    <strong>{formatDateTime(event.logisticsDepartureAt)}</strong>
+                  </p>
+                  <p className="sv-stencil truncate text-amber-900">
+                    Retorno:{' '}
+                    <strong>{formatDateTime(event.logisticsReturnAt)}</strong>
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <Badge variant="warning">Janela pendente</Badge>
+                  <p className="truncate text-[11px] text-zinc-500">
+                    Evento: {formatDateTime(event.eventStartAt)}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex min-w-0 flex-col justify-between gap-2.5">
+              <LogisticsProgress counts={event.counts} compact />
+            </div>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-between gap-2.5">
-            <LogisticsProgress counts={event.counts} compact />
-            <div className="flex items-center justify-end">
-              <Button
-                asChild
-                size="sm"
-                variant={
-                  event.logisticsListStatus === 'RASCUNHO'
-                    ? 'default'
-                    : 'outline'
-                }
-                className="w-full rounded-xl sm:w-auto"
-              >
-                <Link to={`/logistica/eventos/${event.id}`}>
-                  {event.logisticsListStatus === 'RASCUNHO'
-                    ? 'Montar Lista'
-                    : 'Abrir Reserva'}
-                  <ArrowRight className="size-4" />
-                </Link>
-              </Button>
-            </div>
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-logistics-technical-project-trigger={event.id}
+              title="Gerenciar versões do projeto técnico em PDF"
+              className="w-full rounded-xl border-zinc-300/90 bg-white sm:w-auto"
+              onClick={() => onOpenTechnicalProject(event)}
+            >
+              <FileText className="size-4 text-amber-600" />
+              <span>Projeto técnico</span>
+              {event.technicalProjectCurrentVersion ? (
+                <span
+                  data-technical-project-version-badge={
+                    event.technicalProjectCurrentVersion.versionNumber
+                  }
+                  className="sv-stencil inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[9px] leading-none font-bold text-amber-950"
+                >
+                  v{event.technicalProjectCurrentVersion.versionNumber}
+                </span>
+              ) : null}
+            </Button>
+            <Button
+              asChild
+              size="sm"
+              variant={
+                event.logisticsListStatus === 'RASCUNHO'
+                  ? 'default'
+                  : 'outline'
+              }
+              className="w-full rounded-xl sm:w-auto"
+            >
+              <Link to={`/logistica/eventos/${event.id}`}>
+                {event.logisticsListStatus === 'RASCUNHO'
+                  ? 'Montar Lista'
+                  : 'Abrir Reserva'}
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
@@ -612,6 +647,8 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   const [dateTo, setDateTo] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [page, setPage] = useState(1);
+  const [technicalProjectEvent, setTechnicalProjectEvent] =
+    useState<LogisticsEventSummary | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) {
@@ -676,6 +713,10 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
   });
 
   const events = result?.items ?? [];
+  const activeTechnicalProjectEvent = technicalProjectEvent
+    ? (events.find((event) => event.id === technicalProjectEvent.id) ??
+      technicalProjectEvent)
+    : null;
   const total = result?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const hasFilters =
@@ -995,7 +1036,11 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
         <>
           <div className="space-y-3">
             {events.map((event) => (
-              <LogisticsCallSheetCard key={event.id} event={event} />
+              <LogisticsCallSheetCard
+                key={event.id}
+                event={event}
+                onOpenTechnicalProject={setTechnicalProjectEvent}
+              />
             ))}
           </div>
 
@@ -1037,6 +1082,16 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
           equipamentos ou modelos e enviar a lista para separação no Armazém.
         </p>
       ) : null}
+
+      <TechnicalProjectDialog
+        open={Boolean(activeTechnicalProjectEvent)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setTechnicalProjectEvent(null);
+        }}
+        event={activeTechnicalProjectEvent}
+        canUpload={canManage}
+        onChanged={() => void load(true)}
+      />
     </div>
   );
 }

@@ -12,14 +12,21 @@ import {
   eventUpdateRequestSchema,
   idParamSchema,
   successResponseSchema,
+  technicalProjectListResponseSchema,
+  technicalProjectUploadResponseSchema,
 } from '@portalone/shared';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type {
+  FastifyPluginAsync,
+  FastifyReply,
+  FastifyRequest,
+} from 'fastify';
 import { z } from 'zod';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
   requireAnyPermission,
   requireDeletePermission,
+  requirePermission,
 } from '../../../auth/rbac.js';
 import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
@@ -45,6 +52,13 @@ import {
   updateLogisticsWindow,
 } from '../../../modules/events/events.service.js';
 import { listEventStatusLogs } from '../../../modules/logistics/event-equipment-lists.service.js';
+import {
+  buildTechnicalProjectDownloadFilename,
+  getEventTechnicalProjectFile,
+  listEventTechnicalProjects,
+  uploadEventTechnicalProject,
+} from '../../../modules/events/event-technical-projects.service.js';
+import { generateSeparatedEquipmentPdf } from '../../../modules/events/event-separated-equipment-pdf.service.js';
 
 function actorFrom(request: FastifyRequest): EventActor {
   const auth = getAuthContext(request);
@@ -58,7 +72,104 @@ function sanitizeFilename(filename: string): string {
   return filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
 }
 
+function sendPdfAttachment(
+  reply: FastifyReply,
+  buffer: Buffer,
+  filename: string,
+) {
+  return reply
+    .header('Content-Type', 'application/pdf')
+    .header(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeFilename(filename)}"`,
+    )
+    .header('Cache-Control', 'private, no-store')
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Length', String(buffer.length))
+    .send(buffer);
+}
+
+function isMultipartTooLargeError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { code?: unknown; statusCode?: unknown };
+  return (
+    candidate.code === 'FST_REQ_FILE_TOO_LARGE' ||
+    candidate.statusCode === 413
+  );
+}
+
+async function readTechnicalProjectPdf(request: FastifyRequest): Promise<{
+  buffer: Buffer;
+  originalFilename: string;
+  mimeType: string;
+}> {
+  if (!request.isMultipart()) {
+    throw new HttpError(
+      400,
+      'MULTIPART_REQUIRED',
+      'Envie o PDF usando multipart/form-data.',
+    );
+  }
+
+  let part: Awaited<ReturnType<FastifyRequest['file']>>;
+  try {
+    part = await request.file();
+  } catch (error) {
+    if (isMultipartTooLargeError(error)) {
+      throw new HttpError(
+        413,
+        'FILE_TOO_LARGE',
+        'O PDF do projeto técnico deve ter no máximo 25 MB.',
+      );
+    }
+    throw error;
+  }
+
+  if (!part) {
+    throw new HttpError(
+      400,
+      'FILE_REQUIRED',
+      'Selecione o arquivo PDF do projeto técnico.',
+    );
+  }
+
+  let buffer: Buffer;
+  try {
+    buffer = await part.toBuffer();
+  } catch (error) {
+    if (isMultipartTooLargeError(error)) {
+      throw new HttpError(
+        413,
+        'FILE_TOO_LARGE',
+        'O PDF do projeto técnico deve ter no máximo 25 MB.',
+      );
+    }
+    throw error;
+  }
+
+  return {
+    buffer,
+    originalFilename: part.filename,
+    mimeType: part.mimetype,
+  };
+}
+
 const readPermission = requireAnyPermission(['events:read', 'events:manage']);
+const technicalProjectReadPermission = requireAnyPermission([
+  'logistics:read',
+  'logistics:manage',
+  'coordinator:read',
+  'coordinator:manage',
+  'coordinator:view_all',
+]);
+const technicalProjectManagePermission = requirePermission('logistics:manage');
+const technicalProjectEventParamsSchema = z.object({
+  eventId: idParamSchema.shape.id,
+});
+const technicalProjectVersionParamsSchema = z.object({
+  eventId: idParamSchema.shape.id,
+  versionId: idParamSchema.shape.id,
+});
 
 export const eventRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', { preHandler: readPermission }, async (request) => {
@@ -373,6 +484,132 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       });
       publishMyEventsUpdated(id, affectedBefore, auth.user.id);
       return successResponseSchema.parse({ success: true });
+    },
+  );
+
+  app.get(
+    '/:eventId/technical-projects',
+    { preHandler: technicalProjectReadPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        technicalProjectEventParamsSchema,
+        request.params,
+      );
+      return technicalProjectListResponseSchema.parse(
+        await listEventTechnicalProjects(eventId),
+      );
+    },
+  );
+
+  app.post(
+    '/:eventId/technical-projects',
+    { preHandler: technicalProjectManagePermission },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const { eventId } = parseInput(
+        technicalProjectEventParamsSchema,
+        request.params,
+      );
+      const upload = await readTechnicalProjectPdf(request);
+      const result = await uploadEventTechnicalProject({
+        eventId,
+        buffer: upload.buffer,
+        filename: upload.originalFilename,
+        mimeType: upload.mimeType,
+        uploadedByUserId: auth.user.id,
+      });
+      const metadata = getRequestMetadata(request);
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'event.technical_project.uploaded',
+          resource: 'events',
+          resourceId: eventId,
+          metadata: {
+            eventId,
+            versionNumber: result.version.versionNumber,
+            originalFilename: result.version.originalFilename,
+            sizeBytes: result.version.sizeBytes,
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      for (const domain of [
+        'events',
+        'logistics_events',
+        'coordinator',
+      ] as const) {
+        publishRealtime({
+          domain,
+          action: 'event.technical_project.uploaded',
+          eventId,
+          entityId: result.version.id,
+          actorUserId: auth.user.id,
+        });
+      }
+      return reply.code(201).send(
+        technicalProjectUploadResponseSchema.parse({
+          success: true,
+          version: result.version,
+          currentVersion: result.list.currentVersion ?? result.version,
+          previousVersions: result.list.previousVersions,
+          totalVersions: result.list.totalVersions,
+        }),
+      );
+    },
+  );
+
+  app.get(
+    '/:eventId/technical-projects/current/download',
+    { preHandler: technicalProjectReadPermission },
+    async (request, reply) => {
+      const { eventId } = parseInput(
+        technicalProjectEventParamsSchema,
+        request.params,
+      );
+      const file = await getEventTechnicalProjectFile(eventId);
+      return sendPdfAttachment(
+        reply,
+        file.buffer,
+        buildTechnicalProjectDownloadFilename(
+          file.eventCode,
+          file.version.versionNumber,
+        ),
+      );
+    },
+  );
+
+  app.get(
+    '/:eventId/technical-projects/:versionId/download',
+    { preHandler: technicalProjectReadPermission },
+    async (request, reply) => {
+      const { eventId, versionId } = parseInput(
+        technicalProjectVersionParamsSchema,
+        request.params,
+      );
+      const file = await getEventTechnicalProjectFile(eventId, versionId);
+      return sendPdfAttachment(
+        reply,
+        file.buffer,
+        buildTechnicalProjectDownloadFilename(
+          file.eventCode,
+          file.version.versionNumber,
+        ),
+      );
+    },
+  );
+
+  app.get(
+    '/:eventId/separated-equipment-pdf',
+    { preHandler: technicalProjectReadPermission },
+    async (request, reply) => {
+      const { eventId } = parseInput(
+        technicalProjectEventParamsSchema,
+        request.params,
+      );
+      const result = await generateSeparatedEquipmentPdf(eventId);
+      return sendPdfAttachment(reply, result.buffer, result.filename);
     },
   );
 };

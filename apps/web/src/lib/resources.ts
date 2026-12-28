@@ -84,6 +84,8 @@ import {
   scheduleBlocksResponseSchema,
   statesResponseSchema,
   successResponseSchema,
+  technicalProjectListResponseSchema,
+  technicalProjectUploadResponseSchema,
   userJobFunctionResponseSchema,
   userJobFunctionsResponseSchema,
   userJobRoleResponseSchema,
@@ -265,6 +267,8 @@ import {
   type UserScheduleBlock,
   type RoleUpdateRequest,
   type StateItem,
+  type TechnicalProjectListResponse,
+  type TechnicalProjectUploadResponse,
   type UserCreateRequest,
   type UserJobFunction,
   type UserJobFunctionCreateRequest,
@@ -1775,6 +1779,52 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
     schema: logisticsKpiSummaryResponseSchema,
   });
   return response.summary;
+}
+
+export async function listEventTechnicalProjects(
+  eventId: string,
+): Promise<TechnicalProjectListResponse> {
+  return apiRequest(`/api/private/events/${eventId}/technical-projects`, {
+    schema: technicalProjectListResponseSchema,
+  });
+}
+
+export async function uploadEventTechnicalProject(
+  eventId: string,
+  file: File,
+): Promise<TechnicalProjectUploadResponse> {
+  const formData = new FormData();
+  formData.set('file', file, file.name);
+  return apiUploadFormData(
+    `/api/private/events/${eventId}/technical-projects`,
+    formData,
+    technicalProjectUploadResponseSchema,
+  );
+}
+
+export async function fetchCurrentTechnicalProjectBlob(
+  eventId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/events/${eventId}/technical-projects/current/download`,
+  );
+}
+
+export async function fetchTechnicalProjectVersionBlob(
+  eventId: string,
+  versionId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/events/${eventId}/technical-projects/${versionId}/download`,
+  );
+}
+
+export async function fetchSeparatedEquipmentPdfBlob(
+  eventId: string,
+): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/events/${eventId}/separated-equipment-pdf`,
+  );
 }
 
 export async function listLogisticsEvents(

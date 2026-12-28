@@ -22,6 +22,7 @@ export * from './people.js';
 export * from './realtime.js';
 export * from './roles.js';
 export * from './settings.js';
+export * from './technical-projects.js';
 export * from './users.js';
 export * from './venues.js';
 export * from './warehouse.js';

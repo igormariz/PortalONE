@@ -22,9 +22,10 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Download,
+  FileText,
   Loader2,
   MapPin,
-  PackageCheck,
   Plus,
   RefreshCw,
   Truck,
@@ -45,11 +46,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import { StudioEmptyState } from '@/components/ui/studio-primitives';
+import { downloadBlob } from '@/lib/download';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
 import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   createCoordinatorAssignment,
   createCoordinatorDay,
+  fetchCurrentTechnicalProjectBlob,
+  fetchSeparatedEquipmentPdfBlob,
   getCoordinatorEvent,
   registerCoordinatorCheckpoint,
   updateCoordinatorAttendance,
@@ -106,26 +110,6 @@ function completedAttendanceChipClass(
   return 'border-zinc-200 bg-zinc-50 text-zinc-600';
 }
 
-function equipmentListStatusLabel(status: string): string {
-  if (status === 'IN_SEPARATION') return 'Em separação';
-  if (status === 'COMPLETED') return 'Separada';
-  if (status === 'SENT') return 'Enviada ao Armazém';
-  return 'Em edição';
-}
-
-function equipmentListStatusClass(status: string): string {
-  if (status === 'COMPLETED') {
-    return 'border-emerald-300 bg-emerald-50 text-emerald-800';
-  }
-  if (status === 'IN_SEPARATION') {
-    return 'border-violet-300 bg-violet-50 text-violet-900';
-  }
-  if (status === 'SENT') {
-    return 'border-sky-300 bg-sky-50 text-sky-900';
-  }
-  return 'border-zinc-200 bg-zinc-100 text-zinc-700';
-}
-
 export function CoordinatorEventPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const { showValidationAlert } = useValidationAlert();
@@ -143,6 +127,9 @@ export function CoordinatorEventPage() {
   const [addDayOpen, setAddDayOpen] = useState(false);
   const [addPersonDayId, setAddPersonDayId] = useState<string | null>(null);
   const [completedExpanded, setCompletedExpanded] = useState(false);
+  const [downloadingEquipmentPdf, setDownloadingEquipmentPdf] = useState(false);
+  const [downloadingTechnicalProject, setDownloadingTechnicalProject] =
+    useState(false);
 
   const load = useCallback(
     async (silent = false) => {
@@ -317,6 +304,61 @@ export function CoordinatorEventPage() {
     setNotice(`${candidate.name} adicionado em campo.`);
   }
 
+  async function handleDownloadSeparatedEquipmentPdf() {
+    if (
+      !detail?.eventId ||
+      downloadingEquipmentPdf ||
+      detail.separatedEquipmentCount === 0
+    ) {
+      return;
+    }
+    setDownloadingEquipmentPdf(true);
+    try {
+      const blob = await fetchSeparatedEquipmentPdfBlob(detail.eventId);
+      downloadBlob(
+        blob,
+        `${detail.code}-lista-equipamentos-separados.pdf`,
+      );
+    } catch (caught) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível gerar o PDF de equipamentos separados',
+        messages: [getErrorMessage(caught)],
+      });
+    } finally {
+      setDownloadingEquipmentPdf(false);
+    }
+  }
+
+  async function handleDownloadTechnicalProjectPdf() {
+    const currentVersion = detail?.technicalProjectCurrentVersion;
+    if (
+      !detail?.eventId ||
+      downloadingTechnicalProject ||
+      !currentVersion
+    ) {
+      return;
+    }
+    setDownloadingTechnicalProject(true);
+    try {
+      const blob = await fetchCurrentTechnicalProjectBlob(detail.eventId);
+      downloadBlob(
+        blob,
+        `${detail.code}-projeto-tecnico-v${String(
+          currentVersion.versionNumber,
+        ).padStart(2, '0')}.pdf`,
+      );
+    } catch (caught) {
+      showValidationAlert({
+        tone: 'error',
+        title: 'Não foi possível baixar o projeto técnico',
+        messages: [getErrorMessage(caught)],
+      });
+    } finally {
+      setDownloadingTechnicalProject(false);
+    }
+  }
+
   async function handleUpdateAttendance(
     assignment: CoordinatorAssignment,
     attendanceStatus: EventTeamAttendanceStatus,
@@ -433,30 +475,103 @@ export function CoordinatorEventPage() {
       ) : null}
 
       <header className="sv-surface sv-spotlight-cone min-w-0 space-y-3 rounded-3xl p-4 sm:p-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
-            {detail.code}
-          </span>
-          {detail.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
-          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-semibold text-zinc-600">
-            <CalendarDays className="size-3.5 shrink-0 text-amber-600" />
-            <span className="break-words">
-              {formatWeekdayDate(detail.eventDate)}
-            </span>
-          </span>
-        </div>
+        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
+                {detail.code}
+              </span>
+              {detail.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
+              <span className="inline-flex min-w-0 items-center gap-1 text-[11px] font-semibold text-zinc-600">
+                <CalendarDays className="size-3.5 shrink-0 text-amber-600" />
+                <span className="break-words">
+                  {formatWeekdayDate(detail.eventDate)}
+                </span>
+              </span>
+            </div>
 
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl font-bold tracking-tight break-words text-zinc-900 sm:text-2xl">
-            {detail.name}
-          </h1>
-          <p className="text-xs text-zinc-500">
-            {detail.eventTypeName}
-            {detail.eventLineName ? ` · ${detail.eventLineName}` : ''}
-          </p>
-        </div>
+            <div className="min-w-0 space-y-1">
+              <h1 className="text-xl font-bold tracking-tight break-words text-zinc-900 sm:text-2xl">
+                {detail.name}
+              </h1>
+              <p className="text-xs text-zinc-500">
+                {detail.eventTypeName}
+                {detail.eventLineName ? ` · ${detail.eventLineName}` : ''}
+              </p>
+            </div>
 
-        <EventStatusBadges summary={detail.statusSummary} />
+            <EventStatusBadges summary={detail.statusSummary} />
+          </div>
+
+          <div
+            data-coordinator-header-actions="true"
+            className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap lg:w-auto lg:shrink-0 lg:flex-col lg:items-stretch xl:flex-row xl:items-center xl:justify-end"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-coordinator-download-equipment-pdf="true"
+              className="min-h-11 w-full min-w-0 rounded-xl border-zinc-300/90 bg-white px-3 text-[11px] font-bold whitespace-normal text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50 sm:w-auto sm:text-xs lg:min-h-9"
+              disabled={
+                downloadingEquipmentPdf ||
+                detail.separatedEquipmentCount === 0
+              }
+              title={
+                detail.separatedEquipmentCount === 0
+                  ? 'Nenhum equipamento separado para este evento'
+                  : 'Baixar PDF consolidado dos equipamentos separados'
+              }
+              aria-label="Lista de equipamentos (PDF)"
+              onClick={() => void handleDownloadSeparatedEquipmentPdf()}
+            >
+              {downloadingEquipmentPdf ? (
+                <Loader2 className="size-4 animate-spin text-amber-600" />
+              ) : (
+                <Download className="size-4 text-amber-600" />
+              )}
+              <span>
+                {downloadingEquipmentPdf
+                  ? 'Gerando PDF...'
+                  : 'Lista de equipamentos (PDF)'}
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-coordinator-download-technical-project="true"
+              data-coordinator-technical-project-version={
+                detail.technicalProjectCurrentVersion?.versionNumber ?? ''
+              }
+              className="min-h-11 w-full min-w-0 rounded-xl border-zinc-300/90 bg-white px-3 text-[11px] font-bold whitespace-normal text-zinc-900 shadow-2xs hover:border-amber-300 hover:bg-amber-50 sm:w-auto sm:text-xs lg:min-h-9"
+              disabled={
+                downloadingTechnicalProject ||
+                !detail.technicalProjectCurrentVersion
+              }
+              title={
+                detail.technicalProjectCurrentVersion
+                  ? 'Baixar PDF da versão atual do projeto técnico'
+                  : 'Nenhum projeto técnico enviado pela Logística'
+              }
+              aria-label="Projeto técnico (PDF)"
+              onClick={() => void handleDownloadTechnicalProjectPdf()}
+            >
+              {downloadingTechnicalProject ? (
+                <Loader2 className="size-4 animate-spin text-amber-600" />
+              ) : (
+                <FileText className="size-4 text-amber-600" />
+              )}
+              <span>
+                {downloadingTechnicalProject
+                  ? 'Baixando...'
+                  : detail.technicalProjectCurrentVersion
+                    ? `Projeto técnico v${detail.technicalProjectCurrentVersion.versionNumber} (PDF)`
+                    : 'Projeto técnico (PDF)'}
+              </span>
+            </Button>
+          </div>
+        </div>
 
         <div className="grid min-w-0 gap-3 border-t border-zinc-100 pt-3 md:grid-cols-2">
           <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6]/80 p-3">
@@ -504,64 +619,6 @@ export function CoordinatorEventPage() {
           </div>
         </div>
       </header>
-
-      <section
-        data-coordinator-equipment-section="true"
-        className="sv-surface min-w-0 space-y-3 rounded-3xl p-4 sm:p-5"
-      >
-        <div className="flex min-w-0 items-start gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
-            <PackageCheck className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="sv-eyebrow">CONSULTA RÁPIDA</p>
-            <h2 className="text-base font-bold text-zinc-900">
-              Lista de equipamentos
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Acompanhe se os equipamentos já foram separados pelo Armazém ou se
-              há uma Lista 02 em andamento.
-            </p>
-          </div>
-        </div>
-
-        {detail.equipmentLists.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] px-3 py-4 text-center text-xs text-zinc-500">
-            Nenhuma Lista de equipamentos enviada ao Armazém ainda.
-          </p>
-        ) : (
-          <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-            {detail.equipmentLists.map((list) => (
-              <div
-                key={list.id}
-                data-coordinator-equipment-list={list.id}
-                className="min-w-0 space-y-1.5 rounded-2xl border border-zinc-200/85 bg-white p-3 shadow-2xs"
-              >
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-                  <span className="sv-stencil rounded-full border border-zinc-200 bg-[#faf9f6] px-2 py-0.5 text-[10px] font-bold text-zinc-700">
-                    {list.listLabel}
-                  </span>
-                  <span
-                    data-coordinator-equipment-status={list.status}
-                    className={cn(
-                      'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold',
-                      equipmentListStatusClass(list.status),
-                    )}
-                  >
-                    {equipmentListStatusLabel(list.status)}
-                  </span>
-                </div>
-                <p className="text-xs leading-5 break-words text-zinc-700">
-                  {list.listSummary}
-                </p>
-                <p className="text-[11px] font-semibold text-zinc-500">
-                  {list.progressText}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section className="min-w-0 space-y-3">
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

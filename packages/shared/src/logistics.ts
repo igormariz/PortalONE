@@ -3,6 +3,7 @@ import {
   equipmentListSchema,
   pendingEquipmentDeltaSchema,
 } from './equipment-lists.js';
+import { technicalProjectCurrentVersionSchema } from './technical-projects.js';
 import {
   equipmentStatusFilterSchema,
   equipmentStatusSchema,
@@ -359,6 +360,8 @@ export const logisticsEventSummarySchema = z.object({
   teamDaysCount: z.number().int().nonnegative(),
   teamMembersCount: z.number().int().nonnegative(),
   counts: logisticsEventCountsSchema,
+  technicalProjectCurrentVersion:
+    technicalProjectCurrentVersionSchema.nullable(),
 });
 
 export const logisticsEventListResponseSchema = z.object({

@@ -65,6 +65,7 @@ import {
 import { loadModelAvailability } from './logistics-model-availability.service.js';
 import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 import { getEventTeamLightSummaries } from './event-team.service.js';
+import { getCurrentTechnicalProjectSummaries } from '../events/event-technical-projects.service.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
 const trackedAllocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
@@ -138,6 +139,7 @@ export function toEventSummary(
     teamDaysCount: number;
     teamMembersCount: number;
   },
+  technicalProjectCurrentVersion: LogisticsEventSummary['technicalProjectCurrentVersion'] = null,
 ): LogisticsEventSummary {
   return {
     id: row.event.id,
@@ -188,6 +190,7 @@ export function toEventSummary(
       returnedUnits: Number(row.returnedUnits),
       damagedUnits: Number(row.damagedUnits),
     },
+    technicalProjectCurrentVersion,
   };
 }
 
@@ -282,14 +285,20 @@ export async function listLogisticsEvents(
       .where(where),
   ]);
 
-  const teamSummaries = await getEventTeamLightSummaries(
-    rows.map((row) => (row as EventSummaryRow).event.id),
-  );
+  const eventIds = rows.map((row) => (row as EventSummaryRow).event.id);
+  const [teamSummaries, technicalProjectSummaries] = await Promise.all([
+    getEventTeamLightSummaries(eventIds),
+    getCurrentTechnicalProjectSummaries(eventIds),
+  ]);
 
   return {
     items: rows.map((row) => {
       const typedRow = row as EventSummaryRow;
-      return toEventSummary(typedRow, teamSummaries.get(typedRow.event.id));
+      return toEventSummary(
+        typedRow,
+        teamSummaries.get(typedRow.event.id),
+        technicalProjectSummaries.get(typedRow.event.id) ?? null,
+      );
     }),
     total: totalRow[0]?.value ?? 0,
     page: query.page,
@@ -802,10 +811,14 @@ async function buildLogisticsEventDetail(
     }
   }
 
-  const teamSummaries = await getEventTeamLightSummaries([eventId]);
+  const [teamSummaries, technicalProjectSummaries] = await Promise.all([
+    getEventTeamLightSummaries([eventId]),
+    getCurrentTechnicalProjectSummaries([eventId]),
+  ]);
   const eventSummary = toEventSummary(
     summaryRow as EventSummaryRow,
     teamSummaries.get(eventId),
+    technicalProjectSummaries.get(eventId) ?? null,
   );
 
   return {

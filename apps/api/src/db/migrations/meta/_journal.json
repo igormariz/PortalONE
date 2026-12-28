@@ -260,6 +260,13 @@
       "when": 1798327086258,
       "tag": "0036_numeric_identifiers",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798482608066,
+      "tag": "0037_event_technical_projects",
+      "breakpoints": true
     }
   ]
 }

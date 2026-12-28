@@ -82,6 +82,8 @@ import {
 } from '../logistics/event-equipment-lists.service.js';
 import { computeAgendaWarningsForTargets } from '../logistics/event-team-agenda.service.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { getCurrentTechnicalProjectSummaries } from '../events/event-technical-projects.service.js';
+import { getSeparatedEquipmentSummary } from '../events/event-separated-equipment-pdf.service.js';
 
 export type CoordinatorActor = {
   userId: string;
@@ -850,6 +852,8 @@ async function buildCoordinatorEventDetail(
     signedLeadIds,
     eventLineNames,
     equipmentLists,
+    technicalProjectSummaries,
+    separatedEquipmentSummary,
     dayRows,
     assignmentRows,
     logsResponse,
@@ -858,6 +862,8 @@ async function buildCoordinatorEventDetail(
     loadSignedContractLeadIds(db, [row.event.leadId]),
     loadPrimaryEventLineNames(db, [eventId]),
     loadEquipmentListSummaries(db, eventId),
+    getCurrentTechnicalProjectSummaries([eventId]),
+    getSeparatedEquipmentSummary(eventId),
     db
       .select({
         day: eventTeamDays,
@@ -1074,6 +1080,8 @@ async function buildCoordinatorEventDetail(
     loadingAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
     unloadingAt: row.event.logisticsReturnAt?.toISOString() ?? null,
     equipmentLists,
+    technicalProjectCurrentVersion: technicalProjectSummaries.get(eventId) ?? null,
+    separatedEquipmentCount: separatedEquipmentSummary.totalSeparated,
     days,
     statusLogs: logsResponse.items,
   };

@@ -3,6 +3,7 @@ import {
   equipmentListStatusSchema,
   eventStatusLogSchema,
 } from './equipment-lists.js';
+import { technicalProjectCurrentVersionSchema } from './technical-projects.js';
 import {
   eventStatusSummarySchema,
   fieldStatusSchema,
@@ -185,6 +186,9 @@ export const coordinatorEventDetailSchema = z.object({
   loadingAt: z.iso.datetime().nullable(),
   unloadingAt: z.iso.datetime().nullable(),
   equipmentLists: z.array(coordinatorEquipmentListSummarySchema),
+  technicalProjectCurrentVersion:
+    technicalProjectCurrentVersionSchema.nullable(),
+  separatedEquipmentCount: z.number().int().nonnegative(),
   days: z.array(coordinatorDaySchema),
   statusLogs: z.array(eventStatusLogSchema),
 });
