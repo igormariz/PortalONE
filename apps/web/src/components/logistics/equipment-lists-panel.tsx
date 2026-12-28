@@ -150,10 +150,6 @@ function ListCard({
   onReopen: (listId: string) => Promise<void>;
   onPrint: (list: EquipmentList) => void;
 }) {
-  const addedItems = list.items.filter((item) => item.actionType === 'ADDED');
-  const removedItems = list.items.filter(
-    (item) => item.actionType === 'REMOVED',
-  );
   const percent =
     list.totalQty > 0
       ? Math.min(100, Math.round((list.processedQty / list.totalQty) * 100))
@@ -312,74 +308,6 @@ function ListCard({
               </p>
             </div>
           </div>
-
-          <div className="grid gap-2.5 lg:grid-cols-2">
-            {removedItems.length > 0 ? (
-              <div className="min-w-0 space-y-1.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-rose-800">
-                  <ArrowDownToLine className="size-3.5" />
-                  Retirados ({removedItems.length} linha(s) ·{' '}
-                  {list.removedTotalQty} un.)
-                </p>
-                <ul className="space-y-1.5">
-                  {removedItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-rose-200/80 bg-white px-2.5 py-2 text-xs"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium text-zinc-800">
-                        {item.equipmentName}
-                        {item.targetType === 'CASE_MODEL' ? (
-                          <Badge variant="outline" className="ml-1.5 text-[9px]">
-                            Case
-                          </Badge>
-                        ) : null}
-                      </span>
-                      <span className="sv-stencil shrink-0 text-[11px] font-bold text-rose-800">
-                        {item.processedQuantity}/{item.quantity}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            {addedItems.length > 0 ? (
-              <div className="min-w-0 space-y-1.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
-                  <ArrowUpFromLine className="size-3.5" />
-                  Adicionados ({addedItems.length} linha(s) ·{' '}
-                  {list.addedTotalQty} un.)
-                </p>
-                <ul className="space-y-1.5">
-                  {addedItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-white px-2.5 py-2 text-xs"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium text-zinc-800">
-                        {item.equipmentName}
-                        {item.targetType === 'CASE_MODEL' ? (
-                          <Badge variant="outline" className="ml-1.5 text-[9px]">
-                            Case
-                          </Badge>
-                        ) : null}
-                      </span>
-                      <span className="sv-stencil shrink-0 text-[11px] font-bold text-emerald-800">
-                        {item.processedQuantity}/{item.quantity}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </div>
-
-          {list.items.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-zinc-200 bg-white px-3 py-4 text-center text-xs text-zinc-500">
-              Nenhum item nesta lista.
-            </p>
-          ) : null}
         </div>
       ) : null}
     </article>
