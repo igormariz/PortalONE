@@ -360,8 +360,8 @@ export function AppLayout() {
   const isLogisticsRoute =
     location.pathname === '/logistica' ||
     location.pathname.startsWith('/logistica/');
-  const isCompactSidebarRoute =
-    location.pathname === '/agenda-de-eventos' || isLogisticsRoute;
+  const isAgendaRoute = location.pathname === '/agenda-de-eventos';
+  const isCompactSidebarRoute = isAgendaRoute || isLogisticsRoute;
 
   useEffect(() => {
     setAgendaSidebarExpanded(false);
@@ -557,7 +557,11 @@ export function AppLayout() {
         </header>
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-          {isCompactSidebarRoute ? (
+          {isAgendaRoute ? (
+            <div className="flex min-h-full w-full min-w-0 flex-col px-2 py-2">
+              <Outlet />
+            </div>
+          ) : isCompactSidebarRoute ? (
             <div className="w-full min-w-0 px-3 py-3 sm:px-4 sm:py-4">
               <Outlet />
             </div>
