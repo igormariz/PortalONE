@@ -64,7 +64,7 @@ export function UniversityBrandMark({
             Universidade ONE
           </span>
           <span className="block truncate font-mono text-[10px] font-semibold tracking-[0.14em] text-zinc-500 uppercase">
-            Manual &amp; treinamentos
+            Manual e treinamentos
           </span>
         </span>
       ) : null}

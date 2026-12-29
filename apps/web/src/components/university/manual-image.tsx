@@ -11,9 +11,9 @@ import type { ManualImage } from '@/data/university-manual/types';
 import { cn } from '@/lib/utils';
 
 const VIEWPORT_LABELS: Record<NonNullable<ManualImage['viewport']>, string> = {
-  desktop: 'Desktop',
-  mobile: 'Mobile',
-  modal: 'Popup / modal',
+  computador: 'No computador',
+  celular: 'No celular',
+  janela: 'Janela aberta na tela',
 };
 
 function manualImageSrc(file: string): string {
@@ -44,7 +44,7 @@ export function ManualImageFigure({
           type="button"
           data-manual-image-button={image.id}
           onClick={() => setOpen(true)}
-          aria-label={`Ampliar print: ${image.caption}`}
+          aria-label={`Ampliar imagem: ${image.caption}`}
           className="group relative block w-full min-w-0 overflow-hidden bg-[#faf9f6] text-left focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:outline-none"
         >
           <img
@@ -85,7 +85,7 @@ export function ManualImageFigure({
                 <Maximize2 className="size-3.5" aria-hidden="true" />
               </span>
               <p className="min-w-0 truncate text-xs font-semibold text-zinc-100 sm:text-sm">
-                {image.file} · print ampliado
+                Imagem ampliada · Manual do Portal ONE
               </p>
             </div>
             <DialogClose asChild>
@@ -110,7 +110,7 @@ export function ManualImageFigure({
             />
           </div>
           <div className="shrink-0 border-t border-zinc-200/80 bg-[#faf9f6] px-4 py-3 text-xs leading-5 text-zinc-600 sm:px-5">
-            <span className="font-semibold text-zinc-900">Legenda: </span>
+            <span className="font-semibold text-zinc-900">O que observar: </span>
             {image.caption}
           </div>
         </DialogContent>

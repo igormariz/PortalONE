@@ -6,7 +6,7 @@ export type ManualImage = {
   file: string;
   alt: string;
   caption: string;
-  viewport?: 'desktop' | 'mobile' | 'modal';
+  viewport?: 'computador' | 'celular' | 'janela';
 };
 
 export type ManualField = {
@@ -88,8 +88,8 @@ export type ManualModule = {
   accent?: ManualTone;
   estimatedMinutes: number;
   lastUpdated: string;
-  routes?: string[];
-  permissions?: string[];
+  whereToFind?: string[];
+  whoCanAccess?: string[];
   audiences?: string[];
   overviewKeywords?: string[];
   sections: ManualSection[];

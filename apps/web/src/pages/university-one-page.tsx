@@ -46,7 +46,7 @@ export function UniversityOnePage() {
           <div className="ml-auto flex min-w-0 flex-1 justify-end sm:flex-none">
             <ManualSearch
               className="w-full sm:w-80 md:w-96"
-              placeholder="Buscar no manual: botão, campo, status..."
+              placeholder="Buscar no manual: botão, campo, status ou assunto..."
             />
           </div>
         </div>
@@ -110,7 +110,7 @@ export function UniversityOnePage() {
                 </div>
                 <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-white/85 p-3">
                   <p className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-                    Prints reais
+                    Imagens das telas
                   </p>
                   <p className="sv-stencil mt-1 text-2xl font-bold text-zinc-900">
                     {stats.imageCount}
@@ -147,16 +147,17 @@ export function UniversityOnePage() {
                   Manual Completo do Portal ONE
                 </h2>
                 <p className="max-w-2xl text-xs leading-5 text-zinc-300 sm:text-sm">
-                  Do primeiro login ao pós-evento: ciclo de vida global, tags paralelas,
-                  CRM, Agenda, Armazém, Logística, Coordenador e Administração — com
-                  prints reais, tabelas de campos, botões, status e passo a passo.
+                  Do primeiro acesso ao pós-evento: ciclo de vida do evento, avisos
+                  paralelos, CRM / Pipeline, Agenda, Armazém, Logística, Coordenador e
+                  Administração — com imagens reais das telas, tabelas de campos, botões,
+                  status e passo a passo.
                 </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-zinc-300">
                   <span>{moduleCount} módulos</span>
                   <span aria-hidden="true">·</span>
                   <span>{stats.sectionCount} páginas documentadas</span>
                   <span aria-hidden="true">·</span>
-                  <span>{stats.imageCount} prints reais</span>
+                  <span>{stats.imageCount} imagens reais das telas</span>
                   <span aria-hidden="true">·</span>
                   <span>Atualizado em {formatDateBr(stats.lastUpdated)}</span>
                 </div>
@@ -263,14 +264,14 @@ export function UniversityOnePage() {
                 <PlayCircle className="size-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="sv-eyebrow">Roadmap interno</p>
+                <p className="sv-eyebrow">Próximos passos</p>
                 <h2 className="mt-1 text-sm font-bold text-zinc-900 sm:text-base">
                   Em breve na Universidade ONE
                 </h2>
                 <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-600">
-                  Trilhas em vídeo por função e avaliações práticas estão no roadmap
-                  interno de evolução desta área. Nenhum link vazio ou página provisória
-                  foi criado: novidades só entram quando estiverem prontas para uso.
+                  Trilhas em vídeo por função e avaliações práticas estão nos planos de
+                  evolução desta área. Nenhum atalho vazio ou página provisória foi
+                  criado: novidades só entram quando estiverem prontas para uso.
                 </p>
               </div>
             </div>
@@ -283,7 +284,7 @@ export function UniversityOnePage() {
           <footer className="pb-2 text-center text-[11px] leading-5 text-zinc-500">
             Universidade ONE · Manual Completo do Portal ONE · Última atualização em{' '}
             {formatDateBr(stats.lastUpdated)} · {stats.fieldCount} campos,{' '}
-            {stats.actionCount} botões e {stats.statusCount} status/tags documentados.
+            {stats.actionCount} botões e {stats.statusCount} status e avisos documentados.
           </footer>
         </div>
       </main>

@@ -91,7 +91,7 @@ function FieldsBlock({ fields }: { fields: ManualField[] }) {
             <dl className="mt-2 space-y-1.5 text-[11px] leading-4">
               <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2">
                 <dt className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-                  Tipo / Formato
+                  Tipo de campo
                 </dt>
                 <dd className="min-w-0 break-words text-zinc-700">{field.type}</dd>
               </div>
@@ -116,16 +116,16 @@ function FieldsBlock({ fields }: { fields: ManualField[] }) {
           <thead className="bg-[#faf9f6] text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
             <tr>
               <th scope="col" className="w-[24%] border-b border-zinc-200 px-4 py-2.5">
-                Nome exato do campo
+                Nome do campo
               </th>
               <th scope="col" className="w-[17%] border-b border-zinc-200 px-3 py-2.5">
-                Tipo / Formato
+                Tipo de campo
               </th>
               <th scope="col" className="w-[16%] border-b border-zinc-200 px-3 py-2.5">
                 Obrigatório?
               </th>
               <th scope="col" className="w-[43%] border-b border-zinc-200 px-4 py-2.5">
-                Regras de preenchimento, limites e efeito
+                Como preencher e o que acontece
               </th>
             </tr>
           </thead>
@@ -171,7 +171,7 @@ function ActionsBlock({ actions }: { actions: ManualAction[] }) {
             <dl className="mt-2 space-y-1.5 text-[11px] leading-4">
               <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2">
                 <dt className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-                  Localização
+                  Onde fica
                 </dt>
                 <dd className="min-w-0 break-words text-zinc-700">{action.location}</dd>
               </div>
@@ -184,7 +184,7 @@ function ActionsBlock({ actions }: { actions: ManualAction[] }) {
               {action.conditions ? (
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2">
                   <dt className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-                    Travas / SSE
+                    Quando fica bloqueado
                   </dt>
                   <dd className="min-w-0 break-words text-zinc-700">{action.conditions}</dd>
                 </div>
@@ -198,16 +198,16 @@ function ActionsBlock({ actions }: { actions: ManualAction[] }) {
           <thead className="bg-[#faf9f6] text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
             <tr>
               <th scope="col" className="w-[21%] border-b border-zinc-200 px-4 py-2.5">
-                Botão / Ação
+                Botão / ação
               </th>
               <th scope="col" className="w-[18%] border-b border-zinc-200 px-3 py-2.5">
-                Localização
+                Onde fica
               </th>
               <th scope="col" className="w-[31%] border-b border-zinc-200 px-3 py-2.5">
                 O que acontece ao clicar
               </th>
               <th scope="col" className="w-[30%] border-b border-zinc-200 px-4 py-2.5">
-                Condições, travas e reflexos
+                Quando aparece ou fica bloqueado
               </th>
             </tr>
           </thead>
@@ -224,7 +224,7 @@ function ActionsBlock({ actions }: { actions: ManualAction[] }) {
                 <td className="px-3 py-3 break-words text-zinc-600">{action.location}</td>
                 <td className="px-3 py-3 break-words text-zinc-700">{action.behavior}</td>
                 <td className="px-4 py-3 break-words text-zinc-600">
-                  {action.conditions ?? 'Sem trava adicional.'}
+                  {action.conditions ?? 'Sem restrição adicional.'}
                 </td>
               </tr>
             ))}
@@ -244,7 +244,7 @@ function StatusesBlock({ statuses }: { statuses: ManualStatus[] }) {
       <div className="border-b border-zinc-200/80 bg-[#faf9f6] px-3.5 py-3 sm:px-4">
         <TableHeading
           icon={<Tags className="size-3.5" />}
-          title="Status, badges, cores e alertas"
+          title="Status, etiquetas, cores e avisos"
           count={statuses.length}
         />
       </div>
@@ -275,7 +275,7 @@ function StatusesBlock({ statuses }: { statuses: ManualStatus[] }) {
             </p>
             {status.when ? (
               <p className="mt-1 text-[11px] leading-4 break-words text-zinc-500">
-                Quando entra/sai: {status.when}
+                Quando aparece: {status.when}
               </p>
             ) : null}
           </article>
@@ -408,7 +408,7 @@ export function ManualSectionView({
         <div className="min-w-0 space-y-2.5">
           <TableHeading
             icon={<ListChecks className="size-3.5" />}
-            title="Passo a passo operacional"
+            title="Passo a passo"
             count={section.steps.length}
           />
           <ol className="space-y-2">

@@ -4,192 +4,199 @@ export const modulePrimeirosPassos: ManualModule = {
   slug: 'primeiros-passos',
   order: 1,
   group: 'Fundamentos',
-  title: 'Primeiros Passos & Conceitos Gerais',
+  title: 'Primeiros Passos e Conceitos Gerais',
   shortTitle: 'Primeiros Passos',
   description:
-    'Aprenda a entrar no Portal ONE, trocar a senha, entender o menu lateral fixo, retrátil e mobile, os perfis e permissões RBAC, a busca por código seco, a atualização em tempo real por SSE e as diferenças entre desktop e celular.',
+    'Aprenda a entrar no Portal ONE, trocar a senha, usar o menu lateral e o menu do celular, entender perfis e permissões, buscar pelo código do registro, acompanhar a atualização automática das telas e usar o sistema no celular e no computador.',
   icon: 'rocket',
   accent: 'amber',
   estimatedMinutes: 12,
   lastUpdated: '2026-12-29',
-  routes: ['/login', '/', '/universidade-one', '/universidade-one/manual'],
-  permissions: ['Sessão autenticada', 'records:delete (exclusão permanente)'],
+  whereToFind: [
+    'Acesso pelo endereço do Portal ONE (tela de entrada)',
+    'Menu lateral → qualquer item liberado para o seu perfil',
+    'Rodapé do menu lateral → Universidade ONE',
+  ],
+  whoCanAccess: [
+    'Qualquer pessoa com acesso ao Portal ONE',
+    'A exclusão permanente de registros só aparece para quem recebeu essa permissão do administrador',
+  ],
   audiences: ['Todos os usuários do Portal ONE', 'Novos colaboradores', 'Administradores'],
   overviewKeywords: [
-    'login',
     'entrar',
     'senha',
     'trocar senha',
     'sair',
-    'logout',
     'menu lateral',
-    'sidebar',
-    'drawer',
+    'menu do celular',
     'permissões',
-    'RBAC',
-    'records:delete',
-    'código seco',
-    'SSE',
-    'tempo real',
+    'perfis',
+    'excluir registros',
+    'código do evento',
+    'código do lead',
+    'código do armazém',
+    'atualização automática',
+    'celular',
+    'computador',
   ],
   sections: [
     {
       id: 'visao-geral',
       title: 'Visão geral do Portal ONE',
       lead:
-        'O Portal ONE concentra a operação comercial, logística, armazém, coordenação de campo, financeiro e administração em um único sistema com identidade visual Studio Glow.',
+        'O Portal ONE reúne em um único sistema a operação comercial, a logística, o armazém, a coordenação de campo, o financeiro e a administração, com a identidade visual Studio Glow.',
       paragraphs: [
-        'Este manual foi escrito a partir das telas reais do sistema. Cada capítulo apresenta campos, botões, regras, status e fluxos práticos do módulo correspondente. Use a busca global no topo para localizar rapidamente um botão, campo, status ou conceito.',
-        'A navegação principal ocorre pelo menu lateral esquerdo (desktop) ou drawer (celular). A barra superior mostra o título da página atual, o usuário autenticado, seus perfis e as ações de conta.',
+        'Este manual foi escrito a partir das telas reais do sistema. Cada capítulo mostra os campos, botões, regras, status e passos práticos do módulo correspondente. Use a busca no topo para encontrar rapidamente um botão, campo, status ou assunto.',
+        'No computador, a navegação principal fica no menu lateral esquerdo. No celular, esse menu abre em um painel lateral. A barra do topo mostra o nome da página atual e, à direita, os dados da sua conta.',
       ],
       bullets: [
-        'Acesso protegido por login com e-mail e senha; a sessão usa access token em memória e refresh token em cookie HttpOnly.',
-        'O menu lateral é filtrado pelas permissões efetivas do usuário, calculadas no servidor a cada requisição privada.',
-        'A área Universidade ONE está disponível para qualquer usuário autenticado, sem exigir permissão administrativa.',
-        'Diversas telas recebem atualizações em tempo real por SSE (Server-Sent Events), sem recarregar a página.',
+        'O acesso é protegido por e-mail e senha. Ao fechar o navegador ou clicar em Sair, a sua sessão é encerrada com segurança.',
+        'O menu lateral mostra apenas os módulos liberados para o seu perfil. As mesmas regras valem para os botões e telas do sistema.',
+        'A área Universidade ONE está disponível para qualquer pessoa que consiga entrar no Portal ONE, sem precisar de permissão de administrador.',
+        'Muitas telas se atualizam sozinhas quando outra pessoa altera um dado importante, sem precisar recarregar a página.',
       ],
       images: [
         {
-          id: 'login-desktop',
+          id: 'tela-entrada-computador',
           file: 'login.png',
-          alt: 'Tela de login do Portal ONE com os campos E-mail e Senha e o botão Entrar.',
+          alt: 'Tela de entrada do Portal ONE com os campos E-mail e Senha e o botão Entrar.',
           caption:
-            'Tela de login: à esquerda (desktop) ficam os destaques de acesso controlado, equipe organizada e operação monitorada; à direita está o formulário com E-mail, Senha e o botão Entrar.',
-          viewport: 'desktop',
+            'Tela de entrada no computador: à esquerda aparecem os destaques do acesso controlado, da equipe organizada e da operação monitorada; à direita ficam os campos E-mail, Senha e o botão Entrar.',
+          viewport: 'computador',
         },
       ],
       callout: {
-        title: 'Terminologia oficial',
+        title: 'Nomes oficiais das áreas',
         body:
-          'Ao longo de todo o Portal ONE e deste manual, use os nomes oficiais das áreas: Lista de equipamentos, Kits de equipamentos, Cases, Equipamentos e Unidades.',
+          'Ao longo de todo o Portal ONE e deste manual, use os nomes oficiais: Lista de equipamentos, Kits de equipamentos, Cases, Equipamentos e Unidades.',
         tone: 'amber',
       },
     },
     {
-      id: 'login-e-sessao',
-      title: 'Login, sessão e saída',
+      id: 'entrar-e-sair',
+      title: 'Entrar, continuar conectado e sair',
       lead:
-        'A rota /login é pública e redireciona usuários já autenticados para o dashboard. Após o login, o usuário é levado para a rota que tentou acessar originalmente ou para o dashboard (/).',
+        'A tela de entrada é aberta pelo endereço do Portal ONE. Quem já está conectado é levado direto para o Dashboard. Depois de entrar, você vai para a tela que tentou abrir ou para o Dashboard.',
       steps: [
         {
           title: 'Abra o Portal ONE',
           description:
-            'Acesse o endereço do sistema. Se a API não estiver configurada no build (VITE_API_URL), a tela exibe um aviso âmbar e mantém campos e botão desabilitados.',
+            'Acesse o endereço do sistema. Se o sistema ainda não estiver configurado para conectar ao serviço, aparece um aviso âmbar e os campos e o botão ficam desativados.',
         },
         {
           title: 'Informe e-mail e senha',
           description:
-            'Digite o e-mail corporativo no campo E-mail e a senha no campo Senha. Use o ícone de olho para mostrar ou ocultar a senha.',
+            'Digite o seu e-mail no campo E-mail e a senha no campo Senha. Use o ícone de olho para mostrar ou esconder a senha.',
         },
         {
           title: 'Clique em Entrar',
           description:
-            'O botão muda para “Entrando...” durante a requisição. Credenciais inválidas exibem uma mensagem genérica, sem revelar se o e-mail existe.',
+            'O botão muda para “Entrando...” enquanto o sistema confere os dados. Se o e-mail ou a senha estiverem errados, aparece uma mensagem genérica, sem revelar se o e-mail existe no sistema.',
         },
         {
-          title: 'Sessão autenticada',
+          title: 'Use o sistema',
           description:
-            'O sistema carrega usuário, perfis e permissões, abre a conexão SSE e mostra a rota solicitada. Ao recarregar a página, a sessão é restaurada pelo cookie de refresh.',
+            'O Portal ONE carrega o seu nome, os seus perfis e as suas permissões e abre a tela solicitada. Se a página for recarregada, o seu acesso é mantido enquanto a sessão estiver válida.',
         },
         {
           title: 'Sair',
           description:
-            'Use o botão Sair no topo (desktop) ou no rodapé do drawer (mobile). O botão mostra “Saindo...” enquanto encerra a sessão e redireciona para /login.',
+            'Use o botão Sair no topo (no computador) ou no rodapé do menu lateral (no celular). O botão mostra “Saindo...” enquanto encerra o acesso e depois volta para a tela de entrada.',
         },
       ],
       fields: [
         {
           name: 'E-mail',
-          type: 'Campo de texto, tipo email',
+          type: 'Campo de texto com formato de e-mail',
           required: 'Sim',
           rules:
-            'Preenchimento obrigatório. Deve ter formato de e-mail válido e corresponde ao e-mail de login do usuário. Placeholder: “voce@empresa.com”. Autocomplete: email.',
+            'Preenchimento obrigatório. Precisa ser um e-mail válido e igual ao e-mail de acesso cadastrado para você. O texto de exemplo é “voce@empresa.com”.',
         },
         {
           name: 'Senha',
-          type: 'Campo de senha (alterna texto/oculto)',
+          type: 'Campo de senha (pode mostrar ou esconder)',
           required: 'Sim',
           rules:
-            'Preenchimento obrigatório. O botão de olho alterna entre mostrar e ocultar a senha (aria-label “Mostrar senha”/“Ocultar senha”). Autocomplete: current-password.',
+            'Preenchimento obrigatório. O botão de olho alterna entre mostrar e esconder a senha. A leitura de tela anuncia “Mostrar senha” ou “Ocultar senha”.',
         },
       ],
       actions: [
         {
           label: 'Entrar',
-          location: 'Formulário de login',
+          location: 'Formulário de entrada',
           behavior:
-            'Valida os campos nativos, envia as credenciais para /api/public/auth/login e, em caso de sucesso, redireciona para a rota original ou dashboard.',
+            'Confere os campos, valida o e-mail e a senha e, se estiverem corretos, abre a tela solicitada ou o Dashboard.',
           conditions:
-            'Desabilitado enquanto envia ou quando VITE_API_URL é inválida. Durante o envio exibe “Entrando...”.',
+            'Fica desativado enquanto o envio acontece ou quando o sistema ainda não está configurado para conectar. Durante o envio mostra “Entrando...”.',
         },
         {
           label: 'Mostrar senha / Ocultar senha',
           location: 'Ícone de olho dentro do campo Senha',
-          behavior: 'Alterna a visibilidade da senha digitada.',
+          behavior: 'Mostra ou esconde a senha digitada.',
         },
         {
           label: 'Trocar senha',
-          location: 'Barra superior (desktop)',
-          behavior: 'Abre o diálogo de troca de senha.',
+          location: 'Barra superior no computador',
+          behavior: 'Abre a janela para alterar a sua senha.',
         },
         {
           label: 'Senha',
-          location: 'Rodapé do drawer mobile',
-          behavior: 'Abre o diálogo de troca de senha no celular.',
+          location: 'Rodapé do menu lateral no celular',
+          behavior: 'Abre a janela para alterar a sua senha no celular.',
         },
         {
           label: 'Sair',
-          location: 'Barra superior (desktop) e rodapé do drawer mobile',
+          location: 'Barra superior no computador e rodapé do menu lateral no celular',
           behavior:
-            'Encerra a sessão no servidor, limpa o contexto e navega para /login. Exibe “Saindo...” e fica desabilitado durante a operação.',
+            'Encerra a sua sessão no sistema, limpa os dados de acesso e volta para a tela de entrada. Mostra “Saindo...” e fica desativado durante a saída.',
         },
       ],
       statuses: [
         {
           label: 'Entrando...',
-          kind: 'Estado do botão',
-          meaning: 'Requisição de login em andamento.',
-          when: 'Enquanto a chamada de autenticação não termina.',
+          kind: 'Texto do botão',
+          meaning: 'O sistema está conferindo o seu e-mail e a sua senha.',
+          when: 'Enquanto a entrada não termina.',
           tone: 'amber',
         },
         {
           label: 'Saindo...',
-          kind: 'Estado do botão',
-          meaning: 'Logout em andamento.',
+          kind: 'Texto do botão',
+          meaning: 'A saída da conta está em andamento.',
           when: 'Enquanto a sessão é encerrada.',
           tone: 'zinc',
         },
         {
-          label: 'Aviso de API não configurada',
-          kind: 'Alerta',
+          label: 'Aviso de configuração pendente',
+          kind: 'Alerta âmbar',
           meaning:
-            'VITE_API_URL ausente ou inválida: o login fica indisponível até o build ser corrigido.',
-          when: 'Exibido acima do formulário quando a configuração falha.',
+            'O sistema não recebeu o endereço de conexão necessário. Por isso, a entrada fica indisponível até a configuração ser corrigida.',
+          when: 'Aparece acima do formulário quando o sistema não está configurado corretamente.',
           tone: 'amber',
         },
       ],
       tips: [
         {
-          title: 'Sessão segura',
+          title: 'Cuide da sua senha',
           body:
-            'O access token fica apenas em memória; o refresh token é armazenado em cookie HttpOnly e rotacionado a cada uso. Não compartilhe sua senha nem cookies de sessão.',
+            'Não compartilhe a sua senha nem deixe a sua conta aberta em computadores de uso comum. Ao terminar, clique em Sair.',
         },
         {
-          title: 'Sessão expirada',
+          title: 'Quando a sessão expira',
           body:
-            'Se a sessão cair, o sistema tenta renovar automaticamente. Em caso de falha, redireciona para /login preservando a rota original para retornar após entrar.',
+            'Se o seu acesso vencer, o sistema tenta renovar automaticamente. Se não conseguir, leva você de volta para a tela de entrada e, depois de entrar de novo, abre a tela em que você estava.',
         },
       ],
       commonErrors: [
         {
           question: '“Muitas tentativas. Aguarde alguns minutos e tente novamente.”',
           answer:
-            'O login possui limite de tentativas para proteção contra força bruta. Aguarde o período indicado ou solicite suporte ao administrador.',
+            'O sistema limita a quantidade de tentativas de entrada para proteger a sua conta. Aguarde o tempo indicado ou peça ajuda ao administrador.',
         },
         {
-          question: 'O botão Entrar está desabilitado',
+          question: 'O botão Entrar está desativado',
           answer:
-            'Verifique o aviso âmbar no topo do formulário: normalmente indica VITE_API_URL ausente/inválida no ambiente de build.',
+            'Verifique o aviso âmbar no topo do formulário. Normalmente ele indica que o sistema ainda não foi configurado para conectar; nesse caso, avise o administrador.',
         },
       ],
     },
@@ -197,198 +204,187 @@ export const modulePrimeirosPassos: ManualModule = {
       id: 'trocar-senha',
       title: 'Trocar senha',
       lead:
-        'O diálogo “Trocar senha” é acessado pelo botão Trocar senha no topo (desktop) ou pelo botão Senha no drawer mobile. Ao alterar a senha, as demais sessões abertas do usuário são encerradas.',
+        'A janela “Trocar senha” é aberta pelo botão Trocar senha no topo (no computador) ou pelo botão Senha no menu lateral do celular. Ao alterar a senha, as outras pessoas conectadas com a sua conta são desconectadas.',
       fields: [
         {
           name: 'Senha atual',
           type: 'Campo de senha',
           required: 'Sim',
-          rules:
-            'Informe a senha atual correta. Autocomplete: current-password. Desabilitado durante o envio.',
+          rules: 'Informe a senha que você usa hoje. O campo fica desabilitado durante o salvamento.',
         },
         {
           name: 'Nova senha',
           type: 'Campo de senha',
           required: 'Sim',
-          rules:
-            'Mínimo de 8 caracteres. Autocomplete: new-password. Deve ser diferente da senha atual (validação do servidor).',
+          rules: 'Precisa ter pelo menos 8 caracteres e ser diferente da senha atual.',
         },
         {
           name: 'Confirmar nova senha',
           type: 'Campo de senha',
           required: 'Sim',
-          rules:
-            'Deve ser idêntica à Nova senha. Se divergir, o sistema exibe “A confirmação da nova senha não confere.”',
+          rules: 'Precisa ser igual à Nova senha. Se não for, aparece “A confirmação da nova senha não confere.”.',
         },
       ],
       actions: [
         {
           label: 'Alterar senha',
-          location: 'Rodapé do diálogo Trocar senha',
+          location: 'Rodapé da janela Trocar senha',
           behavior:
-            'Valida os campos, envia a alteração e exibe “Senha alterada com sucesso. Sua sessão atual continua ativa.” O botão vira “Salvando...” e depois fica desabilitado.',
-          conditions:
-            'Exige senha atual correta, nova senha com pelo menos 8 caracteres e confirmação igual.',
+            'Confere os campos, salva a nova senha e mostra “Senha alterada com sucesso. Sua sessão atual continua ativa.”. Durante o salvamento, o botão mostra “Salvando...” e depois fica desativado.',
+          conditions: 'Precisa da senha atual correta, de uma nova senha com pelo menos 8 caracteres e da confirmação igual.',
         },
         {
           label: 'Cancelar / Fechar',
-          location: 'Rodapé do diálogo',
-          behavior:
-            'Fecha o diálogo. Depois do sucesso, o rótulo do botão passa a ser “Fechar”.',
+          location: 'Rodapé da janela',
+          behavior: 'Fecha a janela. Depois de salvar com sucesso, o botão passa a se chamar “Fechar”.',
         },
       ],
       steps: [
         {
-          title: 'Abra o diálogo',
-          description: 'Clique em “Trocar senha” (desktop) ou “Senha” (mobile).',
+          title: 'Abra a janela',
+          description: 'Clique em “Trocar senha” (no computador) ou em “Senha” (no celular).',
         },
         {
           title: 'Preencha os três campos',
-          description:
-            'Informe a Senha atual, a Nova senha (mínimo 8 caracteres) e a confirmação.',
+          description: 'Informe a Senha atual, a Nova senha (mínimo de 8 caracteres) e a confirmação.',
         },
         {
           title: 'Confirme',
           description:
-            'Clique em “Alterar senha”. Em caso de sucesso, feche o diálogo; as demais sessões serão encerradas.',
+            'Clique em “Alterar senha”. Se der certo, feche a janela. As outras sessões abertas com a sua conta serão encerradas.',
         },
       ],
       commonErrors: [
         {
           question: '“A confirmação da nova senha não confere.”',
           answer:
-            'A Nova senha e a Confirmar nova senha precisam ser exatamente iguais, incluindo maiúsculas, minúsculas e símbolos.',
+            'A Nova senha e a Confirmar nova senha precisam ser exatamente iguais, incluindo letras maiúsculas, minúsculas e símbolos.',
         },
         {
           question: 'A senha atual foi rejeitada',
-          answer: 'Confirme se a senha digitada está correta e tente novamente.',
+          answer: 'Confira se a senha digitada está correta e tente novamente.',
         },
       ],
     },
     {
       id: 'menu-e-navegacao',
-      title: 'Menu lateral, sidebar retrátil, drawer e cabeçalho',
+      title: 'Menu lateral, menu recolhido, menu do celular e topo',
       lead:
-        'O menu lateral esquerdo agrupa os módulos de Operação e Administração. Em /agenda-de-eventos e /logistica, a sidebar fica recolhida em 68px e expande para 256px em overlay ao passar o mouse ou receber foco.',
+        'O menu lateral esquerdo agrupa os módulos de Operação e Administração. Na Agenda de Eventos e na Logística, o menu começa recolhido: aparecem só os ícones e, ao passar o mouse ou usar o teclado, ele se abre por cima da tela.',
       bullets: [
-        'Sidebar expandida padrão (256px): exibe o logo P1/PortalONE, os grupos Operação e Administração, os itens permitidos ao usuário e o rodapé com o botão Universidade ONE.',
-        'Sidebar retrátil (68px) em /agenda-de-eventos e /logistica: exibe apenas os ícones; title/aria-label mostram o nome de cada item; ao passar o mouse ou focar, expande para 256px em overlay.',
-        'O item Eventos aparece no menu quando o usuário tem events:read/events:manage e não tem permissão de CRM; usuários com CRM acessam Eventos pelo próprio item CRM/Pipeline.',
-        'Drawer mobile (abaixo de lg): aberto pelos botões “Abrir menu” (ícone hambúrguer) ou pelo avatar “Abrir conta e navegação”; fecha ao clicar em qualquer item, no X ou fora.',
-        'Barra superior: mostra o título da página atual, “Painel administrativo”, avatar, nome, perfis, botão Trocar senha e Sair (desktop). No mobile mostra botão de menu e avatar.',
-        'Rodapé do menu: botão Universidade ONE (ícone GraduationCap + texto “Universidade ONE” e sublabel “Manual e treinamentos”). Visível para qualquer usuário autenticado, inclusive perfis restritos; na sidebar recolhida mostra o ícone com title “Universidade ONE”; no drawer fecha o drawer ao clicar.',
+        'Menu lateral aberto (tamanho normal): mostra o logo P1 / PortalONE, os grupos Operação e Administração, os itens liberados para você e, no rodapé, o botão Universidade ONE.',
+        'Menu lateral recolhido: aparece na Agenda de Eventos e na Logística. Mostra apenas os ícones; ao passar o mouse ou focar pelo teclado, abre por cima do conteúdo sem empurrar a página.',
+        'O item Eventos aparece no menu quando você tem acesso a Eventos e não tem acesso ao CRM. Quem tem CRM abre Eventos pelo próprio CRM / Pipeline.',
+        'No celular, o menu abre pelos botões “Abrir menu” (ícone de três traços) ou pelo avatar “Abrir conta e navegação”. Ele fecha ao clicar em qualquer item, no X ou fora do painel.',
+        'A barra do topo mostra o nome da página atual, “Painel administrativo”, o seu avatar, nome e perfis, além dos botões Trocar senha e Sair (no computador). No celular aparecem o botão de menu e o avatar.',
+        'No rodapé do menu fica o botão Universidade ONE, com o ícone de formatura e o texto “Universidade ONE” e “Manual e treinamentos”. Ele aparece para qualquer pessoa conectada, inclusive perfis restritos. No menu recolhido, aparece só o ícone com a dica “Universidade ONE”.',
       ],
       actions: [
         {
           label: 'Universidade ONE',
-          location: 'Rodapé do menu lateral esquerdo e do drawer mobile',
+          location: 'Rodapé do menu lateral esquerdo e do menu do celular',
           behavior:
-            'Abre o hub da Universidade ONE em /universidade-one. No drawer mobile, fecha o menu ao navegar.',
-          conditions:
-            'Disponível para qualquer usuário autenticado, sem exigir permissão administrativa.',
+            'Abre a tela inicial da Universidade ONE. No celular, fecha o menu ao abrir a Universidade ONE.',
+          conditions: 'Disponível para qualquer pessoa conectada, sem precisar de permissão de administrador.',
         },
         {
           label: 'Abrir menu',
-          location: 'Barra superior mobile (ícone de hambúrguer)',
-          behavior: 'Abre o drawer de navegação e conta.',
-          conditions: 'Visível apenas abaixo do breakpoint lg.',
+          location: 'Barra superior no celular (ícone de três traços)',
+          behavior: 'Abre o menu lateral com a navegação, a Universidade ONE e as ações da conta.',
+          conditions: 'Aparece apenas em telas de celular e tablets menores.',
         },
         {
           label: 'Abrir conta e navegação',
-          location: 'Avatar circular na barra superior mobile',
-          behavior: 'Abre o mesmo drawer de navegação e conta.',
-          conditions: 'Visível apenas abaixo do breakpoint lg.',
+          location: 'Avatar circular na barra superior no celular',
+          behavior: 'Abre o mesmo menu lateral com navegação e ações da conta.',
+          conditions: 'Aparece apenas em telas de celular e tablets menores.',
         },
         {
           label: 'Fechar menu',
-          location: 'Canto superior direito do drawer mobile (ícone X)',
-          behavior: 'Fecha o drawer sem navegar.',
+          location: 'Canto superior direito do menu do celular (ícone X)',
+          behavior: 'Fecha o menu sem abrir outra tela.',
         },
         {
           label: 'Dashboard',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o Dashboard.',
         },
         {
           label: 'Meus Eventos',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /meus-eventos.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre a sua agenda de eventos.',
         },
         {
           label: 'CRM / Pipeline',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /crm.',
-          conditions: 'Exige crm:read, crm:manage ou crm:view_all.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o funil de vendas.',
+          conditions: 'Aparece para quem tem acesso ao CRM / Pipeline.',
         },
         {
           label: 'Agenda de Eventos',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /agenda-de-eventos.',
-          conditions:
-            'Exige events:read, events:manage, crm:read, crm:manage, crm:view_all ou settings:manage.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre a Agenda de Eventos.',
+          conditions: 'Aparece para quem tem acesso à Agenda de Eventos ou ao CRM, ou para administradores.',
         },
         {
           label: 'Eventos',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /eventos.',
-          conditions:
-            'Exige events:read/events:manage e não possuir permissão de CRM.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre a lista de Eventos.',
+          conditions: 'Aparece para quem tem acesso a Eventos e não tem acesso ao CRM.',
         },
         {
           label: 'Armazém',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /armazem.',
-          conditions: 'Exige equipment:read ou equipment:manage.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o Armazém e Expedição.',
+          conditions: 'Aparece para quem tem acesso ao Armazém.',
         },
         {
           label: 'Logística',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /logistica.',
-          conditions: 'Exige logistics:read ou logistics:manage.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre Logística e Reservas.',
+          conditions: 'Aparece para quem tem acesso à Logística.',
         },
         {
           label: 'Coordenador',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /coordenador.',
-          conditions:
-            'Exige coordinator:read, coordinator:manage ou coordinator:view_all.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o Painel do Coordenador.',
+          conditions: 'Aparece para quem tem acesso ao Coordenador.',
         },
         {
           label: 'Adm/Financeiro',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /adm-financeiro.',
-          conditions:
-            'Exige contracts:read, contracts:manage, contracts:view_all, finance:read ou finance:manage.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o Adm/Financeiro.',
+          conditions: 'Aparece para quem tem acesso a Contratos ou ao Financeiro.',
         },
         {
           label: 'Pessoas',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /pessoas.',
-          conditions: 'Exige people:read.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o cadastro de Pessoas.',
+          conditions: 'Aparece para quem tem acesso a Pessoas.',
         },
         {
           label: 'Locais',
-          location: 'Menu lateral > Operação',
-          behavior: 'Navega para /locais.',
-          conditions: 'Exige venues:read.',
+          location: 'Menu lateral → Operação',
+          behavior: 'Abre o cadastro de Locais de eventos.',
+          conditions: 'Aparece para quem tem acesso a Locais.',
         },
         {
           label: 'Usuários',
-          location: 'Menu lateral > Administração',
-          behavior: 'Navega para /usuarios.',
-          conditions: 'Exige users:read ou roles:read.',
+          location: 'Menu lateral → Administração',
+          behavior: 'Abre a tela de Usuários e Perfis e permissões.',
+          conditions: 'Aparece para quem tem acesso a Usuários ou a Perfis e permissões.',
         },
         {
           label: 'Configurações',
-          location: 'Menu lateral > Administração',
-          behavior: 'Navega para /configuracoes.',
-          conditions: 'Exige settings:read.',
+          location: 'Menu lateral → Administração',
+          behavior: 'Abre as Configurações do sistema.',
+          conditions: 'Aparece para quem tem acesso às Configurações.',
         },
         {
           label: 'Auditoria',
-          location: 'Menu lateral > Administração',
-          behavior: 'Navega para /auditoria.',
-          conditions: 'Exige audit:read.',
+          location: 'Menu lateral → Administração',
+          behavior: 'Abre a Auditoria.',
+          conditions: 'Aparece para quem tem acesso à Auditoria.',
         },
       ],
       statuses: [
@@ -396,21 +392,20 @@ export const modulePrimeirosPassos: ManualModule = {
           label: 'Item ativo',
           kind: 'Navegação',
           meaning:
-            'O item da página atual recebe fundo escuro, texto branco e ponto âmbar; na sidebar recolhida o ícone fica âmbar.',
+            'O item da página atual fica com fundo escuro, texto branco e um ponto âmbar. No menu recolhido, o ícone fica âmbar.',
           tone: 'amber',
         },
         {
           label: 'Sem perfil',
           kind: 'Conta',
-          meaning:
-            'Exibido quando o usuário autenticado não possui perfis vinculados.',
+          meaning: 'Aparece quando a pessoa conectada não tem nenhum perfil vinculado.',
           tone: 'zinc',
         },
         {
           label: 'Acesso não autorizado',
-          kind: 'Bloqueio RBAC',
+          kind: 'Bloqueio de acesso',
           meaning:
-            'Tela exibida ao tentar abrir rota sem a permissão exigida: “Seu perfil não possui a permissão necessária para acessar esta área.” com botão “Voltar ao dashboard”.',
+            'Tela mostrada ao tentar abrir uma área sem permissão: “Seu perfil não possui a permissão necessária para acessar esta área.”, com o botão “Voltar ao dashboard”.',
           tone: 'rose',
         },
       ],
@@ -418,118 +413,118 @@ export const modulePrimeirosPassos: ManualModule = {
         {
           id: 'menu-dashboard',
           file: 'dashboard.png',
-          alt: 'Dashboard do Portal ONE com menu lateral esquerdo, grupos Operação e Administração e rodapé Universidade ONE.',
+          alt: 'Dashboard do Portal ONE com o menu lateral esquerdo, os grupos Operação e Administração e o rodapé Universidade ONE.',
           caption:
-            'Dashboard com o menu lateral expandido: grupos Operação e Administração, item ativo destacado, barra superior com usuário e ações de conta e, no rodapé, o botão Universidade ONE.',
-          viewport: 'desktop',
+            'Dashboard com o menu lateral aberto: grupos Operação e Administração, item ativo destacado, barra superior com usuário e ações da conta e, no rodapé, o botão Universidade ONE.',
+          viewport: 'computador',
         },
       ],
       tips: [
         {
-          title: 'Sidebar retrátil no Agenda e Logística',
+          title: 'Menu recolhido na Agenda e na Logística',
           body:
-            'Nessas duas telas a sidebar começa recolhida para liberar espaço. Passe o mouse ou foque pelo teclado para expandir em overlay sem empurrar o conteúdo.',
+            'Nessas duas telas, o menu começa recolhido para dar mais espaço ao conteúdo. Passe o mouse ou use o teclado para abrir o menu por cima da página.',
         },
         {
           title: 'Itens somem conforme o perfil',
           body:
-            'Se um módulo não aparece no menu, o seu perfil não possui a permissão correspondente. Solicite ajuste ao administrador em Usuários > Perfis e permissões.',
+            'Se um módulo não aparece no menu, o seu perfil não tem permissão para ele. Peça o ajuste ao administrador em Usuários → Perfis e permissões.',
         },
       ],
     },
     {
       id: 'perfis-e-permissoes',
-      title: 'Perfis, permissões RBAC e records:delete',
+      title: 'Perfis, permissões e exclusão de registros',
       lead:
-        'O acesso é negado por padrão. Cada perfil reúne permissões granulares e o servidor revalida sessão, usuário ativo e permissões efetivas em toda requisição privada.',
+        'O acesso é negado por padrão: você só vê e faz aquilo que o seu perfil permitir. Cada perfil reúne um conjunto de permissões, e o sistema confere essas permissões sempre que você abre uma tela ou clica em uma ação.',
       paragraphs: [
-        'A autorização é aplicada no backend por middleware (requirePermission / requireAnyPermission) e também refletida na interface (menus, botões e rotas protegidas). Uma rota sem permissão retorna 403; sem autenticação retorna 401.',
-        'O perfil Administrador (admin) mantém todas as permissões do catálogo. Os perfis padrão do seed incluem Administrador, Operações, Adm/Financeiro, Comercial e Técnico, podendo receber novas permissões em atualizações sem sobrescrever dados de negócio.',
+        'As mesmas regras valem para o menu, os botões e as telas. Se você tentar abrir uma área sem permissão, aparece “Seu perfil não possui a permissão necessária para acessar esta área.” Se a sua sessão tiver expirado, o sistema pede para entrar novamente.',
+        'O perfil Administrador tem todas as permissões. Os perfis padrão que já vêm no sistema são Administrador, Operações, Adm/Financeiro, Comercial e Técnico. Novas permissões podem ser incluídas em atualizações futuras sem apagar os dados do sistema.',
       ],
       bullets: [
-        'Permissões de leitura/gestão por módulo: crm:*, events:*, logistics:*, equipment:*, coordinator:*, contracts:*, finance:*, people:*, venues:*, users:*, roles:*, settings:*, audit:*.',
-        'A permissão especial records:delete controla exclusões permanentes em todo o sistema (eventos, leads, contratos, modelos, kits, pessoas, locais, usuários etc.). Não é herdada por ser admin: precisa estar atribuída ao perfil.',
-        'O perfil admin sempre recebe todas as permissões do catálogo, inclusive records:delete quando presente no catálogo.',
-        'Colaboradores de um lead (crm_lead_collaborators) recebem edição total do lead, tarefas, documentos e contratos vinculados, mesmo sem crm:manage.',
+        'Cada módulo tem permissões de leitura e de gerenciamento. A leitura permite consultar; o gerenciamento permite criar, editar e executar ações.',
+        'A permissão de exclusão permanente controla quem pode apagar registros de vez no sistema (eventos, leads, contratos, modelos, Kits de equipamentos, pessoas, locais, usuários e outros). Ela precisa ser dada ao perfil pelo administrador e não é liberada automaticamente só por ser administrador.',
+        'O perfil Administrador sempre recebe as permissões do catálogo, inclusive a permissão de exclusão permanente quando ela está disponível.',
+        'Quem foi incluído como colaborador de um lead pode editar aquele lead, as tarefas, os documentos e o contrato vinculado, mesmo sem permissão geral de gerenciamento do CRM.',
       ],
       commonErrors: [
         {
           question: 'Por que não vejo o botão Excluir?',
           answer:
-            'As ações de exclusão exigem a permissão records:delete. Sem ela, o botão não é renderizado e a rota de exclusão retorna 403.',
+            'As ações de exclusão permanente só aparecem para quem recebeu essa permissão do administrador. Sem ela, o botão não aparece e a exclusão não é permitida.',
         },
         {
           question: 'Meu perfil mudou, mas o menu não atualizou?',
           answer:
-            'As permissões são revalidadas no servidor a cada requisição privada. Recarregue a página ou aguarde a próxima navegação para refazer a leitura da sessão.',
+            'As permissões são conferidas a cada tela aberta. Recarregue a página ou navegue para outra tela para ver o menu atualizado.',
         },
       ],
     },
     {
       id: 'busca-codigo-seco',
-      title: 'Busca por código seco (1 → E00001 / L00001 / 00001)',
+      title: 'Busca pelo número do código (ex.: 1 → E00001, L00001 ou 00001)',
       lead:
-        'As buscas do Portal ONE reconhecem códigos numéricos "secos". Digitar apenas o número localiza o registro correspondente sem precisar do prefixo.',
+        'As buscas do Portal ONE aceitam apenas o número do código. Você não precisa digitar o prefixo: basta digitar o número para encontrar o registro correspondente.',
       bullets: [
-        'Evento: digitar 1 encontra E00001 (código gerado como E + número com no mínimo 5 dígitos).',
-        'Lead: digitar 1 encontra L00001 (código gerado como L + número com no mínimo 5 dígitos).',
-        'Armazém: digitar 1 encontra o código físico 00001 (cases, equipamentos, modelos e kits usam códigos numéricos com zeros à esquerda).',
-        'A busca também aceita o código completo (E00001, L00001, 00001) e prioriza correspondências exatas de código.',
-        'Em listas com múltiplos campos, a busca textual combina código, nome, cliente, local, produtor, coordenador e outros campos exibidos na tela.',
+        'Evento: digitar 1 encontra E00001. O código do evento é formado pela letra E seguida do número com pelo menos 5 dígitos.',
+        'Lead: digitar 1 encontra L00001. O código do lead é formado pela letra L seguida do número com pelo menos 5 dígitos.',
+        'Armazém: digitar 1 encontra o código físico 00001. Cases, Equipamentos, modelos e Kits de equipamentos usam códigos numéricos com zeros à esquerda.',
+        'A busca também aceita o código completo (E00001, L00001 ou 00001) e dá prioridade para o código exato.',
+        'Nas listas com vários campos, a busca procura pelo código, nome, cliente, local, produtor, coordenador e outros dados que aparecem na tela.',
       ],
       fields: [
         {
-          name: 'Campo de busca (varia por tela)',
-          type: 'Texto com debounce ou filtro instantâneo',
+          name: 'Campo de busca (varia conforme a tela)',
+          type: 'Texto com filtro automático ou filtro instantâneo',
           required: 'Não',
           rules:
-            'Aceita código completo ou número seco, além de nome/cliente/local conforme a tela. Em Agenda, My Events, Logistics, CRM, Coordinator, Warehouse e Partner screens o comportamento é consistente. Limite típico de 120–200 caracteres.',
+            'Aceita o código completo, apenas o número do código, o nome do evento, o cliente ou o local, conforme a tela. Funciona da mesma forma na Agenda de Eventos, em Meus Eventos, na Logística, no CRM / Pipeline, no Coordenador, no Armazém e nas demais listas. Normalmente aceita até 120 a 200 caracteres.',
         },
       ],
       tips: [
         {
           title: 'Atalho prático',
           body:
-            'Recebeu “E00042” por telefone? Basta digitar “42” na busca de eventos, Agenda ou Logística. O mesmo vale para leads (“L00042” → 42) e códigos do Armazém (“00042” → 42).',
+            'Recebeu “E00042” por telefone? Digite apenas “42” na busca de Eventos, da Agenda ou da Logística. O mesmo vale para leads (“L00042” → 42) e para códigos do Armazém (“00042” → 42).',
         },
       ],
     },
     {
-      id: 'tempo-real-sse',
-      title: 'Atualização em tempo real (SSE sem recarregar)',
+      id: 'tempo-real',
+      title: 'Atualização automática das telas',
       lead:
-        'O Portal ONE mantém uma conexão SSE autenticada por aba. Quando outro usuário (ou você em outra aba) altera dados relevantes, as telas abertas atualizam silenciosamente sem reload.',
+        'Quando outra pessoa — ou você em outra aba — altera um dado importante, as telas abertas são atualizadas automaticamente, sem precisar recarregar a página.',
       bullets: [
-        'Domínios de eventos: events, logistics_events, logistics_team, equipment_lists, warehouse, warehouse_inventory, coordinator, contracts, crm, finance, my_events, settings.',
-        'Mudanças de ciclo de vida e tags do evento são publicadas em lote nos canais events, logistics_events, logistics_team, coordinator, warehouse e crm.',
-        'Listas de presença, checkpoints, contrato, retorno, estoque e filas de separação atualizam automaticamente as abas abertas.',
-        'Ao reconectar após queda, o cliente solicita um resync e recarrega os dados da tela.',
-        'Meus Eventos usa o domínio my_events com entrega direcionada apenas aos usuários afetados.',
+        'A Agenda de Eventos, o CRM / Pipeline, o Detalhe do Evento, o Armazém, a Logística, o Coordenador, os Contratos, o Financeiro e Meus Eventos recebem as mudanças sozinhos.',
+        'Quando o status do evento ou os avisos paralelos mudam, a atualização aparece em todas as telas abertas que mostram aquele evento.',
+        'Listas de presença, registros de início e fim de etapa, contrato, retorno de equipamentos, estoque e fila de separação também aparecem atualizados sem recarregar.',
+        'Se a conexão cair e voltar, o sistema busca novamente os dados da tela para garantir que você veja a informação mais recente.',
+        'Em Meus Eventos, a atualização é enviada apenas para as pessoas envolvidas no evento.',
       ],
       tips: [
         {
-          title: 'Não é necessário F5',
+          title: 'Não precisa recarregar a página',
           body:
-            'Aguarde alguns instantes após uma ação em outra aba. Se precisar forçar, use o botão Atualizar existente na maioria das telas.',
+            'Depois de uma ação feita em outra aba, aguarde alguns instantes. Se precisar forçar a atualização, use o botão Atualizar que aparece na maioria das telas.',
         },
       ],
     },
     {
-      id: 'mobile-desktop',
-      title: 'Uso no celular vs. desktop',
+      id: 'celular-e-computador',
+      title: 'Uso no celular e no computador',
       lead:
-        'O Portal ONE é mobile-first: abaixo do breakpoint lg (1024px) o menu vira drawer, tabelas viram cards e formulários priorizam alvos de toque de 44px.',
+        'O Portal ONE funciona bem no celular e no computador. Em telas menores, o menu lateral vira um painel que abre na hora em que você toca no botão de menu, as tabelas viram cartões e os botões ficam maiores para facilitar o toque.',
       bullets: [
-        'Desktop (1440x900, 1920x1080): sidebar fixa de 256px (ou 68px retrátil em Agenda/Logística), tabelas completas e múltiplas colunas.',
-        'Tablet/desktop intermediário (1280x800): layout adapta colunas e mantém a barra superior compacta.',
-        'Celular (390x844): drawer com botão Universidade ONE no rodapé, cards empilhados, filtros em grade e diálogos com corpo rolável e cabeçalho/rodapé fixos.',
-        'Nenhuma tela deve apresentar rolagem horizontal; tabelas largas usam rolagem interna controlada (ex.: Agenda e Kanban) sem estourar a página.',
+        'No computador: o menu lateral fica fixo na esquerda (ou recolhido na Agenda de Eventos e na Logística), as tabelas mostram todas as colunas e os formulários aparecem lado a lado quando há espaço.',
+        'Em telas médias, como notebooks e tablets: as colunas se ajustam à largura da tela e a barra superior continua compacta.',
+        'No celular: o botão Universidade ONE fica no rodapé do menu lateral; os cartões ficam empilhados; os filtros se organizam em uma ou duas colunas; as janelas têm cabeçalho e rodapé fixos e o conteúdo rola por dentro.',
+        'Nenhuma tela deve ter rolagem para os lados. Tabelas muito largas, como a Agenda de Eventos e o Kanban do CRM, têm uma rolagem própria dentro da área da tabela, sem alargar a página.',
       ],
       actions: [
         {
-          label: 'Abrir menu (mobile)',
-          location: 'Barra superior mobile',
-          behavior: 'Abre o drawer lateral com navegação, Universidade ONE e ações de conta.',
+          label: 'Abrir menu (no celular)',
+          location: 'Barra superior no celular',
+          behavior: 'Abre o menu lateral com a navegação, a Universidade ONE e as ações da conta.',
         },
       ],
     },

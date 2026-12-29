@@ -320,3 +320,18 @@ documentação oficial do Portal ONE. Manter o manual sincronizado com o sistema
    continuar acessível a qualquer usuário autenticado, sem exigir permissão
    administrativa. O botão `Universidade ONE` permanece no rodapé do menu lateral
    esquerdo nos modos expandido, retrátil e drawer mobile.
+5. Todo texto do manual e da interface da Universidade ONE deve usar **linguagem
+   simples voltada ao usuário final** (auxiliares, técnicos, coordenadores, logística,
+   armazém, comercial e financeiro). É proibido citar nomes de tabelas/colunas do banco,
+   códigos de enum em `SNAKE_CASE` (ex.: `IN_REVIEW`, `BLUE_BLOCKED`), nomes internos de
+   campos em `camelCase` (ex.: `referenceYear`, `hasFile`, `autoCheckStatus`,
+   `feeCents`), códigos ou rotas de API (`/api/...`), códigos HTTP (`400`, `401`, `403`,
+   `404`, `409`, `413`, `500`), termos de infraestrutura (`SSE`, `RBAC`, `API`,
+   `backend`, `frontend`, `JSON`, `UUID`, `slug`, `token`) e anglicismos técnicos de
+   interface (`placeholder`, `DatePicker`, `checkbox`, `badge`, `pill`, `spinner`,
+   `eyebrow`, `inline`, `desktop`, `mobile`, `modal`, `popup`, `drawer`, `tooltip`,
+   `dropdown`, `toggle`, `switch`, `headline`, `reload`, `lightbox`, `mono`). Use sempre
+   os nomes e textos exatos que aparecem na tela, em português do dia a dia, e troque
+   “Rotas no sistema” por “Onde encontrar no menu” e “Permissões RBAC” por “Quem pode
+   acessar”. Placeholders de código como `{n}`, `{código}`, `{motivo}` ou `{X}` também
+   são proibidos: escreva exemplos concretos em português.

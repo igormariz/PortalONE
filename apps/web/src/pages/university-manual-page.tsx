@@ -104,7 +104,7 @@ export function UniversityManualPage() {
                 <Link to="/universidade-one/manual">Abrir o início do manual</Link>
               </Button>
               <Button asChild variant="outline">
-                <Link to="/universidade-one">Ir para o hub</Link>
+                <Link to="/universidade-one">Ir para o início</Link>
               </Button>
             </div>
           </div>
@@ -156,7 +156,7 @@ export function UniversityManualPage() {
             </button>
             <ManualSearch
               className="min-w-0 flex-1 sm:w-64 md:w-80"
-              placeholder="Buscar no manual: botão, campo, status..."
+              placeholder="Buscar no manual: botão, campo, status ou assunto..."
             />
             <Button
               type="button"
@@ -194,7 +194,7 @@ export function UniversityManualPage() {
               className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300/80 bg-white px-3 py-2 text-xs font-bold text-amber-950 shadow-2xs transition-colors hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400/60 focus-visible:outline-none"
             >
               <Layers3 className="size-3.5 text-amber-600" aria-hidden="true" />
-              Hub da Universidade ONE
+              Início da Universidade ONE
             </Link>
           </div>
         </aside>
@@ -250,7 +250,7 @@ export function UniversityManualPage() {
                   </div>
                   <div className="rounded-xl border border-zinc-200 bg-white/85 px-2.5 py-2 text-center sm:text-left">
                     <p className="font-mono text-[9px] font-semibold tracking-wider text-zinc-500 uppercase">
-                      Status/tags
+                      Status e avisos
                     </p>
                     <p className="sv-stencil text-base font-bold text-zinc-900">
                       {moduleStatuses}
@@ -259,50 +259,50 @@ export function UniversityManualPage() {
                 </div>
               </div>
 
-              {(module.routes && module.routes.length > 0) ||
-              (module.permissions && module.permissions.length > 0) ||
+              {(module.whereToFind && module.whereToFind.length > 0) ||
+              (module.whoCanAccess && module.whoCanAccess.length > 0) ||
               (module.audiences && module.audiences.length > 0) ? (
                 <div className="mt-4 grid min-w-0 gap-2 border-t border-zinc-200/70 pt-3 text-[11px] sm:grid-cols-2">
-                  {module.routes && module.routes.length > 0 ? (
+                  {module.whereToFind && module.whereToFind.length > 0 ? (
                     <div className="min-w-0">
                       <p className="font-mono text-[9px] font-semibold tracking-wider text-zinc-400 uppercase">
-                        Rotas no sistema
+                        Onde encontrar no menu
                       </p>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {module.routes.map((route) => (
-                          <code
-                            key={route}
-                            className="max-w-full rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] break-all text-zinc-700"
+                      <ul className="mt-1 space-y-1">
+                        {module.whereToFind.map((menuPath) => (
+                          <li
+                            key={menuPath}
+                            className="max-w-full rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] leading-4 break-words text-zinc-700"
                           >
-                            {route}
-                          </code>
+                            {menuPath}
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </div>
                   ) : null}
                   <div className="min-w-0 space-y-1.5">
-                    {module.permissions && module.permissions.length > 0 ? (
+                    {module.whoCanAccess && module.whoCanAccess.length > 0 ? (
                       <div>
                         <p className="flex items-center gap-1 font-mono text-[9px] font-semibold tracking-wider text-zinc-400 uppercase">
                           <ShieldCheck className="size-3" aria-hidden="true" />
-                          Permissões RBAC
+                          Quem pode acessar
                         </p>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {module.permissions.map((permission) => (
-                            <code
-                              key={permission}
-                              className="rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-zinc-700"
+                        <ul className="mt-1 space-y-1">
+                          {module.whoCanAccess.map((accessRule) => (
+                            <li
+                              key={accessRule}
+                              className="max-w-full rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] leading-4 break-words text-zinc-700"
                             >
-                              {permission}
-                            </code>
+                              {accessRule}
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       </div>
                     ) : null}
                     {module.audiences && module.audiences.length > 0 ? (
                       <div>
                         <p className="font-mono text-[9px] font-semibold tracking-wider text-zinc-400 uppercase">
-                          Quem usa
+                          Quem usa esta área
                         </p>
                         <p className="mt-0.5 break-words text-zinc-600">
                           {module.audiences.join(' · ')}
@@ -369,7 +369,7 @@ export function UniversityManualPage() {
                 to="/universidade-one"
                 className="font-semibold text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-700"
               >
-                Voltar ao hub da Universidade ONE
+                Voltar ao início da Universidade ONE
               </Link>
             </footer>
           </article>

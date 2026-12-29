@@ -4,20 +4,29 @@ export const moduleLogisticaReservas: ManualModule = {
   slug: 'logistica-reservas',
   order: 9,
   group: 'Operação',
-  title: 'Logística & Reservas',
-  shortTitle: 'Logística & Reservas',
+  title: 'Logística e Reservas',
+  shortTitle: 'Logística e Reservas',
   description:
-    'Planejamento logístico completo: eventos com janela e projeto técnico versionado, Lista de equipamentos com envio e histórico ao Armazém, abas de planejamento/acompanhamento/romaneio, Kits de equipamentos e quadro de Equipes com equipe sugerida, bloqueios de agenda e execução técnica.',
+    'Planejamento da Logística: eventos com janela e projeto técnico com versões, Lista de equipamentos com envio e histórico ao Armazém, abas de planejamento, acompanhamento e Romaneio, Kits de equipamentos e quadro de Equipes com equipe sugerida, bloqueios de agenda e equipe de execução.',
   icon: 'truck',
   accent: 'sky',
   estimatedMinutes: 22,
   lastUpdated: '2026-12-29',
-  routes: ['/logistica', '/logistica/eventos/:id', '/logistica/kits/novo', '/logistica/kits/:kitId'],
-  permissions: ['logistics:read', 'logistics:manage', 'records:delete (exclusões)'],
+  whereToFind: [
+    'Menu lateral → Logística',
+    'Menu lateral → Logística → aba Lista de equipamentos',
+    'Menu lateral → Logística → aba Kits de equipamentos',
+    'Menu lateral → Logística → aba Equipes',
+    'Menu lateral → Logística → abrir um evento ou um Kit de equipamentos',
+  ],
+  whoCanAccess: [
+    'Equipe de Logística, planejamento, produção e gestores com acesso a Logística',
+    'Montar e editar listas, enviar ao Armazém, reabrir listas, cuidar de Kits de equipamentos e equipes exige permissão de gerenciamento da Logística',
+    'A exclusão permanente de Kits e de configurações de equipe sugerida só aparece para quem recebeu essa permissão do administrador',
+  ],
   audiences: ['Logística', 'Planejamento', 'Produção', 'Armazém', 'Gestores'],
   overviewKeywords: [
     'logística',
-    'logistica',
     'reservas',
     'lista de equipamentos',
     'kits de equipamentos',
@@ -36,145 +45,145 @@ export const moduleLogisticaReservas: ManualModule = {
   sections: [
     {
       id: 'visao-geral',
-      title: 'Visão geral da Logística & Reservas',
+      title: 'Visão geral da Logística e Reservas',
       lead:
-        'A rota /logistica tem o eyebrow OPERAÇÃO & PLANEJAMENTO, o título “Logística & Reservas” e o subtítulo que resume o fluxo: definir janelas logísticas, montar Listas de equipamentos por evento aplicando Kits de equipamentos ou modelos e acompanhar a separação física do Armazém.',
+        'A tela Logística e Reservas tem o subtítulo “Defina janelas logísticas, monte listas de equipamentos por evento aplicando Kits de equipamentos ou modelos e acompanhe a separação física do Armazém.”.',
       paragraphs: [
-        'A tela tem três abas no topo: Lista de equipamentos (padrão), Kits de equipamentos e Equipes. A aba Lista de equipamentos lista os eventos, seus indicadores e permite abrir o detalhe logístico do evento (/logistica/eventos/:id).',
-        'Nesta rota a sidebar fica retrátil (68px) e expande em overlay ao passar o mouse/foco. A tela recebe eventos em tempo real de listas, logística, equipe, contratos e armazém, recarregando silenciosamente.',
-        'A permissão logistics:manage libera montar/editar listas, enviar ao Armazém, reabrir listas, criar/editar Kits de equipamentos e gerenciar equipes. logistics:read permite apenas consulta. Para excluir registros (kits, configurações de equipe sugerida) é necessário records:delete.',
+        'No topo existem três abas: Lista de equipamentos (a primeira a abrir), Kits de equipamentos e Equipes. A aba Lista de equipamentos mostra os eventos, seus indicadores e permite abrir o detalhe logístico de cada evento.',
+        'Nesta tela, o menu lateral começa recolhido e se abre ao passar o mouse ou usar o teclado. As informações são atualizadas sozinhas quando há mudanças nas listas, na Logística, na equipe, nos contratos ou no Armazém.',
+        'Quem tem permissão para gerenciar a Logística pode montar e editar listas, enviar ao Armazém, reabrir listas, criar e editar Kits de equipamentos e cuidar das equipes. Quem tem apenas leitura consulta as telas. Para excluir registros de vez, é preciso ter a permissão de exclusão permanente.',
       ],
       images: [
         {
           id: 'logistica-lista',
           file: 'logistica.png',
-          alt: 'Tela Logística & Reservas com KPIs, filtros e lista de eventos.',
+          alt: 'Tela Logística e Reservas com indicadores, filtros e lista de eventos.',
           caption:
-            'Logística & Reservas (aba Lista de equipamentos): KPIs Janela Pendente, Listas em Rascunho, Enviadas ao Armazém e Em Campo / Avarias; busca, alternância Lista/Calendário, filtros por status de equipamento, janela e filtros avançados; cartões de evento com janela, progresso, Projeto técnico e Montar Lista/Abrir Reserva.',
-          viewport: 'desktop',
+            'Logística e Reservas (aba Lista de equipamentos): indicadores Janela Pendente, Listas em Rascunho, Enviadas ao Armazém e Em Campo / Avarias; busca; alternância Lista e Calendário; filtros por status do equipamento, janela e filtros avançados; cartões de evento com janela, progresso, Projeto técnico e Montar Lista ou Abrir Reserva.',
+          viewport: 'computador',
         },
       ],
       callout: {
-        title: 'A Lista de equipamentos é versionada',
+        title: 'A Lista de equipamentos tem versões',
         body:
-          'Cada envio cria uma versão (Lista 01, Lista 02...). Se a Logística editar um evento já enviado e houver diferenças, o próximo envio vira uma lista delta com itens adicionados e retirados, mantendo o histórico de quem enviou, reabriu e concluiu.',
+          'Cada envio cria uma versão (Lista 01, Lista 02...). Se a Logística editar um evento que já foi enviado e houver diferenças, o próximo envio vira uma lista complementar com itens adicionados e retirados, mantendo o histórico de quem enviou, reabriu e concluiu.',
         tone: 'sky',
       },
     },
     {
       id: 'aba-lista-eventos',
-      title: 'Aba Lista de equipamentos: KPIs, filtros, Lista e Calendário',
+      title: 'Aba Lista de equipamentos: indicadores, filtros, Lista e Calendário',
       lead:
-        'A aba Lista de equipamentos mostra os KPIs do topo, os filtros de busca/status e os eventos em duas visualizações: Lista (cartões detalhados) e Calendário (visão mensal).',
+        'A aba Lista de equipamentos mostra os indicadores no topo, os filtros de busca e status e os eventos em duas visões: Lista (cartões detalhados) e Calendário (visão do mês).',
       bullets: [
-        'KPIs: Janela Pendente (eventos aguardando saída/retorno), Listas em Rascunho (em montagem pela Logística), Enviadas ao Armazém (liberadas na fila de Expedição) e Em Campo / Avarias (unidades retiradas e avarias nos últimos 30 dias).',
-        'Busca: placeholder “Buscar E00001 ou 1, evento, cliente ou local...”. Aceita código seco do evento (1 → E00001).',
-        'Alternância Lista / Calendário no grupo “Modo de visualização de eventos”.',
-        'Filtros em pills: status de equipamento (Todos os status, Aguardando definição, Planejando equipamentos, Lista eqp. env. ao armazém, Em separação, Equipamento separado), Janela Pendente e Janela Definida. O botão Filtros abre os filtros avançados.',
-        'Filtros avançados: Status do Evento (Todos, Planejamento, Em execução, Finalizado, Cancelado), Progresso de Separação no Armazém (Todo o progresso, Sem alocação, Parcial, Completo, Em campo), Data inicial e Data final.',
-        'Botão Limpar remove todos os filtros; botão Atualizar recarrega; erro mostra Tentar novamente.',
+        'Indicadores: Janela Pendente (eventos aguardando saída ou retorno), Listas em Rascunho (em montagem pela Logística), Enviadas ao Armazém (liberadas para a fila de Expedição) e Em Campo / Avarias (unidades retiradas e avarias dos últimos 30 dias).',
+        'Busca: o texto de exemplo é “Buscar E00001 ou 1, evento, cliente ou local...”. Aceita apenas o número do código do evento (1 encontra E00001).',
+        'A alternância Lista e Calendário fica no grupo “Modo de visualização de eventos”.',
+        'Filtros em botões: status do equipamento (Todos os status, Aguardando definição, Planejando equipamentos, Lista eqp. env. ao armazém, Em separação e Equipamento separado), Janela Pendente e Janela Definida. O botão Filtros abre os filtros avançados.',
+        'Filtros avançados: Status do Evento (Todos, Planejamento, Em execução, Finalizado e Cancelado), Progresso de Separação no Armazém (Todo o progresso, Sem alocação, Parcial, Completo e Em campo), Data inicial e Data final.',
+        'O botão Limpar tira todos os filtros; o botão Atualizar recarrega a tela; em caso de erro aparece o botão Tentar novamente.',
       ],
       fields: [
         {
           name: 'Buscar E00001 ou 1, evento, cliente ou local...',
-          type: 'Campo de texto com debounce',
+          type: 'Campo de texto com pequena pausa enquanto você digita',
           required: 'Não',
-          rules: 'Busca por código completo ou seco, nome do evento, cliente ou local.',
+          rules: 'Busca pelo código completo ou apenas pelo número, nome do evento, cliente ou local.',
         },
         {
           name: 'Filtros',
-          type: 'Botão que expande filtros avançados',
+          type: 'Botão que mostra os filtros avançados',
           required: 'Não',
-          rules: 'Agrupa Status do Evento, Progresso de Separação no Armazém e o período (Data inicial / Data final).',
+          rules: 'Agrupa Status do Evento, Progresso de Separação no Armazém e o período (Data inicial e Data final).',
         },
       ],
       statuses: [
         {
           label: 'Rascunho / Em edição',
           kind: 'Status da lista logística',
-          meaning: 'A lista ainda está sendo montada ou foi reaberta para edição; o cartão mostra o botão Montar Lista.',
+          meaning: 'A lista ainda está sendo montada ou foi reaberta para edição. O cartão mostra o botão Montar Lista.',
           tone: 'amber',
         },
         {
           label: 'Enviada ao Armazém',
           kind: 'Status da lista logística',
-          meaning: 'A lista foi enviada e está na fila de separação do Armazém; o botão do cartão vira Abrir Reserva.',
+          meaning: 'A lista foi enviada e está na fila de separação do Armazém. O botão do cartão passa a ser Abrir Reserva.',
           tone: 'sky',
         },
         {
           label: 'Revisada após envio',
-          kind: 'Badge do cartão',
-          meaning: 'A lista foi reaberta e reenviada depois do envio original (logisticsListUpdatedAt > logisticsListSentAt).',
+          kind: 'Aviso do cartão',
+          meaning: 'A lista foi reaberta e reenviada depois do envio original.',
           tone: 'amber',
         },
         {
           label: 'Janela pendente',
-          kind: 'Badge do cartão',
-          meaning: 'O evento ainda não tem saída e retorno definidos pela Logística.',
+          kind: 'Aviso do cartão',
+          meaning: 'O evento ainda não tem a saída e o retorno definidos pela Logística.',
           tone: 'amber',
         },
       ],
       actions: [
         {
           label: 'Projeto técnico',
-          location: 'Cartão do evento (badge vN quando há versão atual)',
+          location: 'Cartão do evento (mostra a versão atual, como v2 ou v3, quando existe)',
           behavior:
-            'Abre o diálogo Projeto Técnico com o histórico de versões, envio de nova versão em PDF (até 25 MB) e download.',
+            'Abre a janela Projeto Técnico com o histórico de versões, o envio de uma nova versão em PDF (até 25 MB) e o botão para baixar as versões.',
         },
         {
           label: 'Montar Lista / Abrir Reserva',
           location: 'Cartão do evento',
-          behavior: 'Abre o detalhe logístico do evento em /logistica/eventos/:id.',
+          behavior: 'Abre o detalhe logístico do evento.',
         },
         {
           label: 'Mês anterior / Próximo mês',
           location: 'Cabeçalho do Calendário',
-          behavior: 'Navega entre os meses da visão Calendário; cada dia mostra os eventos do período.',
+          behavior: 'Muda o mês mostrado no Calendário; cada dia mostra os eventos do período.',
         },
       ],
       tips: [
         {
-          title: 'Projeto técnico versionado',
+          title: 'Projeto técnico com versões',
           body:
-            'O botão Projeto técnico mostra a versão atual (ex.: v3). Envie um novo PDF para criar a próxima versão; o Coordenador baixa automaticamente a versão atual no detalhe do evento.',
+            'O botão Projeto técnico mostra a versão atual (ex.: v3). Envie um novo PDF para criar a próxima versão. O Coordenador baixa sozinho a versão atual no detalhe do evento.',
         },
       ],
     },
     {
       id: 'detalhe-logistico',
-      title: 'Detalhe logístico do evento (/logistica/eventos/:id)',
+      title: 'Detalhe logístico do evento',
       lead:
-        'O detalhe logístico abre com o cabeçalho de chamada do evento (código, nome, cliente, local, janela logística, ciclo de vida, tags e Viagem) e o botão Editar janela logística / Definir janela logística. Abaixo ficam o painel de listas versionadas e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
+        'O detalhe logístico abre com o cabeçalho do evento (código, nome, cliente, local, janela logística, status do ciclo de vida, avisos paralelos e Viagem) e o botão Editar janela logística ou Definir janela logística. Abaixo ficam o painel de listas com versões e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
       paragraphs: [
-        'O painel “Envio e histórico ao Armazém” (LISTAS VERSIONADAS DE EQUIPAMENTOS) mostra cada Lista enviada, o histórico de status, preview de delta (Equipamentos retirados / adicionados) e as ações Enviar Lista 01 ao armazém, Reenviar {listLabel} ao armazém, Editar lista e Imprimir lista.',
-        'A aba 1. Planejamento & Lista tem o catálogo disponível no período (à esquerda) e as Demandas Planejadas (à direita). O catálogo alterna entre as subabas Kits de equipamentos e Equipamentos e Cases, calcula a disponibilidade na janela do evento e bloqueia itens indisponíveis.',
-        'A aba 2. Acompanhamento Armazém é somente leitura: mostra o progresso físico das alocações, check-outs, retornos e avarias conforme o Armazém opera. A aba 3. Romaneio gera o Romaneio de Expedição & Conferência imprimível.',
+        'O painel “Envio e histórico ao Armazém” mostra cada Lista enviada, o histórico de status, o resumo das alterações (Equipamentos retirados e adicionados) e as ações Enviar Lista 01 ao armazém, Reenviar a lista ao armazém, Editar lista e Imprimir lista.',
+        'A aba 1. Planejamento & Lista tem o catálogo disponível no período (à esquerda) e as Demandas Planejadas (à direita). O catálogo alterna entre as subabas Kits de equipamentos e Equipamentos e Cases, calcula o que está disponível na janela do evento e bloqueia itens indisponíveis.',
+        'A aba 2. Acompanhamento Armazém é somente para consulta: mostra o andamento das alocações, saídas, retornos e avarias conforme o Armazém trabalha. A aba 3. Romaneio gera o Romaneio de Expedição e Conferência para imprimir.',
       ],
       images: [
         {
           id: 'logistica-evento',
           file: 'logistica-evento.png',
-          alt: 'Detalhe logístico do evento com abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
+          alt: 'Detalhe logístico do evento com as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
           caption:
-            'Detalhe logístico do evento: cabeçalho com janela logística, painel de listas versionadas e abas 1. Planejamento & Lista (catálogo + Demandas Planejadas com visão Por Kits e Avulsos ou Lista Completa), 2. Acompanhamento Armazém e 3. Romaneio.',
-          viewport: 'desktop',
+            'Detalhe logístico do evento: cabeçalho com janela logística, painel de listas com versões e abas 1. Planejamento & Lista (catálogo e Demandas Planejadas nas visões Por Kits e Avulsos ou Lista Completa), 2. Acompanhamento Armazém e 3. Romaneio.',
+          viewport: 'computador',
         },
         {
           id: 'logistica-kits',
           file: 'logistica-kits.png',
-          alt: 'Aba Kits de equipamentos da Logística com KPIs e cards de kits.',
+          alt: 'Aba Kits de equipamentos da Logística com indicadores e cartões de kits.',
           caption:
-            'Aba Kits de equipamentos: KPIs de kits ativos, prontos no estoque e componentes mapeados, filtros por busca/categoria/status e cards com composição, saldo físico montável e ações Editar e Excluir.',
-          viewport: 'desktop',
+            'Aba Kits de equipamentos: indicadores de Kits de equipamentos ativos, prontos no estoque e componentes cadastrados; filtros de busca, categoria e status; cartões com composição, saldo físico que pode ser montado e ações Editar e Excluir.',
+          viewport: 'computador',
         },
       ],
       fields: [
         {
-          name: 'Janela logística (diálogo)',
-          type: 'Seletores de data e hora',
+          name: 'Janela logística (janela)',
+          type: 'Calendários de data e hora',
           required: 'Sim para enviar a Lista 01',
           rules:
-            'Define a saída (retirada no Armazém) e o retorno. Sem janela definida, a lista não pode ser enviada ao Armazém e a alocação física não roda.',
+            'Define a saída (retirada no Armazém) e o retorno. Sem a janela definida, a lista não pode ser enviada ao Armazém e o Armazém não consegue reservar unidades físicas.',
         },
         {
           name: 'Buscar no catálogo do período',
@@ -185,113 +194,113 @@ export const moduleLogisticaReservas: ManualModule = {
         },
         {
           name: 'Filtrar catálogo por categoria',
-          type: 'Seletor de categoria com busca',
+          type: 'Campo de escolha de categoria com busca',
           required: 'Não',
-          rules: 'Placeholder “Todas as categorias”, busca “Filtrar categoria...”.',
+          rules: 'O texto de exemplo é “Todas as categorias” e a busca mostra “Filtrar categoria...”.',
         },
         {
-          name: 'Multiplicador de {kit} / Quantidade de {modelo}',
-          type: 'Campo numérico com stepper',
-          required: 'Sim para aplicar/adicionar',
+          name: 'Multiplicador do kit / Quantidade do modelo',
+          type: 'Campo numérico com botões de menos e mais',
+          required: 'Sim para aplicar ou adicionar',
           rules:
-            'Define quantas vezes o kit será aplicado ou quantas unidades do modelo/ case serão adicionadas. Limitado à disponibilidade na janela do evento.',
+            'Define quantas vezes o kit será aplicado ou quantas unidades do modelo ou Case serão adicionadas. O limite é a quantidade disponível na janela do evento.',
         },
         {
           name: 'Buscar nas demandas planejadas',
           type: 'Campo de texto',
           required: 'Não',
           rules:
-            'Placeholder “Buscar na lista por código (ex.: 1 ou 00001), nome, kit ou observação...”. Filtrável também por categoria.',
+            'O texto de exemplo é “Buscar na lista por código (ex.: 1 ou 00001), nome, kit ou observação...”. Também é possível filtrar por categoria.',
         },
       ],
       actions: [
         {
           label: 'Editar janela logística / Definir janela logística',
           location: 'Cabeçalho do detalhe do evento',
-          behavior: 'Abre o diálogo de janela logística (saída e retorno). Visível com logistics:manage e evento não terminal.',
+          behavior: 'Abre a janela da janela logística (saída e retorno). Aparece para quem pode gerenciar a Logística enquanto o evento não está finalizado nem cancelado.',
         },
         {
           label: 'Enviar Lista 01 ao armazém',
           location: 'Painel Envio e histórico ao Armazém',
           behavior:
-            'Envia a primeira lista versionada ao Armazém. Habilitado com janela definida e ao menos uma demanda planejada. Depois do envio as Demandas Planejadas ficam bloqueadas até reabertura.',
-          conditions: 'Exige logistics:manage, janela definida e demandas; a lista vira Enviada ao Armazém e entra na fila de Expedição.',
+            'Envia a primeira lista com versão ao Armazém. Fica disponível quando a janela está definida e existe pelo menos uma demanda planejada. Depois do envio, as Demandas Planejadas ficam bloqueadas até a lista ser reaberta.',
+          conditions: 'Precisa de permissão para gerenciar a Logística, janela definida e demandas planejadas. A lista passa a ser Enviada ao Armazém e entra na fila de Expedição.',
         },
         {
           label: 'Editar lista',
-          location: 'Lista enviada / lista ativa no painel de listas',
+          location: 'Lista enviada ou lista ativa no painel de listas',
           behavior:
-            'Reabre a lista para edição (status EDITING na Logística e no Armazém). Enquanto estiver em edição, o Armazém fica bloqueado para aquela lista. Enquanto a Lista 01 aguarda início de separação no Armazém, é preciso reabrir para alterar as demandas.',
+            'Reabre a lista para edição na Logística e no Armazém. Enquanto a lista está em edição, o Armazém fica bloqueado para aquela lista. Enquanto a Lista 01 aguarda o início da separação no Armazém, é preciso reabrir a lista para alterar as demandas.',
         },
         {
-          label: 'Reenviar {listLabel} ao armazém',
+          label: 'Reenviar Lista 01 ao armazém',
           location: 'Lista em edição',
-          behavior: 'Reenvia a lista consolidada ao Armazém mantendo o número da lista.',
+          behavior: 'Reenvia a lista consolidada ao Armazém mantendo o mesmo número de lista.',
         },
         {
-          label: 'Enviar {nextListLabel} ao armazém',
-          location: 'Painel quando há alterações pendentes (delta)',
+          label: 'Enviar Lista 02 ao armazém',
+          location: 'Painel quando há alterações pendentes',
           behavior:
-            'Cria e envia uma lista delta (ex.: Lista 02) com itens adicionados e retirados em relação à última lista enviada. Exibe preview com totais adicionados/retirados.',
+            'Cria e envia uma lista complementar (ex.: Lista 02) com os itens adicionados e retirados em relação à última lista enviada. Mostra o resumo com os totais adicionados e retirados.',
         },
         {
           label: 'Imprimir lista',
-          location: 'Lista versionada',
-          behavior: 'Abre o layout de impressão da lista de equipamentos do evento.',
+          location: 'Lista com versão',
+          behavior: 'Abre a versão para impressão da Lista de equipamentos do evento.',
         },
         {
           label: 'Aplicar Kit de equipamentos',
           location: 'Catálogo disponível no período (subaba Kits de equipamentos)',
           behavior:
-            'Aplica o multiplicador escolhido do kit, explodindo seus cases e equipamentos nas Demandas Planejadas da lista atual.',
+            'Aplica a quantidade escolhida do kit, incluindo os Cases e Equipamentos que fazem parte dele nas Demandas Planejadas da lista atual.',
         },
         {
           label: 'Adicionar',
           location: 'Catálogo (subaba Equipamentos e Cases)',
-          behavior: 'Adiciona a quantidade escolhida do modelo ou case às Demandas Planejadas.',
+          behavior: 'Adiciona a quantidade escolhida do modelo ou Case às Demandas Planejadas.',
         },
         {
           label: 'Por Kits e Avulsos / Lista Completa',
           location: 'Cabeçalho das Demandas Planejadas',
           behavior:
-            'Alterna a visualização das demandas: agrupada por kit (+ Cases e Equipamentos Avulsos) ou lista completa linear.',
+            'Alterna a forma de ver as demandas: agrupadas por kit (com Cases e Equipamentos Avulsos) ou em uma lista completa, uma linha após a outra.',
         },
         {
           label: 'Editar demanda',
-          location: 'Linha da demanda (ícone lápis)',
-          behavior: 'Abre o diálogo para alterar quantidade, observações e dados da demanda.',
-          conditions: 'Bloqueado enquanto a lista aguarda início no Armazém ou o evento está terminal.',
+          location: 'Linha da demanda (ícone de lápis)',
+          behavior: 'Abre a janela para alterar a quantidade, as observações e os dados da demanda.',
+          conditions: 'Fica bloqueado enquanto a lista aguarda o início no Armazém ou quando o evento está finalizado ou cancelado.',
         },
         {
-          label: 'Remover kit de equipamentos',
-          location: 'Cabeçalho do grupo de kit nas Demandas Planejadas',
-          behavior: 'Remove o grupo de itens aplicados por aquele kit da lista.',
+          label: 'Remover Kit de equipamentos',
+          location: 'Cabeçalho do grupo do kit nas Demandas Planejadas',
+          behavior: 'Remove da lista o grupo de itens que foi aplicado por aquele kit.',
         },
       ],
       statuses: [
         {
           label: '1. Planejamento & Lista',
           kind: 'Aba do detalhe logístico',
-          meaning: 'Montagem das Demandas Planejadas com catálogo e visão por kits/avulsos; mostra o total de linhas.',
+          meaning: 'Montagem das Demandas Planejadas com o catálogo e a visão por kits e avulsos. Mostra o total de linhas.',
           tone: 'amber',
         },
         {
           label: '2. Acompanhamento Armazém',
           kind: 'Aba do detalhe logístico',
-          meaning: 'Consulta somente leitura das alocações e do progresso de separação/saída/retorno feito pelo Armazém.',
+          meaning: 'Consulta somente para leitura das alocações e do andamento de separação, saída e retorno feito pelo Armazém.',
           tone: 'sky',
         },
         {
           label: '3. Romaneio',
           kind: 'Aba do detalhe logístico',
-          meaning: 'Romaneio de Expedição & Conferência para impressão, com lista planejada, unidades físicas e campos de assinatura.',
+          meaning: 'Romaneio de Expedição e Conferência para impressão, com a lista planejada, as unidades físicas e os campos de assinatura.',
           tone: 'zinc',
         },
         {
-          label: 'Lista 01 / Lista 02 (Delta)',
-          kind: 'Versionamento de listas',
+          label: 'Lista 01 / Lista 02 (complementar)',
+          kind: 'Versões da lista',
           meaning:
-            'Cada envio gera um número de lista. Listas posteriores a uma reabertura com diferenças são marcadas como Delta e mostram adicionados/retirados.',
+            'Cada envio gera um número de lista. As listas enviadas depois de uma reabertura com diferenças são marcadas como complementares e mostram o que foi adicionado e retirado.',
           tone: 'violet',
         },
       ],
@@ -299,24 +308,24 @@ export const moduleLogisticaReservas: ManualModule = {
         {
           question: 'O botão Enviar Lista 01 ao armazém está desabilitado',
           answer:
-            'Confira o tooltip: é necessário definir a janela logística e adicionar ao menos uma demanda planejada. Também é preciso logistics:manage.',
+            'Passe o mouse para ver a dica: é preciso definir a janela logística e adicionar pelo menos uma demanda planejada. Também é necessário ter permissão para gerenciar a Logística.',
         },
         {
           question: '“O catálogo está bloqueado enquanto a lista aguarda o início da separação no Armazém.”',
           answer:
-            'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas. Enquanto o Armazém não iniciar a separação, a lista permanece bloqueada para edição direta.',
+            'Use Editar lista para reabrir a lista antes de alterar as Demandas Planejadas. Enquanto o Armazém não iniciar a separação, a lista fica bloqueada para edição direta.',
         },
         {
           question: '“Indisponível no período” / “Indisponível na janela”',
           answer:
-            'Não há saldo suficiente do modelo/case/kit na janela logística por causa de reservas sobrepostas, manutenção/avaria ou falta de cadastro. Veja no texto do item qual componente limita o kit.',
+            'Não há quantidade suficiente do modelo, Case ou kit na janela logística por causa de reservas de outros eventos, manutenção, avaria ou falta de cadastro. Veja no texto do item qual componente está limitando o kit.',
         },
       ],
       tips: [
         {
-          title: 'Kanban de demanda x Realização',
+          title: 'Demandas planejadas e realizadas',
           body:
-            'As Demandas Planejadas ficam bloqueadas quando a lista aguarda início no Armazém. Reabra a lista, edite e reenvie (ou envie a próxima lista delta) para consolidar as mudanças.',
+            'As Demandas Planejadas ficam bloqueadas quando a lista aguarda o início no Armazém. Reabra a lista, faça as mudanças e reenvie (ou envie a próxima lista complementar) para consolidar as alterações.',
         },
       ],
     },
@@ -324,65 +333,65 @@ export const moduleLogisticaReservas: ManualModule = {
       id: 'kits-equipamentos',
       title: 'Aba Kits de equipamentos',
       lead:
-        'A aba Kits de equipamentos cadastra receitas reutilizáveis de Cases e Equipamentos para aplicar rapidamente em qualquer evento. Cada kit tem código único numérico do Armazém, categoria opcional e composição com quantidades.',
+        'A aba Kits de equipamentos cadastra receitas reutilizáveis de Cases e Equipamentos para aplicar rapidamente em qualquer evento. Cada kit tem um código numérico único do Armazém, uma categoria opcional e uma composição com quantidades.',
       paragraphs: [
-        'A aba mostra KPIs de kits ativos, prontos no estoque e componentes mapeados, busca por código/nome/descrição, filtro de categoria e filtros de exibição (Somente Ativos, Todos os Kits de equipamentos, Arquivados). Cada card exibe código, nome, categoria, composição, saldo físico montável e ações Editar Kit de equipamentos e Excluir (records:delete).',
-        'A criação e edição usam a página própria (/logistica/kits/novo e /logistica/kits/:kitId) com layout 50/50 (50% catálogo de modelos à esquerda e 50% composição do kit à direita no desktop). Equipamentos do tipo Em Case não entram avulsos em Kits de equipamentos; use Cases e Equipamentos Individuais.',
+        'A aba mostra indicadores de kits ativos, prontos no estoque e componentes cadastrados, busca por código, nome ou descrição, filtro de categoria e filtros de exibição (Somente Ativos, Todos os Kits de equipamentos e Arquivados). Cada cartão mostra código, nome, categoria, composição, saldo físico que pode ser montado e as ações Editar Kit de equipamentos e Excluir (para quem tem permissão de exclusão permanente).',
+        'A criação e a edição acontecem em uma tela própria, aberta pelos botões Novo Kit de equipamentos ou Editar Kit de equipamentos. No computador, a tela fica dividida em duas colunas de mesmo tamanho (50% para o catálogo de modelos à esquerda e 50% para a composição do kit à direita). Equipamentos do tipo Em Case não entram avulsos nos Kits de equipamentos: use Cases e Equipamentos Individuais.',
       ],
       fields: [
         {
           name: 'Nome do kit de equipamentos *',
           type: 'Texto',
           required: 'Sim',
-          rules: 'Mínimo de 2 caracteres. Placeholder “Ex.: Kit de equipamentos P.A. Line Array Médio”.',
+          rules: 'Mínimo de 2 caracteres. O texto de exemplo é “Ex.: Kit de equipamentos P.A. Line Array Médio”.',
         },
         {
           name: 'Código (opcional)',
           type: 'Texto numérico',
           required: 'Não',
           rules:
-            'Somente números, único entre Cases, Equipamentos e Kits de equipamentos. Ex.: 00001 ou 1; em branco gera automaticamente pela sequência única do Armazém.',
+            'Somente números, único entre Cases, Equipamentos e Kits de equipamentos. Ex.: 00001 ou 1. Se ficar em branco, o código é gerado automaticamente pela sequência única do Armazém.',
         },
         {
           name: 'Categoria (opcional)',
-          type: 'Seletor de categoria',
+          type: 'Campo de escolha de categoria',
           required: 'Não',
-          rules: 'Opção “Sem categoria” + categorias ativas do catálogo.',
+          rules: 'Opção “Sem categoria” e as categorias ativas do catálogo.',
         },
         {
           name: 'Descrição técnica',
           type: 'Área de texto',
           required: 'Não',
-          rules: 'Placeholder “Aplicação recomendada, capacidade de público ou observações de montagem...”.',
+          rules: 'O texto de exemplo é “Aplicação recomendada, capacidade de público ou observações de montagem...”.',
         },
         {
-          name: 'Quantidade para adicionar {modelo}',
-          type: 'Campo numérico com stepper',
+          name: 'Quantidade para adicionar o modelo',
+          type: 'Campo numérico com botões de menos e mais',
           required: 'Sim para incluir o item',
-          rules: 'Quantidade inteira entre 1 e 999. Cada linha do kit referencia exatamente um modelo de item ou um modelo de case.',
+          rules: 'Número inteiro entre 1 e 999. Cada linha do kit usa apenas um modelo de item ou um modelo de Case.',
         },
       ],
       actions: [
         {
           label: 'Novo Kit de equipamentos',
           location: 'Cabeçalho da aba Kits de equipamentos',
-          behavior: 'Navega para /logistica/kits/novo (visível com logistics:manage).',
+          behavior: 'Abre a tela de criação de um novo Kit de equipamentos.',
         },
         {
           label: 'Salvar Kit de equipamentos',
-          location: 'Página do kit',
+          location: 'Tela do kit',
           behavior:
-            'Valida nome, código e composição e grava o kit. Erros: nome obrigatório, código somente números, ao menos um modelo, quantidades inteiras de 1 a 999.',
+            'Confere nome, código e composição e grava o kit. Validações: nome obrigatório, código só com números, pelo menos um modelo e quantidades inteiras de 1 a 999.',
         },
         {
           label: 'Editar Kit de equipamentos',
-          location: 'Card do kit',
-          behavior: 'Abre o kit em /logistica/kits/:kitId para edição (com logistics:manage).',
+          location: 'Cartão do kit',
+          behavior: 'Abre o kit para edição.',
         },
         {
           label: 'Excluir',
-          location: 'Card do kit',
-          behavior: 'Exclui o kit permanentemente após confirmação (visível com records:delete).',
+          location: 'Cartão do kit',
+          behavior: 'Exclui o kit permanentemente depois da confirmação, para quem tem permissão de exclusão permanente.',
         },
       ],
       commonErrors: [
@@ -400,21 +409,21 @@ export const moduleLogisticaReservas: ManualModule = {
       id: 'equipes',
       title: 'Aba Equipes: quadro por evento, equipe sugerida e escalação',
       lead:
-        'A aba Equipes exibe um quadro Kanban horizontal com uma coluna por evento operacional. Cada coluna concentra coordenador, valor de coordenação, viagem, etapas de campo e pessoas escaladas — com edição de datas, funções, valores, presença e bloqueios de agenda.',
+        'A aba Equipes mostra um quadro horizontal com uma coluna para cada evento em operação. Cada coluna reúne o coordenador, o valor da coordenação, a indicação de viagem, as etapas de campo e as pessoas escaladas, com edição de datas, funções, valores, presença e bloqueios de agenda.',
       paragraphs: [
-        'No topo do quadro ficam a Busca rápida (código, evento, local, produtor ou coordenador), o filtro por Linha do evento, os filtros rápidos (Todos, Sem equipe, Viagem), o interruptor Mostrar passados e o botão Atualizar. Quando aberto a partir de um evento específico, o quadro mostra “Exibindo apenas o evento selecionado” com o botão Ver todos os eventos.',
-        'Cada coluna de evento traz cabeçalho com data, código, nome, cliente/local, produtor e janela logística; um bloco de Coordenador com botão de selecionar/trocar e o campo Cachê coord.; o interruptor “Esse evento é viagem?”; os botões de adicionar etapa (Montagem, Execução, Desmontagem) com Data * e Hora de início; a lista de Etapas e os botões Equipe de execução e Definir equipe.',
-        'As pessoas escaladas aparecem em cartões com badge de presença (Presente / Faltou), badge de atraso quando marcado com atraso, função (clique para abrir Selecionar função), tag azul de Técnico de execução, origem “Adicionado em campo” quando incluída pelo Coordenador, campos de valores Cachê, Viagem (se evento é viagem), Variável e OBS.',
-        'Quando uma pessoa é marcada como ausente (Faltou) na etapa, o cartão fica vermelho com a faixa “Faltou nesta etapa — valores zerados” e os campos de valores são exibidos em zero e desabilitados, refletindo exatamente o cálculo financeiro. Em atraso, a presença é registrada com o tempo de atraso e o badge âmbar correspondente.',
+        'No topo do quadro ficam a Busca rápida (código, evento, local, produtor ou coordenador), o filtro por Linha do evento, os filtros rápidos (Todos, Sem equipe e Viagem), o botão Mostrar passados e o botão Atualizar. Quando o quadro é aberto a partir de um evento específico, aparece o aviso “Exibindo apenas o evento selecionado” com o botão Ver todos os eventos.',
+        'Cada coluna de evento traz no cabeçalho a data, o código, o nome, o cliente e o local, o produtor e a janela logística. Também tem o bloco de Coordenador com o botão de selecionar ou trocar e o campo Cachê coord., o botão “Esse evento é viagem?”, os botões para adicionar etapa (Montagem, Execução e Desmontagem) com Data e Hora de início, a lista de Etapas e os botões Equipe de execução e Definir equipe.',
+        'As pessoas escaladas aparecem em cartões com a etiqueta de presença (Presente ou Faltou), a etiqueta de atraso quando marcadas com atraso, a função (clique para abrir Selecionar função), a etiqueta azul de Técnico de execução, a origem “Adicionado em campo” quando a pessoa foi incluída pelo Coordenador e os campos de valores Cachê, Viagem (quando o evento é viagem), Variável e Observação.',
+        'Quando uma pessoa é marcada como ausente (Faltou) na etapa, o cartão fica vermelho com a mensagem “Faltou nesta etapa — valores zerados”, e os campos de valores ficam zerados e desabilitados. Isso reflete exatamente o cálculo dos ganhos. Quando a pessoa chega atrasada, a presença é registrada com o tempo de atraso e aparece a etiqueta âmbar correspondente.',
       ],
       images: [
         {
           id: 'logistica-equipes',
           file: 'logistica-equipes.png',
-          alt: 'Aba Equipes da Logística com quadro por evento, etapas e pessoas escaladas.',
+          alt: 'Aba Equipes da Logística com o quadro por evento, etapas e pessoas escaladas.',
           caption:
-            'Aba Equipes: quadro horizontal por evento com coordenador, cachê coord., viagem, etapas, cartões de pessoas com função, presença e valores, além dos botões Definir equipe e Equipe de execução.',
-          viewport: 'desktop',
+            'Aba Equipes: quadro horizontal por evento com coordenador, Cachê coord., viagem, etapas, cartões de pessoas com função, presença e valores, além dos botões Definir equipe e Equipe de execução.',
+          viewport: 'computador',
         },
       ],
       fields: [
@@ -422,70 +431,70 @@ export const moduleLogisticaReservas: ManualModule = {
           name: 'Buscar eventos no quadro de equipes',
           type: 'Campo de texto',
           required: 'Não',
-          rules: 'Placeholder “Buscar por código (ex.: E00001 ou 1), evento, local, produtor ou coordenador...”.',
+          rules: 'O texto de exemplo é “Buscar por código (ex.: E00001 ou 1), evento, local, produtor ou coordenador...”.',
         },
         {
           name: 'Linha do evento',
-          type: 'Popover com caixas de seleção',
+          type: 'Janela com caixas de seleção',
           required: 'Não',
-          rules: 'Seleciona uma ou mais linhas do evento; tem busca interna “Buscar linha do evento...” e botão Limpar.',
+          rules: 'Seleciona uma ou mais linhas do evento. Tem a busca “Buscar linha do evento...” e o botão Limpar.',
         },
         {
           name: 'Cachê coord.',
-          type: 'Campo monetário (R$)',
+          type: 'Campo de dinheiro (R$)',
           required: 'Não',
-          rules: 'Valor da coordenação do evento; desabilitado até que um coordenador seja selecionado. Placeholder “0,00” quando há coordenador.',
+          rules: 'Valor da coordenação do evento. Fica desabilitado até que um coordenador seja escolhido. Quando há coordenador, o texto de exemplo é “0,00”.',
         },
         {
           name: 'Esse evento é viagem?',
-          type: 'Interruptor',
+          type: 'Botão de ligar/desligar',
           required: 'Não',
-          rules: 'Quando ligado, exibe o campo Viagem nos cartões das pessoas e destaca o bloco em âmbar.',
+          rules: 'Quando ligado, mostra o campo Viagem nos cartões das pessoas e destaca o bloco em âmbar.',
         },
         {
-          name: 'Data * (adicionar etapa)',
-          type: 'Seletor de data (DatePicker)',
+          name: 'Data (ao adicionar etapa)',
+          type: 'Calendário de seleção de data',
           required: 'Sim',
-          rules: 'Placeholder “Selecionar data”. Define a data do dia da etapa escolhida (Montagem, Execução ou Desmontagem).',
+          rules: 'O texto de exemplo é “Selecionar data”. Define a data do dia da etapa escolhida (Montagem, Execução ou Desmontagem).',
         },
         {
           name: 'Hora de início',
           type: 'Campo de horário (HH:MM)',
           required: 'Não',
-          rules: 'Placeholder “HH:MM”, máscara de horário. Opcional ao adicionar a etapa.',
+          rules: 'Usa o formato de horas e minutos (ex.: 08:30). É opcional ao adicionar a etapa.',
         },
         {
-          name: 'Cachê / Viagem / Variável / OBS. (pessoa)',
-          type: 'Campos monetários e observação no cartão da pessoa',
+          name: 'Cachê / Viagem / Variável / Observação (pessoa)',
+          type: 'Campos de dinheiro e observação no cartão da pessoa',
           required: 'Não',
           rules:
-            'Valores em reais (centavos). Cachê e Viagem são pré-preenchidos pela função selecionada; Variável é ajuste livre. Quando a pessoa falta, todos ficam zerados e desabilitados. OBS. guarda observação livre.',
+            'Valores em reais. Cachê e Viagem vêm preenchidos pela função escolhida; Variável é um ajuste livre. Quando a pessoa falta, todos ficam zerados e desabilitados. Observação guarda uma anotação livre.',
         },
         {
           name: 'Buscar pessoa na equipe',
-          type: 'Campo de texto (diálogo Definir equipe)',
+          type: 'Campo de texto (janela Definir equipe)',
           required: 'Não',
-          rules: 'Placeholder “Buscar por nome ou função...”. Lista pessoas elegíveis por etapa, indicando função e agenda.',
+          rules: 'O texto de exemplo é “Buscar por nome ou função...”. Lista as pessoas que podem ser escaladas em cada etapa, com função e agenda.',
         },
         {
           name: 'Buscar pessoa na equipe de execução / Filtrar por cargo',
-          type: 'Busca e filtro (diálogo Equipe de execução)',
+          type: 'Busca e filtro (janela Equipe de execução)',
           required: 'Não',
           rules:
-            'Placeholder “Buscar por nome ou cargo...”, filtro “Todos os cargos (N)”. Mostra apenas usuários com cargo marcado como Técnico de execução.',
+            'O texto de exemplo é “Buscar por nome ou cargo...” e o filtro mostra “Todos os cargos”. Aparecem apenas pessoas com cargo marcado como Técnico de execução.',
         },
         {
           name: 'Data do dia de Execução *',
-          type: 'Seletor de data',
-          required: 'Sim quando não há dia de Execução',
-          rules: 'Permite criar o primeiro dia de Execução no diálogo Equipe de execução (botão Criar dia de Execução).',
+          type: 'Calendário de seleção de data',
+          required: 'Sim quando ainda não existe dia de Execução',
+          rules: 'Permite criar o primeiro dia de Execução na janela Equipe de execução pelo botão Criar dia de Execução.',
         },
         {
           name: 'Buscar função...',
-          type: 'Campo de texto (diálogo Selecionar função)',
+          type: 'Campo de texto (janela Selecionar função)',
           required: 'Não',
           rules:
-            'Lista funções ativas do cadastro e funções livres; cada opção mostra o cachê e, em evento de viagem, o adicional de viagem.',
+            'Lista as funções ativas do cadastro e as funções livres. Cada opção mostra o cachê e, em evento de viagem, o adicional de viagem.',
         },
       ],
       actions: [
@@ -493,138 +502,139 @@ export const moduleLogisticaReservas: ManualModule = {
           label: 'Selecionar coordenador / trocar coordenador',
           location: 'Bloco Coordenador da coluna do evento',
           behavior:
-            'Abre o diálogo Selecionar coordenador com busca “Buscar coordenador por nome ou função...”, exibindo função e Cachê padrão. Ao selecionar, o campo Cachê coord. é habilitado.',
+            'Abre a janela Selecionar coordenador com a busca “Buscar coordenador por nome ou função...”, mostrando a função e o Cachê padrão. Ao escolher, o campo Cachê coord. fica habilitado.',
         },
         {
           label: 'Adicionar Montagem / Adicionar Execução / Adicionar Desmontagem',
-          location: 'Criador de etapa da coluna',
-          behavior: 'Cria um novo dia na fase escolhida com data e hora de início opcional.',
+          location: 'Área de criar etapa da coluna',
+          behavior: 'Cria um novo dia na etapa escolhida com a data e a hora de início opcional.',
         },
         {
-          label: 'Editar {etapa} de {data}',
+          label: 'Editar etapa do dia (ex.: Editar Montagem de 14/01/2027)',
           location: 'Cartão do dia da etapa',
-          behavior: 'Abre a edição da data e dos horários de início/fim do dia (formato HH:MM).',
+          behavior: 'Abre a edição da data e dos horários de início e fim do dia, no formato de horas e minutos (HH:MM).',
         },
         {
-          label: 'Excluir {etapa} de {data}',
+          label: 'Excluir etapa do dia (ex.: Excluir Montagem de 14/01/2027)',
           location: 'Cartão do dia da etapa',
-          behavior: 'Exclui o dia da etapa após confirmação.',
+          behavior: 'Exclui o dia da etapa depois da confirmação.',
         },
         {
           label: 'Definir equipe',
           location: 'Seção Etapas da coluna do evento',
           behavior:
-            'Abre o diálogo Definir equipe com a Equipe sugerida (planejada por tipo e complexidade) e as pessoas elegíveis por etapa. Pessoas com agenda bloqueada no período da etapa aparecem em vermelho com o cadeado/badge de bloqueio e não podem ser incluídas.',
+            'Abre a janela Definir equipe com a Equipe sugerida (planejada por tipo e complexidade do evento) e as pessoas disponíveis por etapa. Pessoas com agenda bloqueada no período da etapa aparecem em vermelho, com o cadeado e a etiqueta de bloqueio, e não podem ser incluídas.',
         },
         {
           label: 'Equipe de execução',
           location: 'Seção Etapas da coluna do evento',
           behavior:
-            'Abre o diálogo Equipe de execução (azul) com os dias de Execução, busca por nome/cargo, filtro de cargos técnicos e seleção de pessoas por dia. Também bloqueia pessoas com agenda bloqueada em destaque vermelho.',
+            'Abre a janela Equipe de execução (em azul) com os dias de Execução, a busca por nome ou cargo, o filtro de cargos técnicos e a seleção de pessoas por dia. Também bloqueia pessoas com agenda bloqueada em destaque vermelho.',
         },
         {
           label: 'Salvar equipe',
-          location: 'Rodapé do diálogo Definir equipe',
+          location: 'Rodapé da janela Definir equipe',
           behavior:
             'Grava as marcações de etapas por pessoa. Se a equipe ficar abaixo da sugerida, abre a confirmação “Confirmar equipe sugerida” com os avisos de planejamento antes de concluir.',
         },
         {
           label: 'Salvar equipe de execução',
-          location: 'Rodapé do diálogo Equipe de execução',
-          behavior: 'Grava a equipe técnica de execução do evento; a coluna é atualizada e a mensagem “Equipe técnica de execução atualizada.” é exibida.',
+          location: 'Rodapé da janela Equipe de execução',
+          behavior: 'Grava a equipe técnica de execução do evento, atualiza a coluna e mostra “Equipe técnica de execução atualizada.”.',
         },
         {
-          label: 'Alterar função de {pessoa}',
-          location: 'Chip de função no cartão da pessoa',
-          behavior: 'Abre o diálogo Selecionar função e atualiza função e valores padrão da pessoa (Cachê/Viagem).',
+          label: 'Alterar função da pessoa',
+          location: 'Etiqueta de função no cartão da pessoa',
+          behavior: 'Abre a janela Selecionar função e atualiza a função e os valores padrão da pessoa (Cachê e Viagem).',
         },
         {
-          label: 'Remover {pessoa} da etapa',
+          label: 'Remover pessoa da etapa',
           location: 'Ícone X no cartão da pessoa',
-          behavior: 'Remove a pessoa daquela etapa.',
+          behavior: 'Tira a pessoa daquela etapa.',
         },
         {
           label: 'Ver todos os eventos',
-          location: 'Aviso de foco de evento',
-          behavior: 'Limpa o filtro de evento específico e volta ao quadro completo.',
+          location: 'Aviso de evento selecionado',
+          behavior: 'Tira o filtro do evento específico e volta ao quadro com todos os eventos.',
         },
       ],
       statuses: [
         {
           label: 'Presente',
           kind: 'Presença',
-          meaning: 'Presença confirmada na etapa (badge verde).',
+          meaning: 'Presença confirmada na etapa (etiqueta verde).',
           tone: 'emerald',
         },
         {
           label: 'Faltou',
           kind: 'Presença',
-          meaning: 'Pessoa ausente na etapa (badge vermelha). O cartão fica vermelho, os valores são zerados e o texto “Faltou nesta etapa — valores zerados” aparece.',
+          meaning:
+            'Pessoa ausente na etapa (etiqueta vermelha). O cartão fica vermelho, os valores ficam zerados e aparece “Faltou nesta etapa — valores zerados”.',
           tone: 'rose',
         },
         {
-          label: 'Atraso (badge de minutos)',
-          kind: 'Presença',
-          meaning: 'Presença marcada com atraso; exibe badge âmbar com a quantidade de minutos (ex.: atraso de 15 minuto(s)).',
+          label: 'Atrasou 15 min (exemplo)',
+          kind: 'Presença com atraso',
+          meaning: 'Presença marcada depois do início da etapa. Mostra uma etiqueta âmbar com a quantidade de minutos de atraso.',
           tone: 'amber',
         },
         {
           label: 'Adicionado em campo',
           kind: 'Origem',
-          meaning: 'Pessoa incluída pelo Coordenador durante a operação (tag violeta).',
+          meaning: 'Pessoa incluída pelo Coordenador durante a operação (etiqueta violeta).',
           tone: 'violet',
         },
         {
           label: 'Técnico de execução',
           kind: 'Cargo',
-          meaning: 'Pessoa com cargo técnico habilitado; aparece no diálogo Equipe de execução e recebe tag azul no cartão.',
+          meaning: 'Pessoa com cargo técnico habilitado. Aparece na janela Equipe de execução e recebe uma etiqueta azul no cartão.',
           tone: 'sky',
         },
         {
           label: 'Agenda bloqueada',
-          kind: 'Bloqueio no diálogo de equipe',
+          kind: 'Bloqueio no quadro de equipe',
           meaning:
-            'Pessoa com bloqueio de agenda no período de uma etapa aparece em cartão vermelho com cadeado/badge e não pode ser marcada; se já estava escalada, pode ser removida.',
+            'Pessoa com bloqueio de agenda no período de uma etapa aparece em um cartão vermelho com cadeado e etiqueta. Não pode ser marcada; se já estava escalada, pode ser removida.',
           tone: 'rose',
         },
         {
           label: 'Equipe sugerida',
           kind: 'Planejamento',
           meaning:
-            'Quantidade planejada por cargo/função para o tipo e a complexidade do evento (Configurações → Logística). Exibe avisos quando a equipe salva fica abaixo do planejado.',
+            'Quantidade planejada por cargo ou função para o tipo e a complexidade do evento (Configurações → Logística). Mostra avisos quando a equipe salva fica abaixo do planejado.',
           tone: 'amber',
         },
       ],
       commonErrors: [
         {
           question: '“Crie ao menos uma etapa antes de definir a equipe.”',
-          answer: 'Adicione pelo menos um dia em Montagem, Execução ou Desmontagem antes de abrir Definir equipe.',
+          answer: 'Adicione pelo menos um dia em Montagem, Execução ou Desmontagem antes de clicar em Definir equipe.',
         },
         {
           question: 'Pessoa em vermelho sem poder ser marcada',
           answer:
-            'Ela possui bloqueio de agenda cobrindo a data daquela etapa (criado em Meus Eventos → Bloquear agenda). O cartão mostra o período bloqueado; escolha outra pessoa ou ajuste a etapa.',
+            'Ela tem um bloqueio de agenda que cobre a data daquela etapa (criado em Meus Eventos → Bloquear agenda). O cartão mostra o período bloqueado. Escolha outra pessoa ou ajuste a etapa.',
         },
         {
           question: '“Nenhum usuário ativo possui cargo técnico de execução...”',
           answer:
-            'Marque o cargo como Técnico de execução em Configurações → Usuários → Cargos (ou na edição inline do cargo) para que os usuários apareçam na Equipe de execução.',
+            'Marque o cargo como Técnico de execução em Configurações → Usuários → Cargos, ou na edição do cargo na própria lista, para que os usuários apareçam na Equipe de execução.',
         },
         {
           question: 'A data da etapa não salva',
-          answer: 'Use o formato HH:MM para horários de início e fim e escolha uma data válida no seletor de data.',
+          answer: 'Use o formato de horas e minutos (ex.: 08:30) e escolha uma data válida no calendário de seleção.',
         },
       ],
       tips: [
         {
-          title: 'Valores zerados ao faltar',
+          title: 'Valores zerados quando a pessoa falta',
           body:
-            'A falta em uma etapa zera Cachê, Viagem e Variável daquela pessoa naquele dia e se reflete no detalhamento de ganhos (Meus Eventos) e na NF-e do colaborador.',
+            'A falta em uma etapa zera Cachê, Viagem e Variável daquela pessoa naquele dia. Isso aparece no detalhamento de ganhos em Meus Eventos e na NF-e do colaborador.',
         },
         {
           title: 'Equipe sugerida por tipo e complexidade',
           body:
-            'O administrador define a equipe sugerida em Configurações → Logística → Equipe sugerida. O diálogo Definir equipe compara o planejado com o selecionado e avisa quando o nível fica abaixo do planejado.',
+            'O administrador define a equipe sugerida em Configurações → Logística → Equipe sugerida. A janela Definir equipe compara o planejado com o selecionado e avisa quando a equipe fica abaixo do planejado.',
         },
       ],
     },

@@ -7,20 +7,25 @@ export const moduleArmazemExpedicao: ManualModule = {
   title: 'Armazém & Expedição',
   shortTitle: 'Armazém & Expedição',
   description:
-    'Controle físico do galpão e catálogo técnico: fila de separação, conferência de retorno por evento ou livre, expedição com alocação/check-out/check-in, conferência por QR/leitor/lista, locação manual com “Selecionar X primeiros” e estorno, Cases, Equipamentos, Categorias e QR Codes.',
+    'Controle físico do galpão e catálogo: fila de separação, conferência de retorno por evento ou livre, expedição com separação de unidades, saída e retorno, conferência por QR Code, leitor ou lista, escolha manual de unidades com “Selecionar X primeiros” e estorno, Cases, Equipamentos, Categorias e QR Codes.',
   icon: 'warehouse',
   accent: 'amber',
   estimatedMinutes: 22,
   lastUpdated: '2026-12-29',
-  routes: [
-    '/armazem',
-    '/armazem/expedicao/:eventId',
-    '/armazem/expedicao/listas/:listId',
-    '/armazem/expedicao/:eventId/conferencia',
-    '/armazem/cases/:caseModelId',
-    '/armazem/modelos/:modelId',
+  whereToFind: [
+    'Menu lateral → Armazém → aba Expedição',
+    'Menu lateral → Armazém → aba Cases',
+    'Menu lateral → Armazém → aba Equipamentos',
+    'Menu lateral → Armazém → aba Categorias',
+    'Menu lateral → Armazém → Expedição → abrir a lista de um evento',
+    'Menu lateral → Armazém → abrir um Case ou Equipamento do catálogo',
   ],
-  permissions: ['equipment:read', 'equipment:manage', 'records:delete (exclusões permanentes)'],
+  whoCanAccess: [
+    'Equipe do Armazém, Expedição, Logística e gestores com acesso ao Armazém',
+    'Consultar a fila, o catálogo e as conferências exige apenas acesso de leitura ao Armazém',
+    'Iniciar separação, alocar unidades, registrar saída ou retorno, registrar avaria, editar o catálogo e criar Cases ou Equipamentos exige permissão de gerenciamento do Armazém',
+    'A exclusão permanente de modelos, unidades, categorias e registros só aparece para quem recebeu essa permissão do administrador',
+  ],
   audiences: ['Equipe do Armazém', 'Expedição', 'Logística', 'Gestores'],
   overviewKeywords: [
     'armazém',
@@ -32,16 +37,15 @@ export const moduleArmazemExpedicao: ManualModule = {
     'conferencia de retorno',
     'separação',
     'lista de separação',
-    'casos',
     'cases',
     'equipamentos',
     'categorias',
     'qr code',
-    'leitor usb',
+    'leitor',
     'câmera',
     'alocação',
-    'check-out',
-    'check-in',
+    'saída',
+    'retorno',
     'avaria',
     'manutenção',
     'romaneio',
@@ -53,11 +57,11 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'visao-geral',
       title: 'Visão geral do Armazém & Expedição',
       lead:
-        'A rota /armazem abre a tela com o eyebrow CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO e o título “Armazém & Expedição”. A tela tem quatro abas principais: Expedição, Cases, Equipamentos e Categorias.',
+        'A tela Armazém & Expedição tem o aviso de topo CONTROLE FÍSICO DO GALPÃO & CATÁLOGO TÉCNICO e o título “Armazém & Expedição”. A tela tem quatro abas principais: Expedição, Cases, Equipamentos e Categorias.',
       paragraphs: [
-        'A aba Expedição concentra a Fila de separação e a Conferência de retorno. As demais abas formam o catálogo técnico (modelos de case, modelos de equipamento e categorias). Cada modelo tem uma página de detalhe própria para gerenciar as unidades físicas (cases ou equipamentos) e emitir QR Codes.',
-        'A permissão equipment:read permite consultar; equipment:manage libera iniciar separação, alocar, dar saída/retorno, registrar avaria, editar catálogo, criar cases/equipamentos e arquivar modelos. Exclusões permanentes exigem records:delete e são registradas na Auditoria com snapshot.',
-        'O cabeçalho sempre traz o botão Atualizar e uma ação contextual conforme a aba: Novo Case (aba Cases), Novo Equipamento (aba Equipamentos) ou Nova Categoria (aba Categorias), visíveis apenas com equipment:manage.',
+        'A aba Expedição concentra a Fila de separação e a Conferência de retorno. As demais abas formam o catálogo (modelos de Case, modelos de Equipamento e Categorias). Cada modelo tem uma página de detalhe própria para gerenciar as unidades físicas (Cases ou Equipamentos) e emitir QR Codes.',
+        'Quem tem apenas acesso de leitura pode consultar as telas. A permissão de gerenciamento do Armazém libera iniciar separação, alocar, registrar saída e retorno, registrar avaria, editar o catálogo, criar Cases e Equipamentos e arquivar modelos. As exclusões permanentes exigem a permissão de exclusão permanente e são registradas na Auditoria com uma cópia do registro excluído.',
+        'O cabeçalho sempre traz o botão Atualizar e uma ação conforme a aba: Novo Case (aba Cases), Novo Equipamento (aba Equipamentos) ou Nova Categoria (aba Categorias), visíveis apenas para quem pode gerenciar o Armazém.',
       ],
       images: [
         {
@@ -65,22 +69,22 @@ export const moduleArmazemExpedicao: ManualModule = {
           file: 'armazem-expedicao.png',
           alt: 'Aba Expedição do Armazém com fila de separação e subaba de conferência de retorno.',
           caption:
-            'Armazém & Expedição (aba Expedição): subabas Fila de separação e Conferência de retorno, busca por evento/coordenador/produtor/linha e filtros de status da lista (Todas, Aguardando início, Em edição na Logística, Em separação, Separadas).',
-          viewport: 'desktop',
+            'Armazém & Expedição (aba Expedição): subabas Fila de separação e Conferência de retorno, busca por evento, coordenador, produtor, linha ou número da lista e filtros de status da lista (Todas, Aguardando início, Em edição na Logística, Em separação e Separadas).',
+          viewport: 'computador',
         },
         {
-          id: 'armazem-mobile',
+          id: 'armazem-celular',
           file: 'armazem-mobile.png',
-          alt: 'Armazém em celular com fila de separação em cartões.',
+          alt: 'Armazém no celular com fila de separação em cartões.',
           caption:
-            'Armazém no celular (390x844): os registros da fila viram cartões empilhados com código do evento, nome, data, coordenador, produtor, linha e o botão de ação da lista.',
-          viewport: 'mobile',
+            'Armazém no celular: os registros da fila viram cartões empilhados com código do evento, nome, data, coordenador, produtor, linha e o botão de ação da lista.',
+          viewport: 'celular',
         },
       ],
       callout: {
         title: 'Códigos numéricos únicos do Armazém',
         body:
-          'Cases, Equipamentos e Kits de equipamentos usam códigos numéricos sequenciais únicos com pelo menos 5 dígitos (ex.: 00001, 00002...). A busca aceita o número seco (1) ou o código completo (00001) e normaliza para 5 dígitos.',
+          'Cases, Equipamentos e Kits de equipamentos usam códigos numéricos sequenciais únicos com pelo menos 5 dígitos (por exemplo, 00001, 00002...). A busca aceita apenas o número (1) ou o código completo (00001) e completa o código com zeros à esquerda até 5 dígitos.',
         tone: 'amber',
       },
     },
@@ -88,84 +92,82 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'fila-separacao',
       title: 'Fila de separação',
       lead:
-        'A subaba Fila de separação mostra as listas versionadas enviadas pela Logística para o evento. É aqui que o Armazém inicia a separação e acompanha o progresso até “Separada”.',
+        'A subaba Fila de separação mostra as listas com versão enviadas pela Logística para o evento. É aqui que o Armazém inicia a separação e acompanha o progresso até “Separada”.',
       fields: [
         {
           name: 'Buscar listas de separação',
-          type: 'Campo de texto (debounce de 300 ms)',
+          type: 'Campo de texto (a busca acontece alguns instantes depois que você para de digitar)',
           required: 'Não',
           rules:
-            'Placeholder “Buscar por código do evento (ex.: E00001 ou 1), coordenador, produtor, linha ou número da lista...”.',
+            'O texto de exemplo é “Buscar por código do evento (ex.: E00001 ou 1), coordenador, produtor, linha ou número da lista...”.',
         },
       ],
       actions: [
         {
           label: 'Iniciar separação',
-          location: 'Linha da lista com status Aguardando início (SENT)',
+          location: 'Linha da lista com status Aguardando início',
           behavior:
-            'Chama o início da separação da lista e abre a página de detalhe da lista (/armazem/expedicao/listas/{listId}). O botão fica desabilitado sem equipment:manage.',
-          conditions: 'Exige equipment:manage e lista no status Enviada ao Armazém ainda não iniciada.',
+            'Inicia a separação da lista e abre a página de detalhe da lista. O botão fica desabilitado para quem não tem permissão de gerenciamento do Armazém.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e lista Enviada ao Armazém ainda não iniciada.',
         },
         {
           label: 'Continuar separação',
-          location: 'Linha da lista Em separação (IN_SEPARATION)',
-          behavior:
-            'Abre a página de detalhe da lista e exibe o contador de itens concluídos / total (ex.: 3/8).',
+          location: 'Linha da lista Em separação',
+          behavior: 'Abre a página de detalhe da lista e mostra o contador de itens concluídos em relação ao total (por exemplo, 3/8).',
         },
         {
           label: 'Ver lista',
-          location: 'Linha da lista Separada (COMPLETED)',
-          behavior:
-            'Abre o detalhe da lista em modo consulta com progresso 100% e a badge “Separada”.',
+          location: 'Linha da lista Separada',
+          behavior: 'Abre o detalhe da lista em modo consulta, com progresso de 100% e a etiqueta “Separada”.',
         },
       ],
       statuses: [
         {
           label: 'Aguardando início',
-          kind: 'Status da lista (SENT)',
+          kind: 'Status da lista',
           meaning: 'Lista enviada pela Logística e ainda sem início de separação no Armazém. Libera o botão Iniciar separação.',
-          when: 'Após o envio da lista ao Armazém e antes de iniciar a separação.',
+          when: 'Depois do envio da lista ao Armazém e antes de iniciar a separação.',
           tone: 'sky',
         },
         {
           label: 'Em edição na Logística',
-          kind: 'Status da lista (EDITING)',
+          kind: 'Status da lista',
           meaning:
-            'Lista reaberta pela Logística para edição. A linha fica vermelha com o aviso “Lista sendo editada pela Logística” e o nome de quem abriu a edição; nenhuma ação fica disponível.',
+            'Lista reaberta pela Logística para edição. A linha fica vermelha com o aviso “Lista sendo editada pela Logística” e o nome de quem abriu a edição. Nenhuma ação fica disponível.',
           when: 'Enquanto a Logística edita a lista antes de reenviar a versão consolidada.',
           tone: 'rose',
         },
         {
           label: 'Em separação',
-          kind: 'Status da lista (IN_SEPARATION)',
+          kind: 'Status da lista',
           meaning: 'Separação física em andamento no Armazém, com itens pendentes ou parciais.',
           when: 'Entre o início da separação e a conclusão de 100% dos itens.',
           tone: 'violet',
         },
         {
           label: 'Separada',
-          kind: 'Status da lista (COMPLETED)',
+          kind: 'Status da lista',
           meaning: 'Todos os itens da lista foram conferidos e processados (100%).',
-          when: 'Ao concluir a lista; a linha mostra a badge verde Separada e o botão Ver lista.',
+          when: 'Ao concluir a lista. A linha mostra a etiqueta verde Separada e o botão Ver lista.',
           tone: 'emerald',
         },
       ],
       bullets: [
-        'Filtros em pills: Todas, Aguardando início, Em edição na Logística, Em separação e Separadas (aria-pressed).',
-        'Colunas no desktop: ID do evento (código E00001 + nome), Data do evento, Coordenador do evento, Produtor do evento, Linha do evento e Ação.',
-        'Cada linha mostra a badge do número da lista (ex.: Lista 01) e o sufixo “· Delta” quando for uma lista delta.',
-        'O contador acima da lista mostra “{n} lista(s)”.',
-        'Vazio: “Nenhuma lista de separação na fila” com a explicação de que as listas aparecem ao serem enviadas pela Logística.',
+        'Filtros em botões: Todas, Aguardando início, Em edição na Logística, Em separação e Separadas.',
+        'Colunas no computador: ID do evento (código como E00001 e nome), Data do evento, Coordenador do evento, Produtor do evento, Linha do evento e Ação.',
+        'Cada linha mostra a etiqueta do número da lista (por exemplo, Lista 01) e o texto “lista complementar” quando for uma lista complementar.',
+        'O contador acima da lista mostra a quantidade de listas encontradas.',
+        'Quando não há listas, aparece “Nenhuma lista de separação na fila” com a explicação de que as listas aparecem ao serem enviadas pela Logística.',
       ],
     },
     {
       id: 'conferencia-retorno',
       title: 'Conferência de retorno',
       lead:
-        'A subaba Conferência de retorno permite registrar o retorno dos equipamentos e cases ao Armazém em dois modos: Por evento (itens pendentes daquele evento) ou Conferência livre (qualquer equipamento pendente de retorno de todos os eventos).',
+        'A subaba Conferência de retorno permite registrar o retorno dos equipamentos e Cases ao Armazém em dois modos: Por evento (itens pendentes daquele evento) ou Conferência livre (qualquer equipamento pendente de retorno de todos os eventos).',
       paragraphs: [
-        'A conferência pode ser feita por leitura de QR Code, digitando o código ou clicando em um item pendente da lista. Ao localizar o item, o diálogo Conferência de retorno mostra a foto, os dados do item e do evento e permite confirmar a conformidade ou enviar para manutenção.',
-        'Itens enviados para manutenção mudam o status físico para Manutenção (indisponível na Logística) e criam uma ordem de manutenção vinculada ao evento de origem; itens em conformidade voltam a ficar disponíveis para a Logística.',
+        'A conferência pode ser feita pela leitura de QR Code, digitando o código ou clicando em um item pendente da lista. Ao localizar o item, a janela Conferência de retorno mostra a foto, os dados do item e do evento e permite confirmar a conformidade ou enviar para manutenção.',
+        'Itens enviados para manutenção mudam o status físico para Manutenção, ficam indisponíveis na Logística e criam uma ordem de manutenção vinculada ao evento de origem. Itens em conformidade voltam a ficar disponíveis para a Logística.',
       ],
       images: [
         {
@@ -173,44 +175,44 @@ export const moduleArmazemExpedicao: ManualModule = {
           file: 'armazem-retorno.png',
           alt: 'Conferência de retorno do Armazém com modos Por evento e Conferência livre, busca por código e histórico.',
           caption:
-            'Conferência de retorno: alternância Por evento / Conferência livre, seletor de evento, busca por código ou QR Code com botão Localizar, lista de Itens pendentes de retorno e Histórico de conferências com filtro por desfecho.',
-          viewport: 'desktop',
+            'Conferência de retorno: alternância Por evento e Conferência livre, escolha do evento, busca por código ou QR Code com o botão Localizar, lista de itens pendentes de retorno e Histórico de conferências com filtro por resultado.',
+          viewport: 'computador',
         },
       ],
       fields: [
         {
           name: 'Evento em conferência',
-          type: 'Seletor (modo Por evento)',
+          type: 'Campo de escolha (modo Por evento)',
           required: 'Sim no modo Por evento',
           rules:
-            'Opções “{eventCode} · {eventName} · {n} pendente(s)”. Sem evento selecionado, as listas e o histórico pedem a seleção do evento.',
+            'Opções com o código do evento, o nome e a quantidade de itens pendentes. Sem evento selecionado, as listas e o histórico pedem a escolha do evento.',
         },
         {
-          name: 'Código do equipamento ou case para conferir o retorno',
-          type: 'Campo de texto + botão QR Code',
+          name: 'Código do equipamento ou Case para conferir o retorno',
+          type: 'Campo de texto e botão QR Code',
           required: 'Sim para localizar por código',
           rules:
-            'Placeholder “Código ou número (ex.: 1 ou 00001)”. Aceita código seco ou completo. O botão de QR Code abre a câmera para preencher o código automaticamente.',
+            'O texto de exemplo é “Código ou número (ex.: 1 ou 00001)”. Aceita apenas o número ou o código completo. O botão de QR Code abre a câmera para preencher o código automaticamente.',
         },
         {
           name: 'Buscar itens pendentes de retorno',
-          type: 'Campo de texto (debounce de 300 ms)',
+          type: 'Campo de texto (a busca acontece alguns instantes depois que você para de digitar)',
           required: 'Não',
           rules:
-            'Placeholder “Buscar por nome, categoria, código ou evento...” (Conferência livre) ou “Buscar por nome, categoria ou código...” (Por evento). Possui botão para limpar a busca.',
+            'O texto de exemplo é “Buscar por nome, categoria, código ou evento...” (Conferência livre) ou “Buscar por nome, categoria ou código...” (Por evento). Tem botão para limpar a busca.',
         },
         {
-          name: 'Filtrar histórico por desfecho',
-          type: 'Seletor',
+          name: 'Filtrar histórico por resultado',
+          type: 'Campo de escolha',
           required: 'Não',
-          rules: 'Opções Todos os desfechos, Em conformidade e Manutenção.',
+          rules: 'Opções Todos os resultados, Em conformidade e Manutenção.',
         },
         {
           name: 'Observação para a manutenção (opcional)',
-          type: 'Área de texto (diálogo de retorno)',
+          type: 'Área de texto na janela de retorno',
           required: 'Não',
           rules:
-            'Até 2000 caracteres. Placeholder “Descreva o problema ou observação para a manutenção (opcional)...”. Pode ser deixada em branco.',
+            'Até 2000 caracteres. O texto de exemplo é “Descreva o problema ou observação para a manutenção (opcional)...”. Pode ser deixada em branco.',
         },
       ],
       actions: [
@@ -222,13 +224,13 @@ export const moduleArmazemExpedicao: ManualModule = {
         {
           label: 'Conferência livre',
           location: 'Alternador de modo',
-          behavior: 'Localiza qualquer equipamento/case pendente de retorno de todos os eventos.',
+          behavior: 'Localiza qualquer Equipamento ou Case pendente de retorno de todos os eventos.',
         },
         {
           label: 'Localizar',
-          location: 'Campo de código/QR',
+          location: 'Campo de código ou QR Code',
           behavior:
-            'Valida o código (ou QR lido) e abre o diálogo Conferência de retorno do item encontrado. Sem evento no modo Por evento, pede “Selecione o evento para localizar o item pendente.”.',
+            'Confere o código ou o QR Code lido e abre a janela Conferência de retorno do item encontrado. Sem evento no modo Por evento, pede “Selecione o evento para localizar o item pendente.”.',
         },
         {
           label: 'Ler QR Code para conferência de retorno',
@@ -238,79 +240,82 @@ export const moduleArmazemExpedicao: ManualModule = {
         {
           label: 'Conferir',
           location: 'Linha de item pendente de retorno',
-          behavior: 'Abre o diálogo Conferência de retorno do item (também acessível clicando em qualquer ponto da linha).',
+          behavior: 'Abre a janela Conferência de retorno do item. Também é possível abrir clicando em qualquer ponto da linha.',
         },
         {
           label: 'Conferir em conformidade',
-          location: 'Rodapé do diálogo Conferência de retorno',
+          location: 'Rodapé da janela Conferência de retorno',
           behavior:
-            'Registra o retorno OK; o item muda para Disponível e o aviso mostra “{code} conferido em conformidade e disponível para a Logística.”.',
-          conditions: 'Exige equipment:manage.',
+            'Registra o retorno sem problemas. O item muda para Disponível e o aviso mostra “Item conferido em conformidade e disponível para a Logística.”.',
+          conditions: 'Exige permissão de gerenciamento do Armazém.',
         },
         {
           label: 'Enviar para manutenção',
-          location: 'Rodapé do diálogo Conferência de retorno',
+          location: 'Rodapé da janela Conferência de retorno',
           behavior:
-            'Abre o painel de observação para manutenção. Ao confirmar com “Confirmar envio”, registra a ordem de manutenção, marca o item como Manutenção e mostra “{code} enviado para manutenção.”.',
-          conditions: 'Exige equipment:manage.',
+            'Abre o campo de observação para manutenção. Ao confirmar com “Confirmar envio”, registra a ordem de manutenção, marca o item como Manutenção e mostra “Item enviado para manutenção.”.',
+          conditions: 'Exige permissão de gerenciamento do Armazém.',
         },
         {
           label: 'Confirmar envio',
-          location: 'Painel de manutenção do diálogo',
+          location: 'Painel de manutenção da janela',
           behavior: 'Confirma o envio para manutenção com a observação opcional.',
         },
         {
           label: 'Voltar',
-          location: 'Painel de manutenção do diálogo',
-          behavior: 'Retorna à etapa de decisão (Conferir em conformidade / Enviar para manutenção).',
+          location: 'Painel de manutenção da janela',
+          behavior: 'Volta para a escolha entre Conferir em conformidade e Enviar para manutenção.',
         },
       ],
       statuses: [
         {
           label: 'Em conformidade',
-          kind: 'Desfecho do retorno',
-          meaning: 'Retorno conferido sem problemas; badge verde com o registro no histórico.',
+          kind: 'Resultado do retorno',
+          meaning: 'Retorno conferido sem problemas. Etiqueta verde com o registro no histórico.',
           tone: 'emerald',
         },
         {
           label: 'Manutenção',
-          kind: 'Desfecho do retorno',
-          meaning: 'Item enviado para manutenção; status físico fica Manutenção e indisponível para novos eventos até regularização.',
+          kind: 'Resultado do retorno',
+          meaning:
+            'Item enviado para manutenção. O status físico fica Manutenção e o item fica indisponível para novos eventos até ser regularizado.',
           tone: 'amber',
         },
         {
           label: 'Sem foto cadastrada',
-          kind: 'Placeholder de foto',
+          kind: 'Aviso de foto',
           meaning: 'O modelo do item não possui foto principal cadastrada no catálogo.',
           tone: 'zinc',
         },
       ],
       commonErrors: [
         {
-          question: '“Digite o código do equipamento / case ou use a câmera para ler o QR Code.”',
-          answer: 'Informe o código numérico (ex.: 1 ou 00001) ou use o botão de QR Code antes de clicar em Localizar.',
+          question: '“Digite o código do equipamento / Case ou use a câmera para ler o QR Code.”',
+          answer:
+            'Informe o código numérico (por exemplo, 1 ou 00001) ou use o botão de QR Code antes de clicar em Localizar.',
         },
         {
           question: '“Você pode consultar os itens pendentes, mas não tem permissão para confirmar retornos.”',
-          answer: 'O seu perfil possui apenas equipment:read. Solicite equipment:manage ao administrador para confirmar retornos e manutenções.',
+          answer:
+            'O seu perfil tem apenas acesso de leitura ao Armazém. Peça ao administrador a permissão de gerenciamento do Armazém para confirmar retornos e manutenções.',
         },
       ],
       tips: [
         {
           title: 'QR Code impresso',
           body:
-            'A etiqueta do item pode ser baixada em PNG ou impressa pelo diálogo QR Code (aba Equipamentos ou detalhe de caso/equipamento). O QR contém o código numérico do Armazém.',
+            'A etiqueta do item pode ser baixada em PNG ou impressa pela janela QR Code, na aba Equipamentos ou no detalhe do Case ou Equipamento. O QR Code contém o código numérico do Armazém.',
         },
       ],
     },
     {
       id: 'lista-separacao',
-      title: 'Detalhe da lista de separação (/armazem/expedicao/listas/:listId)',
+      title: 'Detalhe da lista de separação',
       lead:
-        'A página da lista tem o eyebrow LISTA DE SEPARAÇÃO DO ARMAZÉM e mostra o resumo, o progresso, os metadados do evento, os blocos de auditoria e os itens separados entre “Equipamentos retirados (Devolver ao estoque)” e “Equipamentos adicionados (Separar para o evento)”.',
+        'A página da lista tem o aviso de topo LISTA DE SEPARAÇÃO DO ARMAZÉM e mostra o resumo, o progresso, os dados do evento, os blocos de auditoria e os itens separados entre “Equipamentos retirados (Devolver ao estoque)” e “Equipamentos adicionados (Separar para o evento)”.',
       paragraphs: [
-        'O botão Iniciar separação aparece nas listas Aguardando início. Enquanto a lista está Aguardando início ou Em edição pela Logística, a conferência dos itens fica bloqueada. A lista em edição exibe o banner vermelho com o cadeado e o nome de quem abriu a edição na Logística.',
-        'Para separar cada item, o Armazém usa a busca por código/QR (código seco ou completo) ou clica no botão de itens separados para abrir a Seleção Manual de Saída. Cada unidade confirmada vira uma pílula de código na linha; o estorno devolve a unidade à lista.',
+        'O botão Iniciar separação aparece nas listas Aguardando início. Enquanto a lista está Aguardando início ou Em edição pela Logística, a conferência dos itens fica bloqueada. A lista em edição exibe a faixa vermelha com o cadeado e o nome de quem abriu a edição na Logística.',
+        'Para separar cada item, o Armazém usa a busca por código ou QR Code (número ou código completo) ou clica na quantidade separada para abrir a Seleção Manual de Saída. Cada unidade confirmada vira uma etiqueta de código na linha. O estorno devolve a unidade à lista.',
       ],
       images: [
         {
@@ -318,129 +323,129 @@ export const moduleArmazemExpedicao: ManualModule = {
           file: 'armazem-lista.png',
           alt: 'Página de detalhe de uma Lista de separação com progresso, itens adicionados e retirados e busca por código.',
           caption:
-            'Detalhe da lista de separação: badges de status, botões Voltar para Expedição e Imprimir lista, metadados do evento, blocos de auditoria, progresso “x / y itens concluídos” e blocos de itens retirados e adicionados com busca por código/QR.',
-          viewport: 'desktop',
+            'Detalhe da lista de separação: etiquetas de status, botões Voltar para Expedição e Imprimir lista, dados do evento, blocos de auditoria, progresso de itens concluídos e blocos de itens retirados e adicionados com busca por código ou QR Code.',
+          viewport: 'computador',
         },
       ],
       actions: [
         {
           label: 'Voltar para Expedição',
           location: 'Topo da página da lista',
-          behavior: 'Retorna para /armazem?tab=expedicao.',
+          behavior: 'Volta para a aba Expedição do Armazém.',
         },
         {
           label: 'Imprimir lista',
           location: 'Topo da página da lista',
-          behavior: 'Abre o layout de impressão da lista de equipamentos do evento.',
+          behavior: 'Abre a versão para impressão da Lista de equipamentos do evento.',
         },
         {
           label: 'Iniciar separação',
           location: 'Painel “Lista aguardando início da separação”',
           behavior:
-            'Inicia a separação e libera a conferência dos itens. Aviso: “Separação da Lista XX iniciada no Armazém.”.',
-          conditions: 'Exige equipment:manage e status Enviada ao Armazém.',
+            'Inicia a separação e libera a conferência dos itens. Aviso: “Separação da Lista 01 iniciada no Armazém.”.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e status Enviada ao Armazém.',
         },
         {
           label: 'Confirmar',
-          location: 'Barra “Digite o código” (QR/leitor/digitação)',
+          location: 'Barra “Digite o código” (QR Code, leitor ou digitação)',
           behavior:
-            'Consulta o código e abre o diálogo de confirmação do item (Confirmar saída do equipamento ou Confirmar devolução ao estoque).',
+            'Consulta o código e abre a janela de confirmação do item (Confirmar saída do equipamento ou Confirmar devolução ao estoque).',
         },
         {
           label: 'Confirmar saída do equipamento / Confirmar devolução ao estoque',
-          location: 'Diálogo de confirmação do item',
+          location: 'Janela de confirmação do item',
           behavior:
-            'Confirma a unidade no item correspondente; mostra a mensagem “{unitCode} confirmado na separação.” ou “{unitCode} devolvido ao estoque.” e atualiza a quantidade processada.',
+            'Confirma a unidade no item correspondente, mostra “Unidade confirmada na separação.” ou “Unidade devolvida ao estoque.” e atualiza a quantidade processada.',
         },
         {
-          label: 'Estornar unidade {código}',
-          location: 'Pílula de unidade já confirmada (ícone X)',
+          label: 'Estornar unidade',
+          location: 'Etiqueta de unidade já confirmada (ícone X)',
           behavior: 'Remove a unidade da conferência (estorno) e atualiza a quantidade processada do item.',
-          conditions: 'Exige equipment:manage e lista não bloqueada.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e lista não bloqueada.',
         },
         {
           label: '100%',
           location: 'Linha do item (controles de quantidade processada)',
           behavior:
-            'Marca o item como 100% processado e conferido (isChecked = true). Disponível conforme a permissão e o bloqueio da lista.',
-          conditions: 'Exige equipment:manage e lista em separação.',
+            'Marca o item como 100% processado e conferido. Fica disponível conforme a permissão e o bloqueio da lista.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e lista em separação.',
         },
         {
           label: 'Limpar filtros',
-          location: 'Bloco de itens quando há busca/categoria ativa',
-          behavior: 'Limpa a busca textual e o filtro de categoria do bloco.',
+          location: 'Bloco de itens quando há busca ou categoria ativa',
+          behavior: 'Limpa a busca por texto e o filtro de categoria do bloco.',
         },
       ],
       fields: [
         {
-          name: 'Código / ID do item ou case',
-          type: 'Campo de texto + botão QR',
+          name: 'Código ou número do item ou Case',
+          type: 'Campo de texto e botão QR Code',
           required: 'Sim para confirmar por código',
           rules:
-            'Placeholder “Digite o código”. Aceita código seco (1) ou completo (00001). O botão de QR Code abre a câmera. No bloco de itens retirados o texto é “devolver”; no de adicionados, “separar”.',
+            'O texto de exemplo é “Digite o código”. Aceita apenas o número (1) ou o código completo (00001). O botão de QR Code abre a câmera. No bloco de itens retirados a ação é devolver ao estoque; no de adicionados, separar para o evento.',
         },
         {
           name: 'Buscar por nome, código ou observação...',
           type: 'Campo de texto',
           required: 'Não',
-          rules: 'Filtra os itens do bloco (retirados ou adicionados); botão X limpa a busca.',
+          rules: 'Filtra os itens do bloco (retirados ou adicionados). O botão X limpa a busca.',
         },
         {
           name: 'Todas as categorias',
-          type: 'Seletor de categoria',
+          type: 'Campo de escolha de categoria',
           required: 'Não',
-          rules: 'Filtra os itens do bloco por categoria do catálogo.',
+          rules: 'Filtra os itens do bloco pela categoria do catálogo.',
         },
         {
-          name: 'Quantidade processada de {item}',
+          name: 'Quantidade processada do item',
           type: 'Campo numérico na linha do item',
           required: 'Não',
           rules:
-            'Aceita apenas dígitos (até 4 caracteres). O valor é limitado entre 0 e a quantidade pedida; salva ao sair do campo ou pressionar Enter.',
+            'Aceita apenas dígitos (até 4 caracteres). O valor fica limitado entre 0 e a quantidade pedida e é salvo ao sair do campo ou pressionar Enter.',
         },
         {
           name: 'Conferido',
           type: 'Caixa de seleção na linha do item',
           required: 'Não',
-          rules: 'Marca o item como conferido (isChecked) e integra o progresso “x / y itens concluídos”.',
+          rules: 'Marca o item como conferido e inclui o item no progresso de itens concluídos.',
         },
       ],
       statuses: [
         {
           label: 'Em edição pela Logística',
-          kind: 'Status da lista (EDITING)',
-          meaning: 'Banner vermelho com cadeado informando que a separação está bloqueada até o reenvio pela Logística.',
+          kind: 'Status da lista',
+          meaning: 'Faixa vermelha com cadeado informando que a separação está bloqueada até o reenvio pela Logística.',
           tone: 'rose',
         },
         {
           label: 'Aguardando início / Enviada ao Armazém',
-          kind: 'Status da lista (SENT)',
+          kind: 'Status da lista',
           meaning: 'Exibe o painel azul “Lista aguardando início da separação” e o botão Iniciar separação.',
           tone: 'sky',
         },
         {
           label: 'Em separação',
-          kind: 'Status da lista (IN_SEPARATION)',
-          meaning: 'Separação liberada; itens podem ser confirmados, estornados e marcados como 100%.',
+          kind: 'Status da lista',
+          meaning: 'Separação liberada. Os itens podem ser confirmados, estornados e marcados como 100%.',
           tone: 'violet',
         },
         {
           label: 'Separada / Concluída',
-          kind: 'Status da lista (COMPLETED)',
-          meaning: 'Lista com 100% dos itens processados; barra verde e somente consulta/impressão.',
+          kind: 'Status da lista',
+          meaning: 'Lista com 100% dos itens processados. Barra verde e somente consulta ou impressão.',
           tone: 'emerald',
         },
       ],
     },
     {
       id: 'selecao-manual',
-      title: 'Seleção Manual de Saída (SEP.) — Selecionar X primeiros',
+      title: 'Seleção Manual de Saída — Selecionar primeiros',
       lead:
-        'Ao clicar na quantidade separada de um item adicionado (quando ainda falta separar), abre o diálogo com o eyebrow SELEÇÃO MANUAL DE SAÍDA. Ele lista os itens físicos disponíveis para saída naquela linha ou, nos itens controlados por quantidade, solicita o número de unidades.',
+        'Ao clicar na quantidade separada de um item adicionado (quando ainda falta separar), abre a janela com o aviso de topo SELEÇÃO MANUAL DE SAÍDA. Ela lista os itens físicos disponíveis para saída naquela linha ou, nos itens controlados por quantidade, pede o número de unidades.',
       paragraphs: [
-        'O cabeçalho do diálogo mostra o tipo (Case ou Equipamento), a categoria, “Precisa: N”, “Já separados: N” e “Selecionados: X / restante”. No modo serializado (itens com código/QR), a lista é pesquisável por código ou série e permite marcar várias unidades de uma vez, respeitando o limite restante.',
-        'O botão “Selecionar X primeiros” (ex.: Selecionar 3 primeiros) marca automaticamente as primeiras unidades disponíveis exibidas, respeitando o limite restante. As unidades selecionadas são confirmadas em lote com o botão Confirmar saída.',
-        'No celular/telas compactas, a lista de separação usa layout compacto com as colunas abreviadas Prec. (Precisa) e Sep. (Separados), mantendo os mesmos dados e ações da tabela desktop.',
+        'O cabeçalho da janela mostra o tipo (Case ou Equipamento), a categoria, “Precisa:”, “Já separados:” e “Selecionados:” com a quantidade restante. No modo com código ou QR Code, a lista pode ser pesquisada por código ou série e permite marcar várias unidades de uma vez, respeitando o limite restante.',
+        'O botão “Selecionar X primeiros” (por exemplo, Selecionar 3 primeiros) marca automaticamente as primeiras unidades disponíveis exibidas, respeitando o limite restante. As unidades selecionadas são confirmadas juntas com o botão Confirmar saída.',
+        'No celular e em telas menores, a lista de separação usa um formato compacto com as colunas abreviadas Prec. (Precisa) e Sep. (Separados), mantendo os mesmos dados e ações da tabela no computador.',
       ],
       fields: [
         {
@@ -448,20 +453,20 @@ export const moduleArmazemExpedicao: ManualModule = {
           type: 'Campo de texto',
           required: 'Não',
           rules:
-            'Placeholder “Buscar por código (ex.: 1 ou 00001) ou série...”. Busca por código, série, observação ou notas, ignorando acentos e zeros à esquerda.',
+            'O texto de exemplo é “Buscar por código (ex.: 1 ou 00001) ou série...”. Busca por código, série, observação ou notas, ignorando acentos e zeros à esquerda.',
         },
         {
           name: 'Quantidade para saída',
-          type: 'Campo numérico com stepper (- / +)',
+          type: 'Campo numérico com botões de menos e mais',
           required: 'Sim no modo por quantidade',
           rules:
-            'Mínimo 1 e máximo o saldo disponível em estoque (bulkMax). Mostra “Saldo disponível em estoque: N un.”.',
+            'Mínimo 1 e máximo o saldo disponível em estoque. Mostra “Saldo disponível em estoque: [quantidade] un.”.',
         },
       ],
       actions: [
         {
-          label: 'Selecionar {n} primeiros',
-          location: 'Lista de itens disponíveis (modo serializado)',
+          label: 'Selecionar 3 primeiros (exemplo)',
+          location: 'Lista de itens disponíveis (modo com código ou QR Code)',
           behavior:
             'Seleciona automaticamente o restante das unidades a partir das primeiras opções disponíveis.',
         },
@@ -471,25 +476,27 @@ export const moduleArmazemExpedicao: ManualModule = {
           behavior: 'Desmarca todas as unidades selecionadas manualmente.',
         },
         {
-          label: 'Confirmar saída / Confirmar saída (N)',
-          location: 'Rodapé do diálogo',
+          label: 'Confirmar saída',
+          location: 'Rodapé da janela',
           behavior:
-            'Envia os códigos selecionados (ou a quantidade) e registra a saída. Desabilitado sem seleção ou com quantidade fora do limite. Botão “Confirmando...” durante o envio.',
+            'Envia os códigos selecionados ou a quantidade e registra a saída. Fica desabilitado sem seleção ou com quantidade fora do limite. Mostra “Confirmando...” durante o envio.',
         },
         {
           label: 'Cancelar',
-          location: 'Rodapé do diálogo',
-          behavior: 'Fecha sem confirmar.',
+          location: 'Rodapé da janela',
+          behavior: 'Fecha a janela sem confirmar.',
         },
       ],
       commonErrors: [
         {
-          question: '“Limite de {n} item(ns) atingido.”',
-          answer: 'Você já selecionou todas as unidades restantes da linha. Desmarque uma unidade ou confirme a saída das selecionadas.',
+          question: '“Limite de 3 itens atingido.” (exemplo)',
+          answer:
+            'Você já selecionou todas as unidades restantes da linha. Desmarque uma unidade ou confirme a saída das selecionadas.',
         },
         {
           question: '“Nenhum item disponível para saída neste período.”',
-          answer: 'As unidades podem estar reservadas para outro evento na mesma janela, em manutenção ou sem saldo. Verifique as reservas e o status do Armazém.',
+          answer:
+            'As unidades podem estar reservadas para outro evento na mesma janela, em manutenção ou sem saldo. Verifique as reservas e o status do Armazém.',
         },
       ],
       tips: [
@@ -502,167 +509,168 @@ export const moduleArmazemExpedicao: ManualModule = {
     },
     {
       id: 'expedicao-evento',
-      title: 'Expedição do evento (/armazem/expedicao/:eventId)',
+      title: 'Expedição do evento',
       lead:
-        'A página de expedição do evento consolida as listas enviadas pela Logística, as demandas planejadas e as alocações físicas. O cabeçalho traz as ações do evento, a trava por lista em edição, os cinco KPIs e as abas 1. Separação & Expedição Física e 2. Romaneio / Packing List.',
+        'A página de expedição do evento consolida as listas enviadas pela Logística, as demandas planejadas e as alocações físicas. O cabeçalho traz as ações do evento, o bloqueio por lista em edição, cinco indicadores e as abas 1. Separação & Expedição Física e 2. Romaneio / Lista de embalagem.',
       paragraphs: [
-        'Trava por lista: se existir uma lista em edição pela Logística, a separação, alocação, leitura por código/QR, conferência por quantidade e expedição ficam bloqueadas até o reenvio. Se a Lista 01 aguarda início de separação, o sistema exige clicar em Iniciar separação antes de separar itens.',
-        'Quando a lista é revisada após o envio, aparece o banner âmbar “Lista revisada pela Logística após o envio” orientando a conferir as quantidades solicitadas mais recentes antes de concluir o check-out.',
+        'Bloqueio por lista: se existir uma lista em edição pela Logística, a separação, a alocação, a leitura por código ou QR Code, a conferência por quantidade e a expedição ficam bloqueadas até o reenvio. Se a Lista 01 aguarda início de separação, o sistema pede clicar em Iniciar separação antes de separar itens.',
+        'Quando a lista é revisada depois do envio, aparece a faixa âmbar “Lista revisada pela Logística após o envio”, orientando a conferir as quantidades solicitadas mais recentes antes de concluir a saída das unidades.',
       ],
       bullets: [
-        'KPIs: Demandados (Planejados pela Logística), Separados (Alocados no galpão), Em Campo (Saída confirmada), Devolvidos (Retorno conferido) e Avariados (Com registro técnico).',
-        'Ações em lote (com equipment:manage, evento não terminal e aba de separação): Auto-alocar Disponíveis (aloca unidades disponíveis automaticamente), Check-out em lote ({n}) e Check-in em lote ({n}).',
-        'Ações do cabeçalho: Abrir Conferência (QR / Leitor) (bloqueado se houver lista em edição ou separação pendente de início), Atualizar e Ver Evento (com permissão de eventos).',
-        'O bloco Listas recebidas da Logística (envio e histórico ao Armazém) mostra cada lista versionada com status, progresso, botão Iniciar separação e Imprimir lista.',
-        'Aba 2. Romaneio / Packing List gera o Romaneio de Expedição & Conferência com lista planejada, unidades físicas e campos de assinatura, e botão Imprimir Romaneio.',
+        'Indicadores: Demandados (planejados pela Logística), Separados (alocados no galpão), Em Campo (saída confirmada), Devolvidos (retorno conferido) e Avariados (com registro técnico).',
+        'Ações em lote (para quem pode gerenciar o Armazém, com o evento não finalizado nem cancelado e na aba de separação): Alocar disponíveis automaticamente, Registrar saída em lote e Registrar retorno em lote.',
+        'Ações do cabeçalho: Abrir Conferência (QR Code ou leitor), bloqueado se houver lista em edição ou separação pendente de início; Atualizar; e Ver Evento, para quem tem acesso a Eventos.',
+        'O bloco Listas recebidas da Logística mostra cada lista com status, progresso, botão Iniciar separação e Imprimir lista.',
+        'A aba 2. Romaneio / Lista de embalagem gera o Romaneio de Expedição e Conferência com a lista planejada, as unidades físicas e os campos de assinatura, além do botão Imprimir Romaneio.',
       ],
       statuses: [
         {
           label: 'Demandado / Separado / Em Campo / Devolvido / Avariado',
           kind: 'Status da alocação',
           meaning:
-            'Alocado aguarda saída; Em campo após Check-out; Devolvido após Check-in; Avariado quando há registro de avaria; Cancelado quando desalocado.',
+            'Separado aguarda saída; Em campo aparece depois do registro de saída; Devolvido aparece depois do registro de retorno; Avariado quando há registro de avaria; Cancelado quando a unidade é desalocada.',
           tone: 'sky',
         },
         {
           label: 'Pronto para saída / Em campo / Devolvido / Com avaria',
           kind: 'Status da expedição do evento',
-          meaning:
-            'Resumo consolidado do estágio físico do evento exibido no cabeçalho (WarehouseDispatchStatusBadge).',
+          meaning: 'Resumo consolidado do estágio físico do evento exibido no cabeçalho.',
           tone: 'amber',
         },
         {
           label: 'Lista revisada pela Logística',
           kind: 'Aviso de revisão',
-          meaning: 'A lista foi reaberta e reenviada; confira as quantidades mais recentes antes de concluir o check-out.',
+          meaning:
+            'A lista foi reaberta e reenviada. Confira as quantidades mais recentes antes de concluir a saída das unidades.',
           tone: 'amber',
         },
       ],
       actions: [
         {
-          label: 'Auto-alocar Disponíveis',
+          label: 'Alocar disponíveis automaticamente',
           location: 'Barra de ações em lote',
           behavior:
-            'Aloca automaticamente unidades disponíveis conforme a janela logística (chama autoAllocateWarehouseDispatchEvent). Pode ser acionada por demanda pelo botão Auto.',
-          conditions: 'Exige janela logística definida, equipment:manage, evento não terminal e ausência de trava.',
+            'Aloca automaticamente unidades disponíveis conforme a janela logística. Também pode ser acionada por demanda pelo botão Automático.',
+          conditions:
+            'Exige janela logística definida, permissão de gerenciamento do Armazém, evento não finalizado nem cancelado e ausência de bloqueio.',
         },
         {
-          label: 'Check-out em lote ({n})',
+          label: 'Registrar saída em lote',
           location: 'Barra de ações em lote',
-          behavior: 'Registra a saída de todas as unidades alocadas selecionadas/aptas.',
+          behavior: 'Registra a saída de todas as unidades alocadas selecionadas ou aptas.',
         },
         {
-          label: 'Check-in em lote ({n})',
+          label: 'Registrar retorno em lote',
           location: 'Barra de ações em lote',
           behavior: 'Conclui o retorno das unidades que estão Em campo.',
         },
         {
           label: 'Escolher físico',
-          location: 'Linha de demanda (com equipment:manage)',
+          location: 'Linha de demanda (para quem pode gerenciar o Armazém)',
           behavior:
-            'Abre o diálogo Alocar Unidade Física para escolher um case ou equipamento disponível na janela.',
+            'Abre a janela Alocar Unidade Física para escolher um Case ou Equipamento disponível na janela do evento.',
         },
         {
-          label: 'Auto',
+          label: 'Automático',
           location: 'Linha de demanda',
           behavior: 'Tenta alocar automaticamente uma unidade disponível para aquela demanda.',
         },
         {
-          label: 'Check-out / Check-in / Desalocar / Avaria',
-          location: 'Cartão de unidade alocada (AllocationUnitCard)',
+          label: 'Saída / Retorno / Desalocar / Avaria',
+          location: 'Cartão de unidade alocada',
           behavior:
-            'Check-out confirma a saída (ALOCADO → RETIRADO); Check-in abre o diálogo de conferência de retorno; Desalocar libera a unidade ao estoque; Avaria abre o diálogo Registrar Avaria. Para cases, o accordion mostra o snapshot de equipamentos internos e o botão Avaria de cada filho Em campo.',
+            'Saída confirma a retirada da unidade; Retorno abre a janela de conferência de retorno; Desalocar libera a unidade ao estoque; Avaria abre a janela Registrar Avaria. Para Cases, o bloco expansível mostra a relação dos equipamentos internos e o botão Avaria de cada equipamento Em campo.',
         },
       ],
       fields: [
         {
           name: 'Unidade disponível no período *',
-          type: 'Seletor com busca (diálogo de alocação)',
+          type: 'Campo de escolha com busca (janela de alocação)',
           required: 'Sim',
           rules:
-            'Busca por código, apelido, modelo, série ou armazém. Vazio: “Nenhuma unidade disponível para a janela do evento. Verifique reservas sobrepostas e o status do Armazém.”.',
+            'Busca por código, apelido, modelo, série ou armazém. Quando não há unidade, mostra “Nenhuma unidade disponível para a janela do evento. Verifique reservas sobrepostas e o status do Armazém.”.',
         },
         {
-          name: 'Confirmo que desejo alocar este case incompleto.',
+          name: 'Confirmo que desejo alocar este Case incompleto.',
           type: 'Caixa de seleção',
-          required: 'Sim quando o case está Incompleto',
+          required: 'Sim quando o Case está Incompleto',
           rules:
-            'Obrigatória para alocar case com pendência de integridade; o snapshot reserva os itens atualmente presentes.',
+            'Obrigatória para alocar um Case com pendência de integridade. O sistema guarda a relação dos itens atualmente presentes no Case.',
         },
         {
           name: 'Descrição da avaria *',
-          type: 'Área de texto (diálogo Registrar Avaria)',
+          type: 'Área de texto na janela Registrar Avaria',
           required: 'Sim',
           rules:
-            'Mínimo de 2 caracteres, até 2000. Placeholder “Descreva o dano identificado na conferência...”. A unidade é devolvida como avariada e o registro físico fica AVARIADO.',
+            'Mínimo de 2 caracteres e até 2000. O texto de exemplo é “Descreva o dano identificado na conferência...”. A unidade é devolvida como avariada e o registro físico fica Avariado.',
         },
         {
           name: 'Saída (itens por quantidade)',
-          type: 'Campo numérico (BulkQuantityPanel)',
+          type: 'Campo numérico',
           required: 'Sim para registrar saída por quantidade',
           rules:
-            'Inteiro entre 0 e a quantidade solicitada. Não pode ser menor que as unidades já devolvidas/avariadas. Botão “Marcar saída total ({q}/{q})” e Salvar.',
+            'Número inteiro entre 0 e a quantidade solicitada. Não pode ser menor que as unidades já devolvidas ou avariadas. Tem o botão “Marcar saída total” e o botão Salvar.',
         },
         {
           name: 'Devolvidos / Faltantes / avariados (itens por quantidade)',
           type: 'Campos numéricos',
           required: 'Sim no retorno por quantidade',
           rules:
-            'A soma não pode exceder a saída registrada. Se houver faltantes/avariados, a Observação obrigatória * deve descrever o ocorrido.',
+            'A soma não pode ultrapassar a saída registrada. Se houver faltantes ou avariados, a Observação obrigatória * deve descrever o ocorrido.',
         },
         {
           name: 'Observação obrigatória *',
           type: 'Área de texto',
           required: 'Sim quando há faltantes ou avariados',
-          rules: 'Até 2000 caracteres. Placeholder “Descreva o que faltou ou foi avariado...”.',
+          rules: 'Até 2000 caracteres. O texto de exemplo é “Descreva o que faltou ou foi avariado...”.',
         },
       ],
       commonErrors: [
         {
-          question: 'Os botões de separar/alocar estão desabilitados',
+          question: 'Os botões de separar ou alocar estão desabilitados',
           answer:
-            'Verifique o banner de trava: lista em edição pela Logística, Lista 01 aguardando início de separação ou evento terminal (Finalizado/Cancelado).',
+            'Confira o aviso de bloqueio: lista em edição pela Logística, Lista 01 aguardando início de separação ou evento finalizado ou cancelado.',
         },
         {
           question: '“A janela logística (saída e retorno) ainda não foi definida pela Logística.”',
           answer:
-            'A alocação física com proteção anti-overbooking exige a janela definida. Solicite à Logística definir a janela no evento.',
+            'A alocação física exige a janela logística definida para evitar que a mesma unidade seja usada em dois eventos ao mesmo tempo. Peça à Logística para definir a janela no evento.',
         },
         {
           question: '“Descreva a observação das unidades faltantes ou avariadas.”',
-          answer: 'Ao informar faltantes/avariados no retorno por quantidade, preencha a Observação obrigatória.',
+          answer: 'Ao informar faltantes ou avariados no retorno por quantidade, preencha a Observação obrigatória.',
         },
       ],
     },
     {
       id: 'conferencia-scanner',
-      title: 'Conferência de expedição (Câmera QR · Leitor USB/BT · Digitação · Lista)',
+      title: 'Conferência de expedição (Câmera QR, leitor ou digitação)',
       lead:
-        'A rota /armazem/expedicao/:eventId/conferencia permite conferir saídas e retornos de unidades físicas usando câmera QR, leitor USB/Bluetooth, digitação do código ou seleção na lista. Também concentra os itens controlados por quantidade.',
+        'A tela de conferência de expedição permite conferir saídas e retornos de unidades físicas usando a câmera do aparelho para QR Code, um leitor conectado por cabo ou sem fio, a digitação do código ou a escolha na lista. Também concentra os itens controlados por quantidade.',
       paragraphs: [
-        'O topo mostra código e nome do evento, status da expedição, cliente, local, janela logística, botões Ler QR com a Câmera / Fechar Câmera, Som ligado / Mudo, barra de progresso (Saída/Retorno) e o alternador de modo Saída (Check-out) / Retorno (Check-in).',
-        'A conferência respeita as mesmas travas da expedição: lista em edição bloqueia todas as leituras e mostra o banner com cadeado. Sem equipment:manage, a tela fica em modo consulta com aviso âmbar.',
+        'O topo mostra o código e o nome do evento, o status da expedição, o cliente, o local, a janela logística, os botões Ler QR com a Câmera e Fechar Câmera, Som ligado ou Mudo, a barra de progresso de saída e retorno e o alternador de modo Saída ou Retorno.',
+        'A conferência respeita os mesmos bloqueios da expedição: lista em edição bloqueia todas as leituras e mostra a faixa com cadeado. Sem permissão de gerenciamento do Armazém, a tela fica em modo consulta com aviso âmbar.',
       ],
       fields: [
         {
-          name: 'Código do equipamento ou case (bipe no leitor USB/Bluetooth ou digite)',
+          name: 'Código do equipamento ou Case (leia no leitor ou digite)',
           type: 'Campo de texto',
           required: 'Sim para leitura manual',
           rules:
-            'Placeholder “Ex.: 00001 ou 1”. Aceita o código seco ou completo. O botão Confirmar envia a leitura; o checkbox “Modo leitor contínuo (manter foco)” captura o bipe do leitor sem clicar no campo (Enter com 3+ caracteres).',
+            'O texto de exemplo é “Ex.: 00001 ou 1”. Aceita apenas o número ou o código completo. O botão Confirmar envia a leitura. A opção “Modo leitor contínuo (manter foco)” captura a leitura do leitor sem clicar no campo, confirmando com Enter quando há 3 ou mais caracteres.',
         },
         {
           name: 'Ou selecione na lista',
-          type: 'Seletor com busca remota',
+          type: 'Campo de escolha com busca',
           required: 'Não',
           rules:
-            'Busca por código (ex.: 1 ou 00001), serial ou modelo. Mostra imagem, código, badge “Já separado” (ALOCATED) ou “Disponível no armazém” (AVAILABLE), modelo, serial e armazém/cidade. Selecionar dispara a leitura.',
+            'Busca por código (por exemplo, 1 ou 00001), série ou modelo. Mostra imagem, código, etiqueta “Já separado” ou “Disponível no armazém”, modelo, série e armazém ou cidade. Ao escolher, a leitura é registrada.',
         },
         {
           name: 'Câmera',
-          type: 'Seletor de câmera (quando há mais de uma)',
+          type: 'Campo de escolha de câmera (quando há mais de uma)',
           required: 'Não',
-          rules: 'Opção “Câmera padrão” + câmeras detectadas; botão Trocar câmera durante a leitura.',
+          rules: 'Opção “Câmera padrão” e as câmeras encontradas. O botão Trocar câmera aparece durante a leitura.',
         },
       ],
       actions: [
@@ -670,79 +678,81 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Ler QR com a Câmera / Fechar Câmera',
           location: 'Cartão superior',
           behavior:
-            'Abre ou fecha a câmera para leitura contínua de QR Code (com som e cooldown de leitura). Exige HTTPS ou localhost e permissão de câmera do navegador.',
+            'Abre ou fecha a câmera para leitura contínua de QR Code, com som e pausa entre leituras. Exige conexão segura e permissão de câmera do navegador.',
         },
         {
           label: 'Som ligado / Mudo',
           location: 'Cartão superior',
-          behavior: 'Liga/desliga o som de sucesso e erro das leituras.',
+          behavior: 'Liga ou desliga o som de sucesso e erro das leituras.',
         },
         {
-          label: 'Saída (Check-out) / Retorno (Check-in)',
+          label: 'Saída / Retorno',
           location: 'Alternador de modo',
-          behavior: 'Define se a leitura registra saída ou retorno das unidades.',
+          behavior: 'Define se a leitura registra a saída ou o retorno das unidades.',
         },
         {
           label: 'Confirmar',
           location: 'Formulário de leitura manual',
           behavior:
-            'Envia o código digitado/bipado. Sem código, exibe o alerta “Código obrigatório” com “Digite ou bipe o código do equipamento ou case.”.',
+            'Envia o código digitado ou lido. Sem código, exibe o alerta “Código obrigatório” com “Digite ou bipe o código do equipamento ou Case.”.',
         },
         {
           label: 'Registrar avaria',
-          location: 'Resultado da leitura (unidade RETIRADA) ou cartão de alocação',
-          behavior: 'Abre o diálogo Registrar Avaria para documentar o dano.',
+          location: 'Resultado da leitura (unidade retirada) ou cartão de alocação',
+          behavior: 'Abre a janela Registrar Avaria para documentar o dano.',
         },
         {
           label: 'Conferir conteúdo / Recolher',
-          location: 'Cartão de case na coluna Acompanhamento vivo',
-          behavior: 'Expande ou recolhe a lista de equipamentos internos do case com os status individuais.',
+          location: 'Cartão de Case na coluna Acompanhamento em tempo real',
+          behavior: 'Abre ou recolhe a lista de equipamentos internos do Case com os status individuais.',
         },
         {
           label: 'Confirmar saída',
-          location: 'Diálogo Confirmar saída de case incompleto',
+          location: 'Janela Confirmar saída de Case incompleto',
           behavior:
-            'Reenvia a leitura com allowIncomplete para aceitar a saída de um case incompleto; a pendência fica registrada no histórico do case.',
+            'Reenvia a leitura aceitando a saída de um Case incompleto. A pendência fica registrada no histórico do Case.',
         },
       ],
       statuses: [
         {
           label: 'Leitura concluída',
           kind: 'Resultado da leitura',
-          meaning: 'Leitura aceita com badge da ação (Check-out, Alocado + check-out ou Check-in), código e modelo do item.',
+          meaning: 'Leitura aceita com a etiqueta da ação (Saída, Separação com saída ou Retorno), o código e o modelo do item.',
           tone: 'emerald',
         },
         {
           label: 'Leitura não concluída',
           kind: 'Resultado da leitura',
-          meaning: 'Leitura recusada com a mensagem da API (item não encontrado, já selecionado, case incompleto etc.).',
+          meaning:
+            'Leitura recusada com a mensagem do sistema (item não encontrado, item já selecionado, Case incompleto etc.).',
           tone: 'rose',
         },
         {
           label: 'Câmera ativa / Aguardando câmera',
           kind: 'Estado da câmera',
-          meaning: 'Indica que a câmera está capturando QR Codes ou aguardando inicialização.',
+          meaning: 'Indica que a câmera está capturando QR Codes ou aguardando a inicialização.',
           tone: 'emerald',
         },
         {
           label: 'Já separado / Disponível no armazém',
           kind: 'Status da unidade na lista',
-          meaning: 'ALOCATED (já reservado/separado) ou AVAILABLE (livre no armazém).',
+          meaning: 'Já separado indica unidade reservada ou separada para um evento; Disponível no armazém indica unidade livre.',
           tone: 'amber',
         },
       ],
       commonErrors: [
         {
-          question: '“A câmera exige conexão segura (HTTPS). Acesse o PortalONE por HTTPS ou por localhost.”',
-          answer: 'Acesse o sistema por HTTPS ou localhost para liberar a câmera, ou use o leitor USB/Bluetooth e a digitação.',
+          question: '“A câmera exige conexão segura. Acesse o Portal ONE por um endereço seguro.”',
+          answer:
+            'Acesse o sistema por um endereço seguro para liberar a câmera, ou use o leitor conectado por cabo ou sem fio e a digitação.',
         },
         {
           question: '“Permissão de câmera negada pelo navegador...”',
           answer: 'Libere o acesso à câmera no ícone ao lado do endereço do site e clique em Tentar novamente.',
         },
         {
-          question: '“Digite ou bipe o código do equipamento ou case.”',
-          answer: 'Informe um código antes de clicar em Confirmar ou use a lista/câmera.',
+          question: '“Digite ou bipe o código do equipamento ou Case.”',
+          answer: 'Informe um código antes de clicar em Confirmar, ou use a lista ou a câmera.',
         },
       ],
     },
@@ -750,52 +760,55 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'catalogo',
       title: 'Catálogo: Cases, Equipamentos e Categorias',
       lead:
-        'As abas Cases, Equipamentos e Categorias formam o catálogo técnico do Armazém. Cada modelo pode ser criado, editado, arquivado/reativado e excluído (records:delete); modelos arquivados continuam visíveis com o filtro “Exibir modelos arquivados”/“Exibir categorias arquivadas”.',
+        'As abas Cases, Equipamentos e Categorias formam o catálogo do Armazém. Cada modelo pode ser criado, editado, arquivado ou reativado e excluído por quem tem permissão de exclusão permanente. Modelos arquivados continuam visíveis com o filtro “Exibir modelos arquivados” ou “Exibir categorias arquivadas”.',
       paragraphs: [
-        'Categorias organizam o catálogo com nome, prefixo visual de 2 a 8 caracteres (A-Z e 0-9), cor hexadecimal e descrição. O prefixo aparece nas etiquetas e pills de categoria; os códigos numéricos do Armazém continuam sendo uma sequência única global (00001+).',
-        'Equipamentos podem ser configurados de duas formas: Equipamento Individual (reservável avulso, controlado por código/QR ou por quantidade) ou Equipamento em Case (unidades físicas com código vinculadas a Cases; não sai avulso). Modelos de Case combinam equipamentos Em Case em uma receita esperada, e a integridade do case físico é calculada contra essa receita.',
+        'As Categorias organizam o catálogo com nome, prefixo visual de 2 a 8 caracteres (A-Z e 0-9), cor e descrição. O prefixo aparece nas etiquetas de categoria; os códigos numéricos do Armazém continuam sendo uma sequência única geral (00001 em diante).',
+        'Os Equipamentos podem ser configurados de duas formas: Equipamento Individual (reservável avulso, controlado por código ou QR Code, ou por quantidade) ou Equipamento em Case (unidades físicas com código vinculadas a Cases, que não saem avulsas). Modelos de Case combinam equipamentos Em Case em uma receita esperada, e a integridade do Case físico é calculada em relação a essa receita.',
       ],
       images: [
         {
           id: 'armazem-equipamentos',
           file: 'armazem-equipamentos.png',
-          alt: 'Aba Equipamentos do Armazém com cards de modelos, filtros e ações.',
+          alt: 'Aba Equipamentos do Armazém com cartões de modelos, filtros e ações.',
           caption:
-            'Aba Equipamentos: busca por nome/marca/código/categoria, filtro de categoria, checkbox “Exibir modelos arquivados”, cards com categoria, tipo (Individual ou Em Case), disponibilidade e ações Editar, Arquivar/Reativar e Excluir.',
-          viewport: 'desktop',
+            'Aba Equipamentos: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção “Exibir modelos arquivados” e cartões com categoria, tipo (Individual ou Em Case), disponibilidade e ações Editar, Arquivar ou Reativar e Excluir.',
+          viewport: 'computador',
         },
       ],
       bullets: [
-        'Abas: Expedição (fila + conferência de retorno), Cases (modelos de case), Equipamentos (modelos de item) e Categorias.',
-        'Filtros das abas de catálogo: busca por nome/marca/código/categoria, filtro de categoria (SearchableSelect) e checkbox de arquivados.',
-        'Cards de Case: categoria, badges de arquivado e disponibilidade (available/total), dimensões, Receita do Case (itens “Qtd x Modelo”, “Máx. novos: N case(s)”, “N completo(s) · M incompleto(s)”) e link Gerenciar cases.',
-        'Cards de Equipamento: categoria, modo (Em Case, Individual (código/QR) ou Individual (por quantidade)), disponibilidade ou saldo em estoque, marca/código comercial, dimensões e link Abrir modelo.',
-        'Ações dos cards: Editar, Arquivar/Reativar e Excluir (somente com records:delete; confirmação permanente registrada na Auditoria).',
-        'Avisos de sucesso após arquivar/reativar: “Modelo de case arquivado/reativado.”, “Modelo arquivado/reativado.”, “Categoria arquivada/reativada.”.',
+        'Abas: Expedição (fila e conferência de retorno), Cases (modelos de Case), Equipamentos (modelos de item) e Categorias.',
+        'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria e caixa de seleção de arquivados.',
+        'Cartões de Case: categoria, etiquetas de arquivado e disponibilidade (disponíveis em relação ao total), dimensões, Receita do Case com itens, quantidade máxima de novos Cases, quantidade de completos e incompletos e o botão Gerenciar cases.',
+        'Cartões de Equipamento: categoria, modo (Em Case, Individual por código e QR Code ou Individual por quantidade), disponibilidade ou saldo em estoque, marca e código comercial, dimensões e o botão Abrir modelo.',
+        'Ações dos cartões: Editar, Arquivar ou Reativar e Excluir, somente para quem tem a permissão de exclusão permanente. A exclusão pede confirmação e fica registrada na Auditoria.',
+        'Avisos de sucesso ao arquivar ou reativar: “Modelo de case arquivado ou reativado.”, “Modelo arquivado ou reativado.” e “Categoria arquivada ou reativada.”.',
       ],
       statuses: [
         {
           label: 'Ativo / Arquivado',
           kind: 'Status do modelo ou categoria',
-          meaning: 'Modelos/categorias arquivados não entram em novos cadastros ou reservas, mas permanecem no histórico e podem ser reativados.',
+          meaning:
+            'Modelos e categorias arquivados não entram em novos cadastros ou reservas, mas permanecem no histórico e podem ser reativados.',
           tone: 'zinc',
         },
         {
           label: 'Em Case',
           kind: 'Enquadramento do equipamento',
-          meaning: 'Equipamento rastreado por código individual e vinculado a Cases; não aparece para reserva avulsa na Logística.',
+          meaning:
+            'Equipamento controlado por código individual e vinculado a Cases. Não aparece para reserva avulsa na Logística.',
           tone: 'amber',
         },
         {
           label: 'Individual (código/QR)',
           kind: 'Enquadramento do equipamento',
-          meaning: 'Equipamento individual rastreado por unidade física com código único e QR Code.',
+          meaning: 'Equipamento individual controlado por unidade física, com código único e QR Code.',
           tone: 'sky',
         },
         {
           label: 'Individual (por quantidade)',
           kind: 'Enquadramento do equipamento',
-          meaning: 'Equipamento sem código individual, controlado por saldo (bulkStockQuantity) e conferido por Nome × Quantidade.',
+          meaning:
+            'Equipamento sem código individual, controlado por saldo em estoque e conferido por nome e quantidade.',
           tone: 'zinc',
         },
       ],
@@ -803,7 +816,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         {
           title: 'Categoria como filtro visual',
           body:
-            'Escolha uma cor e um prefixo curtos (ex.: LED, AUD, ESTR). A cor ajuda a localizar itens rapidamente nas telas de expedição, separação e conferência.',
+            'Escolha uma cor e um prefixo curtos (por exemplo, LED, AUD, ESTR). A cor ajuda a localizar itens rapidamente nas telas de expedição, separação e conferência.',
         },
       ],
       commonErrors: [
@@ -821,23 +834,23 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'modelos-detalhe',
       title: 'Detalhe do modelo: Cases e Equipamentos físicos',
       lead:
-        'Cada modelo tem uma página de detalhe com KPIs, composição/receita, filtros de unidades físicas e ações para adicionar lotes, gerenciar cada unidade, gerar QR Code e excluir com records:delete.',
+        'Cada modelo tem uma página de detalhe com indicadores, composição ou receita, filtros de unidades físicas e ações para adicionar lotes, gerenciar cada unidade, gerar QR Code e excluir com a permissão de exclusão permanente.',
       paragraphs: [
-        'No modelo de Case (/armazem/cases/:caseModelId), a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados; o sistema nunca cria unidades extras além do estoque real.',
-        'No modelo de Equipamento (/armazem/modelos/:modelId), se o modelo for rastreado por unidade (trackByAsset), a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status/armazém/case e gerenciar cada unidade. Se for controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
+        'No modelo de Case, a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada Case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados. O sistema nunca cria unidades extras além do estoque real.',
+        'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status, armazém ou Case e gerenciar cada unidade. Quando é controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
       ],
       bullets: [
-        'KPIs de Case: Total de Cases, Disponíveis, Alocados / Em campo, Incompletos / Avariados e Em manutenção; avisos de modelo arquivado.',
-        'KPIs de Equipamento: Total Ativos, Disponíveis, Alocados / Em campo, Em manutenção (com contagem de avariados) e, para Em Case, Em Cases / Livres.',
-        'Filtros de cases físicos: busca por código (1 ou 00001), apelido ou localização; armazém; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto, Avariado) e “Sem armazém”.',
-        'Filtros de equipamentos: busca por código/série/localização/case; armazém; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case, Livres) e “Sem armazém”.',
-        'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar/Reativar, Excluir modelo (records:delete) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
-        'Ações por unidade: Gerenciar (abre o diálogo de detalhe), QR Code (gera/baixa/imprime) e Excluir case/equipamento (records:delete).',
-        'Alertas de integridade do case: “Falta Nx {item} (atual/esperado)”, itens acima da receita ou fora da receita.',
+        'Indicadores de Case: Total de Cases, Disponíveis, Alocados ou Em campo, Incompletos ou Avariados e Em manutenção, além de avisos de modelo arquivado.',
+        'Indicadores de Equipamento: Total Ativos, Disponíveis, Alocados ou Em campo, Em manutenção (com a contagem de avariados) e, para Em Case, Em Cases e Livres.',
+        'Filtros de Cases físicos: busca por código (1 ou 00001), apelido ou localização; armazém; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto e Avariado) e “Sem armazém”.',
+        'Filtros de Equipamentos: busca por código, série, localização ou Case; armazém; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres) e “Sem armazém”.',
+        'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar ou Reativar, Excluir modelo (para quem tem permissão de exclusão permanente) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
+        'Ações por unidade: Gerenciar (abre a janela de detalhe), QR Code (gera, baixa ou imprime) e Excluir Case ou Equipamento (para quem tem permissão de exclusão permanente).',
+        'Alertas de integridade do Case: “Falta 2x Cabo de força (atual/esperado)”, itens acima da receita ou itens fora da receita.',
       ],
       fields: [
         {
-          name: 'Nome do modelo de case *',
+          name: 'Nome do modelo de Case *',
           type: 'Texto',
           required: 'Sim',
           rules: 'Mínimo de 2 e máximo de 160 caracteres.',
@@ -846,20 +859,21 @@ export const moduleArmazemExpedicao: ManualModule = {
           name: 'Nome do modelo *',
           type: 'Texto (modelo de item)',
           required: 'Sim',
-          rules: 'Mínimo de 2 e máximo de 160 caracteres. Placeholder “Ex.: Painel LED P2.6 Indoor / Moving Beam 380W”.',
+          rules:
+            'Mínimo de 2 e máximo de 160 caracteres. O texto de exemplo é “Ex.: Painel LED P2.6 Indoor / Moving Beam 380W”.',
         },
         {
           name: 'Enquadramento operacional *',
-          type: 'Dois botões de cartão (Equipamento Individual / Equipamento em Case)',
+          type: 'Dois botões de cartão (Equipamento Individual ou Equipamento em Case)',
           required: 'Sim',
           rules:
-            'Em Case força controle por código individual e estoque por quantidade zero. Individual permite marcar/desmarcar “Checkout controlado por código individual”.',
+            'Em Case força o controle por código individual e estoque por quantidade zero. Individual permite marcar ou desmarcar “Saída controlada por código individual”.',
         },
         {
           name: 'Categoria *',
-          type: 'Seletor com busca',
+          type: 'Campo de escolha com busca',
           required: 'Sim',
-          rules: 'Somente categorias ativas (ou a atual). Erro “Selecione a categoria do modelo.”.',
+          rules: 'Somente categorias ativas, ou a categoria atual. Erro “Selecione a categoria do modelo.”.',
         },
         {
           name: 'Marca / Código comercial',
@@ -871,7 +885,7 @@ export const moduleArmazemExpedicao: ManualModule = {
           name: 'Peso (kg) / Peso de tara (kg)',
           type: 'Campo numérico',
           required: 'Não',
-          rules: 'Maior ou igual a 0. Para cases é o peso de tara.',
+          rules: 'Maior ou igual a 0. Para Cases, é o peso de tara.',
         },
         {
           name: 'Dimensões (cm): Altura, Comprimento, Largura',
@@ -883,13 +897,14 @@ export const moduleArmazemExpedicao: ManualModule = {
           name: 'Potência (W)',
           type: 'Campo numérico',
           required: 'Não',
-          rules: 'Inteiro maior ou igual a 0, em watts.',
+          rules: 'Número inteiro maior ou igual a 0, em watts.',
         },
         {
           name: 'Quantidade total em estoque *',
           type: 'Campo numérico (Individual por quantidade)',
           required: 'Sim quando não é controlado por código',
-          rules: 'Inteiro maior ou igual a 0. Define o saldo operacional do item por Nome × Quantidade.',
+          rules:
+            'Número inteiro maior ou igual a 0. Define o saldo operacional do item controlado por nome e quantidade.',
         },
         {
           name: 'Descrição',
@@ -898,78 +913,81 @@ export const moduleArmazemExpedicao: ManualModule = {
           rules: 'Até 3000 caracteres.',
         },
         {
-          name: 'Foto do modelo / Foto do modelo de case',
+          name: 'Foto do modelo / Foto do modelo de Case',
           type: 'Campo de arquivo de imagem',
           required: 'Não',
           rules:
-            'Aceita PNG, JPG ou WebP até 5 MB, convertida automaticamente para WebP com miniatura. Botão Remover foto disponível. Placeholder visual “Sem foto cadastrada” quando vazio.',
+            'Aceita PNG, JPG ou WebP até 5 MB, convertida automaticamente para WebP com miniatura. Tem o botão Remover foto. Quando vazio, mostra “Sem foto cadastrada”.',
         },
         {
-          name: 'Receita esperada do case',
-          type: 'Linhas de item (SearchableSelect + Quantidade)',
-          required: 'Sim para o case nascer completo',
+          name: 'Receita esperada do Case',
+          type: 'Linhas de item com escolha de modelo e quantidade',
+          required: 'Sim para o Case nascer completo',
           rules:
-            'Aceita apenas modelos de equipamento ativos do tipo Em Case. Exige ao menos um item com quantidade inteira > 0 e sem repetição. Alterar a receita avisa quantos cases físicos ficaram com pendência.',
+            'Aceita apenas modelos de equipamento ativos do tipo Em Case. Exige ao menos um item com quantidade inteira maior que zero e sem repetição. Alterar a receita avisa quantos Cases físicos ficaram com pendência.',
         },
         {
           name: 'Quantidade / Apelido operacional / Localização interna / Observações',
           type: 'Campos do lote físico',
           required: 'Quantidade obrigatória',
           rules:
-            'Case: quantidade de 1 a 50; Equipamento: quantidade de 1 a 200. Apelido até 160; localização até 200; observações até 3000. Código manual opcional só quando quantidade = 1 (somente números; em branco gera automático).',
+            'Case: quantidade de 1 a 50; Equipamento: quantidade de 1 a 200. Apelido até 160; localização até 200; observações até 3000. Código manual opcional só quando a quantidade é 1 (somente números; em branco gera automático).',
         },
       ],
       actions: [
         {
           label: 'Novo Case / Novo Equipamento / Nova Categoria',
           location: 'Cabeçalho da aba correspondente',
-          behavior: 'Abre o diálogo de cadastro do catálogo.',
-          conditions: 'Exige equipment:manage.',
+          behavior: 'Abre a janela de cadastro do catálogo.',
+          conditions: 'Exige permissão de gerenciamento do Armazém.',
         },
         {
           label: 'Adicionar Case / Lote',
-          location: 'Página do modelo de case (ativo)',
-          behavior: 'Abre o diálogo Novo case físico / lote com a receita do modelo e a capacidade máxima de criação.',
-          conditions: 'Exige equipment:manage e modelo ativo.',
+          location: 'Página do modelo de Case (ativo)',
+          behavior:
+            'Abre a janela Novo Case físico / lote com a receita do modelo e a capacidade máxima de criação.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e modelo ativo.',
         },
         {
           label: 'Adicionar Equipamento / Lote',
-          location: 'Página do modelo de equipamento rastreado por unidade',
-          behavior: 'Abre o diálogo Novo equipamento / lote com numeração automática 00001+.',
-          conditions: 'Exige equipment:manage e modelo Individual/Em Case ativo.',
+          location: 'Página do modelo de Equipamento controlado por unidade',
+          behavior: 'Abre a janela Novo Equipamento / lote com numeração automática 00001 em diante.',
+          conditions:
+            'Exige permissão de gerenciamento do Armazém e modelo Individual ou Em Case ativo.',
         },
         {
           label: 'Gerenciar',
-          location: 'Linha/card da unidade física',
+          location: 'Linha ou cartão da unidade física',
           behavior:
-            'Abre o diálogo de detalhe com QR Code, dados cadastrais, alteração de status operacional (Disponível, Manutenção, Avariado, Baixado), histórico imutável e exclusão (records:delete).',
+            'Abre a janela de detalhe com QR Code, dados cadastrais, alteração de status operacional (Disponível, Manutenção, Avariado e Baixado), histórico imutável e exclusão para quem tem permissão de exclusão permanente.',
         },
         {
           label: 'QR Code',
-          location: 'Linha/card da unidade física',
-          behavior: 'Abre o diálogo QR Code com Baixar QR (PNG) e Imprimir etiqueta.',
+          location: 'Linha ou cartão da unidade física',
+          behavior: 'Abre a janela QR Code com Baixar QR (PNG) e Imprimir etiqueta.',
         },
         {
           label: 'Vincular / Desvincular equipamento',
-          location: 'Detalhe do case físico',
+          location: 'Detalhe do Case físico',
           behavior:
-            'Vincula um equipamento livre compatível à receita do case ou desvincula um item. O case exibe pendências de integridade quando a receita não confere.',
+            'Vincula um equipamento livre compatível com a receita do Case ou desvincula um item. O Case exibe pendências de integridade quando a receita não confere.',
         },
         {
           label: 'Sincronizar o armazém dos equipamentos vinculados',
-          location: 'Dados cadastrais do case físico',
-          behavior: 'Aplica o armazém do case a todos os equipamentos vinculados ao salvar os dados.',
+          location: 'Dados cadastrais do Case físico',
+          behavior: 'Aplica o armazém do Case a todos os equipamentos vinculados ao salvar os dados.',
         },
         {
           label: 'Aplicar status',
-          location: 'Alterar status operacional (equipamento ou case)',
+          location: 'Alterar status operacional (Equipamento ou Case)',
           behavior:
-            'Muda o status físico para Disponível, Manutenção, Avariado ou Baixado. Para Manutenção, Avariado e Baixado exige Motivo *. Baixado é terminal e mantém o histórico imutável.',
+            'Muda o status físico para Disponível, Manutenção, Avariado ou Baixado. Para Manutenção, Avariado e Baixado, exige Motivo *. Baixado é definitivo e mantém o histórico imutável.',
         },
         {
           label: 'Baixar QR (PNG) / Imprimir etiqueta',
-          location: 'Diálogo QR Code para conferência',
-          behavior: 'Baixa o PNG do QR ou abre a janela de impressão com a etiqueta (QR 260px + código + nome do modelo).',
+          location: 'Janela QR Code',
+          behavior:
+            'Baixa o PNG do QR Code ou abre a janela de impressão com a etiqueta (QR Code, código e nome do modelo).',
         },
       ],
       statuses: [
@@ -977,38 +995,39 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Disponível / Manutenção / Avariado / Baixado',
           kind: 'Status físico da unidade',
           meaning:
-            'Disponível=livre para reserva; Manutenção=em revisão técnica e indisponível; Avariado=com dano registrado; Baixado=retirado definitivamente do estoque (histórico preservado).',
+            'Disponível é livre para reserva; Manutenção está em revisão técnica e indisponível; Avariado tem dano registrado; Baixado foi retirado definitivamente do estoque, com histórico preservado.',
           tone: 'sky',
         },
         {
           label: 'Completo / Incompleto / Avariado',
-          kind: 'Integridade do case',
+          kind: 'Integridade do Case',
           meaning:
-            'Completo quando o conteúdo atual confere com a receita do modelo; Incompleto quando faltam itens ou há excesso/fora da receita; Avariado quando o case está marcado como avariado.',
+            'Completo quando o conteúdo atual confere com a receita do modelo; Incompleto quando faltam itens ou há excesso ou itens fora da receita; Avariado quando o Case está marcado como avariado.',
           tone: 'amber',
         },
         {
           label: 'Alocado / Em campo / Avariado / Cancelado',
           kind: 'Status operacional',
           meaning:
-            'Reflete a alocação do item em evento: Alocado (separado, aguardando saída), Em campo (após check-out) etc. Na página do modelo e no detalhe aparecem junto ao status físico.',
+            'Reflete a alocação do item em evento: Alocado está separado e aguardando saída; Em campo está depois da saída; Cancelado quando desalocado. Na página do modelo e no detalhe aparece junto ao status físico.',
           tone: 'violet',
         },
       ],
       commonErrors: [
         {
-          question: '“Capacidade insuficiente para criar case(s)”',
+          question: '“Capacidade insuficiente para criar Case(s)”',
           answer:
-            'Não há equipamentos Em Case livres suficientes para a receita do modelo. Cadastre/adquira mais unidades ou desaloque itens em eventos.',
+            'Não há equipamentos Em Case livres suficientes para a receita do modelo. Cadastre mais unidades ou desaloque itens em eventos.',
         },
         {
           question: '“Nenhum equipamento livre compatível disponível.”',
           answer:
-            'Todos os equipamentos compatíveis com a receita do case estão alocados, em manutenção/avariados ou já vinculados a outro case.',
+            'Todos os equipamentos compatíveis com a receita do Case estão alocados, em manutenção, avariados ou já vinculados a outro Case.',
         },
         {
-          question: 'Não consigo criar novos cases/unidades no modelo arquivado',
-          answer: 'Reative o modelo no botão Reativar antes de criar novas unidades físicas ou usá-lo em novas reservas.',
+          question: 'Não consigo criar novos Cases ou unidades no modelo arquivado',
+          answer:
+            'Reative o modelo no botão Reativar antes de criar novas unidades físicas ou usá-lo em novas reservas.',
         },
       ],
     },

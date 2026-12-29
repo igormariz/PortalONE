@@ -115,10 +115,10 @@ const KIND_LABELS: Record<ManualSearchResult['kind'], string> = {
   secao: 'Seção',
   campo: 'Campo',
   botao: 'Botão / ação',
-  status: 'Status / tag',
+  status: 'Status / aviso',
   passo: 'Passo a passo',
   dica: 'Dica',
-  imagem: 'Print',
+  imagem: 'Imagem da tela',
 };
 
 function buildSearchIndex(): SearchIndexEntry[] {
@@ -175,8 +175,8 @@ function buildSearchIndex(): SearchIndexEntry[] {
         module.description,
         ...(module.overviewKeywords ?? []),
         ...(module.audiences ?? []),
-        ...(module.routes ?? []),
-        ...(module.permissions ?? []),
+        ...(module.whereToFind ?? []),
+        ...(module.whoCanAccess ?? []),
       ],
     });
 

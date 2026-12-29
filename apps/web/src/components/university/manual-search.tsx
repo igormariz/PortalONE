@@ -20,7 +20,7 @@ const KIND_CHIP_CLASSES: Record<ManualSearchResult['kind'], string> = {
 export function ManualSearch({
   className,
   inputClassName,
-  placeholder = 'Buscar no manual: botão, campo, status...',
+  placeholder = 'Buscar no manual: botão, campo, status ou assunto...',
 }: {
   className?: string;
   inputClassName?: string;
@@ -130,8 +130,8 @@ export function ManualSearch({
               data-manual-search-empty="true"
               className="px-3 py-4 text-center text-xs leading-5 text-zinc-500"
             >
-              Nenhum resultado para “{trimmed}”. Tente buscar por nome de botão, campo,
-              status ou conceito.
+              Nenhum resultado para “{trimmed}”. Tente buscar pelo nome de um botão,
+              campo, status ou assunto.
             </p>
           ) : (
             <>
