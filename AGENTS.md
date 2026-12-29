@@ -294,3 +294,29 @@ Uma tarefa só está concluída quando:
 6. `pnpm typecheck` e `pnpm build` passam sem erros.
 7. Layout validado em 390x844 e 1440x900 sem overflow horizontal.
 8. Nenhum segredo, upload ou artefato de build foi commitado.
+
+## 9. Universidade ONE — Atualização Obrigatória do Manual
+
+A área **Universidade ONE** (`/universidade-one` e `/universidade-one/manual`) é a
+documentação oficial do Portal ONE. Manter o manual sincronizado com o sistema é
+**critério de aceite obrigatório** de qualquer entrega futura:
+
+1. Sempre que uma entrega criar, alterar ou remover páginas, abas/sub-abas, campos,
+   botões, popups, status, tags, atalhos ou permissões RBAC, atualize o(s) arquivo(s)
+   correspondente(s) em `apps/web/src/data/university-manual/` (incluindo campos,
+   botões, status e passo a passo) e atualize o metadado `lastUpdated` do módulo e
+   `UNIVERSITY_MANUAL_LAST_UPDATED` em `apps/web/src/data/university-manual/index.ts`.
+2. Sempre que a alteração modificar visualmente uma tela documentada, regerar o(s)
+   print(s) afetado(s) em `apps/web/public/universidade-one/manual/` executando
+   `scripts/generate-manual-screenshots.mjs` e validar no Playwright que todas as
+   imagens do manual continuam carregando sem erro (`complete === true` e
+   `naturalWidth > 0`, zero imagens quebradas).
+3. Manter a proibição de termos vetados também nos textos do manual: nunca usar
+   `Patrimônio`/`patrimonial`/`Conjunto(s)`, `Sou dono`/`Sou colab`,
+   `Família`/`família` ou referências a `Acessórios`. Use sempre a terminologia
+   oficial (`Lista de equipamentos`, `Kits de equipamentos`, `Cases`, `Equipamentos`,
+   `Unidades`).
+4. A rota `/universidade-one` é protegida apenas por autenticação de sessão e deve
+   continuar acessível a qualquer usuário autenticado, sem exigir permissão
+   administrativa. O botão `Universidade ONE` permanece no rodapé do menu lateral
+   esquerdo nos modos expandido, retrátil e drawer mobile.

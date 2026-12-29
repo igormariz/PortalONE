@@ -220,6 +220,66 @@
   pointer-events: none;
 }
 
+/* Universidade ONE — leitura e impressão limpa do manual */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .sv-university-print-root {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .sv-university-topbar,
+  .sv-university-toc,
+  .sv-university-chapter-nav,
+  .sv-no-print {
+    display: none !important;
+  }
+
+  .sv-university-main {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .sv-university-article {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+  }
+
+  .sv-university-article > * {
+    break-inside: avoid-page;
+    box-shadow: none !important;
+  }
+
+  .sv-university-article section,
+  .sv-university-article figure,
+  .sv-university-article table {
+    break-inside: auto;
+  }
+
+  .sv-university-article img {
+    max-width: 100% !important;
+    page-break-inside: avoid;
+  }
+}
+
 .contract-mini-prose {
   color: inherit;
   word-break: break-word;

@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CalendarRange,
   ClipboardCheck,
+  GraduationCap,
   KeyRound,
   Kanban,
   Landmark,
@@ -299,6 +300,59 @@ function SidebarContent({
   );
 }
 
+function SidebarUniversityLink({
+  collapsed = false,
+  onNavigate,
+}: {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div
+      data-sidebar-university-footer="true"
+      className={cn(
+        'shrink-0 border-t border-zinc-200/80 bg-[#faf9f6]',
+        collapsed ? 'p-2' : 'p-3',
+      )}
+    >
+      <Link
+        to="/universidade-one"
+        onClick={onNavigate}
+        title={collapsed ? 'Universidade ONE' : undefined}
+        aria-label={collapsed ? 'Universidade ONE' : undefined}
+        data-university-link="true"
+        data-sidebar-collapsed={collapsed ? 'true' : 'false'}
+        className={cn(
+          'group flex min-h-11 min-w-0 items-center rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50 via-white to-amber-50/80 text-amber-950 shadow-2xs transition-all hover:border-amber-400 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400/60 focus-visible:outline-none',
+          collapsed ? 'justify-center px-0' : 'gap-3 px-3 py-2',
+        )}
+      >
+        <span
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-amber-400 shadow-sm ring-1 ring-amber-400/35',
+            collapsed ? 'size-10' : 'size-9',
+          )}
+        >
+          <GraduationCap className="size-4.5" aria-hidden="true" />
+        </span>
+        {!collapsed ? (
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block truncate text-sm font-bold tracking-tight">
+              Universidade ONE
+            </span>
+            <span className="mt-0.5 block truncate font-mono text-[9px] font-semibold tracking-[0.12em] text-amber-800/80 uppercase">
+              Manual e treinamentos
+            </span>
+          </span>
+        ) : null}
+        {!collapsed ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.75)]" />
+        ) : null}
+      </Link>
+    </div>
+  );
+}
+
 function MobileAccountActions({
   onChangePassword,
   onLogout,
@@ -470,6 +524,11 @@ export function AppLayout() {
       >
         <SidebarContent
           collapsed={isCompactSidebarRoute && !agendaSidebarExpanded}
+          footer={
+            <SidebarUniversityLink
+              collapsed={isCompactSidebarRoute && !agendaSidebarExpanded}
+            />
+          }
         />
       </aside>
 
@@ -600,11 +659,16 @@ export function AppLayout() {
             <SidebarContent
               onNavigate={() => setMobileOpen(false)}
               footer={
-                <MobileAccountActions
-                  onChangePassword={openPasswordDialog}
-                  onLogout={() => void handleLogout()}
-                  loggingOut={loggingOut}
-                />
+                <div className="shrink-0">
+                  <SidebarUniversityLink
+                    onNavigate={() => setMobileOpen(false)}
+                  />
+                  <MobileAccountActions
+                    onChangePassword={openPasswordDialog}
+                    onLogout={() => void handleLogout()}
+                    loggingOut={loggingOut}
+                  />
+                </div>
               }
             />
           </div>

@@ -28,6 +28,8 @@ import { LoginPage } from '@/pages/login-page';
 import { MyEventsPage } from '@/pages/my-events-page';
 import { PeoplePage } from '@/pages/people-page';
 import { SettingsPage } from '@/pages/settings-page';
+import { UniversityManualPage } from '@/pages/university-manual-page';
+import { UniversityOnePage } from '@/pages/university-one-page';
 import { UsersPage } from '@/pages/users-page';
 import { VenuesPage } from '@/pages/venues-page';
 import { WarehouseCheckoutScannerPage } from '@/pages/warehouse-checkout-scanner-page';
@@ -351,6 +353,15 @@ export function App() {
                 }
               />
             </Route>
+          </Route>
+
+          <Route element={<RequireAuth />}>
+            <Route path="universidade-one" element={<UniversityOnePage />} />
+            <Route path="universidade-one/manual" element={<UniversityManualPage />} />
+            <Route
+              path="universidade-one/manual/:moduleSlug"
+              element={<UniversityManualPage />}
+            />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
