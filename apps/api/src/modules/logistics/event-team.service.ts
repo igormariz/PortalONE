@@ -1,4 +1,5 @@
 import {
+  computeAttendanceLateInfo,
   formatJobFunctionLabel,
   getPersonDisplayName,
   type EventTeamAgendaWarning,
@@ -533,6 +534,7 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       workDate: eventTeamDays.workDate,
       stageType: eventTeamDays.stageType,
       startTime: eventTeamDays.startTime,
+      startedAt: eventTeamDays.startedAt,
       userName: people.name,
       userTradeName: people.tradeName,
       userLegalName: people.legalName,
@@ -574,6 +576,13 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       tradeName: row.userTradeName,
       legalName: row.userLegalName,
     });
+    const attendanceStatus =
+      row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'];
+    const lateInfo = computeAttendanceLateInfo(
+      row.startedAt,
+      row.assignment.attendanceMarkedAt,
+      attendanceStatus,
+    );
     const assignment: EventTeamAssignment = {
       id: row.assignment.id,
       userId: row.assignment.userId,
@@ -584,11 +593,13 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       travelExtraCents: row.assignment.travelExtraCents,
       otherExtraCents: row.assignment.otherExtraCents,
       notes: row.assignment.notes,
-      attendanceStatus:
-        row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
+      attendanceStatus,
       attendanceMarkedAt:
         row.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceNotes: row.assignment.attendanceNotes,
+      isLate: lateInfo.isLate,
+      lateMinutes: lateInfo.lateMinutes,
+      isAbsent: attendanceStatus === 'ABSENT',
       addedByCoordinator: row.assignment.addedByCoordinator,
       isTechnicalExecution: row.assignment.isTechnicalExecution,
       technicalJobRoleId: row.assignment.technicalJobRoleId,
@@ -1247,6 +1258,7 @@ export async function updateEventTeamAssignment(
       );
     }
 
+    const isAbsent = existing.assignment.attendanceStatus === 'ABSENT';
     const updates: Partial<typeof eventTeamAssignments.$inferInsert> = {
       updatedAt: new Date(),
     };
@@ -1288,12 +1300,14 @@ export async function updateEventTeamAssignment(
         // o campo não foi enviado explicitamente (preservando ajustes manuais).
         if (functionChanged) {
           if (input.feeCents === undefined) {
-            updates.feeCents = selectedFunction.fixedFeeCents;
+            updates.feeCents = isAbsent ? 0 : selectedFunction.fixedFeeCents;
           }
           if (input.travelExtraCents === undefined) {
-            updates.travelExtraCents = event.isTravel
-              ? selectedFunction.travelExtraCents
-              : null;
+            updates.travelExtraCents = isAbsent
+              ? 0
+              : event.isTravel
+                ? selectedFunction.travelExtraCents
+                : null;
           }
         }
       }
@@ -1307,6 +1321,32 @@ export async function updateEventTeamAssignment(
       updates.otherExtraCents = input.otherExtraCents;
     }
     if (input.notes !== undefined) updates.notes = input.notes;
+
+    if (isAbsent) {
+      const nextFeeCents =
+        updates.feeCents !== undefined
+          ? updates.feeCents
+          : existing.assignment.feeCents;
+      const nextTravelExtraCents =
+        updates.travelExtraCents !== undefined
+          ? updates.travelExtraCents
+          : existing.assignment.travelExtraCents;
+      const nextOtherExtraCents =
+        updates.otherExtraCents !== undefined
+          ? updates.otherExtraCents
+          : existing.assignment.otherExtraCents;
+      if (
+        (nextFeeCents ?? 0) > 0 ||
+        (nextTravelExtraCents ?? 0) > 0 ||
+        (nextOtherExtraCents ?? 0) > 0
+      ) {
+        throw new HttpError(
+          409,
+          'TEAM_ASSIGNMENT_ABSENT_VALUES_LOCKED',
+          'Não é possível definir valores para uma pessoa marcada como ausente nesta etapa.',
+        );
+      }
+    }
 
     await tx
       .update(eventTeamAssignments)
@@ -2416,6 +2456,7 @@ export async function getEventTeamBoard(
         dayId: eventTeamDays.id,
         workDate: eventTeamDays.workDate,
         startTime: eventTeamDays.startTime,
+      startedAt: eventTeamDays.startedAt,
         userName: people.name,
         userTradeName: people.tradeName,
         userLegalName: people.legalName,
@@ -2543,6 +2584,13 @@ export async function getEventTeamBoard(
       tradeName: row.userTradeName,
       legalName: row.userLegalName,
     });
+    const attendanceStatus =
+      row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'];
+    const lateInfo = computeAttendanceLateInfo(
+      row.startedAt,
+      row.assignment.attendanceMarkedAt,
+      attendanceStatus,
+    );
     const assignment: EventTeamBoardAssignment = {
       id: row.assignment.id,
       userId: row.assignment.userId,
@@ -2553,11 +2601,13 @@ export async function getEventTeamBoard(
       travelExtraCents: row.assignment.travelExtraCents,
       otherExtraCents: row.assignment.otherExtraCents,
       notes: row.assignment.notes,
-      attendanceStatus:
-        row.assignment.attendanceStatus as EventTeamAssignment['attendanceStatus'],
+      attendanceStatus,
       attendanceMarkedAt:
         row.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceNotes: row.assignment.attendanceNotes,
+      isLate: lateInfo.isLate,
+      lateMinutes: lateInfo.lateMinutes,
+      isAbsent: attendanceStatus === 'ABSENT',
       addedByCoordinator: row.assignment.addedByCoordinator,
       isTechnicalExecution: row.assignment.isTechnicalExecution,
       technicalJobRoleId: row.assignment.technicalJobRoleId,

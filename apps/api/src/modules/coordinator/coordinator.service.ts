@@ -5,6 +5,7 @@ import {
   formatEquipmentListProgress,
   formatEquipmentListSummary,
   formatJobFunctionLabel,
+  computeAttendanceLateInfo,
   getPersonDisplayName,
   type CoordinatorAssignment,
   type CoordinatorAssignmentCreateRequest,
@@ -957,6 +958,9 @@ async function buildCoordinatorEventDetail(
     })),
   );
 
+  const dayStartedAtById = new Map(
+    dayRows.map((dayRow) => [dayRow.day.id, dayRow.day.startedAt]),
+  );
   const assignmentsByDay = new Map<string, CoordinatorAssignment[]>();
   for (const assignmentRow of assignmentRows) {
     const userName =
@@ -977,6 +981,14 @@ async function buildCoordinatorEventDetail(
         isPj: assignmentRow.markedByIsPj,
       },
     );
+    const attendanceStatus =
+      assignmentRow.assignment
+        .attendanceStatus as CoordinatorAssignment['attendanceStatus'];
+    const lateInfo = computeAttendanceLateInfo(
+      dayStartedAtById.get(assignmentRow.dayId),
+      assignmentRow.assignment.attendanceMarkedAt,
+      attendanceStatus,
+    );
     const assignment: CoordinatorAssignment = {
       id: assignmentRow.assignment.id,
       userId: assignmentRow.assignment.userId,
@@ -984,13 +996,14 @@ async function buildCoordinatorEventDetail(
       roleLabel: assignmentRow.assignment.roleLabelSnapshot,
       notes: assignmentRow.assignment.notes,
       addedByCoordinator: assignmentRow.assignment.addedByCoordinator,
-      attendanceStatus:
-        assignmentRow.assignment
-          .attendanceStatus as CoordinatorAssignment['attendanceStatus'],
+      attendanceStatus,
       attendanceMarkedAt:
         assignmentRow.assignment.attendanceMarkedAt?.toISOString() ?? null,
       attendanceMarkedByName,
       attendanceNotes: assignmentRow.assignment.attendanceNotes,
+      isLate: lateInfo.isLate,
+      lateMinutes: lateInfo.lateMinutes,
+      isAbsent: attendanceStatus === 'ABSENT',
       isTechnicalExecution: assignmentRow.assignment.isTechnicalExecution,
       technicalJobRoleId: assignmentRow.assignment.technicalJobRoleId,
       technicalJobRoleName: assignmentRow.technicalJobRoleName ?? null,
@@ -1903,21 +1916,52 @@ export async function updateCoordinatorAssignmentAttendance(
     }
 
     const now = new Date();
-    const isPending = input.attendanceStatus === 'PENDING';
+    const previousStatus = existing.assignment.attendanceStatus;
+    const nextStatus = input.attendanceStatus;
+    const isPending = nextStatus === 'PENDING';
+    const isAbsent = nextStatus === 'ABSENT';
     const attendanceNotes =
       input.attendanceNotes !== undefined
         ? input.attendanceNotes.trim()
         : existing.assignment.attendanceNotes;
 
+    // Preserva o instante original da presença quando o coordenador apenas
+    // edita a observação mantendo o mesmo status. Em transições para
+    // PRESENT/ABSENT (ou se o timestamp ainda não existir), registra agora.
+    const keepExistingMarkedAt =
+      !isPending &&
+      previousStatus === nextStatus &&
+      existing.assignment.attendanceMarkedAt !== null;
+    const attendanceMarkedAt = isPending
+      ? null
+      : keepExistingMarkedAt
+        ? existing.assignment.attendanceMarkedAt
+        : now;
+    const attendanceMarkedByUserId = isPending
+      ? null
+      : keepExistingMarkedAt
+        ? (existing.assignment.attendanceMarkedByUserId ?? actor.userId)
+        : actor.userId;
+
+    const updates: Partial<typeof eventTeamAssignments.$inferInsert> = {
+      attendanceStatus: nextStatus,
+      attendanceNotes,
+      attendanceMarkedAt,
+      attendanceMarkedByUserId,
+      updatedAt: now,
+    };
+
+    if (isAbsent) {
+      // Falta zera somente os valores deste vínculo nesta etapa. Outras etapas
+      // do mesmo evento permanecem intactas.
+      updates.feeCents = 0;
+      updates.travelExtraCents = 0;
+      updates.otherExtraCents = 0;
+    }
+
     await tx
       .update(eventTeamAssignments)
-      .set({
-        attendanceStatus: input.attendanceStatus,
-        attendanceNotes,
-        attendanceMarkedAt: isPending ? null : now,
-        attendanceMarkedByUserId: isPending ? null : actor.userId,
-        updatedAt: now,
-      })
+      .set(updates)
       .where(eq(eventTeamAssignments.id, assignmentId));
 
     const userName =
@@ -1936,9 +1980,12 @@ export async function updateCoordinatorAssignmentAttendance(
       category: 'FIELD_STATUS',
       statusCode: 'ATTENDANCE_UPDATED',
       title: `Presença registrada: ${userName} — ${statusLabel} (${stageLabel} Dia ${existing.day.dayNumber})`,
-      description: attendanceNotes
-        ? `Observação: ${attendanceNotes}`
-        : `Data da etapa: ${formatDateBr(existing.day.workDate)}.`,
+      description:
+        isAbsent
+          ? `${attendanceNotes ? `Observação: ${attendanceNotes} · ` : ''}Valores zerados nesta etapa: cachê, viagem e variável.`
+          : attendanceNotes
+            ? `Observação: ${attendanceNotes}`
+            : `Data da etapa: ${formatDateBr(existing.day.workDate)}.`,
       teamDayId: existing.day.id,
       occurredAt: now,
       recordedAt: now,
@@ -1946,7 +1993,11 @@ export async function updateCoordinatorAssignmentAttendance(
       recordedByUserId: actor.userId,
     });
 
-    return { assignmentId, dayId: existing.day.id };
+    return {
+      assignmentId,
+      dayId: existing.day.id,
+      valuesZeroed: isAbsent,
+    };
   });
 
   const event = await getCoordinatorEventDetail(actor, eventId);

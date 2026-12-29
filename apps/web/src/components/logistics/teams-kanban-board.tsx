@@ -10,6 +10,7 @@ import {
   EVENT_TEAM_STAGE_LABELS,
   EVENT_TEAM_STAGE_TYPES,
   evaluateLogisticsTeamPlan,
+  formatAttendanceLateLabel,
   type EventTeamAgendaWarning,
   type EventTeamAssignmentUpdateRequest,
   type EventTeamBoardAssignment,
@@ -48,6 +49,7 @@ import {
   Trash2,
   UserRound,
   UsersRound,
+  UserX,
   Wrench,
   X,
 } from 'lucide-react';
@@ -2764,6 +2766,16 @@ function AssignmentCard({
     assignment.roleLabel || currentFunction?.label || 'Sem função';
   const technicalRoleLabel =
     assignment.technicalJobRoleName ?? 'Técnico de execução';
+  const isAbsent =
+    assignment.isAbsent || assignment.attendanceStatus === 'ABSENT';
+  const isLate =
+    !isAbsent &&
+    assignment.attendanceStatus === 'PRESENT' &&
+    assignment.isLate &&
+    assignment.lateMinutes >= 1;
+  const lateLabel = isLate
+    ? formatAttendanceLateLabel(assignment.lateMinutes)
+    : null;
 
   return (
     <div
@@ -2773,20 +2785,37 @@ function AssignmentCard({
       data-team-technical-assignment={
         assignment.isTechnicalExecution ? 'true' : undefined
       }
+      data-team-attendance-absent={isAbsent ? 'true' : 'false'}
+      data-team-attendance-late={isLate ? 'true' : 'false'}
+      data-late-minutes={isLate ? assignment.lateMinutes : undefined}
       className={cn(
         'min-w-0 rounded-2xl border p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]',
-        assignment.isTechnicalExecution
-          ? 'border-blue-200/80 bg-blue-50/40'
-          : 'border-black/[0.08] bg-white',
+        isAbsent
+          ? 'border-red-300 bg-red-50/40'
+          : assignment.isTechnicalExecution
+            ? 'border-blue-200/80 bg-blue-50/40'
+            : 'border-black/[0.08] bg-white',
       )}
     >
       <div className="flex min-w-0 items-start gap-2">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 text-[10px] font-bold text-amber-900">
+        <span
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold',
+            isAbsent
+              ? 'border-red-300 bg-red-100 text-red-800'
+              : 'border-amber-200/80 bg-amber-50 text-amber-900',
+          )}
+        >
           {initials(assignment.userName)}
         </span>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold break-words text-zinc-900">
+            <span
+              className={cn(
+                'text-xs font-bold break-words',
+                isAbsent ? 'text-red-800' : 'text-zinc-900',
+              )}
+            >
               {assignment.userName}
             </span>
             <AgendaWarningTags warnings={assignment.agendaWarnings} />
@@ -2805,12 +2834,23 @@ function AssignmentCard({
               >
                 Presente
               </span>
-            ) : assignment.attendanceStatus === 'ABSENT' ? (
+            ) : isAbsent ? (
               <span
                 data-team-attendance-status="ABSENT"
-                className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-rose-700"
+                className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-100 px-2 py-0.5 text-[10px] leading-3 font-bold text-red-800"
               >
-                Ausente
+                <UserX className="size-2.5 shrink-0" aria-hidden="true" />
+                Faltou
+              </span>
+            ) : null}
+            {isLate && lateLabel ? (
+              <span
+                data-team-attendance-late-badge="true"
+                title={`Presença marcada com atraso de ${assignment.lateMinutes} minuto(s).`}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] leading-3 font-bold text-amber-900"
+              >
+                <Clock className="size-2.5 shrink-0" aria-hidden="true" />
+                {lateLabel}
               </span>
             ) : null}
           </div>
@@ -2861,7 +2901,21 @@ function AssignmentCard({
         ) : null}
       </div>
 
+      {isAbsent ? (
+        <div
+          data-team-attendance-absent-alert="true"
+          className="mt-2.5 flex min-w-0 items-start gap-1.5 rounded-xl border border-red-300 bg-red-50 px-2.5 py-2 text-[11px] leading-4 font-bold text-red-800"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            Faltou nesta etapa — valores zerados
+          </span>
+        </div>
+      ) : null}
+
       <div
+        data-team-values-grid="true"
+        data-team-values-zeroed={isAbsent ? 'true' : 'false'}
         className={cn(
           'mt-2.5 grid min-w-0 gap-2',
           isTravel ? 'grid-cols-3' : 'grid-cols-2',
@@ -2870,49 +2924,58 @@ function AssignmentCard({
         <div className="min-w-0 space-y-1">
           <Label
             htmlFor={`assignment-fee-${assignment.id}`}
-            className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+            className={cn(
+              'text-[10px] font-semibold tracking-wide uppercase',
+              isAbsent ? 'text-red-700' : 'text-zinc-500',
+            )}
           >
             Cachê
           </Label>
           <InlineMoneyField
             id={`assignment-fee-${assignment.id}`}
-            valueCents={assignment.feeCents}
+            valueCents={isAbsent ? 0 : assignment.feeCents}
             onCommit={(cents) => onUpdate(assignment, { feeCents: cents })}
-            disabled={!canEdit}
+            disabled={!canEdit || isAbsent}
           />
         </div>
         {isTravel ? (
           <div className="min-w-0 space-y-1" data-team-travel-field="true">
             <Label
               htmlFor={`assignment-travel-${assignment.id}`}
-              className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+              className={cn(
+                'text-[10px] font-semibold tracking-wide uppercase',
+                isAbsent ? 'text-red-700' : 'text-zinc-500',
+              )}
             >
               Viagem
             </Label>
             <InlineMoneyField
               id={`assignment-travel-${assignment.id}`}
-              valueCents={assignment.travelExtraCents}
+              valueCents={isAbsent ? 0 : assignment.travelExtraCents}
               onCommit={(cents) =>
                 onUpdate(assignment, { travelExtraCents: cents })
               }
-              disabled={!canEdit}
+              disabled={!canEdit || isAbsent}
             />
           </div>
         ) : null}
         <div className="min-w-0 space-y-1">
           <Label
             htmlFor={`assignment-other-${assignment.id}`}
-            className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase"
+            className={cn(
+              'text-[10px] font-semibold tracking-wide uppercase',
+              isAbsent ? 'text-red-700' : 'text-zinc-500',
+            )}
           >
             Variável
           </Label>
           <InlineMoneyField
             id={`assignment-other-${assignment.id}`}
-            valueCents={assignment.otherExtraCents}
+            valueCents={isAbsent ? 0 : assignment.otherExtraCents}
             onCommit={(cents) =>
               onUpdate(assignment, { otherExtraCents: cents })
             }
-            disabled={!canEdit}
+            disabled={!canEdit || isAbsent}
           />
         </div>
       </div>

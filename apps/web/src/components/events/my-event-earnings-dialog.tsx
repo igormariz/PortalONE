@@ -1,12 +1,15 @@
 import {
   EVENT_TEAM_STAGE_LABELS,
+  formatAttendanceLateLabel,
   type MyEventRow,
   type MyEventStageEarning,
 } from '@portalone/shared';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AlertTriangle,
   Award,
   CalendarDays,
+  Clock,
   Coins,
   Hammer,
   PackageOpen,
@@ -78,7 +81,10 @@ function formatBrlCents(value: number): string {
 
 function StageEarningCard({ stage }: { stage: MyEventStageEarning }) {
   const theme = STAGE_THEME[stage.stageType];
-  const Icon = theme.icon;
+  const isAbsent = stage.isAbsent || stage.attendanceStatus === 'ABSENT';
+  const isLate =
+    !isAbsent && stage.isLate && stage.lateMinutes >= 1;
+  const Icon = isAbsent ? AlertTriangle : theme.icon;
   const stageLabel = EVENT_TEAM_STAGE_LABELS[stage.stageType];
   const showTravelExtra = stage.travelExtraCents > 0;
   const showOtherExtra = stage.otherExtraCents > 0;
@@ -86,22 +92,32 @@ function StageEarningCard({ stage }: { stage: MyEventStageEarning }) {
   return (
     <article
       data-my-event-stage={stage.stageType}
+      data-my-event-stage-absent={isAbsent ? 'true' : 'false'}
+      data-my-event-stage-attendance={stage.attendanceStatus}
+      data-my-event-stage-late={isLate ? 'true' : 'false'}
+      data-my-event-stage-late-minutes={isLate ? stage.lateMinutes : undefined}
       className={cn(
         'min-w-0 overflow-hidden rounded-2xl border bg-white shadow-2xs',
-        theme.frame,
+        isAbsent
+          ? 'border-red-300 border-l-4 border-l-red-500'
+          : theme.frame,
       )}
     >
       <header
         className={cn(
           'flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5',
-          theme.header,
+          isAbsent
+            ? 'border-b border-red-200/80 bg-red-100/75'
+            : theme.header,
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
               'flex size-8 shrink-0 items-center justify-center rounded-xl border',
-              theme.iconWrap,
+              isAbsent
+                ? 'border-red-200/80 bg-red-100/80 text-red-700'
+                : theme.iconWrap,
             )}
           >
             <Icon className="size-4" />
@@ -112,6 +128,24 @@ function StageEarningCard({ stage }: { stage: MyEventStageEarning }) {
           </h3>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          {isAbsent ? (
+            <span
+              data-my-event-stage-absent-badge="true"
+              className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-800"
+            >
+              <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+              Falta
+            </span>
+          ) : null}
+          {isLate ? (
+            <span
+              data-my-event-stage-late-badge="true"
+              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
+            >
+              <Clock className="size-3 shrink-0" aria-hidden="true" />
+              {formatAttendanceLateLabel(stage.lateMinutes)}
+            </span>
+          ) : null}
           {stage.roleLabel ? (
             <span
               data-my-event-role-tag="true"
@@ -138,41 +172,60 @@ function StageEarningCard({ stage }: { stage: MyEventStageEarning }) {
         </div>
       </header>
 
-      <div className={cn('space-y-1.5 px-3.5 py-3 text-sm', theme.body)}>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-zinc-600">Cachê</span>
-          <span className="font-medium tabular-nums text-zinc-900">
-            {formatBrlCents(stage.feeCents)}
-          </span>
-        </div>
-        {showTravelExtra ? (
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-zinc-600">Adicional de viagem</span>
-            <span className="font-medium tabular-nums text-zinc-900">
-              {formatBrlCents(stage.travelExtraCents)}
+      {isAbsent ? (
+        <div className="bg-red-50/40 px-3.5 py-3 text-sm">
+          <div
+            data-my-event-stage-absent-alert="true"
+            className="flex min-w-0 items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-xs leading-5 font-bold text-red-800"
+          >
+            <AlertTriangle
+              className="mt-0.5 size-4 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 break-words">
+              Falta nesta etapa — valores zerados
             </span>
           </div>
-        ) : null}
-        {showOtherExtra ? (
+        </div>
+      ) : (
+        <div className={cn('space-y-1.5 px-3.5 py-3 text-sm', theme.body)}>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-zinc-600">Outros adicionais</span>
+            <span className="text-zinc-600">Cachê</span>
             <span className="font-medium tabular-nums text-zinc-900">
-              {formatBrlCents(stage.otherExtraCents)}
+              {formatBrlCents(stage.feeCents)}
             </span>
           </div>
-        ) : null}
-        <div
-          className={cn(
-            'mt-2 flex items-center justify-between gap-3 border-t pt-2',
-            theme.subtotal,
-          )}
-        >
-          <span className="text-xs font-semibold tracking-wide">Subtotal</span>
-          <span className="text-sm font-bold tabular-nums">
-            {formatBrlCents(stage.subtotalCents)}
-          </span>
+          {showTravelExtra ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-zinc-600">Adicional de viagem</span>
+              <span className="font-medium tabular-nums text-zinc-900">
+                {formatBrlCents(stage.travelExtraCents)}
+              </span>
+            </div>
+          ) : null}
+          {showOtherExtra ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-zinc-600">Outros adicionais</span>
+              <span className="font-medium tabular-nums text-zinc-900">
+                {formatBrlCents(stage.otherExtraCents)}
+              </span>
+            </div>
+          ) : null}
+          <div
+            className={cn(
+              'mt-2 flex items-center justify-between gap-3 border-t pt-2',
+              theme.subtotal,
+            )}
+          >
+            <span className="text-xs font-semibold tracking-wide">
+              Subtotal
+            </span>
+            <span className="text-sm font-bold tabular-nums">
+              {formatBrlCents(stage.subtotalCents)}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
     </article>
   );
 }
@@ -188,6 +241,11 @@ export function MyEventEarningsDialog({
     event?.stageBreakdown.filter((stage) => !stage.isTechnicalExecution) ?? [];
   const technicalStages =
     event?.stageBreakdown.filter((stage) => stage.isTechnicalExecution) ?? [];
+  const eventAbsenceOnly = Boolean(
+    event &&
+      (event.allStagesAbsent ||
+        (event.hasAbsence && event.totalEarnedCents === 0)),
+  );
 
   return (
     <Dialog
@@ -306,9 +364,22 @@ export function MyEventEarningsDialog({
               <span className="text-xs font-medium text-zinc-500 sm:text-sm">
                 Total ganho no evento
               </span>
-              <span className="text-xl font-bold tabular-nums text-zinc-900">
-                {formatBrlCents(event.totalEarnedCents)}
-              </span>
+              {eventAbsenceOnly ? (
+                <span
+                  data-my-event-total-absence="true"
+                  className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-sm font-bold text-red-800"
+                >
+                  <AlertTriangle
+                    className="size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  Falta
+                </span>
+              ) : (
+                <span className="text-xl font-bold tabular-nums text-zinc-900">
+                  {formatBrlCents(event.totalEarnedCents)}
+                </span>
+              )}
             </div>
             <Button
               type="button"

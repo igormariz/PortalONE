@@ -260,7 +260,16 @@ export const coordinatorRoutes: FastifyPluginAsync = async (app) => {
         {
           eventId,
           assignmentId: result.assignment.id,
+          userId: result.assignment.userId,
           attendanceStatus: input.attendanceStatus,
+          isAbsent: result.assignment.isAbsent,
+          isLate: result.assignment.isLate,
+          lateMinutes: result.assignment.lateMinutes,
+          attendanceMarkedAt: result.assignment.attendanceMarkedAt,
+          valuesZeroed: result.assignment.isAbsent,
+          zeroedValues: result.assignment.isAbsent
+            ? { feeCents: 0, travelExtraCents: 0, otherExtraCents: 0 }
+            : null,
         },
       );
       publishCoordinatorUpdate(

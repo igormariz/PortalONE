@@ -289,10 +289,15 @@ async function computeInvoiceEvents(
     .select({
       eventId: eventTeamAssignments.eventId,
       amount: sql<string>`sum(
-        coalesce(${eventTeamAssignments.feeCents}, 0) +
-        coalesce(${eventTeamAssignments.travelExtraCents}, 0) +
-        coalesce(${eventTeamAssignments.otherExtraCents}, 0)
+        case
+          when ${eventTeamAssignments.attendanceStatus} = 'ABSENT' then 0
+          else coalesce(${eventTeamAssignments.feeCents}, 0) +
+               coalesce(${eventTeamAssignments.travelExtraCents}, 0) +
+               coalesce(${eventTeamAssignments.otherExtraCents}, 0)
+        end
       )::bigint`,
+      assignmentCount: sql<number>`count(*)::int`,
+      absentCount: sql<number>`cast(count(*) filter (where ${eventTeamAssignments.attendanceStatus} = 'ABSENT') as integer)`,
     })
     .from(eventTeamAssignments)
     .where(
@@ -303,16 +308,23 @@ async function computeInvoiceEvents(
     )
     .groupBy(eventTeamAssignments.eventId);
 
-  const assignmentAmountByEvent = new Map<string, number>();
+  const assignmentStatsByEvent = new Map<
+    string,
+    { amountCents: number; assignmentCount: number; absentCount: number }
+  >();
   for (const row of assignmentRows) {
-    assignmentAmountByEvent.set(row.eventId, Number(row.amount));
+    assignmentStatsByEvent.set(row.eventId, {
+      amountCents: Number(row.amount),
+      assignmentCount: Number(row.assignmentCount),
+      absentCount: Number(row.absentCount),
+    });
   }
 
   const eligibleEvents = eventRows
     .filter(
       (event) =>
         event.status !== 'CANCELADO' &&
-        (assignmentAmountByEvent.has(event.id) ||
+        (assignmentStatsByEvent.has(event.id) ||
           event.coordinatorUserId === userId),
     )
     .sort(
@@ -325,8 +337,25 @@ async function computeInvoiceEvents(
     throw new HttpError(403, 'FORBIDDEN', forbiddenMessage);
   }
 
+  const absentOnlyEvent = eligibleEvents.find((event) => {
+    const stats = assignmentStatsByEvent.get(event.id);
+    return (
+      stats !== undefined &&
+      stats.assignmentCount > 0 &&
+      stats.absentCount === stats.assignmentCount
+    );
+  });
+  if (absentOnlyEvent) {
+    throw new HttpError(
+      400,
+      'EVENT_ABSENT_ONLY',
+      `Não é possível enviar NF-e para o evento ${absentOnlyEvent.code} porque todas as etapas foram marcadas como falta e não há valor a faturar.`,
+    );
+  }
+
   const invoiceEvents: MyEventInvoiceEvent[] = eligibleEvents.map((event) => {
-    const assignmentAmount = assignmentAmountByEvent.get(event.id) ?? 0;
+    const assignmentAmount =
+      assignmentStatsByEvent.get(event.id)?.amountCents ?? 0;
     const coordinatorAmount =
       event.coordinatorUserId === userId
         ? (event.coordinatorFeeCents ?? 0)

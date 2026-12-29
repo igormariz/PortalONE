@@ -103,6 +103,13 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 }
 
+function isEventAbsenceOnly(item: MyEventRow): boolean {
+  return (
+    item.allStagesAbsent ||
+    (item.hasAbsence && item.totalEarnedCents === 0)
+  );
+}
+
 const SELECTION_CHECKBOX_CLASS =
   'size-5 rounded-md border-amber-400/90 bg-white shadow-xs data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-zinc-950';
 
@@ -363,6 +370,7 @@ export function MyEventsPage() {
       .filter(
         (item) =>
           !item.isLockedByInvoice &&
+          !isEventAbsenceOnly(item) &&
           !manualDeselectedIdsRef.current.has(item.eventId),
       )
       .map((item) => item.eventId);
@@ -391,14 +399,19 @@ export function MyEventsPage() {
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const availableItems = useMemo(
-    () => items.filter((item) => !item.isLockedByInvoice),
+    () =>
+      items.filter(
+        (item) => !item.isLockedByInvoice && !isEventAbsenceOnly(item),
+      ),
     [items],
   );
   const selectedEvents = useMemo(
     () =>
       items.filter(
         (item) =>
-          selectedIdSet.has(item.eventId) && !item.isLockedByInvoice,
+          selectedIdSet.has(item.eventId) &&
+          !item.isLockedByInvoice &&
+          !isEventAbsenceOnly(item),
       ),
     [items, selectedIdSet],
   );
@@ -424,6 +437,8 @@ export function MyEventsPage() {
   }
 
   function toggleSelected(eventId: string, checked: boolean) {
+    const item = items.find((candidate) => candidate.eventId === eventId);
+    if (!item || item.isLockedByInvoice || isEventAbsenceOnly(item)) return;
     if (checked) {
       manualDeselectedIdsRef.current.delete(eventId);
       setSelectedIds((current) => [...new Set([...current, eventId])]);
@@ -1086,6 +1101,7 @@ export function MyEventsPage() {
                 const isReview = invoice?.status === 'IN_REVIEW';
                 const isApproved = invoice?.status === 'APPROVED';
                 const reason = rejectedReason(item);
+                const absenceOnly = isEventAbsenceOnly(item);
                 return (
                   <TableRow
                     key={item.eventId}
@@ -1093,6 +1109,13 @@ export function MyEventsPage() {
                     data-invoice-locked={
                       item.isLockedByInvoice ? 'true' : 'false'
                     }
+                    data-absence-only={
+                      absenceOnly ? 'true' : 'false'
+                    }
+                    data-has-absence={
+                      item.hasAbsence ? 'true' : 'false'
+                    }
+                    data-absent-stages-count={item.absentStagesCount}
                     data-invoice-status={invoice?.status ?? ''}
                     role="button"
                     tabIndex={0}
@@ -1134,13 +1157,13 @@ export function MyEventsPage() {
                       data-checkbox-cell="true"
                       className={cn(
                         'min-w-[52px] px-2 py-1.5 align-middle sm:px-3',
-                        item.isLockedByInvoice
+                        item.isLockedByInvoice || absenceOnly
                           ? 'cursor-not-allowed'
                           : 'cursor-pointer',
                       )}
                       onClick={(event) => {
                         event.stopPropagation();
-                        if (item.isLockedByInvoice) return;
+                        if (item.isLockedByInvoice || absenceOnly) return;
                         if (
                           (event.target as HTMLElement).closest(
                             '[data-slot="checkbox"]',
@@ -1158,14 +1181,19 @@ export function MyEventsPage() {
                       <div
                         className={cn(
                           'flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl transition-colors',
-                          item.isLockedByInvoice
+                          item.isLockedByInvoice || absenceOnly
                             ? 'bg-zinc-50/70'
                             : 'hover:bg-amber-100/60',
                         )}
                       >
                         <Checkbox
                           checked={selectedIdSet.has(item.eventId)}
-                          disabled={item.isLockedByInvoice}
+                          disabled={item.isLockedByInvoice || absenceOnly}
+                          title={
+                            absenceOnly
+                              ? 'Evento com falta — sem valor para NF-e'
+                              : undefined
+                          }
                           onCheckedChange={(checked) =>
                             toggleSelected(item.eventId, checked === true)
                           }
@@ -1175,6 +1203,11 @@ export function MyEventsPage() {
                         {item.isLockedByInvoice ? (
                           <Lock
                             className="size-3.5 shrink-0 text-zinc-400"
+                            aria-hidden="true"
+                          />
+                        ) : absenceOnly ? (
+                          <AlertTriangle
+                            className="size-3.5 shrink-0 text-red-600"
                             aria-hidden="true"
                           />
                         ) : null}
@@ -1208,9 +1241,44 @@ export function MyEventsPage() {
                     </TableCell>
                     <TableCell className="px-2 py-3 text-right font-semibold whitespace-nowrap tabular-nums text-zinc-900 sm:px-4">
                       <span className="inline-flex items-center justify-end gap-1.5">
-                        <span className="tabular-nums">
-                          {formatBrlCents(item.totalEarnedCents)}
-                        </span>
+                        {absenceOnly ? (
+                          <span
+                            data-my-event-absence-value="true"
+                            title="Falta — sem valor para NF-e"
+                            className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800"
+                          >
+                            <AlertTriangle
+                              className="size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                            Falta
+                          </span>
+                        ) : (
+                          <span
+                            data-my-event-total-value="true"
+                            className="tabular-nums"
+                          >
+                            {formatBrlCents(item.totalEarnedCents)}
+                          </span>
+                        )}
+                        {!absenceOnly &&
+                        item.hasAbsence &&
+                        item.absentStagesCount > 0 ? (
+                          <span
+                            data-my-event-absence-count-badge="true"
+                            title={`${item.absentStagesCount} etapa(s) com falta`}
+                            className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] leading-3 font-bold text-red-700"
+                          >
+                            <AlertTriangle
+                              className="size-2.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            {item.absentStagesCount}{' '}
+                            {item.absentStagesCount === 1
+                              ? 'falta'
+                              : 'faltas'}
+                          </span>
+                        ) : null}
                         <ChevronRight className="size-4 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-amber-600" />
                       </span>
                     </TableCell>
@@ -1282,6 +1350,7 @@ export function MyEventsPage() {
               const isReview = invoice?.status === 'IN_REVIEW';
               const isApproved = invoice?.status === 'APPROVED';
               const reason = rejectedReason(item);
+              const absenceOnly = isEventAbsenceOnly(item);
               return (
                 <div
                   key={item.eventId}
@@ -1289,6 +1358,13 @@ export function MyEventsPage() {
                   data-invoice-locked={
                     item.isLockedByInvoice ? 'true' : 'false'
                   }
+                  data-absence-only={
+                    absenceOnly ? 'true' : 'false'
+                  }
+                  data-has-absence={
+                    item.hasAbsence ? 'true' : 'false'
+                  }
+                  data-absent-stages-count={item.absentStagesCount}
                   data-invoice-status={invoice?.status ?? ''}
                   role="button"
                   tabIndex={0}
@@ -1330,13 +1406,13 @@ export function MyEventsPage() {
                     data-checkbox-cell="true"
                     className={cn(
                       'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center self-start',
-                      item.isLockedByInvoice
+                      item.isLockedByInvoice || absenceOnly
                         ? 'cursor-not-allowed'
                         : 'cursor-pointer',
                     )}
                     onClick={(event) => {
                       event.stopPropagation();
-                      if (item.isLockedByInvoice) return;
+                      if (item.isLockedByInvoice || absenceOnly) return;
                       if (
                         (event.target as HTMLElement).closest(
                           '[data-slot="checkbox"]',
@@ -1354,14 +1430,19 @@ export function MyEventsPage() {
                     <span
                       className={cn(
                         'flex size-10 items-center justify-center gap-1 rounded-xl border transition-colors',
-                        item.isLockedByInvoice
+                        item.isLockedByInvoice || absenceOnly
                           ? 'border-zinc-200/80 bg-zinc-50/80'
                           : 'border-amber-200/80 bg-amber-50/70 active:border-amber-300 active:bg-amber-100/80',
                       )}
                     >
                       <Checkbox
                         checked={selectedIdSet.has(item.eventId)}
-                        disabled={item.isLockedByInvoice}
+                        disabled={item.isLockedByInvoice || absenceOnly}
+                        title={
+                          absenceOnly
+                            ? 'Evento com falta — sem valor para NF-e'
+                            : undefined
+                        }
                         onCheckedChange={(checked) =>
                           toggleSelected(item.eventId, checked === true)
                         }
@@ -1371,6 +1452,11 @@ export function MyEventsPage() {
                       {item.isLockedByInvoice ? (
                         <Lock
                           className="size-3.5 shrink-0 text-zinc-400"
+                          aria-hidden="true"
+                        />
+                      ) : absenceOnly ? (
+                        <AlertTriangle
+                          className="size-3.5 shrink-0 text-red-600"
                           aria-hidden="true"
                         />
                       ) : null}
@@ -1399,9 +1485,44 @@ export function MyEventsPage() {
                         ) : null}
                       </div>
                     ) : null}
-                    <p className="text-base font-bold tabular-nums text-zinc-900">
-                      {formatBrlCents(item.totalEarnedCents)}
-                    </p>
+                    {absenceOnly ? (
+                      <span
+                        data-my-event-absence-value="true"
+                        title="Falta — sem valor para NF-e"
+                        className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800"
+                      >
+                        <AlertTriangle
+                          className="size-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                        Falta
+                      </span>
+                    ) : (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-my-event-total-value="true"
+                          className="text-base font-bold tabular-nums text-zinc-900"
+                        >
+                          {formatBrlCents(item.totalEarnedCents)}
+                        </span>
+                        {item.hasAbsence && item.absentStagesCount > 0 ? (
+                          <span
+                            data-my-event-absence-count-badge="true"
+                            title={`${item.absentStagesCount} etapa(s) com falta`}
+                            className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] leading-3 font-bold text-red-700"
+                          >
+                            <AlertTriangle
+                              className="size-2.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            {item.absentStagesCount}{' '}
+                            {item.absentStagesCount === 1
+                              ? 'falta'
+                              : 'faltas'}
+                          </span>
+                        ) : null}
+                      </span>
+                    )}
                   </div>
                   <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/90 bg-[#faf9f6] text-zinc-400 transition-colors group-hover:border-amber-200 group-hover:bg-amber-50 group-hover:text-amber-700">
                     <ChevronRight className="size-4" />

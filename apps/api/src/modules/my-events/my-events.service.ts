@@ -1,9 +1,10 @@
-import type {
-  MyEventInvoiceSummary,
-  MyEventsQuery,
-  MyEventsResponse,
-  MyEventRow,
-  MyEventStageEarning,
+import {
+  computeAttendanceLateInfo,
+  type MyEventInvoiceSummary,
+  type MyEventsQuery,
+  type MyEventsResponse,
+  type MyEventRow,
+  type MyEventStageEarning,
 } from '@portalone/shared';
 import { pool } from '../../db/client.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
@@ -34,6 +35,9 @@ type MyEventStageQueryRow = {
   isTechnicalExecution: boolean;
   technicalJobRoleId: string | null;
   technicalJobRoleName: string | null;
+  attendanceStatus: string;
+  attendanceMarkedAt: Date | string | null;
+  startedAt: Date | string | null;
   feeCents: string | number;
   travelExtraCents: string | number;
   otherExtraCents: string | number;
@@ -118,6 +122,9 @@ export async function getMyEvents(
          a.is_technical_execution AS "isTechnicalExecution",
          a.technical_job_role_id AS "technicalJobRoleId",
          technical_role.name AS "technicalJobRoleName",
+         a.attendance_status AS "attendanceStatus",
+         a.attendance_marked_at AS "attendanceMarkedAt",
+         d.started_at AS "startedAt",
          COALESCE(a.fee_cents, 0) AS "feeCents",
          COALESCE(a.travel_extra_cents, 0) AS "travelExtraCents",
          COALESCE(a.other_extra_cents, 0) AS "otherExtraCents"
@@ -173,12 +180,26 @@ export async function getMyEvents(
 
   const stagesByEvent = new Map<string, MyEventStageEarning[]>();
   for (const row of stagesResult.rows) {
-    const feeCents = Number(row.feeCents);
-    const travelExtraCents = Number(row.travelExtraCents);
-    const otherExtraCents = Number(row.otherExtraCents);
+    const attendanceStatus = (
+      ['PENDING', 'PRESENT', 'ABSENT'].includes(row.attendanceStatus)
+        ? row.attendanceStatus
+        : 'PENDING'
+    ) as MyEventStageEarning['attendanceStatus'];
+    const isAbsent = attendanceStatus === 'ABSENT';
+    const lateInfo = computeAttendanceLateInfo(
+      row.startedAt,
+      row.attendanceMarkedAt,
+      attendanceStatus,
+    );
+    const feeCents = isAbsent ? 0 : Number(row.feeCents);
+    const travelExtraCents = isAbsent ? 0 : Number(row.travelExtraCents);
+    const otherExtraCents = isAbsent ? 0 : Number(row.otherExtraCents);
     const roleLabel = row.roleLabel?.trim() ? row.roleLabel.trim() : null;
     const technicalJobRoleName = row.technicalJobRoleName?.trim()
       ? row.technicalJobRoleName.trim()
+      : null;
+    const attendanceMarkedAt = row.attendanceMarkedAt
+      ? new Date(row.attendanceMarkedAt).toISOString()
       : null;
     const stage: MyEventStageEarning = {
       assignmentId: row.assignmentId,
@@ -189,6 +210,11 @@ export async function getMyEvents(
       isTechnicalExecution: Boolean(row.isTechnicalExecution),
       technicalJobRoleId: row.technicalJobRoleId ?? null,
       technicalJobRoleName,
+      attendanceStatus,
+      attendanceMarkedAt,
+      isAbsent,
+      isLate: lateInfo.isLate,
+      lateMinutes: lateInfo.lateMinutes,
       feeCents,
       travelExtraCents,
       otherExtraCents,
@@ -209,13 +235,26 @@ export async function getMyEvents(
       (total, stage) => total + stage.subtotalCents,
       0,
     );
+    const absentStagesCount = stageBreakdown.filter(
+      (stage) => stage.isAbsent,
+    ).length;
+    const hasAbsence = absentStagesCount > 0;
+    const allStagesAbsent =
+      stageBreakdown.length > 0 &&
+      absentStagesCount === stageBreakdown.length;
+    const totalEarnedCents = stageTotalCents + coordinatorFeeCents;
 
     return {
       eventId: row.eventId,
       eventCode: row.eventCode,
       eventDate: row.eventDate,
       eventName: row.eventName,
-      totalEarnedCents: stageTotalCents + coordinatorFeeCents,
+      totalEarnedCents,
+      totalValue: totalEarnedCents,
+      earnedAmount: totalEarnedCents,
+      hasAbsence,
+      allStagesAbsent,
+      absentStagesCount,
       stageBreakdown,
       isCoordinator,
       coordinatorFeeCents,
