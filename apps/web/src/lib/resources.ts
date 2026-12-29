@@ -129,6 +129,12 @@ import {
   warehouseScanResponseSchema,
   warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueResponseSchema,
+  warehouseReturnCheckConfirmRequestSchema,
+  warehouseReturnCheckConfirmResponseSchema,
+  warehouseReturnCheckEventsResponseSchema,
+  warehouseReturnCheckHistoryResponseSchema,
+  warehouseReturnCheckItemsResponseSchema,
+  warehouseReturnCheckLookupResponseSchema,
   warehouseSummaryResponseSchema,
   warehouseImportExecuteResponseSchema,
   warehouseImportPreviewResponseSchema,
@@ -352,6 +358,16 @@ import {
   type WarehouseSeparationListDetail,
   type WarehouseSeparationListQueueQuery,
   type WarehouseSeparationListQueueResponse,
+  type WarehouseReturnCheckConfirmRequest,
+  type WarehouseReturnCheckConfirmResponse,
+  type WarehouseReturnCheckEventsQuery,
+  type WarehouseReturnCheckEventsResponse,
+  type WarehouseReturnCheckHistoryQuery,
+  type WarehouseReturnCheckHistoryResponse,
+  type WarehouseReturnCheckItemsQuery,
+  type WarehouseReturnCheckItemsResponse,
+  type WarehouseReturnCheckLookupQuery,
+  type WarehouseReturnCheckLookupResponse,
   type WarehouseStatusChangeRequest,
   type WarehouseSummary,
 } from '@portalone/shared';
@@ -2349,6 +2365,75 @@ export async function removeWarehouseEquipmentListUnit(
       method: 'DELETE',
       schema: warehouseEquipmentListUnitMutationResponseSchema,
     },
+  );
+}
+
+export async function listWarehouseReturnCheckEvents(
+  query: WarehouseReturnCheckEventsQuery,
+): Promise<WarehouseReturnCheckEventsResponse> {
+  const params = new URLSearchParams();
+  params.set('limit', String(query.limit));
+  return apiRequest(
+    `/api/private/warehouse/return-check/events?${params.toString()}`,
+    { schema: warehouseReturnCheckEventsResponseSchema },
+  );
+}
+
+export async function listWarehouseReturnCheckItems(
+  query: WarehouseReturnCheckItemsQuery,
+): Promise<WarehouseReturnCheckItemsResponse> {
+  const params = new URLSearchParams();
+  params.set('mode', query.mode);
+  params.set('limit', String(query.limit));
+  if (query.mode === 'EVENT' && query.eventId) {
+    params.set('eventId', query.eventId);
+  }
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  return apiRequest(
+    `/api/private/warehouse/return-check/items?${params.toString()}`,
+    { schema: warehouseReturnCheckItemsResponseSchema },
+  );
+}
+
+export async function lookupWarehouseReturnCheckItem(
+  query: WarehouseReturnCheckLookupQuery,
+): Promise<WarehouseReturnCheckLookupResponse> {
+  const params = new URLSearchParams();
+  params.set('mode', query.mode);
+  params.set('code', query.code);
+  if (query.mode === 'EVENT' && query.eventId) {
+    params.set('eventId', query.eventId);
+  }
+  return apiRequest(
+    `/api/private/warehouse/return-check/lookup?${params.toString()}`,
+    { schema: warehouseReturnCheckLookupResponseSchema },
+  );
+}
+
+export async function confirmWarehouseReturnCheck(
+  input: WarehouseReturnCheckConfirmRequest,
+): Promise<WarehouseReturnCheckConfirmResponse> {
+  const body = warehouseReturnCheckConfirmRequestSchema.parse(input);
+  return apiRequest('/api/private/warehouse/return-check/confirm', {
+    method: 'POST',
+    body,
+    schema: warehouseReturnCheckConfirmResponseSchema,
+  });
+}
+
+export async function listWarehouseReturnCheckHistory(
+  query: WarehouseReturnCheckHistoryQuery,
+): Promise<WarehouseReturnCheckHistoryResponse> {
+  const params = new URLSearchParams();
+  params.set('limit', String(query.limit));
+  if (query.eventId) params.set('eventId', query.eventId);
+  if (query.outcome && query.outcome !== 'ALL') {
+    params.set('outcome', query.outcome);
+  }
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  return apiRequest(
+    `/api/private/warehouse/return-check/history?${params.toString()}`,
+    { schema: warehouseReturnCheckHistoryResponseSchema },
   );
 }
 

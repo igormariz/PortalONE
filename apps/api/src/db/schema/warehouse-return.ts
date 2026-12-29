@@ -1,0 +1,151 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { users } from './auth.js';
+import { events } from './events.js';
+import { logisticsAllocations } from './logistics.js';
+import { warehouseAssets, warehouseCases } from './warehouse.js';
+
+export const warehouseReturnChecks = pgTable(
+  'warehouse_return_checks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'restrict' }),
+    allocationId: uuid('allocation_id')
+      .notNull()
+      .references(() => logisticsAllocations.id, { onDelete: 'restrict' }),
+    targetType: text('target_type').notNull(),
+    caseId: uuid('case_id').references(() => warehouseCases.id, {
+      onDelete: 'restrict',
+    }),
+    assetId: uuid('asset_id').references(() => warehouseAssets.id, {
+      onDelete: 'restrict',
+    }),
+    itemCode: text('item_code').notNull(),
+    itemName: text('item_name').notNull(),
+    mode: text('mode').notNull(),
+    outcome: text('outcome').notNull(),
+    notes: text('notes'),
+    checkedByUserId: uuid('checked_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    checkedByName: text('checked_by_name').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('warehouse_return_checks_allocation_unique').on(
+      table.allocationId,
+    ),
+    check(
+      'warehouse_return_checks_target_type_check',
+      sql`${table.targetType} in ('CASE', 'ASSET')`,
+    ),
+    check(
+      'warehouse_return_checks_polymorphic_check',
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null))`,
+    ),
+    check(
+      'warehouse_return_checks_mode_check',
+      sql`${table.mode} in ('EVENT', 'FREE')`,
+    ),
+    check(
+      'warehouse_return_checks_outcome_check',
+      sql`${table.outcome} in ('OK', 'MAINTENANCE')`,
+    ),
+    index('warehouse_return_checks_event_checked_idx').on(
+      table.eventId,
+      table.checkedAt.desc(),
+    ),
+    index('warehouse_return_checks_checked_idx').on(table.checkedAt.desc()),
+    index('warehouse_return_checks_case_idx').on(table.caseId),
+    index('warehouse_return_checks_asset_idx').on(table.assetId),
+  ],
+);
+
+export const warehouseMaintenanceOrders = pgTable(
+  'warehouse_maintenance_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    targetType: text('target_type').notNull(),
+    caseId: uuid('case_id').references(() => warehouseCases.id, {
+      onDelete: 'restrict',
+    }),
+    assetId: uuid('asset_id').references(() => warehouseAssets.id, {
+      onDelete: 'restrict',
+    }),
+    itemCode: text('item_code').notNull(),
+    itemName: text('item_name').notNull(),
+    sourceEventId: uuid('source_event_id').references(() => events.id, {
+      onDelete: 'set null',
+    }),
+    returnCheckId: uuid('return_check_id').references(
+      () => warehouseReturnChecks.id,
+      { onDelete: 'set null' },
+    ),
+    status: text('status').notNull().default('OPEN'),
+    reportedNotes: text('reported_notes'),
+    reportedByUserId: uuid('reported_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    reportedByName: text('reported_by_name').notNull(),
+    reportedAt: timestamp('reported_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    resolvedByUserId: uuid('resolved_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolutionNotes: text('resolution_notes'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('warehouse_maintenance_orders_return_check_unique').on(
+      table.returnCheckId,
+    ),
+    check(
+      'warehouse_maintenance_orders_target_type_check',
+      sql`${table.targetType} in ('CASE', 'ASSET')`,
+    ),
+    check(
+      'warehouse_maintenance_orders_polymorphic_check',
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null))`,
+    ),
+    check(
+      'warehouse_maintenance_orders_status_check',
+      sql`${table.status} in ('OPEN', 'RESOLVED')`,
+    ),
+    index('warehouse_maintenance_orders_status_reported_idx').on(
+      table.status,
+      table.reportedAt.desc(),
+    ),
+    index('warehouse_maintenance_orders_case_idx').on(table.caseId),
+    index('warehouse_maintenance_orders_asset_idx').on(table.assetId),
+    index('warehouse_maintenance_orders_source_event_idx').on(
+      table.sourceEventId,
+    ),
+  ],
+);
+
+export type WarehouseReturnCheck = typeof warehouseReturnChecks.$inferSelect;
+export type NewWarehouseReturnCheck =
+  typeof warehouseReturnChecks.$inferInsert;
+export type WarehouseMaintenanceOrder =
+  typeof warehouseMaintenanceOrders.$inferSelect;
+export type NewWarehouseMaintenanceOrder =
+  typeof warehouseMaintenanceOrders.$inferInsert;

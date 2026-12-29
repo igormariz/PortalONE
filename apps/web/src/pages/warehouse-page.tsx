@@ -3,6 +3,7 @@ import type {
   WarehouseCaseModel,
   WarehouseCategory,
   WarehouseItemModel,
+  WarehouseReturnCheckEvent,
   WarehouseSeparationListQueueItem,
   WarehouseSeparationListQueueStatusFilter,
   WarehouseSummary,
@@ -13,6 +14,7 @@ import {
   ArrowRight,
   Boxes,
   CheckCircle2,
+  ClipboardCheck,
   Cpu,
   ListChecks,
   Loader2,
@@ -44,6 +46,7 @@ import {
 } from '@/components/warehouse/case-model-dialog';
 import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
+import { WarehouseReturnCheckPanel } from '@/components/warehouse/warehouse-return-check-panel';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -68,6 +71,7 @@ import {
   listWarehouseCaseModels,
   listWarehouseCategories,
   listWarehouseItemModels,
+  listWarehouseReturnCheckEvents,
   listWarehouseSeparationLists,
   setWarehouseCaseModelActive,
   setWarehouseCategoryActive,
@@ -81,6 +85,7 @@ type TabKey =
   | 'cases'
   | 'equipamentos'
   | 'categorias';
+type ExpeditionSubTab = 'separation' | 'return-check';
 type WarehouseDeleteTarget =
   | { kind: 'category'; item: WarehouseCategory }
   | { kind: 'item-model'; item: WarehouseItemModel }
@@ -119,6 +124,10 @@ function resolveTab(raw: string | null): TabKey {
   return 'expedicao';
 }
 
+function resolveExpeditionSubTab(raw: string | null): ExpeditionSubTab {
+  return raw === 'return-check' ? 'return-check' : 'separation';
+}
+
 export function WarehousePage() {
   const canManage = usePermission('equipment:manage');
   const canDeleteRecords = useCanDeleteRecords();
@@ -126,6 +135,7 @@ export function WarehousePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = resolveTab(searchParams.get('tab'));
+  const activeSubTab = resolveExpeditionSubTab(searchParams.get('subtab'));
 
   const [summary, setSummary] = useState<WarehouseSummary | null>(null);
   const [categories, setCategories] = useState<WarehouseCategory[]>([]);
@@ -161,6 +171,15 @@ export function WarehousePage() {
   const [queueLoading, setQueueLoading] = useState(false);
   const [startingListId, setStartingListId] = useState<string | null>(null);
 
+  // Conferência de retorno (Expedição)
+  const [returnCheckEvents, setReturnCheckEvents] = useState<
+    WarehouseReturnCheckEvent[]
+  >([]);
+  const [returnCheckPendingTotal, setReturnCheckPendingTotal] = useState(0);
+  const [returnCheckEventsLoading, setReturnCheckEventsLoading] =
+    useState(false);
+  const [returnCheckRealtimeTick, setReturnCheckRealtimeTick] = useState(0);
+
   // Modelos filters & data
   const [modelSearch, setModelSearch] = useState('');
   const debouncedModelSearch = useDebouncedValue(modelSearch, 300);
@@ -192,8 +211,29 @@ export function WarehousePage() {
   function setTab(next: TabKey) {
     const params = new URLSearchParams(searchParams);
     params.set('tab', next);
+    if (next !== 'expedicao') params.delete('subtab');
     setSearchParams(params, { replace: true });
   }
+
+  function setExpeditionSubTab(next: ExpeditionSubTab) {
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', 'expedicao');
+    params.set('subtab', next);
+    setSearchParams(params, { replace: true });
+  }
+
+  const loadReturnCheckEvents = useCallback(async (silent = false) => {
+    if (!silent) setReturnCheckEventsLoading(true);
+    try {
+      const response = await listWarehouseReturnCheckEvents({ limit: 100 });
+      setReturnCheckEvents(response.items);
+      setReturnCheckPendingTotal(response.pendingTotal);
+    } catch (caught) {
+      if (!silent) setError(getErrorMessage(caught));
+    } finally {
+      if (!silent) setReturnCheckEventsLoading(false);
+    }
+  }, []);
 
   function notifySaved(message: string) {
     setNotice(message);
@@ -242,6 +282,11 @@ export function WarehousePage() {
       active = false;
     };
   }, [activeTab, debouncedQueueSearch, queueStatus, refreshTick]);
+
+  useEffect(() => {
+    if (activeTab !== 'expedicao') return;
+    void loadReturnCheckEvents(false);
+  }, [activeTab, refreshTick, loadReturnCheckEvents]);
 
   async function handleStartSeparation(item: WarehouseSeparationListQueueItem) {
     if (!canManage || startingListId) return;
@@ -371,17 +416,26 @@ export function WarehousePage() {
     debouncedModelSearch,
   ]);
 
+  const refreshReturnCheckSilently = useCallback(async () => {
+    if (activeTab !== 'expedicao') return;
+    await loadReturnCheckEvents(true);
+  }, [activeTab, loadReturnCheckEvents]);
+
   useRealtimeSubscription({
     domains: [
       'equipment_lists',
       'logistics_team',
+      'logistics_events',
       'events',
+      'warehouse',
       'warehouse_inventory',
     ],
     onEvent: () => {
       void refreshQueueSilently();
       void refreshCatalogSilently();
       void refreshModelsSilently();
+      void refreshReturnCheckSilently();
+      setReturnCheckRealtimeTick((current) => current + 1);
     },
   });
 
@@ -555,8 +609,78 @@ export function WarehousePage() {
        * TAB 1: EXPEDIÇÃO — Fila de Listas de Separação
        * ===================================================================== */}
       {activeTab === 'expedicao' ? (
-        <section className="space-y-4" data-warehouse-separation-queue="true">
-          <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
+        <div className="min-w-0 space-y-4" data-warehouse-expedition="true">
+          <div
+            role="tablist"
+            aria-label="Subseções da Expedição"
+            data-warehouse-expedition-subtabs="true"
+            className="flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-zinc-200/80 bg-[#efede7]/85 p-1.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'separation'}
+              data-warehouse-subtab="separation"
+              onClick={() => setExpeditionSubTab('separation')}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm',
+                activeSubTab === 'separation'
+                  ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                  : 'text-zinc-600 hover:bg-white/60 hover:text-zinc-900',
+              )}
+            >
+              <ListChecks className="size-4 shrink-0" />
+              <span>Fila de separação</span>
+              {queueTotal > 0 ? (
+                <span
+                  className={cn(
+                    'sv-stencil rounded-full px-2 py-0.5 text-[11px] font-bold',
+                    activeSubTab === 'separation'
+                      ? 'bg-amber-500/15 text-amber-800'
+                      : 'bg-zinc-200/80 text-zinc-600',
+                  )}
+                >
+                  {queueTotal}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'return-check'}
+              data-warehouse-subtab="return-check"
+              onClick={() => setExpeditionSubTab('return-check')}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all sm:text-sm',
+                activeSubTab === 'return-check'
+                  ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-900/10'
+                  : 'text-zinc-600 hover:bg-white/60 hover:text-zinc-900',
+              )}
+            >
+              <ClipboardCheck className="size-4 shrink-0" />
+              <span>Conferência de retorno</span>
+              <span
+                data-return-subtab-badge="true"
+                className={cn(
+                  'sv-stencil rounded-full px-2 py-0.5 text-[11px] font-bold',
+                  activeSubTab === 'return-check'
+                    ? 'bg-amber-500/15 text-amber-800'
+                    : returnCheckPendingTotal > 0
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-zinc-200/80 text-zinc-600',
+                )}
+              >
+                {returnCheckPendingTotal}
+              </span>
+            </button>
+          </div>
+
+          {activeSubTab === 'separation' ? (
+            <section
+              className="space-y-4"
+              data-warehouse-separation-queue="true"
+            >
+              <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
             <div className="relative min-w-0">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
               <Input
@@ -844,7 +968,18 @@ export function WarehousePage() {
               })}
             </div>
           )}
-        </section>
+            </section>
+          ) : (
+            <WarehouseReturnCheckPanel
+              events={returnCheckEvents}
+              eventsLoading={returnCheckEventsLoading}
+              canManage={canManage}
+              refreshTick={refreshTick}
+              realtimeTick={returnCheckRealtimeTick}
+              onRefreshEvents={() => loadReturnCheckEvents(true)}
+            />
+          )}
+        </div>
       ) : null}
 
       {/* =====================================================================

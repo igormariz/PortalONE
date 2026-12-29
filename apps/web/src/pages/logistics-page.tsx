@@ -706,6 +706,7 @@ function LogisticsEventsTab({ canManage }: { canManage: boolean }) {
       'logistics_team',
       'events',
       'contracts',
+      'warehouse',
     ],
     onEvent: () => {
       void load(true);
@@ -1143,7 +1144,12 @@ function LogisticsKitsTab({
   }, [load]);
 
   useRealtimeSubscription({
-    domains: ['logistics_events', 'warehouse_inventory', 'logistics_team'],
+    domains: [
+      'logistics_events',
+      'warehouse_inventory',
+      'logistics_team',
+      'warehouse',
+    ],
     onEvent: () => {
       void load(true);
     },

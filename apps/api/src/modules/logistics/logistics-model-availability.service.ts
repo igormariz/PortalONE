@@ -49,6 +49,10 @@ const modelKey = (targetType: LogisticsTargetType, modelId: string) =>
   `${targetType}:${modelId}`;
 
 const allocatedRootCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" <> 'CANCELADO' and "la"."parent_allocation_id" is null), 0)::int`;
+// Unidades já devolvidas fisicamente (inclusive pela conferência de retorno)
+// deixam de reservar estoque para os demais eventos cuja janela logística
+// sobrepõe a janela original, liberando disponibilidade imediata na Logística.
+const returnedRootCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."demand_id" = "logistics_demands"."id" and "la"."status" = 'DEVOLVIDO' and "la"."parent_allocation_id" is null), 0)::int`;
 
 function formatShortageList(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? '';
@@ -209,7 +213,7 @@ export async function loadModelAvailabilityForWindow(
         targetType: logisticsDemands.targetType,
         itemModelId: logisticsDemands.itemModelId,
         caseModelId: logisticsDemands.caseModelId,
-        reserved: sql<number>`sum(greatest(${logisticsDemands.quantity}, ${allocatedRootCountSql}))::int`,
+        reserved: sql<number>`sum(greatest(0, greatest(${logisticsDemands.quantity}, ${allocatedRootCountSql}) - ${returnedRootCountSql}))::int`,
       })
       .from(logisticsDemands)
       .innerJoin(events, eq(events.id, logisticsDemands.eventId))

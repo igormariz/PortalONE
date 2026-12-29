@@ -15,3 +15,4 @@ export * from './settings.js';
 export * from './venues.js';
 export * from './warehouses.js';
 export * from './warehouse.js';
+export * from './warehouse-return.js';

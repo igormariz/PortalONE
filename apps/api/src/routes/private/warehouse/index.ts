@@ -66,6 +66,16 @@ import {
   warehouseSeparationListDetailSchema,
   warehouseSeparationListQueueQuerySchema,
   warehouseSeparationListQueueResponseSchema,
+  warehouseReturnCheckConfirmRequestSchema,
+  warehouseReturnCheckConfirmResponseSchema,
+  warehouseReturnCheckEventsQuerySchema,
+  warehouseReturnCheckEventsResponseSchema,
+  warehouseReturnCheckHistoryQuerySchema,
+  warehouseReturnCheckHistoryResponseSchema,
+  warehouseReturnCheckItemsQuerySchema,
+  warehouseReturnCheckItemsResponseSchema,
+  warehouseReturnCheckLookupQuerySchema,
+  warehouseReturnCheckLookupResponseSchema,
 } from '@portalone/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -170,6 +180,13 @@ import {
   getWarehouseSeparationListDetail,
   listWarehouseSeparationLists,
 } from '../../../modules/warehouse/warehouse-separation-queue.service.js';
+import {
+  confirmWarehouseReturnCheck,
+  listWarehouseReturnCheckEvents,
+  listWarehouseReturnCheckHistory,
+  listWarehouseReturnCheckItems,
+  lookupWarehouseReturnCheckItem,
+} from '../../../modules/warehouse/warehouse-return-check.service.js';
 
 const readPermission = requireAnyPermission(['equipment:read', 'equipment:manage']);
 const managePermission = requirePermission('equipment:manage');
@@ -1328,6 +1345,86 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       );
     },
   );
+
+  // Conferência de retorno de equipamentos
+  app.get('/return-check/events', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseReturnCheckEventsQuerySchema,
+      request.query,
+    );
+    return warehouseReturnCheckEventsResponseSchema.parse(
+      await listWarehouseReturnCheckEvents(query),
+    );
+  });
+
+  app.get('/return-check/items', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseReturnCheckItemsQuerySchema,
+      request.query,
+    );
+    return warehouseReturnCheckItemsResponseSchema.parse(
+      await listWarehouseReturnCheckItems(query),
+    );
+  });
+
+  app.get('/return-check/lookup', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseReturnCheckLookupQuerySchema,
+      request.query,
+    );
+    return warehouseReturnCheckLookupResponseSchema.parse(
+      await lookupWarehouseReturnCheckItem(query),
+    );
+  });
+
+  app.post(
+    '/return-check/confirm',
+    { preHandler: managePermission },
+    async (request, reply) => {
+      const input = parseInput(
+        warehouseReturnCheckConfirmRequestSchema,
+        request.body,
+      );
+      const response = await confirmWarehouseReturnCheck(
+        input,
+        actorFrom(request),
+      );
+      await audit(request, 'warehouse.return_check.confirmed', 'warehouse_return_checks', response.check.id, {
+        eventId: response.check.eventId,
+        allocationId: response.check.allocationId,
+        targetType: response.check.targetType,
+        itemCode: response.check.itemCode,
+        itemName: response.check.itemName,
+        mode: response.check.mode,
+        outcome: response.check.outcome,
+        notes: response.check.notes,
+        maintenanceOrderId: response.maintenanceOrder?.id ?? null,
+      });
+      if (response.maintenanceOrder) {
+        await audit(request, 'warehouse.maintenance.opened', 'warehouse_maintenance_orders', response.maintenanceOrder.id, {
+          targetType: response.maintenanceOrder.targetType,
+          itemCode: response.maintenanceOrder.itemCode,
+          itemName: response.maintenanceOrder.itemName,
+          sourceEventId: response.maintenanceOrder.sourceEventId,
+          returnCheckId: response.maintenanceOrder.returnCheckId,
+          reportedNotes: response.maintenanceOrder.reportedNotes,
+        });
+      }
+      return reply.send(
+        warehouseReturnCheckConfirmResponseSchema.parse(response),
+      );
+    },
+  );
+
+  app.get('/return-check/history', { preHandler: readPermission }, async (request) => {
+    const query = parseInput(
+      warehouseReturnCheckHistoryQuerySchema,
+      request.query,
+    );
+    return warehouseReturnCheckHistoryResponseSchema.parse(
+      await listWarehouseReturnCheckHistory(query),
+    );
+  });
 
   // Mídia autenticada
   app.get('/media/:filename', { preHandler: catalogReadPermission }, async (request, reply) => {

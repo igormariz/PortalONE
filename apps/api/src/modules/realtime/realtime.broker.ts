@@ -18,6 +18,14 @@ const DOMAIN_REQUIRED_PERMISSIONS: Record<RealtimeDomain, readonly string[]> = {
     'coordinator:manage',
     'coordinator:view_all',
   ],
+  warehouse: [
+    'equipment:read',
+    'equipment:manage',
+    'logistics:read',
+    'logistics:manage',
+    'events:read',
+    'events:manage',
+  ],
   warehouse_inventory: ['equipment:read', 'equipment:manage'],
   logistics_team: [
     'logistics:read',

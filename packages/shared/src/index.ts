@@ -27,3 +27,4 @@ export * from './technical-projects.js';
 export * from './users.js';
 export * from './venues.js';
 export * from './warehouse.js';
+export * from './warehouse-return.js';

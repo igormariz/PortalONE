@@ -267,6 +267,13 @@
       "when": 1798482608066,
       "tag": "0037_event_technical_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798515689130,
+      "tag": "0038_warehouse_return_and_maintenance",
+      "breakpoints": true
     }
   ]
 }

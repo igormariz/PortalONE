@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const REALTIME_DOMAINS = [
   'equipment_lists',
+  'warehouse',
   'warehouse_inventory',
   'logistics_team',
   'logistics_events',

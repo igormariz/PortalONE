@@ -1362,6 +1362,7 @@ export function LogisticsEventPage() {
       'logistics_team',
       'events',
       'contracts',
+      'warehouse',
     ],
     onEvent: () => {
       void load(true);
