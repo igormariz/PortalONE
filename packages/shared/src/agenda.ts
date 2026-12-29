@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { equipmentStatusSchema } from './equipment-status.js';
 
 function isRealDateString(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -126,6 +127,37 @@ export const agendaRowToneSchema = z.enum([
   'DEFAULT_CLOSED',
 ]);
 
+export const AGENDA_STAGE_PHASES = [
+  'MONTAGEM',
+  'EXECUCAO',
+  'DESMONTAGEM',
+] as const;
+
+export const agendaStagePhaseSchema = z.enum(AGENDA_STAGE_PHASES);
+
+export const agendaStageStatusSchema = z.enum([
+  'NOT_STARTED',
+  'IN_PROGRESS',
+  'COMPLETED',
+]);
+
+export const agendaStageSummarySchema = z.object({
+  phase: agendaStagePhaseSchema,
+  label: z.string().min(1),
+  status: agendaStageStatusSchema,
+  daysCount: z.number().int().nonnegative(),
+  completedDaysCount: z.number().int().nonnegative(),
+  datesLabel: z.string().min(1).nullable(),
+});
+
+export const agendaEventStatusSchema = z.enum([
+  'PLANEJAMENTO',
+  'CONFIRMADO',
+  'EM_EXECUCAO',
+  'FINALIZADO',
+  'CANCELADO',
+]);
+
 export const agendaRowSchema = z.object({
   rowKey: z.string().min(1),
   sourceType: agendaSourceTypeSchema,
@@ -134,6 +166,10 @@ export const agendaRowSchema = z.object({
   leadId: z.uuid().nullable(),
   eventCode: z.string().nullable(),
   leadCode: z.string().nullable(),
+  eventStatus: agendaEventStatusSchema.nullable(),
+  equipmentStatus: equipmentStatusSchema.nullable(),
+  statusLabel: z.string().nullable(),
+  stages: z.array(agendaStageSummarySchema),
   lineId: z.uuid().nullable(),
   lineKey: z.string().min(1),
   lineName: z.string().nullable(),
@@ -196,6 +232,10 @@ export type ScheduleBlockCreateRequest = z.infer<
 export type AgendaSourceType = z.infer<typeof agendaSourceTypeSchema>;
 export type AgendaLineCategory = z.infer<typeof agendaLineCategorySchema>;
 export type AgendaRowTone = z.infer<typeof agendaRowToneSchema>;
+export type AgendaStagePhase = z.infer<typeof agendaStagePhaseSchema>;
+export type AgendaStageStatus = z.infer<typeof agendaStageStatusSchema>;
+export type AgendaStageSummary = z.infer<typeof agendaStageSummarySchema>;
+export type AgendaEventStatus = z.infer<typeof agendaEventStatusSchema>;
 export type AgendaRow = z.infer<typeof agendaRowSchema>;
 export type AgendaEventsQuery = z.infer<typeof agendaEventsQuerySchema>;
 export type AgendaEventsResponse = z.infer<typeof agendaEventsResponseSchema>;

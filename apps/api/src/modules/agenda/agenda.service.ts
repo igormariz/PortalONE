@@ -1,10 +1,14 @@
 import {
+  EVENT_TEAM_STAGE_LABELS,
   getPersonDisplayName,
   normalizeCodeSearch,
   type AgendaEventsQuery,
   type AgendaLineCategory,
   type AgendaRow,
   type AgendaRowTone,
+  type AgendaStagePhase,
+  type AgendaStageStatus,
+  type AgendaStageSummary,
   type EventDetail,
   type EventUpdateRequest,
   type CrmLead,
@@ -92,6 +96,48 @@ function displayFromColumns(
   });
 }
 
+const AGENDA_STAGE_ORDER: readonly AgendaStagePhase[] = [
+  'MONTAGEM',
+  'EXECUCAO',
+  'DESMONTAGEM',
+];
+
+const EVENT_STATUS_LABELS: Record<string, string> = {
+  PLANEJAMENTO: 'Planejamento',
+  CONFIRMADO: 'Confirmado',
+  EM_EXECUCAO: 'Em execução',
+  FINALIZADO: 'Finalizado',
+  CANCELADO: 'Cancelado',
+};
+
+const VALID_EVENT_STATUSES = new Set(Object.keys(EVENT_STATUS_LABELS));
+const VALID_EQUIPMENT_STATUSES = new Set([
+  'AWAITING_DEFINITION',
+  'PLANNING',
+  'SENT_TO_WAREHOUSE',
+  'IN_SEPARATION',
+  'SEPARATED',
+]);
+
+function toAgendaEventStatus(value: string): AgendaRow['eventStatus'] {
+  return VALID_EVENT_STATUSES.has(value)
+    ? (value as NonNullable<AgendaRow['eventStatus']>)
+    : null;
+}
+
+function toAgendaEquipmentStatus(
+  value: string,
+): AgendaRow['equipmentStatus'] {
+  return VALID_EQUIPMENT_STATUSES.has(value)
+    ? (value as NonNullable<AgendaRow['equipmentStatus']>)
+    : null;
+}
+
+function formatAgendaDateBr(value: string): string {
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
 function lineCategoryFor(line: {
   name: string;
   slug: string;
@@ -128,6 +174,7 @@ type EventRow = {
   lead_code: string | null;
   name: string;
   status: string;
+  equipment_status: string;
   event_start_at: Date;
   event_end_at: Date;
   event_complexity_id: string | null;
@@ -230,6 +277,15 @@ type LineRow = {
   sort_order: number;
 };
 
+type TeamDayRow = {
+  event_id: string;
+  stage_type: string;
+  work_date: string;
+  day_number: number;
+  started_at: Date | null;
+  finished_at: Date | null;
+};
+
 async function loadEventLinesMap(eventIds: string[]) {
   const result = new Map<string, LineRow[]>();
   if (eventIds.length === 0) return result;
@@ -308,6 +364,93 @@ async function loadLeadCollaboratorsMap(leadIds: string[]) {
   return result;
 }
 
+/**
+ * Carrega em uma única consulta agregada todos os dias de etapa dos eventos
+ * visíveis na agenda e resume cada fase na ordem canônica.
+ */
+async function loadEventStagesMap(
+  eventIds: string[],
+): Promise<Map<string, AgendaStageSummary[]>> {
+  const result = new Map<string, AgendaStageSummary[]>();
+  if (eventIds.length === 0) return result;
+
+  const daysResult = await pool.query<TeamDayRow>(
+    `SELECT d.event_id,
+            d.stage_type,
+            d.work_date,
+            d.day_number,
+            d.started_at,
+            d.finished_at
+     FROM event_team_days d
+     WHERE d.event_id = ANY($1::uuid[])
+     ORDER BY d.event_id ASC,
+              d.work_date ASC,
+              d.day_number ASC,
+              d.id ASC`,
+    [eventIds],
+  );
+
+  const grouped = new Map<string, Map<AgendaStagePhase, TeamDayRow[]>>();
+  for (const day of daysResult.rows) {
+    if (!AGENDA_STAGE_ORDER.includes(day.stage_type as AgendaStagePhase)) {
+      continue;
+    }
+    const phase = day.stage_type as AgendaStagePhase;
+    const eventGroup = grouped.get(day.event_id) ?? new Map();
+    const phaseRows = eventGroup.get(phase) ?? [];
+    phaseRows.push(day);
+    eventGroup.set(phase, phaseRows);
+    grouped.set(day.event_id, eventGroup);
+  }
+
+  for (const [eventId, phaseRowsByType] of grouped) {
+    const stages: AgendaStageSummary[] = [];
+    for (const phase of AGENDA_STAGE_ORDER) {
+      const days = phaseRowsByType.get(phase);
+      if (!days || days.length === 0) continue;
+
+      const completedDaysCount = days.filter(
+        (day) => day.finished_at !== null,
+      ).length;
+      const anyStarted = days.some(
+        (day) => day.started_at !== null || day.finished_at !== null,
+      );
+      let status: AgendaStageStatus = 'NOT_STARTED';
+      if (completedDaysCount === days.length) {
+        status = 'COMPLETED';
+      } else if (anyStarted || completedDaysCount > 0) {
+        status = 'IN_PROGRESS';
+      }
+
+      const distinctDates = [...new Set(days.map((day) => day.work_date))].sort();
+      const firstDate = distinctDates[0];
+      const lastDate = distinctDates[distinctDates.length - 1];
+      const datesLabel =
+        !firstDate
+          ? null
+          : !lastDate || lastDate === firstDate
+            ? formatAgendaDateBr(firstDate)
+            : `${formatAgendaDateBr(firstDate)} a ${formatAgendaDateBr(
+                lastDate,
+              )}`;
+
+      stages.push({
+        phase,
+        label: EVENT_TEAM_STAGE_LABELS[phase] ?? phase,
+        status,
+        daysCount: days.length,
+        completedDaysCount,
+        datesLabel,
+      });
+    }
+    if (stages.length > 0) {
+      result.set(eventId, stages);
+    }
+  }
+
+  return result;
+}
+
 export async function listAgendaEvents(
   actor: AgendaActor,
   query: AgendaEventsQuery,
@@ -322,6 +465,7 @@ export async function listAgendaEvents(
               l.lead_code,
               e.name,
               e.status,
+              e.equipment_status,
               e.event_start_at,
               e.event_end_at,
               e.event_complexity_id,
@@ -461,11 +605,13 @@ export async function listAgendaEvents(
     leadLines,
     eventCollaborators,
     leadCollaborators,
+    eventStages,
   ] = await Promise.all([
     loadEventLinesMap(eventIds),
     loadLeadLinesMap(leadIds),
     loadEventCollaboratorsMap(eventIds),
     loadLeadCollaboratorsMap(leadIds),
+    loadEventStagesMap(eventIds),
   ]);
 
   const rows: AgendaRow[] = [];
@@ -538,6 +684,11 @@ export async function listAgendaEvents(
         leadId: row.lead_id,
         eventCode: row.event_code,
         leadCode: row.lead_code,
+        eventStatus: toAgendaEventStatus(row.status),
+        equipmentStatus: toAgendaEquipmentStatus(row.equipment_status),
+        statusLabel:
+          EVENT_STATUS_LABELS[row.status]?.trim() || row.status || null,
+        stages: eventStages.get(row.id) ?? [],
         lineId: line.id || null,
         lineKey,
         lineName: line.name || null,
@@ -630,6 +781,11 @@ export async function listAgendaEvents(
         leadId: row.id,
         eventCode: null,
         leadCode: row.lead_code,
+        eventStatus: null,
+        equipmentStatus: null,
+        statusLabel:
+          row.stage_name?.trim() || 'Reserva / Contrato em andamento',
+        stages: [],
         lineId: line.id || null,
         lineKey,
         lineName: line.name || null,
@@ -680,6 +836,10 @@ export async function listAgendaEvents(
       leadId: null,
       eventCode: null,
       leadCode: null,
+      eventStatus: null,
+      equipmentStatus: null,
+      statusLabel: 'Agenda bloqueada',
+      stages: [],
       lineId: null,
       lineKey: 'GENERAL',
       lineName: null,
