@@ -41,7 +41,10 @@ import {
   formatDateTimePlain,
   formatWeekdayDate,
 } from '@/components/coordinator/coordinator-ui';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useValidationAlert } from '@/components/ui/floating-alert';
@@ -500,7 +503,14 @@ export function CoordinatorEventPage() {
               </p>
             </div>
 
-            <EventStatusBadges summary={detail.statusSummary} />
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <EventLifecycleBadge
+                lifecycleStatus={detail.lifecycleStatus}
+                lifecycleLabel={detail.lifecycleLabel}
+                lifecycleTone={detail.lifecycleTone}
+              />
+              <EventOperationalTags tags={detail.tags} />
+            </div>
           </div>
 
           <div

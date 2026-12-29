@@ -52,6 +52,8 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import { getEventTeamLightSummaries } from './event-team.service.js';
 import {
   assertLogisticsWindow,
@@ -577,7 +579,7 @@ export async function assertWarehouseCanSeparateEvent(
       logisticsListStatus: events.logisticsListStatus,
     })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
   if (!event) {
     throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
@@ -1643,6 +1645,12 @@ export async function sendEventEquipmentList(
     entityId: listId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action,
+    eventId,
+    entityId: listId,
+    actorUserId: actor.userId,
+  });
   return {
     success: true as const,
     list,
@@ -1780,6 +1788,12 @@ export async function reopenEventEquipmentList(
     entityId: listId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action: 'list.reopened',
+    eventId,
+    entityId: listId,
+    actorUserId: actor.userId,
+  });
   return {
     success: true as const,
     list,
@@ -1885,6 +1899,12 @@ export async function startWarehouseEventEquipmentList(
   }
   publishRealtime({
     domain: 'equipment_lists',
+    action: 'list.separation_started',
+    eventId: result.eventId,
+    entityId: result.listId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
     action: 'list.separation_started',
     eventId: result.eventId,
     entityId: result.listId,
@@ -2016,6 +2036,12 @@ export async function updateWarehouseEquipmentListItem(
   }
   publishRealtime({
     domain: 'equipment_lists',
+    action: 'list.item_updated',
+    eventId: result.eventId,
+    entityId: result.listId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
     action: 'list.item_updated',
     eventId: result.eventId,
     entityId: result.listId,

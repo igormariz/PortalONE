@@ -53,6 +53,7 @@ import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { publishLeadLifecycleUpdate } from '../../../modules/events/event-lifecycle-realtime.service.js';
 
 function publishContractUpdated(
   request: FastifyRequest,
@@ -639,6 +640,12 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     );
 
     publishContractUpdated(request, contract.id);
+    await publishLeadLifecycleUpdate({
+      leadId: contract.leadId,
+      entityId: contract.id,
+      action: 'contract.signed',
+      actorUserId: auth.user.id,
+    });
     return contractDetailResponseSchema.parse({ contract });
   });
 
@@ -661,6 +668,12 @@ export const contractRoutes: FastifyPluginAsync = async (app) => {
     );
 
     publishContractUpdated(request, contract.id);
+    await publishLeadLifecycleUpdate({
+      leadId: contract.leadId,
+      entityId: contract.id,
+      action: 'contract.canceled',
+      actorUserId: auth.user.id,
+    });
     return contractDetailResponseSchema.parse({ contract });
   });
 

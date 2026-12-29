@@ -11,6 +11,7 @@ import {
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import {
   addWarehouseHistory,
   type WarehouseDb,
@@ -56,7 +57,7 @@ export async function lockEventForLogistics(
   const [event] = await executor
     .select()
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1)
     .for('update');
 
@@ -78,7 +79,7 @@ export async function loadEventForLogistics(
   const [event] = await executor
     .select()
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
 
   if (!event) {

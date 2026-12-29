@@ -4,6 +4,7 @@ import {
   pendingEquipmentDeltaSchema,
 } from './equipment-lists.js';
 import { technicalProjectCurrentVersionSchema } from './technical-projects.js';
+import { eventLifecycleFieldsShape } from './event-lifecycle.js';
 import {
   equipmentStatusFilterSchema,
   equipmentStatusSchema,
@@ -344,6 +345,7 @@ export const logisticsEventSummarySchema = z.object({
   equipmentStatus: equipmentStatusSchema,
   fieldStatus: fieldStatusSchema.nullable(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   clientDisplayName: z.string().min(1),
   venueName: z.string().min(1),
   venueCityUf: z.string().nullable(),
@@ -530,6 +532,7 @@ export const warehouseDispatchEventSummarySchema = z.object({
   equipmentStatus: equipmentStatusSchema,
   fieldStatus: fieldStatusSchema.nullable(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),

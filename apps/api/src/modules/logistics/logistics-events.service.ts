@@ -1,7 +1,9 @@
 import {
   buildEventStatusSummary,
+  buildEventLifecycleFields,
   getPersonDisplayName,
   type EquipmentStatus,
+  type EventLifecycleFields,
   type FieldStatus,
   type LogisticsAllocation,
   type LogisticsAllocationBase,
@@ -66,6 +68,11 @@ import { loadModelAvailability } from './logistics-model-availability.service.js
 import { warehouseReferenceFromRow } from '../warehouses/warehouses.service.js';
 import { getEventTeamLightSummaries } from './event-team.service.js';
 import { getCurrentTechnicalProjectSummaries } from '../events/event-technical-projects.service.js';
+import {
+  getEventLifecycle,
+  loadEventLifecycles,
+} from '../events/event-lifecycle.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 const demandedUnitsSql = sql<number>`coalesce((select sum("ld"."quantity") from "logistics_demands" "ld" where "ld"."event_id" = "events"."id"), 0)::int`;
 const trackedAllocatedUnitsSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" <> 'CANCELADO'), 0)::int`;
@@ -140,6 +147,19 @@ export function toEventSummary(
     teamMembersCount: number;
   },
   technicalProjectCurrentVersion: LogisticsEventSummary['technicalProjectCurrentVersion'] = null,
+  lifecycle: EventLifecycleFields = buildEventLifecycleFields({
+    lifecycleStatus:
+      row.event.status === 'CANCELADO'
+        ? 'EVENT_CANCELED'
+        : row.event.status === 'FINALIZADO'
+          ? 'EVENT_COMPLETED'
+          : 'AWAITING_EQUIPMENT_LIST',
+    tags: {
+      contractPending: row.contractStatus !== 'ASSINADO',
+      teamPending: !(teamSummary?.hasTeam ?? false),
+      equipmentRevision: false,
+    },
+  }),
 ): LogisticsEventSummary {
   return {
     id: row.event.id,
@@ -159,6 +179,10 @@ export function toEventSummary(
         row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
       ),
     }),
+    lifecycleStatus: lifecycle.lifecycleStatus,
+    lifecycleLabel: lifecycle.lifecycleLabel,
+    lifecycleTone: lifecycle.lifecycleTone,
+    tags: lifecycle.tags,
     clientDisplayName: getPersonDisplayName({
       isPf: row.clientIsPf,
       isPj: row.clientIsPj,
@@ -213,7 +237,7 @@ function progressCondition(
 export async function listLogisticsEvents(
   query: LogisticsEventListQuery,
 ): Promise<LogisticsEventListResponse> {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eventLeadNotLostCondition];
 
   if (query.q) {
     const pattern = `%${query.q}%`;
@@ -286,10 +310,12 @@ export async function listLogisticsEvents(
   ]);
 
   const eventIds = rows.map((row) => (row as EventSummaryRow).event.id);
-  const [teamSummaries, technicalProjectSummaries] = await Promise.all([
-    getEventTeamLightSummaries(eventIds),
-    getCurrentTechnicalProjectSummaries(eventIds),
-  ]);
+  const [teamSummaries, technicalProjectSummaries, lifecycleByEvent] =
+    await Promise.all([
+      getEventTeamLightSummaries(eventIds),
+      getCurrentTechnicalProjectSummaries(eventIds),
+      loadEventLifecycles(eventIds),
+    ]);
 
   return {
     items: rows.map((row) => {
@@ -298,6 +324,7 @@ export async function listLogisticsEvents(
         typedRow,
         teamSummaries.get(typedRow.event.id),
         technicalProjectSummaries.get(typedRow.event.id) ?? null,
+        lifecycleByEvent.get(typedRow.event.id),
       );
     }),
     total: totalRow[0]?.value ?? 0,
@@ -393,6 +420,7 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
         .where(
           and(
             activeStatusCondition,
+            eventLeadNotLostCondition,
             sql`${events.logisticsDepartureAt} is null and ${events.logisticsReturnAt} is null`,
           ),
         ),
@@ -402,6 +430,7 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
         .where(
           and(
             activeStatusCondition,
+            eventLeadNotLostCondition,
             eq(events.logisticsListStatus, 'RASCUNHO'),
           ),
         ),
@@ -411,13 +440,14 @@ export async function getLogisticsKpiSummary(): Promise<LogisticsKpiSummary> {
         .where(
           and(
             activeStatusCondition,
+            eventLeadNotLostCondition,
             eq(events.logisticsListStatus, 'ENVIADA'),
           ),
         ),
       db
         .select({ value: count() })
         .from(events)
-        .where(inFieldSql),
+        .where(and(inFieldSql, eventLeadNotLostCondition)),
       db
         .select({ value: count() })
         .from(logisticsAllocations)
@@ -460,7 +490,7 @@ async function buildLogisticsEventDetail(
   requireSent = false,
 ): Promise<LogisticsEventDetailResponse> {
   const [summaryRow] = await baseEventSummaryQuery()
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
 
   if (!summaryRow) {
@@ -811,14 +841,17 @@ async function buildLogisticsEventDetail(
     }
   }
 
-  const [teamSummaries, technicalProjectSummaries] = await Promise.all([
-    getEventTeamLightSummaries([eventId]),
-    getCurrentTechnicalProjectSummaries([eventId]),
-  ]);
+  const [teamSummaries, technicalProjectSummaries, lifecycle] =
+    await Promise.all([
+      getEventTeamLightSummaries([eventId]),
+      getCurrentTechnicalProjectSummaries([eventId]),
+      getEventLifecycle(eventId),
+    ]);
   const eventSummary = toEventSummary(
     summaryRow as EventSummaryRow,
     teamSummaries.get(eventId),
     technicalProjectSummaries.get(eventId) ?? null,
+    lifecycle,
   );
 
   return {

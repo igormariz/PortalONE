@@ -26,6 +26,7 @@ import {
   validateNfePdfContent,
   type NfePdfValidationExpected,
 } from './nfe-pdf-validator.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 export const INVOICE_FILE_REMOVED_CODE = 'INVOICE_FILE_REMOVED';
 export const INVOICE_FILE_REMOVED_MESSAGE =
@@ -283,7 +284,7 @@ async function computeInvoiceEvents(
       coordinatorFeeCents: events.coordinatorFeeCents,
     })
     .from(events)
-    .where(inArray(events.id, eventIds));
+    .where(and(inArray(events.id, eventIds), eventLeadNotLostCondition));
 
   const assignmentRows = await tx
     .select({

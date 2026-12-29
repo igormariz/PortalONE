@@ -32,7 +32,7 @@ import {
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
-import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../../../modules/events/event-lifecycle-realtime.service.js';
 import {
   getEventCoordinatorUserId,
   publishMyEventsUpdated,
@@ -67,14 +67,12 @@ async function publishTeamUpdated(
   affectedUserIds: Iterable<string>,
 ): Promise<void> {
   const actorUserId = getAuthContext(request).user.id;
-  for (const domain of ['logistics_team', 'coordinator'] as const) {
-    publishRealtime({
-      domain,
-      action: 'team.updated',
-      eventId,
-      actorUserId,
-    });
-  }
+  broadcastEventLifecycleUpdate({
+    action: 'team.updated',
+    eventId,
+    entityId: eventId,
+    actorUserId,
+  });
   publishMyEventsUpdated(eventId, affectedUserIds, actorUserId);
 }
 
@@ -375,13 +373,6 @@ export const eventTeamRoutes: FastifyPluginAsync = async (app) => {
         },
       );
       await publishTeamUpdated(request, eventId, [assignment.userId]);
-      publishRealtime({
-        domain: 'coordinator',
-        action: 'field.assignment.updated',
-        eventId,
-        entityId: assignment.id,
-        actorUserId: getAuthContext(request).user.id,
-      });
       return eventTeamAssignmentResponseSchema.parse({
         success: true,
         team,

@@ -29,7 +29,10 @@ import {
   normalizeEventLineIds,
 } from '@/components/crm/event-line-selector';
 import { CONTRACT_STATUS_LABELS } from '@/components/contracts/contract-status-badge';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { EventTimelinePanel } from '@/components/events/event-timeline-panel';
 import { LogisticsListStatusBadge } from '@/components/logistics/logistics-common';
 import { Badge } from '@/components/ui/badge';
@@ -81,14 +84,6 @@ const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   FINALIZADO: 'Finalizado',
   CANCELADO: 'Cancelado',
 };
-
-function statusVariant(status: EventStatus) {
-  if (status === 'FINALIZADO') return 'success' as const;
-  if (status === 'CANCELADO') return 'destructive' as const;
-  if (status === 'EM_EXECUCAO') return 'warning' as const;
-  if (status === 'CONFIRMADO') return 'default' as const;
-  return 'secondary' as const;
-}
 
 function toDateTimeLocal(value: string | null): string {
   if (!value) return '';
@@ -246,6 +241,9 @@ export function EventDetailPage() {
       'logistics_team',
       'logistics_events',
       'contracts',
+      'warehouse',
+      'crm',
+      'coordinator',
     ],
     onEvent: () => {
       void load(true);
@@ -616,10 +614,13 @@ export function EventDetailPage() {
             <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950">
               {event.eventCode}
             </span>
-            <Badge variant={statusVariant(event.status)}>
-              {EVENT_STATUS_LABELS[event.status]}
-            </Badge>
-            <EventStatusBadges summary={event.statusSummary} compact />
+            <EventLifecycleBadge
+              lifecycleStatus={event.lifecycleStatus}
+              lifecycleLabel={event.lifecycleLabel}
+              lifecycleTone={event.lifecycleTone}
+              compact
+            />
+            <EventOperationalTags tags={event.tags} compact />
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
             {contract ? (
               <Badge

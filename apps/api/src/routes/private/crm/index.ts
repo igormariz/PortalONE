@@ -60,6 +60,7 @@ import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { publishLeadLifecycleUpdate } from '../../../modules/events/event-lifecycle-realtime.service.js';
 
 function publishCrmUpdated(
   request: FastifyRequest,
@@ -326,6 +327,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
         ipAddress: metadata.ipAddress,
       });
       publishCrmUpdated(request, id, null);
+      await publishLeadLifecycleUpdate({
+        leadId: id,
+        entityId: id,
+        action: 'crm.lead.deleted',
+        actorUserId: auth.user.id,
+      });
       return successResponseSchema.parse({ success: true });
     },
   );
@@ -357,6 +364,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
     );
 
     publishCrmUpdated(request, lead.id, eventId ?? lead.linkedEvent?.id ?? null);
+    await publishLeadLifecycleUpdate({
+      leadId: lead.id,
+      entityId: eventId ?? lead.linkedEvent?.id ?? lead.id,
+      action: 'crm.lead.won',
+      actorUserId: auth.user.id,
+    });
     return crmLeadWinResponseSchema.parse({
       lead,
       createdEventId,
@@ -392,6 +405,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
+      await publishLeadLifecycleUpdate({
+        leadId: lead.id,
+        entityId: lead.id,
+        action: 'crm.lead.stage_moved',
+        actorUserId: auth.user.id,
+      });
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -421,6 +440,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
+      await publishLeadLifecycleUpdate({
+        leadId: lead.id,
+        entityId: lead.id,
+        action: 'crm.lead.lost',
+        actorUserId: auth.user.id,
+      });
       return crmLeadResponseSchema.parse({ lead });
     },
   );
@@ -446,6 +471,12 @@ export const crmRoutes: FastifyPluginAsync = async (app) => {
       );
 
       publishCrmUpdated(request, lead.id, lead.linkedEvent?.id ?? null);
+      await publishLeadLifecycleUpdate({
+        leadId: lead.id,
+        entityId: lead.id,
+        action: 'crm.lead.reopened',
+        actorUserId: auth.user.id,
+      });
       return crmLeadResponseSchema.parse({ lead });
     },
   );

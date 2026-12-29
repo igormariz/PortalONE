@@ -44,6 +44,8 @@ import {
 } from '../logistics/event-equipment-lists.service.js';
 import { getEventTeamLightSummaries } from '../logistics/event-team.service.js';
 import { getWarehouseSummary } from './warehouse-summary.service.js';
+import { loadEventLifecycles } from '../events/event-lifecycle.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 export function resolveDispatchStatus(
   summary: LogisticsEventSummary,
@@ -86,6 +88,10 @@ export function toWarehouseDispatchSummary(
     equipmentStatus: summary.equipmentStatus,
     fieldStatus: summary.fieldStatus,
     statusSummary: summary.statusSummary,
+    lifecycleStatus: summary.lifecycleStatus,
+    lifecycleLabel: summary.lifecycleLabel,
+    lifecycleTone: summary.lifecycleTone,
+    tags: summary.tags,
     eventStartAt: summary.eventStartAt,
     eventEndAt: summary.eventEndAt,
     logisticsDepartureAt: summary.logisticsDepartureAt,
@@ -117,14 +123,17 @@ function emptyKpis(): WarehouseDispatchKpi {
  * legada enviada (`ENVIADA`) ou com qualquer lista versionada registrada.
  */
 function dispatchVisibilityCondition(): SQL {
-  return or(
-    eq(events.logisticsListStatus, 'ENVIADA'),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(eventEquipmentLists)
-        .where(eq(eventEquipmentLists.eventId, events.id)),
-    ),
+  return and(
+    eventLeadNotLostCondition,
+    or(
+      eq(events.logisticsListStatus, 'ENVIADA'),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(eventEquipmentLists)
+          .where(eq(eventEquipmentLists.eventId, events.id)),
+      ),
+    )!,
   )!;
 }
 
@@ -184,17 +193,22 @@ export async function listWarehouseDispatchEvents(
       asc(events.eventNumber),
     );
 
-  const teamSummaries = await getEventTeamLightSummaries(
-    rows.map((row) => (row as EventSummaryRow).event.id),
-  );
-  const lockStates = await loadEquipmentListLockStates(
-    rows.map((row) => (row as EventSummaryRow).event.id),
-  );
+  const eventIds = rows.map((row) => (row as EventSummaryRow).event.id);
+  const [teamSummaries, lockStates, lifecycleByEvent] = await Promise.all([
+    getEventTeamLightSummaries(eventIds),
+    loadEquipmentListLockStates(eventIds),
+    loadEventLifecycles(eventIds),
+  ]);
 
   const summaries = rows.map((row) => {
     const typedRow = row as EventSummaryRow;
     return toWarehouseDispatchSummary(
-      toEventSummary(typedRow, teamSummaries.get(typedRow.event.id)),
+      toEventSummary(
+        typedRow,
+        teamSummaries.get(typedRow.event.id),
+        null,
+        lifecycleByEvent.get(typedRow.event.id),
+      ),
       lockStates.get(typedRow.event.id),
     );
   });
@@ -224,9 +238,19 @@ export async function getWarehouseDashboardKpis(): Promise<WarehouseDashboardKpi
     baseEventSummaryQuery().where(dispatchVisibilityCondition()),
     getWarehouseSummary(),
   ]);
+  const lifecycleByEvent = await loadEventLifecycles(
+    rows.map((row) => (row as EventSummaryRow).event.id),
+  );
   const summaries = rows.map((row) => {
     const typedRow = row as EventSummaryRow;
-    return toWarehouseDispatchSummary(toEventSummary(typedRow));
+    return toWarehouseDispatchSummary(
+      toEventSummary(
+        typedRow,
+        undefined,
+        null,
+        lifecycleByEvent.get(typedRow.event.id),
+      ),
+    );
   });
   const kpis = accumulateDispatchKpis(emptyKpis(), summaries);
   const maintenanceOrDamagedCount =

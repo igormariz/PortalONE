@@ -89,6 +89,13 @@ export async function getMyEvents(
        FROM events e
        LEFT JOIN assignment_events ae ON ae.event_id = e.id
        WHERE e.status <> 'CANCELADO'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM crm_leads lost_lead
+           INNER JOIN crm_stages lost_stage ON lost_stage.id = lost_lead.stage_id
+           WHERE lost_lead.id = e.lead_id
+             AND (lost_lead.lost_at IS NOT NULL OR lost_stage.stage_kind = 'LOST')
+         )
          AND (e.coordinator_user_id = $1 OR ae.event_id IS NOT NULL)
          AND EXTRACT(
            YEAR FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
@@ -139,6 +146,13 @@ export async function getMyEvents(
          ON technical_role.id = a.technical_job_role_id
        WHERE a.user_id = $1
          AND e.status <> 'CANCELADO'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM crm_leads lost_lead
+           INNER JOIN crm_stages lost_stage ON lost_stage.id = lost_lead.stage_id
+           WHERE lost_lead.id = e.lead_id
+             AND (lost_lead.lost_at IS NOT NULL OR lost_stage.stage_kind = 'LOST')
+         )
          AND EXTRACT(
            YEAR FROM (e.event_start_at AT TIME ZONE 'America/Sao_Paulo')::date
          )::int = $2
@@ -173,6 +187,13 @@ export async function getMyEvents(
        FROM events e
        LEFT JOIN assignment_events ae ON ae.event_id = e.id
        WHERE e.status <> 'CANCELADO'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM crm_leads lost_lead
+           INNER JOIN crm_stages lost_stage ON lost_stage.id = lost_lead.stage_id
+           WHERE lost_lead.id = e.lead_id
+             AND (lost_lead.lost_at IS NOT NULL OR lost_stage.stage_kind = 'LOST')
+         )
          AND (e.coordinator_user_id = $1 OR ae.event_id IS NOT NULL)`,
       [userId],
     ),

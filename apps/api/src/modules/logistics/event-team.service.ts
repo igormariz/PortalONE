@@ -71,6 +71,7 @@ import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { compareCatalogReferenceNamesPtBr } from '../../lib/catalog-reference.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import {
   codeExactOrderSql,
   eventCodeSearchSql,
@@ -386,7 +387,7 @@ async function findEventForTeam(
   const query = executor
     .select()
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
   const [event] = lock ? await query.for('update') : await query;
 
@@ -515,7 +516,7 @@ export async function getEventTeam(eventId: string): Promise<EventTeamResponse> 
       coordinatorRole,
       eq(coordinatorRole.id, coordinatorFunction.roleId),
     )
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
 
   if (!eventRow) {
@@ -2300,7 +2301,10 @@ export async function getEventTeamBoard(
     'board_assignment_technical_role',
   );
 
-  const conditions: SQL[] = [ne(events.status, 'CANCELADO')];
+  const conditions: SQL[] = [
+    ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
+  ];
 
   if (query.eventId) {
     conditions.push(eq(events.id, query.eventId));

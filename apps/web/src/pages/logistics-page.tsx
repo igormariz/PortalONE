@@ -41,11 +41,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
 import { TechnicalProjectDialog } from '@/components/logistics/technical-project-dialog';
+import { LogisticsProgress } from '@/components/logistics/logistics-common';
 import {
-  LogisticsEventStatusBadge,
-  LogisticsProgress,
-} from '@/components/logistics/logistics-common';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -175,23 +175,14 @@ function LogisticsCallSheetCard({
               <span className="sv-stencil rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
                 {event.eventCode}
               </span>
-              <LogisticsEventStatusBadge status={event.status} />
-              <EventStatusBadges summary={event.statusSummary} compact />
+              <EventLifecycleBadge
+                lifecycleStatus={event.lifecycleStatus}
+                lifecycleLabel={event.lifecycleLabel}
+                lifecycleTone={event.lifecycleTone}
+                compact
+              />
+              <EventOperationalTags tags={event.tags} compact />
               {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
-              {event.hasTeam ? (
-                <Badge
-                  variant="success"
-                  title={
-                    event.coordinatorName
-                      ? `Coordenação: ${event.coordinatorName}`
-                      : undefined
-                  }
-                >
-                  Equipe definida
-                </Badge>
-              ) : (
-                <Badge variant="muted">Sem equipe</Badge>
-              )}
               {revised ? (
                 <Badge variant="warning">Revisada após envio</Badge>
               ) : null}

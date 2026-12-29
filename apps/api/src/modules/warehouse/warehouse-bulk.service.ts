@@ -13,6 +13,7 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import {
   addLogisticsActivity,
   lockEventForLogistics,
@@ -232,6 +233,12 @@ export async function bulkCheckoutDemand(
     eventId: result.eventId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action: 'logistics.bulk.updated',
+    eventId: result.eventId,
+    entityId: result.eventId,
+    actorUserId: actor.userId,
+  });
   return result.response;
 }
 
@@ -359,6 +366,12 @@ export async function bulkCheckinDemand(
     domain: 'equipment_lists',
     action: 'list.item_updated',
     eventId: result.eventId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
+    action: 'logistics.bulk.updated',
+    eventId: result.eventId,
+    entityId: result.eventId,
     actorUserId: actor.userId,
   });
   return result.response;

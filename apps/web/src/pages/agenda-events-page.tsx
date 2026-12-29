@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   codeSearchMatches,
+  listEventOperationalTags,
   normalizeCodeSearch,
   type AgendaRow,
   type AgendaRowTone,
@@ -21,6 +22,10 @@ import {
   AgendaEditDialog,
   type AgendaEditTarget,
 } from '@/components/agenda/agenda-edit-dialog';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -248,14 +253,6 @@ const TABLE_COLUMNS: Array<{
   },
 ];
 
-const EVENT_STATUS_LABELS: Record<string, string> = {
-  PLANEJAMENTO: 'Planejamento',
-  CONFIRMADO: 'Confirmado',
-  EM_EXECUCAO: 'Em execução',
-  FINALIZADO: 'Finalizado',
-  CANCELADO: 'Cancelado',
-};
-
 const STAGE_STATUS_LABELS: Record<AgendaStageStatus, string> = {
   NOT_STARTED: 'Não iniciada',
   IN_PROGRESS: 'Em andamento',
@@ -339,34 +336,7 @@ function datePillClass(row: AgendaRow): string {
 
 function agendaStatusLabel(row: AgendaRow): string {
   if (row.sourceType === 'SCHEDULE_BLOCK') return 'Agenda bloqueada';
-  const statusLabel = row.statusLabel?.trim();
-  if (statusLabel) return statusLabel;
-  if (row.sourceType === 'EVENT') {
-    return (
-      (row.eventStatus ? EVENT_STATUS_LABELS[row.eventStatus] : null) ??
-      'Planejamento'
-    );
-  }
-  return 'Reserva / Contrato em andamento';
-}
-
-function agendaStatusBadgeClass(row: AgendaRow): string {
-  if (row.sourceType === 'LEAD') {
-    return 'border-amber-300 bg-amber-50/95 text-amber-950';
-  }
-  if (row.eventStatus === 'CANCELADO') {
-    return 'border-red-300 bg-red-50/95 text-red-800';
-  }
-  if (row.eventStatus === 'FINALIZADO') {
-    return 'border-emerald-300 bg-emerald-50/95 text-emerald-950';
-  }
-  if (row.eventStatus === 'EM_EXECUCAO') {
-    return 'border-amber-300 bg-amber-50/95 text-amber-950';
-  }
-  if (row.eventStatus === 'CONFIRMADO') {
-    return 'border-emerald-300 bg-emerald-50/95 text-emerald-950';
-  }
-  return 'border-sky-300 bg-sky-50/95 text-sky-950';
+  return row.lifecycleLabel?.trim() || 'Lead evoluindo';
 }
 
 function stageTooltip(stage: AgendaStageSummary): string {
@@ -509,7 +479,16 @@ export function AgendaEventsPage() {
   }, []);
 
   useRealtimeSubscription({
-    domains: ['events', 'crm', 'logistics_team'],
+    domains: [
+      'events',
+      'crm',
+      'logistics_team',
+      'logistics_events',
+      'equipment_lists',
+      'contracts',
+      'warehouse',
+      'coordinator',
+    ],
     debounceMs: 180,
     onEvent: () => {
       void load(true);
@@ -580,6 +559,9 @@ export function AgendaEventsPage() {
               row.video,
               row.pisoLightWay,
               row.pixelLine,
+              row.lifecycleLabel,
+              row.lifecycleStatus,
+              ...listEventOperationalTags(row.tags).map((tag) => tag.label),
             ]
               .filter(Boolean)
               .join(' '),
@@ -978,6 +960,10 @@ export function AgendaEventsPage() {
                       data-agenda-cell="statusStages"
                       data-agenda-status-stages="true"
                       data-agenda-status-label={agendaStatusLabel(row)}
+                      data-agenda-status-code={row.lifecycleStatus ?? ''}
+                      data-agenda-tags={listEventOperationalTags(row.tags)
+                        .map((tag) => tag.key)
+                        .join(',')}
                       className={cn(
                         rowCellClasses(row, rowIndex),
                         'min-w-0 px-1.5 py-1.5 align-top',
@@ -995,17 +981,18 @@ export function AgendaEventsPage() {
                         <div className="min-w-0 space-y-1">
                           <span
                             data-agenda-status-badge="true"
-                            data-agenda-status-code={
-                              row.eventStatus ??
-                              (row.sourceType === 'LEAD' ? 'LEAD' : '')
-                            }
-                            className={cn(
-                              'inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] leading-3 font-bold break-words shadow-2xs',
-                              agendaStatusBadgeClass(row),
-                            )}
+                            data-agenda-status-code={row.lifecycleStatus ?? ''}
+                            className="inline-flex max-w-full"
                           >
-                            {agendaStatusLabel(row)}
+                            <EventLifecycleBadge
+                              lifecycleStatus={row.lifecycleStatus}
+                              lifecycleLabel={agendaStatusLabel(row)}
+                              lifecycleTone={row.lifecycleTone}
+                              compact
+                              className="break-words"
+                            />
                           </span>
+                          <EventOperationalTags tags={row.tags} compact />
                           {row.sourceType === 'EVENT' ? (
                             row.stages.length > 0 ? (
                               <ul

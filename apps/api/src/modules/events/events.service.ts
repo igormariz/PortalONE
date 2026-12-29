@@ -1,5 +1,6 @@
 import {
   buildEventStatusSummary,
+  buildEventLifecycleFields,
   formatLeadCode,
   getFieldStatusLabel,
   getPersonDisplayName,
@@ -88,6 +89,11 @@ import {
   type EventActor,
 } from './event-access.service.js';
 import { formatEventCode } from './event-lookup.service.js';
+import {
+  getEventLifecycle,
+  loadEventLifecycles,
+} from './event-lifecycle.service.js';
+import { eventLeadNotLostCondition } from './event-lost-filter.js';
 import {
   isDateRecentlyChanged,
   toSaoPauloDateKey,
@@ -257,7 +263,7 @@ function buildConditions(
   client: ReturnType<typeof alias>,
   ownerPerson: ReturnType<typeof alias>,
 ): SQL[] {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eventLeadNotLostCondition];
 
   if (!hasCrmViewAll(actor)) {
     conditions.push(
@@ -459,16 +465,24 @@ export async function listEvents(
     collaboratorsByEvent,
     contractSummaries,
     teamSummaries,
+    lifecycleByEvent,
   ] = await Promise.all([
     loadEventLines(eventIds),
     loadEventCollaborators(eventIds),
     getActiveContractSummaries(leadIds, actor as CrmActor),
     getEventTeamLightSummaries(eventIds),
+    loadEventLifecycles(eventIds),
   ]);
+
+  const fallbackLifecycle = buildEventLifecycleFields({
+    lifecycleStatus: 'AWAITING_EQUIPMENT_LIST',
+    tags: { contractPending: true, teamPending: true, equipmentRevision: false },
+  });
 
   const items: EventListItem[] = rows.map((row) => {
     const contract = contractSummaries.get(row.event.leadId);
     const teamSummary = teamSummaries.get(row.event.id);
+    const lifecycle = lifecycleByEvent.get(row.event.id) ?? fallbackLifecycle;
     const clientPartyType =
       (row.leadContractPartyType as 'PF' | 'PJ' | null) ??
       (row.client.isPj ? 'PJ' : row.client.isPf ? 'PF' : null);
@@ -494,6 +508,10 @@ export async function listEvents(
           row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
         ),
       }),
+      lifecycleStatus: lifecycle.lifecycleStatus,
+      lifecycleLabel: lifecycle.lifecycleLabel,
+      lifecycleTone: lifecycle.lifecycleTone,
+      tags: lifecycle.tags,
       eventStartAt: row.event.eventStartAt.toISOString(),
       eventEndAt: row.event.eventEndAt.toISOString(),
       logisticsDepartureAt: row.event.logisticsDepartureAt?.toISOString() ?? null,
@@ -693,6 +711,7 @@ export async function getEventDetail(
     approvedBudget,
     contracts,
     teamSummaries,
+    lifecycle,
   ] = await Promise.all([
     loadEventLines([eventId]),
     loadEventCollaborators([eventId]),
@@ -701,6 +720,7 @@ export async function getEventDetail(
     loadApprovedBudgetValue(event.leadId),
     getActiveContractSummaries([event.leadId], actor as CrmActor),
     getEventTeamLightSummaries([eventId]),
+    getEventLifecycle(eventId),
   ]);
 
   const contract = contracts.get(event.leadId);
@@ -740,6 +760,10 @@ export async function getEventDetail(
         row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
       ),
     }),
+    lifecycleStatus: lifecycle.lifecycleStatus,
+    lifecycleLabel: lifecycle.lifecycleLabel,
+    lifecycleTone: lifecycle.lifecycleTone,
+    tags: lifecycle.tags,
     eventStartAt: row.event.eventStartAt.toISOString(),
     eventEndAt: row.event.eventEndAt.toISOString(),
     eventDurationMinutes,

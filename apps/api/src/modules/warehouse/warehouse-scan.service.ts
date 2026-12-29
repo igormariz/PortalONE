@@ -37,6 +37,7 @@ import { normalizeCodeSearch, normalizeWarehouseCode } from '@portalone/shared';
 import { HttpError } from '../../lib/http-error.js';
 import { warehouseCodeSearchSql } from '../../lib/code-search.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import {
   findOverlappingAllocations,
   loadEventForLogistics,
@@ -528,6 +529,12 @@ export async function scanWarehouseEvent(
     domain: 'equipment_lists',
     action: 'list.item_updated',
     eventId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
+    action: 'warehouse.scan',
+    eventId,
+    entityId: eventId,
     actorUserId: actor.userId,
   });
   return response;

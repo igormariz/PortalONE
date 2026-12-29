@@ -43,12 +43,12 @@ import {
 } from 'lucide-react';
 
 import { Link, useParams } from 'react-router-dom';
-import {
-  LogisticsAllocationStatusBadge,
-  LogisticsEventStatusBadge,
-} from '@/components/logistics/logistics-common';
+import { LogisticsAllocationStatusBadge } from '@/components/logistics/logistics-common';
 import { EquipmentListsPanel } from '@/components/logistics/equipment-lists-panel';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { EventEquipmentListPrintView } from '@/components/events/event-equipment-list-print-view';
 import {
   LogisticsDemandDialog,
@@ -1971,8 +1971,13 @@ export function LogisticsEventPage() {
         returnAt={event.logisticsReturnAt}
         badges={
           <>
-            <LogisticsEventStatusBadge status={event.status} />
-            <EventStatusBadges summary={event.statusSummary} compact />
+            <EventLifecycleBadge
+              lifecycleStatus={event.lifecycleStatus}
+              lifecycleLabel={event.lifecycleLabel}
+              lifecycleTone={event.lifecycleTone}
+              compact
+            />
+            <EventOperationalTags tags={event.tags} compact />
             {event.isTravel ? <Badge variant="warning">Viagem</Badge> : null}
           </>
         }

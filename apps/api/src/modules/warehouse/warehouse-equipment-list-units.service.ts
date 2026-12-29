@@ -29,6 +29,7 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import {
   applyEquipmentListProgress,
   assertWarehouseCanSeparateEvent,
@@ -45,6 +46,7 @@ import {
   type LogisticsActor,
 } from '../logistics/logistics-shared.service.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import { normalizeScanCode } from './warehouse-scan.service.js';
 import { getWarehouseSeparationListDetail } from './warehouse-separation-queue.service.js';
 import type { WarehouseDb } from './warehouse-shared.service.js';
@@ -131,7 +133,7 @@ async function loadListContext(
       status: events.status,
     })
     .from(events)
-    .where(eq(events.id, list.eventId))
+    .where(and(eq(events.id, list.eventId), eventLeadNotLostCondition))
     .limit(1);
   if (!eventRow || eventRow.status === 'CANCELADO') {
     throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
@@ -689,6 +691,12 @@ function publishUnitMutation(
     domain: 'warehouse_inventory',
     action: 'inventory.updated',
     eventId,
+    actorUserId,
+  });
+  broadcastEventLifecycleUpdate({
+    action: 'list.item_updated',
+    eventId,
+    entityId: listId,
     actorUserId,
   });
 }

@@ -6,6 +6,7 @@ import {
   events,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { eventLeadNotLostCondition } from './event-lost-filter.js';
 
 export type EventActor = {
   userId: string;
@@ -110,7 +111,7 @@ export async function getEventAccess(
   const [event] = await db
     .select()
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
 
   if (!event) {

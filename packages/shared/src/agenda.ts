@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { equipmentStatusSchema } from './equipment-status.js';
+import {
+  eventLifecycleStatusSchema,
+  eventLifecycleToneSchema,
+  eventOperationalTagsSchema,
+} from './event-lifecycle.js';
 
 function isRealDateString(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -169,6 +174,10 @@ export const agendaRowSchema = z.object({
   eventStatus: agendaEventStatusSchema.nullable(),
   equipmentStatus: equipmentStatusSchema.nullable(),
   statusLabel: z.string().nullable(),
+  lifecycleStatus: eventLifecycleStatusSchema.nullable(),
+  lifecycleLabel: z.string().min(1),
+  lifecycleTone: eventLifecycleToneSchema.nullable(),
+  tags: eventOperationalTagsSchema,
   stages: z.array(agendaStageSummarySchema),
   lineId: z.uuid().nullable(),
   lineKey: z.string().min(1),

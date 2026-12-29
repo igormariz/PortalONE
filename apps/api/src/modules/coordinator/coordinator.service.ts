@@ -90,6 +90,11 @@ import {
 import { formatEventCode } from '../events/event-lookup.service.js';
 import { getCurrentTechnicalProjectSummaries } from '../events/event-technical-projects.service.js';
 import { getSeparatedEquipmentSummary } from '../events/event-separated-equipment-pdf.service.js';
+import {
+  getEventLifecycle,
+  loadEventLifecycles,
+} from '../events/event-lifecycle.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 export type CoordinatorActor = {
   userId: string;
@@ -316,7 +321,7 @@ async function findEventRow(
   const query = executor
     .select()
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
   const [event] = lock ? await query.for('update') : await query;
 
@@ -535,7 +540,10 @@ export async function listCoordinatorEvents(
 
   const viewAll = hasCoordinatorViewAll(actor);
 
-  const conditions: SQL[] = [ne(events.status, 'CANCELADO')];
+  const conditions: SQL[] = [
+    ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
+  ];
 
   if (!viewAll) {
     conditions.push(eq(events.coordinatorUserId, actor.userId));
@@ -595,29 +603,35 @@ export async function listCoordinatorEvents(
 
   const eventIds = typedRows.map((row) => row.event.id);
 
-  const [dayRows, assignmentRows, eventLineNames, signedLeadIds] =
-    await Promise.all([
-      db
-        .select({
-          eventId: eventTeamDays.eventId,
-          startedAt: eventTeamDays.startedAt,
-          finishedAt: eventTeamDays.finishedAt,
-        })
-        .from(eventTeamDays)
-        .where(inArray(eventTeamDays.eventId, eventIds)),
-      db
-        .select({
-          eventId: eventTeamAssignments.eventId,
-          attendanceStatus: eventTeamAssignments.attendanceStatus,
-        })
-        .from(eventTeamAssignments)
-        .where(inArray(eventTeamAssignments.eventId, eventIds)),
-      loadPrimaryEventLineNames(db, eventIds),
-      loadSignedContractLeadIds(
-        db,
-        typedRows.map((row) => row.event.leadId),
-      ),
-    ]);
+  const [
+    dayRows,
+    assignmentRows,
+    eventLineNames,
+    signedLeadIds,
+    lifecycleByEvent,
+  ] = await Promise.all([
+    db
+      .select({
+        eventId: eventTeamDays.eventId,
+        startedAt: eventTeamDays.startedAt,
+        finishedAt: eventTeamDays.finishedAt,
+      })
+      .from(eventTeamDays)
+      .where(inArray(eventTeamDays.eventId, eventIds)),
+    db
+      .select({
+        eventId: eventTeamAssignments.eventId,
+        attendanceStatus: eventTeamAssignments.attendanceStatus,
+      })
+      .from(eventTeamAssignments)
+      .where(inArray(eventTeamAssignments.eventId, eventIds)),
+    loadPrimaryEventLineNames(db, eventIds),
+    loadSignedContractLeadIds(
+      db,
+      typedRows.map((row) => row.event.leadId),
+    ),
+    loadEventLifecycles(eventIds),
+  ]);
 
   const dayStatsByEvent = new Map<
     string,
@@ -686,6 +700,7 @@ export async function listCoordinatorEvents(
         row.event.logisticsDepartureAt && row.event.logisticsReturnAt,
       ),
     });
+    const lifecycle = lifecycleByEvent.get(row.event.id);
 
     return {
       eventId: row.event.id,
@@ -701,6 +716,14 @@ export async function listCoordinatorEvents(
       coordinatorName: eventCoordinatorName(row),
       coordinatorUserId: row.event.coordinatorUserId,
       statusSummary,
+      lifecycleStatus: lifecycle?.lifecycleStatus ?? 'AWAITING_EQUIPMENT_LIST',
+      lifecycleLabel: lifecycle?.lifecycleLabel ?? 'Aguardando lista de eqp.',
+      lifecycleTone: lifecycle?.lifecycleTone ?? 'amber',
+      tags: lifecycle?.tags ?? {
+        contractPending: !signedLeadIds.has(row.event.leadId),
+        teamPending: true,
+        equipmentRevision: false,
+      },
       daysCount: dayStats.daysCount,
       startedDaysCount: dayStats.startedDaysCount,
       finishedDaysCount: dayStats.finishedDaysCount,
@@ -745,7 +768,11 @@ async function loadCoordinatorOptions(
       eq(coordinatorPerson.id, coordinatorUser.personId),
     )
     .where(
-      and(ne(events.status, 'CANCELADO'), isNotNull(events.coordinatorUserId)),
+      and(
+        ne(events.status, 'CANCELADO'),
+        eventLeadNotLostCondition,
+        isNotNull(events.coordinatorUserId),
+      ),
     );
 
   const byUserId = new Map<string, CoordinatorOption>();
@@ -844,7 +871,7 @@ async function buildCoordinatorEventDetail(
   eventId: string,
 ): Promise<CoordinatorEventDetail> {
   const [joinedRow] = await coordinatorEventQuery(db)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
 
   if (!joinedRow) {
@@ -863,6 +890,7 @@ async function buildCoordinatorEventDetail(
     dayRows,
     assignmentRows,
     logsResponse,
+    lifecycle,
   ] = await Promise.all([
     readAllowCustomDatetime(db),
     loadSignedContractLeadIds(db, [row.event.leadId]),
@@ -944,6 +972,7 @@ async function buildCoordinatorEventDetail(
       )
       .where(eq(eventTeamAssignments.eventId, eventId)),
     listEventStatusLogs(eventId),
+    getEventLifecycle(eventId),
   ]);
 
   const warningMap = await computeAgendaWarningsForTargets(
@@ -1088,6 +1117,10 @@ async function buildCoordinatorEventDetail(
     eventLineName: eventLineNames.get(eventId) ?? null,
     isTravel: row.event.isTravel,
     statusSummary,
+    lifecycleStatus: lifecycle.lifecycleStatus,
+    lifecycleLabel: lifecycle.lifecycleLabel,
+    lifecycleTone: lifecycle.lifecycleTone,
+    tags: lifecycle.tags,
     allowCustomDatetime,
     canManage: canCoordinatorManage(actor),
     coordinatorUserId: row.event.coordinatorUserId,

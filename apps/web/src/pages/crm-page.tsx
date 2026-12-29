@@ -41,6 +41,10 @@ import {
   contractStatusVariant,
 } from '@/components/contracts/contract-status-badge';
 import { LeadDetailModal } from '@/components/crm/lead-detail-modal';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { NewLeadDialog } from '@/components/crm/new-lead-dialog';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -231,6 +235,21 @@ function LeadCard({
           <WonContractBadge card={card} />
         ) : null}
       </div>
+
+      {!card.isLost ? (
+        <div
+          data-crm-card-lifecycle="true"
+          className="mt-2 flex min-w-0 flex-wrap items-center gap-1"
+        >
+          <EventLifecycleBadge
+            lifecycleStatus={card.lifecycleStatus}
+            lifecycleLabel={card.lifecycleLabel}
+            lifecycleTone={card.lifecycleTone}
+            compact
+          />
+          <EventOperationalTags tags={card.tags} compact />
+        </div>
+      ) : null}
 
       {!card.owner ? (
         <Badge variant="warning" className="mt-2">

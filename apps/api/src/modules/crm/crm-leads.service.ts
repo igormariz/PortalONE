@@ -88,6 +88,10 @@ import {
   getLinkedEventSummaries,
 } from '../events/event-lookup.service.js';
 import {
+  getLeadLifecycle,
+  loadLeadLifecycles,
+} from '../events/event-lifecycle.service.js';
+import {
   normalizeProductionText,
   productionPersonTypeFromFlags,
   resolveProductionPersonLink,
@@ -1517,6 +1521,7 @@ export async function getLeadDetail(
     activeContracts,
     collaboratorIds,
     linkedEvent,
+    lifecycle,
   ] = await Promise.all([
     loadUserCores(row.ownerUserId ? [row.ownerUserId] : []),
     loadPersonCore(row.clientPersonId),
@@ -1527,6 +1532,7 @@ export async function getLeadDetail(
     getActiveContractSummaries([row.id], actor),
     getLeadCollaboratorIds(row.id),
     getLinkedEventForLead(row.id),
+    getLeadLifecycle(row.id),
   ]);
 
   const owner = row.ownerUserId ? (ownerMap.get(row.ownerUserId) ?? null) : null;
@@ -1638,6 +1644,10 @@ export async function getLeadDetail(
     contractReadiness,
     activeContract: activeContracts.get(row.id) ?? null,
     linkedEvent,
+    lifecycleStatus: lifecycle.lifecycleStatus,
+    lifecycleLabel: lifecycle.lifecycleLabel,
+    lifecycleTone: lifecycle.lifecycleTone,
+    tags: lifecycle.tags,
   };
 }
 
@@ -1715,6 +1725,7 @@ async function loadBoardCards(
     activeContracts,
     collaboratorMap,
     linkedEvents,
+    lifecycleByLead,
   ] = await Promise.all([
     loadPersonCores(personIds),
     loadUserCores(
@@ -1770,6 +1781,7 @@ async function loadBoardCards(
     getActiveContractSummaries(leadIds, actor),
     getLeadCollaborators(leadIds),
     getLinkedEventSummaries(leadIds),
+    loadLeadLifecycles(leadIds),
   ]);
 
   const complexityNameById = new Map(
@@ -1839,6 +1851,7 @@ async function loadBoardCards(
       !isLockedForEditing &&
       readiness.isReady;
 
+    const lifecycle = lifecycleByLead.get(row.id);
     let taskStatus: CrmBoardCard['taskStatus'] = 'READY';
     let taskDueAt: string | null = null;
 
@@ -1894,6 +1907,14 @@ async function loadBoardCards(
       pendingChecklistItems: readiness.items.filter((item) => !item.satisfied).length,
       activeContract: activeContracts.get(row.id) ?? null,
       linkedEvent: linkedEvents.get(row.id) ?? null,
+      lifecycleStatus: lifecycle?.lifecycleStatus ?? 'LEAD_EVOLVING',
+      lifecycleLabel: lifecycle?.lifecycleLabel ?? 'Lead evoluindo',
+      lifecycleTone: lifecycle?.lifecycleTone ?? 'zinc',
+      tags: lifecycle?.tags ?? {
+        contractPending: !(activeContracts.get(row.id)?.status === 'ASSINADO'),
+        teamPending: true,
+        equipmentRevision: false,
+      },
       isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',
       wonAt: row.wonAt?.toISOString() ?? null,
       updatedAt: row.updatedAt.toISOString(),
@@ -2055,6 +2076,13 @@ export async function getCrmBoard(
 
   const boardRows = await Promise.all(
     targetStages.map(async (stage) => {
+      const stageConditions: SQL[] = [
+        ...conditions,
+        eq(crmLeads.stageId, stage.id),
+      ];
+      if (stage.stageKind !== 'LOST') {
+        stageConditions.push(isNull(crmLeads.lostAt));
+      }
       const rows = await db
         .select({
           id: crmLeads.id,
@@ -2084,7 +2112,7 @@ export async function getCrmBoard(
         .innerJoin(crmStages, eq(crmStages.id, crmLeads.stageId))
         .leftJoin(boardClient, eq(boardClient.id, crmLeads.clientPersonId))
         .leftJoin(boardAgency, eq(boardAgency.id, crmLeads.agencyPersonId))
-        .where(and(...conditions, eq(crmLeads.stageId, stage.id)))
+        .where(and(...stageConditions))
         .orderBy(
           codeExactOrderSql(query.q, crmLeads.leadCode, 'lead'),
           desc(crmLeads.updatedAt),

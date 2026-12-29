@@ -12,6 +12,7 @@ import {
   events,
 } from '../../db/schema/index.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 export type EventTeamAgendaTarget = {
   id: string;
@@ -138,6 +139,7 @@ export async function computeAgendaWarningsForTargets(
         and(
           inArray(eventTeamAssignments.userId, uniqueUserIds),
           ne(events.status, 'CANCELADO'),
+          eventLeadNotLostCondition,
         ),
       ),
     db
@@ -155,6 +157,7 @@ export async function computeAgendaWarningsForTargets(
         and(
           inArray(events.coordinatorUserId, uniqueUserIds),
           ne(events.status, 'CANCELADO'),
+          eventLeadNotLostCondition,
         ),
       ),
   ]);

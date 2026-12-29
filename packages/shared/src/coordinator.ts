@@ -9,6 +9,7 @@ import {
   eventStatusSummarySchema,
   fieldStatusSchema,
 } from './equipment-status.js';
+import { eventLifecycleFieldsShape } from './event-lifecycle.js';
 import {
   eventTeamAgendaWarningSchema,
   eventTeamAttendanceStatusSchema,
@@ -81,6 +82,7 @@ export const coordinatorEventListItemSchema = z.object({
   coordinatorName: z.string().min(1).nullable(),
   coordinatorUserId: z.uuid().nullable(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   daysCount: z.number().int().nonnegative(),
   startedDaysCount: z.number().int().nonnegative(),
   finishedDaysCount: z.number().int().nonnegative(),
@@ -180,6 +182,7 @@ export const coordinatorEventDetailSchema = z.object({
   eventLineName: z.string().min(1).nullable(),
   isTravel: z.boolean(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   allowCustomDatetime: z.boolean(),
   canManage: z.boolean(),
   coordinatorUserId: z.uuid().nullable(),

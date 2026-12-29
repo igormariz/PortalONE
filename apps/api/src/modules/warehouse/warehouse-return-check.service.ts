@@ -55,12 +55,14 @@ import {
   warehouseCodeSearchSql,
 } from '../../lib/code-search.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import {
   addLogisticsActivity,
   addLogisticsHistory,
   lockEventForLogistics,
 } from '../logistics/logistics-shared.service.js';
 import { applyPhysicalEquipmentListChange } from '../logistics/event-equipment-lists.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import { normalizeScanCode } from './warehouse-scan.service.js';
 import {
   addWarehouseHistory,
@@ -414,7 +416,7 @@ async function assertEventExists(
   const [row] = await executor
     .select({ id: events.id })
     .from(events)
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eventLeadNotLostCondition))
     .limit(1);
   if (!row) {
     throw new HttpError(404, 'EVENT_NOT_FOUND', 'Evento não encontrado.');
@@ -474,6 +476,7 @@ async function listActiveAllocationCandidates(
       ? eq(logisticsAllocations.caseId, target.id)
       : eq(logisticsAllocations.assetId, target.id),
     ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
     notExists(
       executor
         .select({ one: sql`1` })
@@ -653,9 +656,12 @@ export async function listWarehouseReturnCheckEvents(
     .leftJoin(producerUser, eq(producerUser.id, events.ownerUserId))
     .leftJoin(producerPerson, eq(producerPerson.id, producerUser.personId))
     .where(
-      or(
-        sql`(${pendingCountSql}) > 0`,
-        sql`(${checkedCountSql}) > 0`,
+      and(
+        eventLeadNotLostCondition,
+        or(
+          sql`(${pendingCountSql}) > 0`,
+          sql`(${checkedCountSql}) > 0`,
+        ),
       ),
     )
     .orderBy(
@@ -678,6 +684,7 @@ export async function listWarehouseReturnCheckEvents(
           ...ACTIVE_RETURN_ALLOCATION_STATUSES,
         ]),
         ne(events.status, 'CANCELADO'),
+        eventLeadNotLostCondition,
         or(
           isNotNull(logisticsAllocations.caseId),
           isNotNull(logisticsAllocations.assetId),
@@ -747,6 +754,7 @@ export async function listWarehouseReturnCheckItems(
     ]),
     isNotNull(logisticsAllocations.assetId),
     ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
     notExists(
       db
         .select({ one: sql`1` })
@@ -763,6 +771,7 @@ export async function listWarehouseReturnCheckItems(
     ]),
     isNotNull(logisticsAllocations.caseId),
     ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
     notExists(
       db
         .select({ one: sql`1` })
@@ -1437,6 +1446,12 @@ export async function confirmWarehouseReturnCheck(
         actorUserId: actor.userId,
       });
     }
+    broadcastEventLifecycleUpdate({
+      action: 'return_check.confirmed',
+      entityId: result.check.id,
+      eventId: result.eventId,
+      actorUserId: actor.userId,
+    });
 
     return {
       success: true,
@@ -1458,7 +1473,7 @@ export async function confirmWarehouseReturnCheck(
 export async function listWarehouseReturnCheckHistory(
   query: WarehouseReturnCheckHistoryQuery,
 ): Promise<WarehouseReturnCheckHistoryResponse> {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eventLeadNotLostCondition];
   if (query.eventId) {
     conditions.push(eq(warehouseReturnChecks.eventId, query.eventId));
   }

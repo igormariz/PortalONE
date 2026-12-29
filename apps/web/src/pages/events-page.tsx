@@ -4,7 +4,6 @@ import type {
   EventListQuery,
   EventListItem,
   EventListResponse,
-  EventStatus,
 } from '@portalone/shared';
 import {
   ArrowLeft,
@@ -22,7 +21,10 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { PageHeader } from '@/components/page-header';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
@@ -48,29 +50,6 @@ import { formatDateTime, getErrorMessage } from '@/lib/format';
 import { useRealtimeSubscription } from '@/lib/realtime';
 
 const PAGE_SIZE = 20;
-
-const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
-  PLANEJAMENTO: 'Planejamento',
-  CONFIRMADO: 'Confirmado',
-  EM_EXECUCAO: 'Em execução',
-  FINALIZADO: 'Finalizado',
-  CANCELADO: 'Cancelado',
-};
-
-function EventStatusBadge({ status }: { status: EventStatus }) {
-  const variant =
-    status === 'FINALIZADO'
-      ? 'success'
-      : status === 'CANCELADO'
-        ? 'destructive'
-        : status === 'EM_EXECUCAO'
-          ? 'warning'
-          : status === 'CONFIRMADO'
-            ? 'default'
-            : 'secondary';
-
-  return <Badge variant={variant}>{EVENT_STATUS_LABELS[status]}</Badge>;
-}
 
 function ContractBadge({ contract }: { contract: EventContractSummary | null }) {
   if (!contract) return <Badge variant="warning">Aguardando contrato</Badge>;
@@ -467,28 +446,19 @@ export function EventsPage() {
                         {event.isTravel ? (
                           <Badge variant="warning">Viagem</Badge>
                         ) : null}
-                        {event.hasTeam ? (
-                          <Badge
-                            variant="success"
-                            title={
-                              event.coordinatorName
-                                ? `Coordenação: ${event.coordinatorName}`
-                                : undefined
-                            }
-                          >
-                            Equipe definida
-                          </Badge>
-                        ) : (
-                          <Badge variant="muted">Sem equipe</Badge>
-                        )}
-                        <EventStatusBadge status={event.status} />
+                        <EventLifecycleBadge
+                          lifecycleStatus={event.lifecycleStatus}
+                          lifecycleLabel={event.lifecycleLabel}
+                          lifecycleTone={event.lifecycleTone}
+                          compact
+                        />
                       </div>
                     </div>
                     <p className="mt-1.5 line-clamp-2 text-sm font-bold text-zinc-900">
                       {event.name}
                     </p>
-                    <EventStatusBadges
-                      summary={event.statusSummary}
+                    <EventOperationalTags
+                      tags={event.tags}
                       compact
                       className="mt-1.5"
                     />
@@ -625,29 +595,17 @@ export function EventsPage() {
                     <TableCell className="align-top">
                       <div className="flex flex-col items-start gap-1">
                         <div className="flex flex-wrap items-center gap-1">
-                          <EventStatusBadge status={event.status} />
+                          <EventLifecycleBadge
+                            lifecycleStatus={event.lifecycleStatus}
+                            lifecycleLabel={event.lifecycleLabel}
+                            lifecycleTone={event.lifecycleTone}
+                            compact
+                          />
                           {event.isTravel ? (
                             <Badge variant="warning">Viagem</Badge>
                           ) : null}
-                          {event.hasTeam ? (
-                            <Badge
-                              variant="success"
-                              title={
-                                event.coordinatorName
-                                  ? `Coordenação: ${event.coordinatorName}`
-                                  : undefined
-                              }
-                            >
-                              Equipe definida
-                            </Badge>
-                          ) : (
-                            <Badge variant="muted">Sem equipe</Badge>
-                          )}
                         </div>
-                        <EventStatusBadges
-                          summary={event.statusSummary}
-                          compact
-                        />
+                        <EventOperationalTags tags={event.tags} compact />
                         <ContractBadge contract={event.contractSummary} />
                       </div>
                     </TableCell>

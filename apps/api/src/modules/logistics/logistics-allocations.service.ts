@@ -15,6 +15,7 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import {
   addWarehouseHistory,
   type WarehouseDb,
@@ -574,6 +575,14 @@ function publishWarehousePhysicalUpdate(
     eventId: eventId ?? null,
     actorUserId,
   });
+  if (eventId) {
+    broadcastEventLifecycleUpdate({
+      action: 'logistics.inventory.updated',
+      eventId,
+      entityId: eventId,
+      actorUserId,
+    });
+  }
 }
 
 async function loadDemandForUpdate(

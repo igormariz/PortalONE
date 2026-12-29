@@ -32,6 +32,7 @@ import { HttpError } from '../../../lib/http-error.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
 import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../../../modules/events/event-lifecycle-realtime.service.js';
 import {
   listMyEventsAffectedUserIds,
   publishMyEventsUpdated,
@@ -267,6 +268,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       [...affectedBefore, ...affectedAfter],
       auth.user.id,
     );
+    broadcastEventLifecycleUpdate({
+      action: 'event.updated',
+      eventId: id,
+      entityId: id,
+      actorUserId: auth.user.id,
+    });
     return eventResponseSchema.parse({ event });
   });
 
@@ -300,6 +307,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         domain: 'events',
         action: 'event.updated',
         eventId: id,
+        actorUserId: auth.user.id,
+      });
+      broadcastEventLifecycleUpdate({
+        action: 'event.updated',
+        eventId: id,
+        entityId: id,
         actorUserId: auth.user.id,
       });
       return eventResponseSchema.parse({ event });
@@ -344,6 +357,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         eventId: id,
         actorUserId: auth.user.id,
       });
+      broadcastEventLifecycleUpdate({
+        action: 'window.updated',
+        eventId: id,
+        entityId: id,
+        actorUserId: auth.user.id,
+      });
       return eventResponseSchema.parse({ event });
     },
   );
@@ -380,6 +399,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       [...affectedBefore, ...affectedAfter],
       auth.user.id,
     );
+    broadcastEventLifecycleUpdate({
+      action: 'event.status.changed',
+      eventId: id,
+      entityId: id,
+      actorUserId: auth.user.id,
+    });
     return eventResponseSchema.parse({ event });
   });
 
@@ -480,6 +505,12 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         domain: 'events',
         action: 'event.updated',
         eventId: id,
+        actorUserId: auth.user.id,
+      });
+      broadcastEventLifecycleUpdate({
+        action: 'event.deleted',
+        eventId: id,
+        entityId: id,
         actorUserId: auth.user.id,
       });
       publishMyEventsUpdated(id, affectedBefore, auth.user.id);

@@ -1,5 +1,7 @@
 import {
+  EVENT_OPERATIONAL_TAG_LABELS,
   EVENT_TEAM_STAGE_LABELS,
+  buildEventLifecycleFields,
   getPersonDisplayName,
   normalizeCodeSearch,
   type AgendaEventsQuery,
@@ -18,6 +20,11 @@ import { pool } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getEventDetail, updateEvent } from '../events/events.service.js';
+import {
+  loadEventLifecycles,
+  loadLeadLifecycles,
+} from '../events/event-lifecycle.service.js';
+import { eventNotLostSql } from '../events/event-lost-filter.js';
 import {
   isDateRecentlyChanged,
   toSaoPauloDateKey,
@@ -102,15 +109,13 @@ const AGENDA_STAGE_ORDER: readonly AgendaStagePhase[] = [
   'DESMONTAGEM',
 ];
 
-const EVENT_STATUS_LABELS: Record<string, string> = {
-  PLANEJAMENTO: 'Planejamento',
-  CONFIRMADO: 'Confirmado',
-  EM_EXECUCAO: 'Em execução',
-  FINALIZADO: 'Finalizado',
-  CANCELADO: 'Cancelado',
-};
-
-const VALID_EVENT_STATUSES = new Set(Object.keys(EVENT_STATUS_LABELS));
+const VALID_EVENT_STATUSES = new Set([
+  'PLANEJAMENTO',
+  'CONFIRMADO',
+  'EM_EXECUCAO',
+  'FINALIZADO',
+  'CANCELADO',
+]);
 const VALID_EQUIPMENT_STATUSES = new Set([
   'AWAITING_DEFINITION',
   'PLANNING',
@@ -520,6 +525,7 @@ export async function listAgendaEvents(
        LEFT JOIN people op ON op.id = ou.person_id
        LEFT JOIN users co ON co.id = e.coordinator_user_id
        LEFT JOIN people coordp ON coordp.id = co.person_id
+       WHERE ${eventNotLostSql('e')}
        ORDER BY e.event_start_at ASC, e.event_number ASC`,
     ),
     pool.query<LeadRow>(
@@ -570,6 +576,7 @@ export async function listAgendaEvents(
        LEFT JOIN users ou ON ou.id = l.owner_user_id
        LEFT JOIN people op ON op.id = ou.person_id
        WHERE s.stage_kind NOT IN ('WON', 'LOST')
+         AND l.lost_at IS NULL
          AND (l.expected_event_at IS NOT NULL OR $1::boolean)
        ORDER BY l.expected_event_at ASC NULLS LAST, l.lead_number ASC`,
       [includeUnscheduled],
@@ -606,18 +613,31 @@ export async function listAgendaEvents(
     eventCollaborators,
     leadCollaborators,
     eventStages,
+    eventLifecycles,
+    leadLifecycles,
   ] = await Promise.all([
     loadEventLinesMap(eventIds),
     loadLeadLinesMap(leadIds),
     loadEventCollaboratorsMap(eventIds),
     loadLeadCollaboratorsMap(leadIds),
     loadEventStagesMap(eventIds),
+    loadEventLifecycles(eventIds),
+    loadLeadLifecycles(leadIds),
   ]);
+  const fallbackLeadLifecycle = buildEventLifecycleFields({
+    lifecycleStatus: 'LEAD_EVOLVING',
+    tags: {
+      contractPending: true,
+      teamPending: true,
+      equipmentRevision: false,
+    },
+  });
 
   const rows: AgendaRow[] = [];
   const now = new Date();
 
   for (const row of eventsResult.rows) {
+    const lifecycle = eventLifecycles.get(row.id) ?? fallbackLeadLifecycle;
     const lines = eventLines.get(row.id) ?? [];
     const effectiveLines =
       lines.length > 0
@@ -686,8 +706,11 @@ export async function listAgendaEvents(
         leadCode: row.lead_code,
         eventStatus: toAgendaEventStatus(row.status),
         equipmentStatus: toAgendaEquipmentStatus(row.equipment_status),
-        statusLabel:
-          EVENT_STATUS_LABELS[row.status]?.trim() || row.status || null,
+        statusLabel: lifecycle.lifecycleLabel,
+        lifecycleStatus: lifecycle.lifecycleStatus,
+        lifecycleLabel: lifecycle.lifecycleLabel,
+        lifecycleTone: lifecycle.lifecycleTone,
+        tags: lifecycle.tags,
         stages: eventStages.get(row.id) ?? [],
         lineId: line.id || null,
         lineKey,
@@ -720,6 +743,7 @@ export async function listAgendaEvents(
   }
 
   for (const row of leadsResult.rows) {
+    const lifecycle = leadLifecycles.get(row.id) ?? fallbackLeadLifecycle;
     const lines = leadLines.get(row.id) ?? [];
     const effectiveLines =
       lines.length > 0
@@ -783,8 +807,11 @@ export async function listAgendaEvents(
         leadCode: row.lead_code,
         eventStatus: null,
         equipmentStatus: null,
-        statusLabel:
-          row.stage_name?.trim() || 'Reserva / Contrato em andamento',
+        statusLabel: lifecycle.lifecycleLabel,
+        lifecycleStatus: lifecycle.lifecycleStatus,
+        lifecycleLabel: lifecycle.lifecycleLabel,
+        lifecycleTone: lifecycle.lifecycleTone,
+        tags: lifecycle.tags,
         stages: [],
         lineId: line.id || null,
         lineKey,
@@ -839,6 +866,14 @@ export async function listAgendaEvents(
       eventStatus: null,
       equipmentStatus: null,
       statusLabel: 'Agenda bloqueada',
+      lifecycleStatus: null,
+      lifecycleLabel: 'Agenda bloqueada',
+      lifecycleTone: null,
+      tags: {
+        contractPending: false,
+        teamPending: false,
+        equipmentRevision: false,
+      },
       stages: [],
       lineId: null,
       lineKey: 'GENERAL',
@@ -917,6 +952,17 @@ export async function listAgendaEvents(
             row.video,
             row.pisoLightWay,
             row.pixelLine,
+            row.lifecycleLabel,
+            row.lifecycleStatus,
+            row.tags.contractPending
+              ? EVENT_OPERATIONAL_TAG_LABELS.contractPending
+              : null,
+            row.tags.teamPending
+              ? EVENT_OPERATIONAL_TAG_LABELS.teamPending
+              : null,
+            row.tags.equipmentRevision
+              ? EVENT_OPERATIONAL_TAG_LABELS.equipmentRevision
+              : null,
           ]
             .filter(Boolean)
             .join(' '),

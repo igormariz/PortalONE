@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { contractStatusSchema } from './contracts.js';
+import { eventLifecycleFieldsShape } from './event-lifecycle.js';
 import { personPhoneSchema } from './people.js';
 import { slugSchema } from './settings.js';
 
@@ -365,6 +366,7 @@ export const crmBoardCardSchema = z.object({
   pendingChecklistItems: z.number().int().min(0),
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
+  ...eventLifecycleFieldsShape,
   isLockedWon: z.boolean(),
   isLockedForEditing: z.boolean(),
   canMarkAsWon: z.boolean(),
@@ -548,6 +550,7 @@ export const crmLeadSchema = z.object({
   contractReadiness: crmContractReadinessSchema,
   activeContract: crmActiveContractSchema.nullable(),
   linkedEvent: crmLinkedEventSchema.nullable(),
+  ...eventLifecycleFieldsShape,
   isLockedWon: z.boolean(),
   isLockedForEditing: z.boolean(),
   canMarkAsWon: z.boolean(),

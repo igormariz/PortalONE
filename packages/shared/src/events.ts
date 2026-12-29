@@ -13,6 +13,7 @@ import {
   eventStatusSummarySchema,
   fieldStatusSchema,
 } from './equipment-status.js';
+import { eventLifecycleFieldsShape } from './event-lifecycle.js';
 
 export const eventStatusSchema = z.enum([
   'PLANEJAMENTO',
@@ -98,6 +99,7 @@ export const eventListItemSchema = z.object({
   equipmentStatus: equipmentStatusSchema,
   fieldStatus: fieldStatusSchema.nullable(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   logisticsDepartureAt: z.iso.datetime().nullable(),
@@ -180,6 +182,7 @@ export const eventDetailSchema = z.object({
   equipmentStatus: equipmentStatusSchema,
   fieldStatus: fieldStatusSchema.nullable(),
   statusSummary: eventStatusSummarySchema,
+  ...eventLifecycleFieldsShape,
   eventStartAt: z.iso.datetime(),
   eventEndAt: z.iso.datetime(),
   eventDurationMinutes: z.number().int().positive(),

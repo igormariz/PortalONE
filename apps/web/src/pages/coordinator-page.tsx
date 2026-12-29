@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/auth/auth-context';
-import { EventStatusBadges } from '@/components/events/event-status-badges';
+import {
+  EventLifecycleBadge,
+  EventOperationalTags,
+} from '@/components/events/event-lifecycle-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -256,11 +259,15 @@ function CoordinatorEventsTable({
                           {event.finishedDaysCount}/{event.daysCount} etapas
                         </span>
                       </div>
-                      <EventStatusBadges
-                        summary={event.statusSummary}
-                        compact
-                        className="flex-wrap gap-1"
-                      />
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+                        <EventLifecycleBadge
+                          lifecycleStatus={event.lifecycleStatus}
+                          lifecycleLabel={event.lifecycleLabel}
+                          lifecycleTone={event.lifecycleTone}
+                          compact
+                        />
+                        <EventOperationalTags tags={event.tags} compact />
+                      </span>
                     </div>
                   </div>
                 </td>
@@ -297,11 +304,15 @@ function CoordinatorEventsTable({
                 <td
                   className={`${BODY_CELL_CLASS} hidden lg:table-cell`}
                 >
-                  <EventStatusBadges
-                    summary={event.statusSummary}
-                    compact
-                    className="flex-wrap gap-1"
-                  />
+                  <div className="flex min-w-0 flex-wrap items-center gap-1">
+                    <EventLifecycleBadge
+                      lifecycleStatus={event.lifecycleStatus}
+                      lifecycleLabel={event.lifecycleLabel}
+                      lifecycleTone={event.lifecycleTone}
+                      compact
+                    />
+                    <EventOperationalTags tags={event.tags} compact />
+                  </div>
                 </td>
 
                 <td

@@ -17,6 +17,7 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtime.service.js';
 import { getCaseModelOrThrow, getItemModelOrThrow } from '../warehouse/warehouse-shared.service.js';
 import {
   addLogisticsActivity,
@@ -180,6 +181,12 @@ export async function createLogisticsDemand(
     eventId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action: 'demands.updated',
+    eventId,
+    entityId: eventId,
+    actorUserId: actor.userId,
+  });
   return demandId;
 }
 
@@ -247,6 +254,12 @@ export async function updateLogisticsDemand(
     eventId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action: 'demands.updated',
+    eventId,
+    entityId: eventId,
+    actorUserId: actor.userId,
+  });
 }
 
 export async function deleteLogisticsDemand(
@@ -282,6 +295,12 @@ export async function deleteLogisticsDemand(
     domain: 'logistics_events',
     action: 'demands.updated',
     eventId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
+    action: 'demands.updated',
+    eventId,
+    entityId: eventId,
     actorUserId: actor.userId,
   });
 }
@@ -408,6 +427,12 @@ export async function applyLogisticsKit(
     eventId,
     actorUserId: actor.userId,
   });
+  broadcastEventLifecycleUpdate({
+    action: 'demands.updated',
+    eventId,
+    entityId: eventId,
+    actorUserId: actor.userId,
+  });
   return result;
 }
 
@@ -510,6 +535,12 @@ export async function deleteLogisticsKitGroup(
     domain: 'logistics_events',
     action: 'demands.updated',
     eventId,
+    actorUserId: actor.userId,
+  });
+  broadcastEventLifecycleUpdate({
+    action: 'demands.updated',
+    eventId,
+    entityId: eventId,
     actorUserId: actor.userId,
   });
 }

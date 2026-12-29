@@ -23,7 +23,7 @@ import {
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
-import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
+import { broadcastEventLifecycleUpdate } from '../../../modules/events/event-lifecycle-realtime.service.js';
 import { publishMyEventsUpdated } from '../../../modules/my-events/my-events.service.js';
 import {
   type CoordinatorActor,
@@ -89,15 +89,12 @@ function publishCoordinatorUpdate(
   entityId?: string | null,
 ) {
   const actorUserId = getAuthContext(request).user.id;
-  for (const domain of ['coordinator', 'events', 'logistics_team'] as const) {
-    publishRealtime({
-      domain,
-      action,
-      eventId,
-      entityId: entityId ?? null,
-      actorUserId,
-    });
-  }
+  broadcastEventLifecycleUpdate({
+    action,
+    eventId,
+    entityId: entityId ?? eventId,
+    actorUserId,
+  });
 }
 
 export const coordinatorRoutes: FastifyPluginAsync = async (app) => {

@@ -47,6 +47,7 @@ import {
   eventCodeSearchSql,
 } from '../../lib/code-search.js';
 import { formatEventCode } from '../events/event-lookup.service.js';
+import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 
 function resolvePersonName(
   name: string | null,
@@ -108,7 +109,10 @@ export async function listWarehouseSeparationLists(
   const producerUser = alias(users, 'separation_producer_user');
   const producerPerson = alias(people, 'separation_producer_person');
 
-  const conditions: SQL[] = [ne(events.status, 'CANCELADO')];
+  const conditions: SQL[] = [
+    ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
+  ];
   if (query.status && query.status !== 'ALL') {
     conditions.push(eq(eventEquipmentLists.status, query.status));
   }
@@ -407,6 +411,7 @@ export async function getWarehouseSeparationListDetail(
       and(
         eq(eventEquipmentLists.id, listId),
         ne(events.status, 'CANCELADO'),
+        eventLeadNotLostCondition,
       ),
     )
     .limit(1);

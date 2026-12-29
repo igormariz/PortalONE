@@ -77,7 +77,7 @@ export type StatusAlertCode = z.infer<typeof statusAlertCodeSchema>;
 
 export const STATUS_ALERT_LABELS: Record<StatusAlertCode, string> = {
   CONTRACT_PENDING: 'Contrato pendente',
-  NO_TEAM: 'Sem equipe',
+  NO_TEAM: 'Equipe pendente',
   LOGISTICS_WINDOW_PENDING: 'Janela logística pendente',
 };
 
