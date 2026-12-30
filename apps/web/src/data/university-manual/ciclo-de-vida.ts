@@ -7,7 +7,7 @@ export const moduleCicloDeVida: ManualModule = {
   title: 'Ciclo de Vida do Evento e Avisos Paralelos',
   shortTitle: 'Ciclo de Vida e Avisos',
   description:
-    'Entenda como um evento caminha do Lead evoluindo até Evento concluído ou Evento cancelado, como funciona a fração de dias nas etapas com vários dias, a Perda isolada e os três avisos paralelos que nunca travam o andamento principal.',
+    'Entenda como um evento caminha do Lead evoluindo até Evento concluído ou Evento cancelado, como funciona a fração de dias nas etapas com vários dias, a Perda isolada e os três avisos paralelos que só aparecem depois que o Lead vira Evento e nunca travam o andamento principal.',
   icon: 'workflow',
   accent: 'sky',
   estimatedMinutes: 10,
@@ -58,22 +58,23 @@ export const moduleCicloDeVida: ManualModule = {
         'O status do evento é calculado automaticamente pelo sistema com base no que já foi feito: listas de equipamentos, separação no Armazém, registros de início e fim das etapas de campo, alocações e conferência de retorno. Você não digita o status manualmente.',
       paragraphs: [
         'O status principal aparece como uma etiqueta colorida em Agenda de Eventos, Logística, Coordenador, Detalhe do Evento, lista de Eventos, CRM / Pipeline e nas telas de Armazém e Expedição. Ao lado dela podem aparecer os avisos paralelos, que mostram pendências sem mudar o status principal.',
+        'Enquanto o registro ainda é um Lead, a Agenda de Eventos e o CRM / Pipeline mostram apenas “Lead evoluindo”, sem avisos paralelos e sem etapas. Os avisos paralelos só passam a aparecer depois que o Lead é confirmado e vira um Evento.',
         'Sempre que alguém muda algo importante (novo item na lista, envio ou reabertura de lista, separação, início ou fim de etapa, assinatura de contrato, inclusão de equipe ou retorno de equipamento), as telas abertas são atualizadas na hora, sem precisar recarregar a página.',
       ],
       images: [
         {
           id: 'agenda-ciclo-avisos',
           file: 'agenda-eventos.png',
-          alt: 'Agenda de Eventos mostrando o status do ciclo de vida e os avisos paralelos nas linhas.',
+          alt: 'Agenda de Eventos mostrando o status do ciclo de vida e os avisos paralelos nas linhas de Evento.',
           caption:
-            'Na coluna STATUS / ETAPAS da Agenda de Eventos, cada evento mostra o status principal (por exemplo, Evento concluído ou Aguardando lista de eqp.) e, logo abaixo, os avisos paralelos acesos (Contrato pendente, Equipe pendente e Revisão de eqp.).',
+            'Na coluna STATUS / ETAPAS da Agenda de Eventos, cada Evento mostra o status principal (por exemplo, Evento concluído ou Aguardando lista de eqp.) e, logo abaixo, os avisos paralelos acesos (Contrato pendente, Equipe pendente e Revisão de eqp.). Linhas de Lead mostram apenas Lead evoluindo, sem avisos paralelos e sem etapas.',
           viewport: 'computador',
         },
       ],
       callout: {
         title: 'Regra de ouro',
         body:
-          'O status principal conta a história operacional do evento em ordem. Os avisos paralelos são independentes: eles acendem e apagam sem fazer o status principal voltar para trás.',
+          'O status principal conta a história operacional do evento em ordem. Os avisos paralelos são independentes: eles acendem e apagam sem fazer o status principal voltar para trás. Um Lead ainda não convertido mostra apenas “Lead evoluindo”; os avisos paralelos só passam a aparecer depois que ele vira um Evento.',
         tone: 'sky',
       },
     },
@@ -85,7 +86,8 @@ export const moduleCicloDeVida: ManualModule = {
       flow: [
         {
           label: 'Lead evoluindo',
-          detail: 'Lead ativo no CRM, ainda sem evento criado.',
+          detail:
+            'Lead ativo no CRM, ainda sem evento criado. Na Agenda, mostra apenas Lead evoluindo, sem avisos paralelos e sem etapas.',
           tone: 'zinc',
           group: 'CRM',
         },
@@ -97,7 +99,8 @@ export const moduleCicloDeVida: ManualModule = {
         },
         {
           label: 'Aguardando lista de eqp.',
-          detail: 'Evento criado no Ganho, ainda sem demandas nem Lista de equipamentos.',
+          detail:
+            'Evento criado no Ganho, ainda sem demandas nem Lista de equipamentos. A partir daqui aparecem os avisos paralelos aplicáveis (Contrato pendente, Equipe pendente e Revisão de eqp.).',
           tone: 'amber',
           group: 'Logística',
         },
@@ -227,7 +230,8 @@ export const moduleCicloDeVida: ManualModule = {
         {
           label: 'Lead evoluindo',
           kind: 'Lead ativo',
-          meaning: 'Lead no funil comercial que ainda não virou evento.',
+          meaning:
+            'Lead no funil comercial que ainda não virou evento. Na Agenda de Eventos e no CRM / Pipeline, aparece sozinho, sem avisos paralelos e sem etapas.',
           when: 'Enquanto o lead não for marcado como Ganho nem como Perdido e não houver evento vinculado.',
           tone: 'zinc',
         },
@@ -357,32 +361,34 @@ export const moduleCicloDeVida: ManualModule = {
       id: 'avisos-paralelos',
       title: 'Os 3 avisos paralelos',
       lead:
-        'Os avisos paralelos são independentes do status principal. Eles nunca impedem o evento de avançar e aparecem em Agenda de Eventos, Logística, Coordenador, Eventos e CRM / Pipeline.',
+        'Os avisos paralelos são independentes do status principal e valem somente para Eventos. Um Lead ainda não convertido mostra apenas “Lead evoluindo”, sem nenhum aviso paralelo, na Agenda de Eventos e no CRM / Pipeline. Depois que o Lead vira Evento, os avisos nunca impedem o evento de avançar e aparecem em Agenda de Eventos, Logística, Coordenador, Eventos e CRM / Pipeline.',
       paragraphs: [
-        'Contrato pendente: fica aceso enquanto não existir um contrato assinado para o lead do evento. Quando o contrato é assinado no Adm/Financeiro, o aviso apaga sozinho em todas as telas.',
-        'Equipe pendente: acende quando o evento ainda não tem nenhuma etapa de campo cadastrada ou quando algum dia planejado está sem pessoas escaladas. Quando todos os dias planejados têm pelo menos uma pessoa, o aviso apaga. Se você adicionar um novo dia sem pessoa ou tirar a última pessoa de um dia, ele acende de novo.',
-        'Revisão de eqp.: só pode acender depois que o evento já enviou pelo menos uma lista (Lista 01 em diante). Acende quando existe uma lista em edição pela Logística, quando há diferença entre o que foi planejado e o que já foi enviado ou quando existe uma Lista 02 ou superior ainda não concluída. Apaga quando a revisão ou a lista complementar é concluída. O aviso nunca faz o status principal voltar para trás.',
+        'Contrato pendente: fica aceso, no Evento, enquanto não existir um contrato assinado para o lead do evento. Quando o contrato é assinado no Adm/Financeiro, o aviso apaga sozinho em todas as telas.',
+        'Equipe pendente: acende no Evento quando ele ainda não tem nenhuma etapa de campo cadastrada ou quando algum dia planejado está sem pessoas escaladas. Quando todos os dias planejados têm pelo menos uma pessoa, o aviso apaga. Se você adicionar um novo dia sem pessoa ou tirar a última pessoa de um dia, ele acende de novo.',
+        'Revisão de eqp.: só pode acender depois que o Evento já enviou pelo menos uma lista (Lista 01 em diante). Acende quando existe uma lista em edição pela Logística, quando há diferença entre o que foi planejado e o que já foi enviado ou quando existe uma Lista 02 ou superior ainda não concluída. Apaga quando a revisão ou a lista complementar é concluída. O aviso nunca faz o status principal voltar para trás.',
       ],
       statuses: [
         {
           label: 'Contrato pendente',
-          kind: 'Aviso paralelo',
-          meaning: 'Ainda não há um contrato assinado vinculado ao lead do evento.',
-          when: 'Acende quando o contrato não existe, está em rascunho ou aprovação, ou foi cancelado; apaga quando o contrato é assinado.',
+          kind: 'Aviso paralelo de Evento',
+          meaning:
+            'O Evento ainda não tem um contrato assinado vinculado ao lead de origem. Não aparece em linhas de Lead.',
+          when: 'Acende no Evento quando o contrato não existe, está em rascunho ou aprovação, ou foi cancelado; apaga quando o contrato é assinado.',
           tone: 'amber',
         },
         {
           label: 'Equipe pendente',
-          kind: 'Aviso paralelo',
-          meaning: 'Faltam etapas de campo ou existe algum dia planejado sem nenhuma pessoa escalada.',
-          when: 'Acende quando não há dias de campo ou quando qualquer dia está sem pessoas; apaga quando todos os dias planejados têm pelo menos uma pessoa.',
+          kind: 'Aviso paralelo de Evento',
+          meaning:
+            'O Evento ainda não tem etapas de campo ou existe algum dia planejado sem nenhuma pessoa escalada. Não aparece em linhas de Lead.',
+          when: 'Acende no Evento quando não há dias de campo ou quando qualquer dia está sem pessoas; apaga quando todos os dias planejados têm pelo menos uma pessoa.',
           tone: 'sky',
         },
         {
           label: 'Revisão de eqp.',
-          kind: 'Aviso paralelo',
+          kind: 'Aviso paralelo de Evento',
           meaning:
-            'Existe uma revisão de lista em andamento (lista em edição, lista complementar pendente ou Lista 02 em diante ainda não concluída) depois do envio da Lista 01.',
+            'Existe uma revisão de lista em andamento no Evento (lista em edição, lista complementar pendente ou Lista 02 em diante ainda não concluída) depois do envio da Lista 01. Não aparece em linhas de Lead.',
           when: 'Só aparece depois do primeiro envio de lista; apaga quando a revisão é concluída.',
           tone: 'violet',
         },
@@ -442,8 +448,8 @@ export const moduleCicloDeVida: ManualModule = {
       lead:
         'O mesmo status e os mesmos avisos aparecem em todas as telas operacionais, sempre com o mesmo nome e a mesma cor.',
       bullets: [
-        'Agenda de Eventos: coluna STATUS / ETAPAS com o status principal, os avisos paralelos e as etapas de campo. A busca encontra por status e por aviso.',
-        'CRM / Pipeline: os cartões ativos mostram Lead evoluindo (ou o andamento do evento vinculado). Os cartões de leads perdidos ficam separados e não mostram status ativo.',
+        'Agenda de Eventos: coluna STATUS / ETAPAS com o status principal, os avisos paralelos e as etapas de campo do Evento. Linhas de Lead mostram apenas Lead evoluindo, sem avisos paralelos e sem etapas. A busca encontra por status e por aviso de Evento.',
+        'CRM / Pipeline: os cartões ativos de Lead mostram apenas Lead evoluindo, sem avisos paralelos. Depois que o Lead vira Evento, o cartão passa a mostrar o andamento do evento vinculado e os avisos paralelos aplicáveis. Os cartões de leads perdidos ficam separados e não mostram status ativo.',
         'Logística (lista e detalhe do evento): cabeçalho e cartões mostram o status e os avisos oficiais.',
         'Coordenador (painel e detalhe): lista e cabeçalho do evento mostram o status e os avisos.',
         'Eventos e Detalhe do Evento: cartões, tabela e cabeçalho do evento mostram o status e os avisos.',
@@ -453,7 +459,7 @@ export const moduleCicloDeVida: ManualModule = {
         {
           title: 'Atualização automática',
           body:
-            'Quando um contrato é assinado, uma lista é enviada ou reaberta, uma separação começa ou termina, uma etapa é iniciada ou finalizada, uma pessoa entra ou sai da equipe ou um retorno é conferido, o status e os avisos mudam sozinhos nas telas abertas.',
+            'Quando um contrato é assinado, uma lista é enviada ou reaberta, uma separação começa ou termina, uma etapa é iniciada ou finalizada, uma pessoa entra ou sai da equipe ou um retorno é conferido, o status e os avisos mudam sozinhos nas telas abertas. Ao confirmar o Ganho de um Lead, a Agenda de Eventos e o CRM / Pipeline também são atualizados sozinhos, sem recarregar a página: a linha vira Evento e passa a mostrar o status do evento e os avisos paralelos aplicáveis.',
         },
       ],
     },

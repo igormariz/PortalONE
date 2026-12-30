@@ -2,6 +2,7 @@ import {
   EVENT_OPERATIONAL_TAG_LABELS,
   EVENT_TEAM_STAGE_LABELS,
   buildEventLifecycleFields,
+  buildLeadEvolvingLifecycleFields,
   getPersonDisplayName,
   normalizeCodeSearch,
   type AgendaEventsQuery,
@@ -20,10 +21,7 @@ import { pool } from '../../db/client.js';
 import { HttpError } from '../../lib/http-error.js';
 import { assertSingleEventLineSelection } from '../../lib/event-lines.js';
 import { getEventDetail, updateEvent } from '../events/events.service.js';
-import {
-  loadEventLifecycles,
-  loadLeadLifecycles,
-} from '../events/event-lifecycle.service.js';
+import { loadEventLifecycles } from '../events/event-lifecycle.service.js';
 import { eventNotLostSql } from '../events/event-lost-filter.js';
 import {
   isDateRecentlyChanged,
@@ -614,7 +612,6 @@ export async function listAgendaEvents(
     leadCollaborators,
     eventStages,
     eventLifecycles,
-    leadLifecycles,
   ] = await Promise.all([
     loadEventLinesMap(eventIds),
     loadLeadLinesMap(leadIds),
@@ -622,10 +619,12 @@ export async function listAgendaEvents(
     loadLeadCollaboratorsMap(leadIds),
     loadEventStagesMap(eventIds),
     loadEventLifecycles(eventIds),
-    loadLeadLifecycles(leadIds),
   ]);
-  const fallbackLeadLifecycle = buildEventLifecycleFields({
-    lifecycleStatus: 'LEAD_EVOLVING',
+  // Linha de Lead na Agenda exibe exclusivamente `Lead evoluindo`, sem tags
+  // operacionais de evento e sem etapas.
+  const leadOnlyLifecycle = buildLeadEvolvingLifecycleFields();
+  const fallbackEventLifecycle = buildEventLifecycleFields({
+    lifecycleStatus: 'AWAITING_EQUIPMENT_LIST',
     tags: {
       contractPending: true,
       teamPending: true,
@@ -637,7 +636,7 @@ export async function listAgendaEvents(
   const now = new Date();
 
   for (const row of eventsResult.rows) {
-    const lifecycle = eventLifecycles.get(row.id) ?? fallbackLeadLifecycle;
+    const lifecycle = eventLifecycles.get(row.id) ?? fallbackEventLifecycle;
     const lines = eventLines.get(row.id) ?? [];
     const effectiveLines =
       lines.length > 0
@@ -743,7 +742,6 @@ export async function listAgendaEvents(
   }
 
   for (const row of leadsResult.rows) {
-    const lifecycle = leadLifecycles.get(row.id) ?? fallbackLeadLifecycle;
     const lines = leadLines.get(row.id) ?? [];
     const effectiveLines =
       lines.length > 0
@@ -807,11 +805,11 @@ export async function listAgendaEvents(
         leadCode: row.lead_code,
         eventStatus: null,
         equipmentStatus: null,
-        statusLabel: lifecycle.lifecycleLabel,
-        lifecycleStatus: lifecycle.lifecycleStatus,
-        lifecycleLabel: lifecycle.lifecycleLabel,
-        lifecycleTone: lifecycle.lifecycleTone,
-        tags: lifecycle.tags,
+        statusLabel: leadOnlyLifecycle.lifecycleLabel,
+        lifecycleStatus: leadOnlyLifecycle.lifecycleStatus,
+        lifecycleLabel: leadOnlyLifecycle.lifecycleLabel,
+        lifecycleTone: leadOnlyLifecycle.lifecycleTone,
+        tags: leadOnlyLifecycle.tags,
         stages: [],
         lineId: line.id || null,
         lineKey,

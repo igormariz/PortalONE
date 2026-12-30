@@ -206,7 +206,7 @@ export const moduleCrmPipeline: ManualModule = {
         'Cabeçalho: etiqueta com o código do lead (ex.: L00001) e nome do evento. No canto superior direito aparece a etiqueta Perdido ou de contrato.',
         'Cliente: nome do cadastro vinculado. Se for cliente temporário, mostra o nome e “(cadastro pendente)” em âmbar. Se o lead veio por assessoria sem cliente, mostra “Via Assessoria — Cliente pendente”. Sem cliente, mostra “Cliente não vinculado”.',
         'Quando existe uma assessoria vinculada, o nome dela aparece em uma linha própria.',
-        'Andamento e avisos: status do evento ou “Lead evoluindo”, mais os avisos paralelos (Contrato pendente, Equipe pendente e Revisão de eqp.). Esses avisos não aparecem em cartões de leads perdidos.',
+        'Andamento e avisos: cartões de Lead ainda não convertido mostram apenas “Lead evoluindo”, sem avisos paralelos. Depois que o Lead vira Evento, o cartão passa a mostrar o andamento do evento vinculado e os avisos paralelos aplicáveis (Contrato pendente, Equipe pendente e Revisão de eqp.). Esses avisos não aparecem em cartões de leads perdidos.',
         'Outras etiquetas: Data prevista ou “Data não definida”, valor do último orçamento, “1 pendência” ou “Contrato pronto”, contrato ativo com número e status, e o código do evento vinculado (abre o evento para quem tem acesso a Eventos).',
         'Sem produtor: aparece a etiqueta “Sem produtor”. Os colaboradores aparecem com as iniciais e o nome.',
         'Rodapé: nome do produtor, botão Excluir lead (ícone de lixeira, apenas para quem tem permissão de exclusão permanente) e botão Abrir.',
@@ -783,7 +783,7 @@ export const moduleCrmPipeline: ManualModule = {
         {
           title: 'Acompanhe o evento criado',
           description:
-            'O sistema mostra “Lead enviado para Ganho e fechado para edição. Evento criado com sucesso.”. O aviso Lead fechado para edição mostra o código do evento e o botão Abrir evento criado, e o cartão passa a mostrar a etiqueta de contrato.',
+            'O sistema mostra “Lead enviado para Ganho e fechado para edição. Evento criado com sucesso.”. O aviso Lead fechado para edição mostra o código do evento e o botão Abrir evento criado, e o cartão passa a mostrar a etiqueta de contrato. Na Agenda de Eventos, a linha é atualizada sozinha, sem recarregar a página, e passa a mostrar o status do Evento e os avisos paralelos aplicáveis, como Contrato pendente e Equipe pendente.',
         },
         {
           title: 'Marque um lead como Perdido',

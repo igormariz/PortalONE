@@ -511,28 +511,16 @@ export async function loadLeadLifecycles(
   const result = new Map<string, EventLifecycleFields>();
   if (uniqueLeadIds.length === 0) return result;
 
-  const [eventLinksResult, signedContractsResult] = await Promise.all([
-    pool.query<{ id: string; lead_id: string }>(
-      `SELECT id, lead_id FROM events WHERE lead_id = ANY($1::uuid[])`,
-      [uniqueLeadIds],
-    ),
-    pool.query<{ lead_id: string }>(
-      `SELECT DISTINCT lead_id
-       FROM contracts
-       WHERE lead_id = ANY($1::uuid[])
-         AND status = 'ASSINADO'`,
-      [uniqueLeadIds],
-    ),
-  ]);
+  const eventLinksResult = await pool.query<{ id: string; lead_id: string }>(
+    `SELECT id, lead_id FROM events WHERE lead_id = ANY($1::uuid[])`,
+    [uniqueLeadIds],
+  );
 
   const eventByLead = new Map(
     eventLinksResult.rows.map((row) => [row.lead_id, row.id]),
   );
   const eventLifecycles = await loadEventLifecycles(
     eventLinksResult.rows.map((row) => row.id),
-  );
-  const signedLeadIds = new Set(
-    signedContractsResult.rows.map((row) => row.lead_id),
   );
 
   for (const leadId of uniqueLeadIds) {
@@ -542,14 +530,8 @@ export async function loadLeadLifecycles(
       result.set(leadId, eventLifecycle);
       continue;
     }
-    result.set(
-      leadId,
-      buildLeadEvolvingLifecycleFields({
-        contractSigned: signedLeadIds.has(leadId),
-        hasFieldStages: false,
-        allDaysStaffed: false,
-      }),
-    );
+    // Lead ativo ainda sem evento: somente `Lead evoluindo`, sem tags/etapas.
+    result.set(leadId, buildLeadEvolvingLifecycleFields());
   }
 
   return result;
@@ -559,12 +541,5 @@ export async function getLeadLifecycle(
   leadId: string,
 ): Promise<EventLifecycleFields> {
   const map = await loadLeadLifecycles([leadId]);
-  return (
-    map.get(leadId) ??
-    buildLeadEvolvingLifecycleFields({
-      contractSigned: false,
-      hasFieldStages: false,
-      allDaysStaffed: false,
-    })
-  );
+  return map.get(leadId) ?? buildLeadEvolvingLifecycleFields();
 }

@@ -177,19 +177,18 @@ export function buildEventLifecycleFields(input: {
   };
 }
 
-export function buildLeadEvolvingLifecycleFields(input: {
-  contractSigned: boolean;
+/**
+ * Lead ainda não convertido em evento: exibe somente `Lead evoluindo`, sem
+ * etiquetas operacionais e sem etapas. As etiquetas paralelas só valem depois
+ * que o lead vira evento.
+ */
+export function buildLeadEvolvingLifecycleFields(_input?: {
+  contractSigned?: boolean;
   hasFieldStages?: boolean;
   allDaysStaffed?: boolean;
 }): EventLifecycleFields {
-  const teamPending =
-    !input.hasFieldStages || input.allDaysStaffed !== true;
   return buildEventLifecycleFields({
     lifecycleStatus: 'LEAD_EVOLVING',
-    tags: {
-      contractPending: !input.contractSigned,
-      teamPending,
-      equipmentRevision: false,
-    },
+    tags: EMPTY_EVENT_OPERATIONAL_TAGS,
   });
 }

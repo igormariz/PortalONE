@@ -1911,8 +1911,8 @@ async function loadBoardCards(
       lifecycleLabel: lifecycle?.lifecycleLabel ?? 'Lead evoluindo',
       lifecycleTone: lifecycle?.lifecycleTone ?? 'zinc',
       tags: lifecycle?.tags ?? {
-        contractPending: !(activeContracts.get(row.id)?.status === 'ASSINADO'),
-        teamPending: true,
+        contractPending: false,
+        teamPending: false,
         equipmentRevision: false,
       },
       isLost: Boolean(row.lostAt) || row.stageKind === 'LOST',

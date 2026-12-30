@@ -561,7 +561,9 @@ export function AgendaEventsPage() {
               row.pixelLine,
               row.lifecycleLabel,
               row.lifecycleStatus,
-              ...listEventOperationalTags(row.tags).map((tag) => tag.label),
+              ...(row.sourceType === 'EVENT'
+                ? listEventOperationalTags(row.tags).map((tag) => tag.label)
+                : []),
             ]
               .filter(Boolean)
               .join(' '),
@@ -961,9 +963,13 @@ export function AgendaEventsPage() {
                       data-agenda-status-stages="true"
                       data-agenda-status-label={agendaStatusLabel(row)}
                       data-agenda-status-code={row.lifecycleStatus ?? ''}
-                      data-agenda-tags={listEventOperationalTags(row.tags)
-                        .map((tag) => tag.key)
-                        .join(',')}
+                      data-agenda-tags={
+                        row.sourceType === 'EVENT'
+                          ? listEventOperationalTags(row.tags)
+                              .map((tag) => tag.key)
+                              .join(',')
+                          : ''
+                      }
                       className={cn(
                         rowCellClasses(row, rowIndex),
                         'min-w-0 px-1.5 py-1.5 align-top',
@@ -992,7 +998,9 @@ export function AgendaEventsPage() {
                               className="break-words"
                             />
                           </span>
-                          <EventOperationalTags tags={row.tags} compact />
+                          {row.sourceType === 'EVENT' ? (
+                            <EventOperationalTags tags={row.tags} compact />
+                          ) : null}
                           {row.sourceType === 'EVENT' ? (
                             row.stages.length > 0 ? (
                               <ul

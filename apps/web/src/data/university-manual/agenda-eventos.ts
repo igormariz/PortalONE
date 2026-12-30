@@ -200,7 +200,7 @@ export const moduleAgendaEventos: ManualModule = {
         'A tabela é larga e tem rolagem horizontal própria, com uma barra de rolagem no topo. A coluna AÇÕES fica fixa à direita. O fundo de cada linha muda conforme a cor e o texto se ajusta para continuar legível.',
       bullets: [
         '1. DATA DO EVENTO: data inicial em destaque no formato dia/mês/ano. A dica ao passar o mouse mostra o período completo quando a data final é diferente.',
-        '2. STATUS / ETAPAS: status do ciclo de vida ou “Agenda bloqueada”, avisos paralelos e etiquetas das etapas de campo (Montagem, Execução e Desmontagem) com o status e a fração de dias. Eventos sem etapas mostram “Sem etapas”; leads não mostram etapas.',
+        '2. STATUS / ETAPAS: em linhas de Evento, mostra o status do ciclo de vida, os avisos paralelos e as etiquetas das etapas de campo (Montagem, Execução e Desmontagem) com o status e a fração de dias; Eventos sem etapas mostram “Sem etapas”. Em linhas de Lead, mostra apenas “Lead evoluindo”, sem avisos paralelos e sem “Sem etapas”. Em linhas de bloqueio, mostra “Agenda bloqueada”.',
         '3. COMPLEXIDADE: etiqueta colorida conforme o nome (Extrema em roxo, Alta em laranja, Média em azul, Baixa em verde-limão) ou “—”.',
         '4. CONTRATANTE: nome do cliente em negrito ou “AGENDA BLOQUEADA” nas linhas de bloqueio.',
         '5. ASSESSORIA: nome da assessoria ou “—”.',
@@ -229,7 +229,7 @@ export const moduleAgendaEventos: ManualModule = {
       id: 'status-e-etapas',
       title: 'Status, avisos e etapas na coluna STATUS / ETAPAS',
       lead:
-        'A coluna STATUS / ETAPAS junta três informações: o status principal do ciclo de vida (ou “Agenda bloqueada”), os avisos paralelos e as etiquetas das etapas de campo do evento.',
+        'A coluna STATUS / ETAPAS mostra informações diferentes conforme o tipo de linha: em um Evento, junta o status principal do ciclo de vida, os avisos paralelos e as etiquetas das etapas de campo; em um Lead, mostra apenas “Lead evoluindo”; em um bloqueio, mostra “Agenda bloqueada”.',
       statuses: [
         {
           label: 'Agenda bloqueada',
@@ -241,8 +241,9 @@ export const moduleAgendaEventos: ManualModule = {
         {
           label: 'Lead evoluindo',
           kind: 'Status do ciclo de vida',
-          meaning: 'Reserva de lead ativa no CRM, ainda sem evento criado.',
-          when: 'Linha de um lead.',
+          meaning:
+            'Reserva de Lead ativa no CRM, ainda sem evento criado. Na Agenda, aparece sozinha na coluna STATUS / ETAPAS, sem avisos paralelos e sem “Sem etapas”.',
+          when: 'Linha de um Lead ainda não convertido em Evento.',
           tone: 'zinc',
         },
         {
@@ -267,26 +268,30 @@ export const moduleAgendaEventos: ManualModule = {
         },
         {
           label: 'Contrato pendente',
-          kind: 'Aviso paralelo',
-          meaning: 'O lead ou evento ainda não tem contrato assinado.',
+          kind: 'Aviso paralelo de Evento',
+          meaning:
+            'O Evento ainda não tem contrato assinado. Não aparece em linhas de Lead.',
           tone: 'amber',
         },
         {
           label: 'Equipe pendente',
-          kind: 'Aviso paralelo',
-          meaning: 'Faltam pessoas em pelo menos um dia de etapa de campo.',
+          kind: 'Aviso paralelo de Evento',
+          meaning:
+            'Faltam pessoas em pelo menos um dia de etapa de campo do Evento. Não aparece em linhas de Lead.',
           tone: 'sky',
         },
         {
           label: 'Revisão de eqp.',
-          kind: 'Aviso paralelo',
-          meaning: 'A Lista de equipamentos foi reaberta para edição ou existe uma lista complementar (Lista 02 em diante) ainda não concluída.',
+          kind: 'Aviso paralelo de Evento',
+          meaning:
+            'A Lista de equipamentos do Evento foi reaberta para edição ou existe uma lista complementar (Lista 02 em diante) ainda não concluída. Não aparece em linhas de Lead.',
           tone: 'violet',
         },
       ],
       bullets: [
-        'O status do ciclo de vida leva em conta o cancelamento, o andamento das listas de equipamentos, os registros de início e fim das etapas de campo e o retorno. Veja o capítulo Ciclo de Vida do Evento e Avisos Paralelos para o fluxo completo.',
-        'A busca da Agenda encontra pelo nome do status e pelo nome dos avisos. Por exemplo, buscar “Aguardando conf. eqp.” ou “Equipe pendente” mostra as linhas correspondentes.',
+        'O status do ciclo de vida do Evento leva em conta o cancelamento, o andamento das listas de equipamentos, os registros de início e fim das etapas de campo e o retorno. Veja o capítulo Ciclo de Vida do Evento e Avisos Paralelos para o fluxo completo.',
+        'Em linhas de Lead, a coluna STATUS / ETAPAS mostra apenas “Lead evoluindo”. As etiquetas Contrato pendente, Equipe pendente e Revisão de eqp., assim como “Sem etapas”, só aparecem depois que o Lead é confirmado e vira um Evento.',
+        'A busca da Agenda encontra pelo nome do status e pelo nome dos avisos de Evento. Por exemplo, buscar “Aguardando conf. eqp.” ou “Equipe pendente” mostra as linhas de Evento correspondentes.',
       ],
     },
     {
