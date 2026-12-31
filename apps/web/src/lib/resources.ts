@@ -112,6 +112,11 @@ import {
   warehouseDashboardResponseSchema,
   warehouseResponseSchema,
   warehousesResponseSchema,
+  companyUnitsResponseSchema,
+  companyUnitResponseSchema,
+  companyUnitUsersResponseSchema,
+  userCompanyUnitsResponseSchema,
+  warehouseMyUnitsResponseSchema,
   warehouseItemModelDetailResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
@@ -346,10 +351,16 @@ import {
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
   type WarehouseItemModelUpdateRequest,
+  type CompanyUnitType,
+  type CompanyUnitUsersResponse,
+  type CompanyUnitUsersUpdateRequest,
+  type UserCompanyUnitsResponse,
+  type UserCompanyUnitsUpdateRequest,
   type WarehouseLocation,
   type WarehouseLocationCreateRequest,
   type WarehouseLocationQuery,
   type WarehouseLocationUpdateRequest,
+  type WarehouseMyUnitsResponse,
   type WarehouseModelsQuery,
   type WarehouseScanOptionsQuery,
   type WarehouseScanOptionsResponse,
@@ -2849,6 +2860,52 @@ export async function getWarehouseSummary(): Promise<WarehouseSummary> {
   return response.summary;
 }
 
+export async function listLogisticsCatalogCategories(): Promise<WarehouseCategory[]> {
+  const response = await apiRequest('/api/private/logistics/catalog/categories', {
+    schema: warehouseCategoriesResponseSchema,
+  });
+  return response.categories;
+}
+
+export async function listLogisticsCatalogItemModels(
+  query: WarehouseModelsQuery,
+): Promise<WarehouseItemModel[]> {
+  const params = new URLSearchParams();
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.q) params.set('q', query.q);
+  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.itemKind) params.set('itemKind', query.itemKind);
+  if (query.equipmentMode) params.set('equipmentMode', query.equipmentMode);
+  if (query.trackByAsset !== undefined) {
+    params.set('trackByAsset', String(query.trackByAsset));
+  }
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.pageSize) params.set('pageSize', String(query.pageSize));
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/logistics/catalog/item-models${suffix ? `?${suffix}` : ''}`,
+    { schema: warehouseItemModelsResponseSchema },
+  );
+  return response.items;
+}
+
+export async function listLogisticsCatalogCaseModels(
+  query: WarehouseModelsQuery,
+): Promise<WarehouseCaseModel[]> {
+  const params = new URLSearchParams();
+  if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.q) params.set('q', query.q);
+  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.pageSize) params.set('pageSize', String(query.pageSize));
+  const suffix = params.toString();
+  const response = await apiRequest(
+    `/api/private/logistics/catalog/case-models${suffix ? `?${suffix}` : ''}`,
+    { schema: warehouseCaseModelsResponseSchema },
+  );
+  return response.items;
+}
+
 export async function listWarehouseCategories(): Promise<WarehouseCategory[]> {
   const response = await apiRequest('/api/private/warehouse/categories', {
     schema: warehouseCategoriesResponseSchema,
@@ -3182,6 +3239,115 @@ export async function getWarehouseAsset(
     schema: warehouseAssetResponseSchema,
   });
   return response.asset;
+}
+
+function companyUnitQueryParams(query: Partial<WarehouseLocationQuery>): string {
+  const params = new URLSearchParams();
+  if (query.isActive) params.set('isActive', query.isActive);
+  if (query.q) params.set('q', query.q);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.unitType) params.set('unitType', query.unitType);
+  if (query.hasWarehouse !== undefined) {
+    params.set('hasWarehouse', query.hasWarehouse ? 'true' : 'false');
+  }
+  const value = params.toString();
+  return value ? `?${value}` : '';
+}
+
+export async function listCompanyUnits(
+  query: Partial<WarehouseLocationQuery> & { unitType?: CompanyUnitType } = {},
+): Promise<WarehouseLocation[]> {
+  const response = await apiRequest(
+    `/api/private/company-units${companyUnitQueryParams(query)}`,
+    { schema: companyUnitsResponseSchema },
+  );
+  return response.units;
+}
+
+export async function createCompanyUnit(
+  input: WarehouseLocationCreateRequest,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest('/api/private/company-units', {
+    method: 'POST',
+    body: input,
+    schema: companyUnitResponseSchema,
+  });
+  return response.unit;
+}
+
+export async function updateCompanyUnit(
+  id: string,
+  input: WarehouseLocationUpdateRequest,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest(`/api/private/company-units/${id}`, {
+    method: 'PATCH',
+    body: input,
+    schema: companyUnitResponseSchema,
+  });
+  return response.unit;
+}
+
+export async function setCompanyUnitActive(
+  id: string,
+  isActive: boolean,
+): Promise<WarehouseLocation> {
+  const response = await apiRequest(`/api/private/company-units/${id}/archive`, {
+    method: 'PATCH',
+    body: { isActive },
+    schema: companyUnitResponseSchema,
+  });
+  return response.unit;
+}
+
+export async function deleteCompanyUnit(id: string): Promise<void> {
+  await apiRequest(`/api/private/company-units/${id}`, {
+    method: 'DELETE',
+    schema: successResponseSchema,
+  });
+}
+
+export async function getCompanyUnitUsers(
+  unitId: string,
+): Promise<CompanyUnitUsersResponse> {
+  return apiRequest(`/api/private/company-units/${unitId}/users`, {
+    schema: companyUnitUsersResponseSchema,
+  });
+}
+
+export async function setCompanyUnitUsers(
+  unitId: string,
+  input: CompanyUnitUsersUpdateRequest,
+): Promise<CompanyUnitUsersResponse> {
+  return apiRequest(`/api/private/company-units/${unitId}/users`, {
+    method: 'PUT',
+    body: input,
+    schema: companyUnitUsersResponseSchema,
+  });
+}
+
+export async function getUserCompanyUnits(
+  userId: string,
+): Promise<UserCompanyUnitsResponse> {
+  return apiRequest(`/api/private/users/${userId}/company-units`, {
+    schema: userCompanyUnitsResponseSchema,
+  });
+}
+
+export async function setUserCompanyUnits(
+  userId: string,
+  input: UserCompanyUnitsUpdateRequest,
+): Promise<UserCompanyUnitsResponse> {
+  return apiRequest(`/api/private/users/${userId}/company-units`, {
+    method: 'PUT',
+    body: input,
+    schema: userCompanyUnitsResponseSchema,
+  });
+}
+
+export async function listWarehouseMyUnits(): Promise<WarehouseMyUnitsResponse> {
+  return apiRequest('/api/private/warehouse/my-units', {
+    schema: warehouseMyUnitsResponseSchema,
+  });
 }
 
 export async function createWarehouseAssetsBatch(

@@ -3,6 +3,7 @@ import { roleSummarySchema } from './auth.js';
 import { emailSchema, passwordSchema } from './common.js';
 import { personPhoneSchema } from './people.js';
 import { userJobFunctionSchema } from './settings.js';
+import { companyUnitTypeSchema } from './warehouse.js';
 
 export const userPersonSummarySchema = z.object({
   id: z.uuid(),
@@ -14,6 +15,13 @@ export const userPersonSummarySchema = z.object({
   cnpj: z.string().nullable(),
   email: z.string().nullable(),
   phones: z.array(personPhoneSchema),
+});
+
+export const adminUserCompanyUnitSummarySchema = z.object({
+  unitId: z.uuid(),
+  name: z.string().min(1),
+  unitType: companyUnitTypeSchema,
+  canAccessWarehouse: z.boolean(),
 });
 
 export const adminUserSchema = z.object({
@@ -28,6 +36,7 @@ export const adminUserSchema = z.object({
   person: userPersonSummarySchema,
   roles: z.array(roleSummarySchema),
   jobFunctions: z.array(userJobFunctionSchema),
+  companyUnits: z.array(adminUserCompanyUnitSummarySchema),
 });
 
 export const userListResponseSchema = z.object({

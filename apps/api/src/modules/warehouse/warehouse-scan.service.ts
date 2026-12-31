@@ -150,12 +150,27 @@ async function loadCase(
   return caseRow ?? null;
 }
 
+function assertScanEntityInWarehouseUnit(
+  warehouseId: string | null,
+  unitId?: string,
+): void {
+  if (unitId && warehouseId && warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este item pertence a outra unidade de armazém.',
+    );
+  }
+}
+
 async function resolveScanEntity(
   executor: LogisticsDb,
   input: WarehouseScanRequest,
+  unitId?: string,
 ): Promise<ScanEntity> {
   const asset = await loadAsset(executor, input, true);
   if (asset) {
+    assertScanEntityInWarehouseUnit(asset.warehouseId, unitId);
     const [row] = await executor
       .select({
         model: warehouseItemModels,
@@ -185,6 +200,7 @@ async function resolveScanEntity(
 
   const caseRow = await loadCase(executor, input, true);
   if (caseRow) {
+    assertScanEntityInWarehouseUnit(caseRow.warehouseId, unitId);
     const [row] = await executor
       .select({
         model: warehouseCaseModels,
@@ -344,13 +360,14 @@ async function scanCheckout(
   eventId: string,
   input: WarehouseScanRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<WarehouseScanResponse> {
   const event = await lockEventForLogistics(tx, eventId);
   await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
     allowAfterCompleted: true,
   });
 
-  const entity = await resolveScanEntity(tx, input);
+  const entity = await resolveScanEntity(tx, input, unitId);
 
   if (entity.entityType === 'ASSET' && entity.asset.caseId) {
     const [parent] = await tx
@@ -430,13 +447,14 @@ async function scanCheckin(
   eventId: string,
   input: WarehouseScanRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<WarehouseScanResponse> {
   await lockEventForLogistics(tx, eventId);
   await assertWarehouseCanSeparateEvent(tx, eventId, undefined, {
     allowAfterCompleted: true,
   });
 
-  const entity = await resolveScanEntity(tx, input);
+  const entity = await resolveScanEntity(tx, input, unitId);
 
   if (entity.entityType === 'ASSET' && entity.asset.caseId) {
     const [parent] = await tx
@@ -512,12 +530,13 @@ export async function scanWarehouseEvent(
   eventId: string,
   input: WarehouseScanRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<WarehouseScanResponse> {
   const response = await db.transaction(async (tx) => {
     if (input.mode === 'CHECKOUT') {
-      return scanCheckout(tx, eventId, input, actor);
+      return scanCheckout(tx, eventId, input, actor, unitId);
     }
-    return scanCheckin(tx, eventId, input, actor);
+    return scanCheckin(tx, eventId, input, actor, unitId);
   });
   publishRealtime({
     domain: 'warehouse_inventory',
@@ -652,11 +671,20 @@ async function loadCaseLinkedCounts(
   );
 }
 
+function scanUnitCondition(
+  column: typeof warehouseAssets.warehouseId | typeof warehouseCases.warehouseId,
+  unitId?: string,
+) {
+  if (!unitId) return undefined;
+  return or(eq(column, unitId), isNull(column));
+}
+
 async function checkoutOptions(
   executor: LogisticsDb,
   eventId: string,
   query: WarehouseScanOptionsQuery,
   event: { logisticsDepartureAt: Date | null; logisticsReturnAt: Date | null },
+  unitId?: string,
 ): Promise<WarehouseScanOption[]> {
   const openItemModels = await loadOpenModelIds(executor, eventId, 'ITEM_MODEL');
   const openCaseModels = await loadOpenModelIds(executor, eventId, 'CASE_MODEL');
@@ -718,6 +746,7 @@ async function checkoutOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'ALOCADO'),
         isNull(logisticsAllocations.parentAllocationId),
+        scanUnitCondition(warehouseAssets.warehouseId, unitId),
         assetSearch,
       ),
     )
@@ -756,6 +785,7 @@ async function checkoutOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'ALOCADO'),
         isNull(logisticsAllocations.parentAllocationId),
+        scanUnitCondition(warehouseCases.warehouseId, unitId),
         caseSearchCombined,
       ),
     )
@@ -999,6 +1029,7 @@ async function checkinOptions(
   executor: LogisticsDb,
   eventId: string,
   query: WarehouseScanOptionsQuery,
+  unitId?: string,
 ): Promise<WarehouseScanOption[]> {
   const search = textFilter(query.q, [
     warehouseAssets.assetCode,
@@ -1058,6 +1089,7 @@ async function checkinOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'RETIRADO'),
         isNull(logisticsAllocations.parentAllocationId),
+        scanUnitCondition(warehouseAssets.warehouseId, unitId),
         assetSearch,
       ),
     )
@@ -1096,6 +1128,7 @@ async function checkinOptions(
         eq(logisticsAllocations.eventId, eventId),
         eq(logisticsAllocations.status, 'RETIRADO'),
         isNull(logisticsAllocations.parentAllocationId),
+        scanUnitCondition(warehouseCases.warehouseId, unitId),
         caseSearchCombined,
       ),
     )
@@ -1158,6 +1191,7 @@ async function checkinOptions(
 export async function listWarehouseScanOptions(
   eventId: string,
   query: WarehouseScanOptionsQuery,
+  unitId?: string,
 ): Promise<WarehouseScanOptionsResponse> {
   return db.transaction(async (tx) => {
     const event = await loadEventForLogistics(tx, eventId);
@@ -1167,8 +1201,8 @@ export async function listWarehouseScanOptions(
 
     const items =
       query.mode === 'CHECKOUT'
-        ? await checkoutOptions(tx, eventId, query, event)
-        : await checkinOptions(tx, eventId, query);
+        ? await checkoutOptions(tx, eventId, query, event, unitId)
+        : await checkinOptions(tx, eventId, query, unitId);
 
     return { items };
   });

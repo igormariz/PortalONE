@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  AdminUser,
-  Person,
-  PersonCategory,
-  Role,
-  UserJobFunction,
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type AdminUser,
+  type Person,
+  type PersonCategory,
+  type Role,
+  type UserJobFunction,
+  type WarehouseLocation,
 } from '@portalone/shared';
-import { Loader2, Pencil, Phone, UserRound } from 'lucide-react';
+import { Building2, Loader2, Pencil, Phone, UserRound } from 'lucide-react';
 import { useAuth } from '@/auth/auth-context';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
@@ -31,7 +33,14 @@ import { Switch } from '@/components/ui/switch';
 import { ApiError } from '@/lib/api';
 import { formatCurrencyCents, getErrorMessage } from '@/lib/format';
 import { formatCnpj, formatCpf, formatPhone } from '@/lib/masks';
-import { createUser, getPerson, updateUser } from '@/lib/resources';
+import {
+  createUser,
+  getPerson,
+  getUserCompanyUnits,
+  listCompanyUnits,
+  setUserCompanyUnits,
+  updateUser,
+} from '@/lib/resources';
 
 type UserFormDialogProps = {
   open: boolean;
@@ -100,6 +109,15 @@ export function UserFormDialog({
   const [personEditorOpen, setPersonEditorOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [loadingPerson, setLoadingPerson] = useState(false);
+  const [companyUnits, setCompanyUnits] = useState<WarehouseLocation[]>([]);
+  const [unitDrafts, setUnitDrafts] = useState<
+    Record<
+      string,
+      { canAccessWarehouse: boolean; canManageWarehouse: boolean }
+    >
+  >({});
+  const [loadingUnits, setLoadingUnits] = useState(false);
+  const [unitsError, setUnitsError] = useState<string | null>(null);
 
   const selfEditing = isEditing && user?.id === currentUserId;
   const collaboratorCategoryId = personCategories.find(
@@ -124,7 +142,82 @@ export function UserFormDialog({
     setPersonEditorOpen(false);
     setEditingPerson(null);
     setLoadingPerson(false);
+    setCompanyUnits([]);
+    setUnitDrafts({});
+    setUnitsError(null);
+    if (!open) return;
+
+    let cancelled = false;
+    setLoadingUnits(true);
+    void (async () => {
+      try {
+        const [units, userUnits] = await Promise.all([
+          listCompanyUnits({ isActive: 'all', limit: 100 }),
+          user
+            ? getUserCompanyUnits(user.id).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        setCompanyUnits(units);
+        const drafts: Record<
+          string,
+          { canAccessWarehouse: boolean; canManageWarehouse: boolean }
+        > = {};
+        for (const unit of units) {
+          const link = userUnits?.units.find((item) => item.unitId === unit.id);
+          drafts[unit.id] = {
+            canAccessWarehouse: link
+              ? link.canAccessWarehouse
+              : user?.companyUnits.some(
+                  (item) =>
+                    item.unitId === unit.id && item.canAccessWarehouse,
+                ) ?? false,
+            canManageWarehouse:
+              link?.modulePermissions.warehouse === 'manage',
+          };
+        }
+        setUnitDrafts(drafts);
+      } catch (caughtError) {
+        if (!cancelled) setUnitsError(getErrorMessage(caughtError));
+      } finally {
+        if (!cancelled) setLoadingUnits(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [open, user]);
+
+  function updateUnitDraft(
+    unitId: string,
+    patchValue: Partial<{
+      canAccessWarehouse: boolean;
+      canManageWarehouse: boolean;
+    }>,
+  ) {
+    setUnitDrafts((current) => {
+      const previous = current[unitId] ?? {
+        canAccessWarehouse: false,
+        canManageWarehouse: false,
+      };
+      const next = { ...previous, ...patchValue };
+      if (next.canManageWarehouse) next.canAccessWarehouse = true;
+      return { ...current, [unitId]: next };
+    });
+  }
+
+  function buildUnitsPayload() {
+    const units = companyUnits
+      .filter((unit) => unitDrafts[unit.id]?.canAccessWarehouse)
+      .map((unit) => ({
+        unitId: unit.id,
+        canAccessWarehouse: true,
+        modulePermissions: unitDrafts[unit.id]?.canManageWarehouse
+          ? { warehouse: 'manage' }
+          : {},
+      }));
+    return { units };
+  }
 
   function toggleRole(roleId: string, checked: boolean) {
     setRoleIds((current) =>
@@ -272,17 +365,18 @@ export function UserFormDialog({
     setSubmitting(true);
 
     try {
+      let savedUserId: string;
       if (user) {
-        await updateUser(user.id, {
+        const updated = await updateUser(user.id, {
           email,
           isActive,
           jobFunctionIds: selectedJobFunctionIds,
           ...(canAssignRoles ? { roleIds } : {}),
           ...(password ? { password } : {}),
         });
-        onSaved('Usuário atualizado com sucesso.');
+        savedUserId = updated.id;
       } else {
-        await createUser({
+        const created = await createUser({
           personId: linkedPerson!.id,
           email,
           password,
@@ -290,9 +384,17 @@ export function UserFormDialog({
           jobFunctionIds: selectedJobFunctionIds,
           isActive,
         });
-        onSaved('Usuário criado com sucesso.');
+        savedUserId = created.id;
       }
 
+      if (companyUnits.length > 0) {
+        await setUserCompanyUnits(savedUserId, buildUnitsPayload());
+      }
+      onSaved(
+        user
+          ? 'Usuário atualizado com sucesso.'
+          : 'Usuário criado com sucesso.',
+      );
       onOpenChange(false);
     } catch (caughtError) {
       const validationShown = validation.showApiValidationError(caughtError, {
@@ -583,6 +685,115 @@ export function UserFormDialog({
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="space-y-4 border-t border-border/70 pt-5">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <Building2 className="size-4 text-amber-600" />
+                      Unidades, Matriz e Filiais (permissões por local)
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Escolha em quais unidades este usuário pode entrar e quais
+                      pode gerenciar no Armazém.
+                    </p>
+                  </div>
+
+                  {unitsError ? (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                      {unitsError}
+                    </div>
+                  ) : null}
+
+                  {loadingUnits ? (
+                    <div className="flex min-h-20 items-center justify-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin text-amber-600" />
+                      Carregando unidades...
+                    </div>
+                  ) : companyUnits.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-4 text-xs leading-5 text-muted-foreground">
+                      Nenhuma unidade cadastrada. Cadastre em Configurações →
+                      Unidades, Matriz e Filiais.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {companyUnits.map((unit) => {
+                        const draft = unitDrafts[unit.id] ?? {
+                          canAccessWarehouse: false,
+                          canManageWarehouse: false,
+                        };
+                        return (
+                          <article
+                            key={unit.id}
+                            className="min-w-0 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3"
+                          >
+                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-zinc-900">
+                                  {unit.name}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {COMPANY_UNIT_TYPE_LABELS[unit.unitType]} ·{' '}
+                                  {unit.addressSummary}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                <Badge variant="outline">
+                                  {COMPANY_UNIT_TYPE_LABELS[unit.unitType]}
+                                </Badge>
+                                {unit.hasWarehouse ? (
+                                  <Badge variant="success">Armazém</Badge>
+                                ) : (
+                                  <Badge variant="muted">Sem armazém</Badge>
+                                )}
+                                {!unit.isActive ? (
+                                  <Badge variant="muted">Inativa</Badge>
+                                ) : null}
+                              </div>
+                            </div>
+                            {unit.hasWarehouse ? (
+                              <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                                  <Checkbox
+                                    checked={draft.canAccessWarehouse}
+                                    onCheckedChange={(checked) =>
+                                      updateUnitDraft(unit.id, {
+                                        canAccessWarehouse: checked === true,
+                                        canManageWarehouse:
+                                          checked === true
+                                            ? draft.canManageWarehouse
+                                            : false,
+                                      })
+                                    }
+                                    disabled={submitting}
+                                  />
+                                  Acessa o Armazém
+                                </label>
+                                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                                  <Checkbox
+                                    checked={draft.canManageWarehouse}
+                                    onCheckedChange={(checked) =>
+                                      updateUnitDraft(unit.id, {
+                                        canManageWarehouse: checked === true,
+                                      })
+                                    }
+                                    disabled={
+                                      submitting || !draft.canAccessWarehouse
+                                    }
+                                  />
+                                  Gerencia o Armazém
+                                </label>
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                Esta unidade não opera como armazém.
+                              </p>
+                            )}
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
                 </section>

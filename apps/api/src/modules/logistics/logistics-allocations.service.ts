@@ -4,7 +4,7 @@ import type {
   LogisticsDamageRequest,
   WarehouseAutoAllocateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   logisticsAllocations,
@@ -1332,6 +1332,7 @@ export async function autoAllocateWarehouseDispatchEvent(
   eventId: string,
   input: WarehouseAutoAllocateRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<number> {
   try {
     const affected = await db.transaction(async (tx) => {
@@ -1417,6 +1418,12 @@ export async function autoAllocateWarehouseDispatchEvent(
                 eq(warehouseAssets.itemModelId, demand.itemModelId),
                 eq(warehouseAssets.status, 'DISPONIVEL'),
                 isNull(warehouseAssets.caseId),
+                unitId
+                  ? or(
+                      eq(warehouseAssets.warehouseId, unitId),
+                      isNull(warehouseAssets.warehouseId),
+                    )
+                  : undefined,
                 notExists(
                   tx
                     .select({ one: sql`1` })
@@ -1454,6 +1461,12 @@ export async function autoAllocateWarehouseDispatchEvent(
                 eq(warehouseCases.caseModelId, demand.caseModelId),
                 eq(warehouseCases.status, 'DISPONIVEL'),
                 eq(warehouseCases.integrityStatus, 'COMPLETO'),
+                unitId
+                  ? or(
+                      eq(warehouseCases.warehouseId, unitId),
+                      isNull(warehouseCases.warehouseId),
+                    )
+                  : undefined,
                 notExists(
                   tx
                     .select({ one: sql`1` })

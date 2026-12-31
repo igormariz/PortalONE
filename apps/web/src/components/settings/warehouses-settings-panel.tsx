@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { WarehouseLocation } from '@portalone/shared';
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type WarehouseLocation,
+} from '@portalone/shared';
 import {
   Archive,
+  Building2,
   Loader2,
   MapPin,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   Users,
-  Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { useCanDeleteRecords } from '@/auth/use-permission';
 import { SettingsDomainShell } from '@/components/settings/settings-domain-shell';
@@ -30,17 +34,19 @@ import {
 } from '@/components/ui/table';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
-  deleteWarehouseLocation,
-  listWarehouses,
-  setWarehouseActive,
+  deleteCompanyUnit,
+  listCompanyUnits,
+  setCompanyUnitActive,
 } from '@/lib/resources';
+import { CompanyUnitUsersDialog } from './company-unit-users-dialog';
 import { WarehouseFormModal } from './warehouse-form-modal';
 
 type StatusFilter = 'all' | 'true' | 'false';
 
 const WAREHOUSE_SUBTABS = [
-  { id: 'warehouses', label: 'Armazéns (Locais)' },
+  { id: 'warehouses', label: 'Unidades, Matriz e Filiais' },
 ];
 
 function ContactChips({ contacts }: { contacts: WarehouseLocation['contacts'] }) {
@@ -86,28 +92,40 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [warehouseToDelete, setWarehouseToDelete] =
     useState<WarehouseLocation | null>(null);
+  const [permissionsUnit, setPermissionsUnit] =
+    useState<WarehouseLocation | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await listWarehouses({
-        q: debouncedQ.trim() || undefined,
-        isActive: status,
-        limit: 100,
-      });
-      setWarehouses(data);
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedQ, status]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const data = await listCompanyUnits({
+          q: debouncedQ.trim() || undefined,
+          isActive: status,
+          limit: 100,
+        });
+        setWarehouses(data);
+      } catch (caught) {
+        if (!silent) setError(getErrorMessage(caught));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [debouncedQ, status],
+  );
 
   useEffect(() => {
     void load();
   }, [load, refreshToken]);
+
+  useRealtimeSubscription({
+    domains: ['settings', 'users', 'warehouse'],
+    onEvent: () => {
+      void load(true);
+    },
+  });
 
   function openCreate() {
     setEditing(null);
@@ -129,11 +147,11 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
     setTogglingId(warehouse.id);
     setError(null);
     try {
-      await setWarehouseActive(warehouse.id, !warehouse.isActive);
+      await setCompanyUnitActive(warehouse.id, !warehouse.isActive);
       setNotice(
         warehouse.isActive
-          ? `Armazém ${warehouse.name} arquivado.`
-          : `Armazém ${warehouse.name} reativado.`,
+          ? `Unidade ${warehouse.name} inativada.`
+          : `Unidade ${warehouse.name} ativada.`,
       );
       setRefreshToken((current) => current + 1);
     } catch (caught) {
@@ -146,19 +164,19 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
   return (
     <SettingsDomainShell
       domainId="warehouse"
-      icon={WarehouseIcon}
-      title="Armazém"
-      description="Configure os armazéns e locais físicos utilizados na gestão de estoque e equipamentos."
+      icon={Building2}
+      title="Unidades, Matriz e Filiais"
+      description="Cadastre a matriz, filiais e unidades da empresa e defina quais operam como armazém e quais usuários podem acessá-las."
       tabs={WAREHOUSE_SUBTABS}
       activeTab="warehouses"
       onTabChange={() => undefined}
-      sectionTitle="Armazéns (Locais)"
-      sectionDescription="Cadastre e gerencie os armazéns físicos vinculados a equipamentos, cases e contatos."
+      sectionTitle="Unidades, Matriz e Filiais"
+      sectionDescription="Gerencie tipo da unidade, CNPJ, endereço, central de custos, armazém e permissões por local."
       action={
         canManage ? (
           <Button type="button" onClick={openCreate} size="sm">
             <Plus className="size-4" />
-            Novo Armazém
+            Nova unidade
           </Button>
         ) : null
       }
@@ -171,19 +189,19 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
               <Input
                 value={q}
                 onChange={(event) => setQ(event.target.value)}
-                placeholder="Buscar por nome, cidade, bairro ou contato..."
+                placeholder="Buscar por nome, CNPJ, cidade, bairro ou contato..."
                 className="pl-9"
-                aria-label="Buscar armazéns"
+                aria-label="Buscar unidades"
               />
             </div>
             <Select
               value={status}
               onChange={(event) => setStatus(event.target.value as StatusFilter)}
-              aria-label="Filtrar armazéns por status"
+              aria-label="Filtrar unidades por status"
             >
-              <option value="all">Todos os armazéns</option>
-              <option value="true">Ativos</option>
-              <option value="false">Arquivados</option>
+              <option value="all">Todos os status</option>
+              <option value="true">Ativas</option>
+              <option value="false">Inativas</option>
             </Select>
           </div>
         </div>
@@ -220,13 +238,13 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
         {loading && warehouses.length === 0 ? (
           <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-zinc-500">
             <Loader2 className="size-4 animate-spin text-amber-600" />
-            Carregando armazéns...
+            Carregando unidades...
           </div>
         ) : warehouses.length === 0 ? (
           <StudioEmptyState
             icon={<MapPin className="size-6" />}
-            title="Nenhum armazém encontrado"
-            description="Cadastre o primeiro armazém para vincular equipamentos, cases e contatos responsáveis."
+            title="Nenhuma unidade encontrada"
+            description="Cadastre a matriz, filial ou unidade para vincular equipamentos, cases, usuários e contatos responsáveis."
           />
         ) : (
           <>
@@ -246,8 +264,28 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                       </p>
                     </div>
                     <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
-                      {warehouse.isActive ? 'Ativo' : 'Arquivado'}
+                      {warehouse.isActive ? 'Ativo' : 'Inativo'}
                     </Badge>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge variant="outline">
+                      {COMPANY_UNIT_TYPE_LABELS[warehouse.unitType]}
+                    </Badge>
+                    <Badge variant={warehouse.hasWarehouse ? 'success' : 'muted'}>
+                      {warehouse.hasWarehouse ? 'Opera como Armazém' : 'Sem armazém'}
+                    </Badge>
+                    {warehouse.isCostCenter ? (
+                      <Badge variant="outline">
+                        Central de Custos
+                        {warehouse.costCenterCode
+                          ? ` ${warehouse.costCenterCode}`
+                          : ''}
+                      </Badge>
+                    ) : null}
+                    {warehouse.cnpj ? (
+                      <Badge variant="muted">CNPJ {warehouse.cnpj}</Badge>
+                    ) : null}
                   </div>
 
                   <div className="mt-2.5 flex items-start gap-1.5 text-xs text-zinc-500">
@@ -257,54 +295,61 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
 
                   <p className="sv-stencil mt-2.5 text-[11px] font-medium text-zinc-600">
                     {warehouse.assetCount} equipamento(s) · {warehouse.caseCount}{' '}
-                    case(s)
+                    case(s) · {warehouse.userCount} usuário(s)
                   </p>
 
-                  {canManage || canDeleteRecords ? (
-                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200/70 pt-3">
-                      {canManage ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => openEdit(warehouse)}
-                          >
-                            <Pencil className="size-4" />
-                            Editar
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => void handleToggle(warehouse)}
-                            disabled={togglingId === warehouse.id}
-                          >
-                            {togglingId === warehouse.id ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                              <Archive className="size-4" />
-                            )}
-                            {warehouse.isActive ? 'Arquivar' : 'Reativar'}
-                          </Button>
-                        </>
-                      ) : null}
-                      {canDeleteRecords ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-zinc-200/70 pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPermissionsUnit(warehouse)}
+                    >
+                      <ShieldCheck className="size-4" />
+                      Usuários e permissões
+                    </Button>
+                    {canManage ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEdit(warehouse)}
+                        >
+                          <Pencil className="size-4" />
+                          Editar
+                        </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          data-delete-record-button="true"
-                          onClick={() => setWarehouseToDelete(warehouse)}
-                          className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                          aria-label={`Excluir ${warehouse.name}`}
+                          onClick={() => void handleToggle(warehouse)}
+                          disabled={togglingId === warehouse.id}
                         >
-                          <Trash2 className="size-4" />
-                          Excluir
+                          {togglingId === warehouse.id ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Archive className="size-4" />
+                          )}
+                          {warehouse.isActive ? 'Inativar' : 'Ativar'}
                         </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
+                      </>
+                    ) : null}
+                    {canDeleteRecords ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        data-delete-record-button="true"
+                        onClick={() => setWarehouseToDelete(warehouse)}
+                        className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                        aria-label={`Excluir ${warehouse.name}`}
+                      >
+                        <Trash2 className="size-4" />
+                        Excluir
+                      </Button>
+                    ) : null}
+                  </div>
                 </article>
               ))}
             </div>
@@ -313,9 +358,9 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-44 pl-4">Armazém</TableHead>
-                    <TableHead className="min-w-64">Endereço</TableHead>
-                    <TableHead className="min-w-44">Contatos</TableHead>
+                    <TableHead className="min-w-52 pl-4">Unidade</TableHead>
+                    <TableHead className="min-w-60">Endereço</TableHead>
+                    <TableHead className="min-w-40">Contatos</TableHead>
                     <TableHead>Vinculados</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="pr-4 text-right">Ações</TableHead>
@@ -326,6 +371,29 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                     <TableRow key={warehouse.id} className="align-top">
                       <TableCell className="pl-4">
                         <p className="font-medium">{warehouse.name}</p>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <Badge variant="outline">
+                            {COMPANY_UNIT_TYPE_LABELS[warehouse.unitType]}
+                          </Badge>
+                          <Badge
+                            variant={warehouse.hasWarehouse ? 'success' : 'muted'}
+                          >
+                            {warehouse.hasWarehouse
+                              ? 'Opera como Armazém'
+                              : 'Sem armazém'}
+                          </Badge>
+                          {warehouse.isCostCenter ? (
+                            <Badge variant="outline">
+                              Central de Custos
+                              {warehouse.costCenterCode
+                                ? ` ${warehouse.costCenterCode}`
+                                : ''}
+                            </Badge>
+                          ) : null}
+                          {warehouse.cnpj ? (
+                            <Badge variant="muted">CNPJ {warehouse.cnpj}</Badge>
+                          ) : null}
+                        </div>
                         {warehouse.notes ? (
                           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                             {warehouse.notes}
@@ -342,62 +410,67 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
                         {warehouse.assetCount} equipamento(s)
                         <br />
                         {warehouse.caseCount} case(s)
+                        <br />
+                        {warehouse.userCount} usuário(s)
                       </TableCell>
                       <TableCell>
                         <Badge variant={warehouse.isActive ? 'success' : 'muted'}>
-                          {warehouse.isActive ? 'Ativo' : 'Arquivado'}
+                          {warehouse.isActive ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </TableCell>
                       <TableCell className="pr-4 text-right">
-                        {canManage || canDeleteRecords ? (
-                          <div className="flex justify-end gap-1">
-                            {canManage ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openEdit(warehouse)}
-                                >
-                                  <Pencil className="size-4" />
-                                  Editar
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => void handleToggle(warehouse)}
-                                  disabled={togglingId === warehouse.id}
-                                >
-                                  {togglingId === warehouse.id ? (
-                                    <Loader2 className="size-4 animate-spin" />
-                                  ) : (
-                                    <Archive className="size-4" />
-                                  )}
-                                  {warehouse.isActive ? 'Arquivar' : 'Reativar'}
-                                </Button>
-                              </>
-                            ) : null}
-                            {canDeleteRecords ? (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setPermissionsUnit(warehouse)}
+                          >
+                            <ShieldCheck className="size-4" />
+                            Usuários e permissões
+                          </Button>
+                          {canManage ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openEdit(warehouse)}
+                              >
+                                <Pencil className="size-4" />
+                                Editar
+                              </Button>
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="icon-sm"
-                                data-delete-record-button="true"
-                                onClick={() => setWarehouseToDelete(warehouse)}
-                                className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
-                                aria-label={`Excluir ${warehouse.name}`}
-                                title="Excluir armazém"
+                                size="sm"
+                                onClick={() => void handleToggle(warehouse)}
+                                disabled={togglingId === warehouse.id}
                               >
-                                <Trash2 className="size-4" />
+                                {togglingId === warehouse.id ? (
+                                  <Loader2 className="size-4 animate-spin" />
+                                ) : (
+                                  <Archive className="size-4" />
+                                )}
+                                {warehouse.isActive ? 'Inativar' : 'Ativar'}
                               </Button>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            Somente leitura
-                          </span>
-                        )}
+                            </>
+                          ) : null}
+                          {canDeleteRecords ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              data-delete-record-button="true"
+                              onClick={() => setWarehouseToDelete(warehouse)}
+                              className="text-muted-foreground hover:bg-red-50 hover:text-red-600"
+                              aria-label={`Excluir ${warehouse.name}`}
+                              title="Excluir unidade"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -417,18 +490,27 @@ export function WarehousesSettingsPanel({ canManage }: { canManage: boolean }) {
           onSaved={handleSaved}
         />
 
+        <CompanyUnitUsersDialog
+          unit={permissionsUnit}
+          open={Boolean(permissionsUnit)}
+          onOpenChange={(open) => {
+            if (!open) setPermissionsUnit(null);
+          }}
+          canManage={canManage}
+        />
+
         <ConfirmDeleteDialog
           open={Boolean(warehouseToDelete)}
           onOpenChange={(open) => {
             if (!open) setWarehouseToDelete(null);
           }}
-          entityLabel="armazém físico"
+          entityLabel="unidade"
           itemName={warehouseToDelete?.name ?? ''}
           itemDetails={warehouseToDelete?.addressSummary}
           onConfirm={async () => {
             if (!warehouseToDelete) return;
-            await deleteWarehouseLocation(warehouseToDelete.id);
-            setNotice(`Armazém ${warehouseToDelete.name} excluído.`);
+            await deleteCompanyUnit(warehouseToDelete.id);
+            setNotice(`Unidade ${warehouseToDelete.name} excluída.`);
             setRefreshToken((current) => current + 1);
           }}
         />

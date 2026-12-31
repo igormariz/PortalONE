@@ -95,9 +95,9 @@ import {
   getLogisticsEvent,
   listLogisticsCatalogModels,
   listLogisticsKits,
-  listWarehouseCaseModels,
-  listWarehouseCategories,
-  listWarehouseItemModels,
+  listLogisticsCatalogCaseModels,
+  listLogisticsCatalogCategories,
+  listLogisticsCatalogItemModels,
   reopenEventEquipmentList,
   sendEventEquipmentList,
   updateLogisticsDemand,
@@ -837,7 +837,7 @@ function LogisticsCatalogBuilder({
           searchPlaceholder="Filtrar categoria..."
           allowClear
           loadOptions={async (query) => {
-            const categories = await listWarehouseCategories();
+            const categories = await listLogisticsCatalogCategories();
             const normalized = query.trim().toLowerCase();
             const filtered = categories.filter(
               (item) =>
@@ -1310,9 +1310,9 @@ export function LogisticsEventPage() {
     if (!eventId) return;
     let active = true;
     void Promise.all([
-      listWarehouseCategories(),
-      listWarehouseItemModels({ isActive: 'all', limit: 100 }),
-      listWarehouseCaseModels({ isActive: 'all', limit: 100 }),
+      listLogisticsCatalogCategories(),
+      listLogisticsCatalogItemModels({ isActive: 'all', limit: 100 }),
+      listLogisticsCatalogCaseModels({ isActive: 'all', limit: 100 }),
     ])
       .then(([categories, itemModels, caseModels]) => {
         if (!active) return;

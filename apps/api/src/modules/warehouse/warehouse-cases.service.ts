@@ -506,6 +506,7 @@ export async function getWarehouseCaseDetail(
 export async function listWarehouseCaseAvailableAssets(
   caseId: string,
   query: WarehouseAvailableAssetsQuery,
+  unitId?: string,
 ): Promise<WarehouseAsset[]> {
   const row = await loadCaseRow(caseId);
   const composition = await db
@@ -555,6 +556,7 @@ export async function listWarehouseCaseAvailableAssets(
       warehouseAssets.itemModelId,
       query.itemModelId ? [query.itemModelId] : eligibleModelIds,
     ),
+    ...(unitId ? [eq(warehouseAssets.warehouseId, unitId)] : []),
   ];
 
   if (query.q) {

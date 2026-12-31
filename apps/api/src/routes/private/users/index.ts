@@ -1,6 +1,8 @@
 import {
   idParamSchema,
   successResponseSchema,
+  userCompanyUnitsResponseSchema,
+  userCompanyUnitsUpdateRequestSchema,
   userCreateRequestSchema,
   userListResponseSchema,
   userResponseSchema,
@@ -10,6 +12,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { recordAudit } from '../../../auth/audit.js';
 import {
   getAuthContext,
+  requireAnyPermission,
   requireDeletePermission,
   requirePermission,
 } from '../../../auth/rbac.js';
@@ -19,6 +22,11 @@ import {
   listUsers,
   updateUser,
 } from '../../../modules/users/users.service.js';
+import {
+  getUserCompanyUnits,
+  setUserCompanyUnits,
+} from '../../../modules/warehouses/warehouses.service.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import { parseInput } from '../../../lib/validation.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 
@@ -92,6 +100,63 @@ export const userRoutes: FastifyPluginAsync = async (app) => {
       );
 
       return userResponseSchema.parse({ user });
+    },
+  );
+
+  app.get(
+    '/:id/company-units',
+    {
+      preHandler: requireAnyPermission([
+        'users:read',
+        'users:update',
+        'settings:read',
+        'settings:manage',
+      ]),
+    },
+    async (request) => {
+      const { id } = parseInput(idParamSchema, request.params);
+      return userCompanyUnitsResponseSchema.parse(
+        await getUserCompanyUnits(id),
+      );
+    },
+  );
+
+  app.put(
+    '/:id/company-units',
+    {
+      preHandler: requireAnyPermission(['users:update', 'settings:manage']),
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { id } = parseInput(idParamSchema, request.params);
+      const input = parseInput(
+        userCompanyUnitsUpdateRequestSchema,
+        request.body,
+      );
+      const response = await setUserCompanyUnits(id, input);
+      const metadata = getRequestMetadata(request);
+      await recordAudit(
+        {
+          actorUserId: auth.user.id,
+          action: 'user.company_units.update',
+          resource: 'users',
+          resourceId: id,
+          metadata: {
+            unitIds: input.units.map((item) => item.unitId),
+          },
+          ipAddress: metadata.ipAddress,
+        },
+        request.log,
+      );
+      for (const domain of ['settings', 'users', 'warehouse'] as const) {
+        publishRealtime({
+          domain,
+          action: 'user.company_units.updated',
+          entityId: id,
+          actorUserId: auth.user.id,
+        });
+      }
+      return userCompanyUnitsResponseSchema.parse(response);
     },
   );
 

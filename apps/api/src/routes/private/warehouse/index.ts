@@ -38,6 +38,7 @@ import {
   warehouseModelsQuerySchema,
   warehouseStatusChangeRequestSchema,
   warehouseSummaryResponseSchema,
+  warehouseMyUnitsResponseSchema,
   logisticsActionResponseSchema,
   logisticsAllocationCreateRequestSchema,
   logisticsAvailableUnitsQuerySchema,
@@ -142,6 +143,15 @@ import {
   changeCaseStatus,
 } from '../../../modules/warehouse/warehouse-state.service.js';
 import { getWarehouseSummary } from '../../../modules/warehouse/warehouse-summary.service.js';
+import {
+  assertAllocationInWarehouseUnit,
+  assertAssetInWarehouseUnit,
+  assertCaseInWarehouseUnit,
+  assertPhysicalEntityInWarehouseUnit,
+  getWarehouseUnitContext,
+  resolveWarehouseUnitContextFromRequest,
+} from '../../../modules/warehouse/warehouse-unit-context.service.js';
+import { listUserWarehouseUnits } from '../../../modules/warehouses/warehouses.service.js';
 import {
   getWarehouseDispatchEventDetail,
   listWarehouseDispatchEvents,
@@ -253,6 +263,17 @@ async function audit(
 }
 
 export const warehouseRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook('preHandler', async (request) => {
+    const routePath = request.routeOptions.url ?? '';
+    if (
+      request.method === 'GET' &&
+      (routePath === '/my-units' || routePath.endsWith('/my-units'))
+    ) {
+      return;
+    }
+    await resolveWarehouseUnitContextFromRequest(request);
+  });
+
   app.addHook('onResponse', (request, reply, done) => {
     if (request.method !== 'GET' && reply.statusCode < 400) {
       let actorUserId: string | null = null;
@@ -270,9 +291,17 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     done();
   });
 
-  app.get('/summary', { preHandler: readPermission }, async () => {
+  app.get('/my-units', { preHandler: readPermission }, async (request) => {
+    const auth = getAuthContext(request);
+    return warehouseMyUnitsResponseSchema.parse(
+      await listUserWarehouseUnits(auth.user.id),
+    );
+  });
+
+  app.get('/summary', { preHandler: readPermission }, async (request) => {
+    const { unitId } = getWarehouseUnitContext(request);
     return warehouseSummaryResponseSchema.parse({
-      summary: await getWarehouseSummary(),
+      summary: await getWarehouseSummary(unitId),
     });
   });
 
@@ -372,6 +401,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/assets/:id', { preHandler: deletePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertAssetInWarehouseUnit(id, unitId);
     const metadata = getRequestMetadata(request);
     await deleteWarehouseAsset(id, {
       actorUserId: auth.user.id,
@@ -383,6 +414,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/cases/:id', { preHandler: deletePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseInWarehouseUnit(id, unitId);
     const metadata = getRequestMetadata(request);
     await deleteWarehouseCase(id, {
       actorUserId: auth.user.id,
@@ -595,20 +628,28 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   // Bens
   app.get('/assets', { preHandler: readPermission }, async (request) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const query = parseInput(warehouseAssetListQuerySchema, request.query);
-    return warehouseAssetsResponseSchema.parse(await listWarehouseAssets(query));
+    return warehouseAssetsResponseSchema.parse(
+      await listWarehouseAssets({ ...query, warehouseId: unitId }),
+    );
   });
 
   app.post(
     '/assets/batch',
     { preHandler: managePermission },
     async (request, reply) => {
+      const { unitId } = getWarehouseUnitContext(request);
       const input = parseInput(warehouseAssetBatchCreateRequestSchema, request.body);
       const actor = actorFrom(request);
-      const assets = await createWarehouseAssetsBatch(input, actor.userId);
+      const assets = await createWarehouseAssetsBatch(
+        { ...input, warehouseId: unitId },
+        actor.userId,
+      );
       await audit(request, 'warehouse.asset.batch_create', 'warehouse_assets', assets[0]?.id ?? 'batch', {
         itemModelId: input.itemModelId,
         quantity: input.quantity,
+        warehouseId: unitId,
         codes: assets.map((asset) => asset.assetCode),
       });
       return reply.code(201).send(warehouseAssetsBatchResponseSchema.parse({ assets }));
@@ -617,6 +658,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/assets/:id', { preHandler: readPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertAssetInWarehouseUnit(id, unitId);
     return warehouseAssetResponseSchema.parse({
       asset: await getWarehouseAssetDetail(id),
     });
@@ -624,9 +667,22 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/assets/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertAssetInWarehouseUnit(id, unitId);
     const input = parseInput(warehouseAssetUpdateRequestSchema, request.body);
+    if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível mover este equipamento para outra unidade de armazém.',
+      );
+    }
     const actor = actorFrom(request);
-    const asset = await updateWarehouseAsset(id, input, actor.userId);
+    const asset = await updateWarehouseAsset(
+      id,
+      input.warehouseId !== undefined ? { ...input, warehouseId: unitId } : input,
+      actor.userId,
+    );
     await audit(request, 'warehouse.asset.update', 'warehouse_assets', id, {
       fields: Object.keys(input),
     });
@@ -638,6 +694,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertAssetInWarehouseUnit(id, unitId);
       const input = parseInput(warehouseStatusChangeRequestSchema, request.body);
       const actor = actorFrom(request);
       await changeAssetStatus(id, input, actor.userId);
@@ -652,20 +710,28 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   // Cases físicos
   app.get('/cases', { preHandler: readPermission }, async (request) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const query = parseInput(warehouseCaseListQuerySchema, request.query);
-    return warehouseCasesResponseSchema.parse(await listWarehouseCases(query));
+    return warehouseCasesResponseSchema.parse(
+      await listWarehouseCases({ ...query, warehouseId: unitId }),
+    );
   });
 
   app.post(
     '/cases/batch',
     { preHandler: managePermission },
     async (request, reply) => {
+      const { unitId } = getWarehouseUnitContext(request);
       const input = parseInput(warehouseCaseBatchCreateRequestSchema, request.body);
       const actor = actorFrom(request);
-      const cases = await createWarehouseCasesBatch(input, actor.userId);
+      const cases = await createWarehouseCasesBatch(
+        { ...input, warehouseId: unitId },
+        actor.userId,
+      );
       await audit(request, 'warehouse.case.batch_create', 'warehouse_cases', cases[0]?.id ?? 'batch', {
         caseModelId: input.caseModelId,
         quantity: input.quantity,
+        warehouseId: unitId,
         codes: cases.map((caseItem) => caseItem.caseCode),
       });
       return reply.code(201).send(warehouseCasesBatchResponseSchema.parse({ cases }));
@@ -674,6 +740,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/cases/:id', { preHandler: readPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseInWarehouseUnit(id, unitId);
     return warehouseCaseResponseSchema.parse({
       case: await getWarehouseCaseDetail(id),
     });
@@ -684,18 +752,33 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: readPermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseInWarehouseUnit(id, unitId);
       const query = parseInput(warehouseAvailableAssetsQuerySchema, request.query);
       return warehouseAvailableAssetsResponseSchema.parse({
-        assets: await listWarehouseCaseAvailableAssets(id, query),
+        assets: await listWarehouseCaseAvailableAssets(id, query, unitId),
       });
     },
   );
 
   app.patch('/cases/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseInWarehouseUnit(id, unitId);
     const input = parseInput(warehouseCaseUpdateRequestSchema, request.body);
+    if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível mover este case para outra unidade de armazém.',
+      );
+    }
     const actor = actorFrom(request);
-    const caseItem = await updateWarehouseCase(id, input, actor.userId);
+    const caseItem = await updateWarehouseCase(
+      id,
+      input.warehouseId !== undefined ? { ...input, warehouseId: unitId } : input,
+      actor.userId,
+    );
     await audit(request, 'warehouse.case.update', 'warehouse_cases', id, {
       fields: Object.keys(input),
     });
@@ -707,6 +790,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseInWarehouseUnit(id, unitId);
       const input = parseInput(warehouseStatusChangeRequestSchema, request.body);
       const actor = actorFrom(request);
       await changeCaseStatus(id, input, actor.userId);
@@ -724,7 +809,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseInWarehouseUnit(id, unitId);
       const input = parseInput(warehouseCaseLinkAssetsRequestSchema, request.body);
+      for (const assetId of input.assetIds) {
+        await assertAssetInWarehouseUnit(assetId, unitId);
+      }
       const actor = actorFrom(request);
       const caseItem = await linkWarehouseAssetsToCase(id, input, actor.userId);
       await audit(request, 'warehouse.case.asset.link', 'warehouse_cases', id, {
@@ -742,6 +832,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         idParamSchema.extend({ assetId: idParamSchema.shape.id }),
         request.params,
       );
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseInWarehouseUnit(params.id, unitId);
+      await assertAssetInWarehouseUnit(params.assetId, unitId);
       const actor = actorFrom(request);
       const caseItem = await unlinkWarehouseAssetFromCase(
         params.id,
@@ -796,8 +889,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         logisticsAvailableUnitsQuerySchema,
         request.query,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       return logisticsAvailableUnitsResponseSchema.parse({
-        items: await listLogisticsAvailableUnits(eventId, query),
+        items: await listLogisticsAvailableUnits(eventId, query, unitId),
       });
     },
   );
@@ -813,6 +907,11 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       const input = parseInput(
         logisticsAllocationCreateRequestSchema,
         request.body,
+      );
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertPhysicalEntityInWarehouseUnit(
+        { assetId: input.assetId, caseId: input.caseId },
+        unitId,
       );
       const allocationId = await createLogisticsAllocation(
         demandId,
@@ -843,10 +942,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseAutoAllocateRequestSchema,
         request.body ?? {},
       );
+      const { unitId } = getWarehouseUnitContext(request);
       const affectedCount = await autoAllocateWarehouseDispatchEvent(
         eventId,
         input,
         actorFrom(request),
+        unitId,
       );
       await audit(
         request,
@@ -873,6 +974,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         z.object({ allocationId: idParamSchema.shape.id }),
         request.params,
       );
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertAllocationInWarehouseUnit(allocationId, unitId);
       await deleteLogisticsAllocation(allocationId, actorFrom(request));
       await audit(request, 'warehouse.dispatch.allocation.delete', 'logistics_allocations', allocationId, {});
       return logisticsActionResponseSchema.parse({ success: true });
@@ -887,6 +990,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         z.object({ allocationId: idParamSchema.shape.id }),
         request.params,
       );
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertAllocationInWarehouseUnit(allocationId, unitId);
       await checkoutLogisticsAllocation(allocationId, actorFrom(request));
       await audit(request, 'warehouse.dispatch.allocation.checkout', 'logistics_allocations', allocationId, {});
       return logisticsActionResponseSchema.parse({ success: true });
@@ -924,6 +1029,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const input = parseInput(logisticsCheckinRequestSchema, request.body ?? {});
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertAllocationInWarehouseUnit(allocationId, unitId);
       await checkinLogisticsAllocation(
         allocationId,
         input,
@@ -967,6 +1074,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const input = parseInput(logisticsDamageRequestSchema, request.body);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertAllocationInWarehouseUnit(allocationId, unitId);
       await registerLogisticsDamage(allocationId, input, actorFrom(request));
       await audit(request, 'warehouse.dispatch.allocation.damage', 'logistics_allocations', allocationId, {
         damageNotes: input.damageNotes,
@@ -1046,10 +1155,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         request.params,
       );
       const input = parseInput(warehouseScanRequestSchema, request.body);
+      const { unitId } = getWarehouseUnitContext(request);
       const response = await scanWarehouseEvent(
         eventId,
         input,
         actorFrom(request),
+        unitId,
       );
       await audit(
         request,
@@ -1105,7 +1216,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseEquipmentListLookupQuerySchema,
         request.query,
       );
-      const response = await lookupWarehouseEquipmentListUnit(listId, query);
+      const { unitId } = getWarehouseUnitContext(request);
+      const response = await lookupWarehouseEquipmentListUnit(
+        listId,
+        query,
+        unitId,
+      );
       const parsed = warehouseEquipmentListLookupResponseSchema.parse(response);
       if (parsed.status === 'NOT_FOUND') {
         return reply.code(404).send(parsed);
@@ -1126,10 +1242,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseEquipmentListConfirmUnitRequestSchema,
         request.body,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       const response = await confirmWarehouseEquipmentListUnit(
         listId,
         input,
         actorFrom(request),
+        unitId,
       );
       const auth = getAuthContext(request);
       const metadata = getRequestMetadata(request);
@@ -1169,10 +1287,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         }),
         request.params,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       return warehouseEquipmentListAvailableItemsResponseSchema.parse(
         await listAvailableWarehouseEquipmentListItems(
           params.listId,
           params.itemId,
+          unitId,
         ),
       );
     },
@@ -1193,11 +1313,13 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseEquipmentListConfirmSelectionRequestSchema,
         request.body,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       const response = await confirmWarehouseEquipmentListSelection(
         params.listId,
         params.itemId,
         input,
         actorFrom(request),
+        unitId,
       );
       const auth = getAuthContext(request);
       const metadata = getRequestMetadata(request);
@@ -1340,8 +1462,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseScanOptionsQuerySchema,
         request.query,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       return warehouseScanOptionsResponseSchema.parse(
-        await listWarehouseScanOptions(eventId, query),
+        await listWarehouseScanOptions(eventId, query, unitId),
       );
     },
   );
@@ -1352,8 +1475,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       warehouseReturnCheckEventsQuerySchema,
       request.query,
     );
+    const { unitId } = getWarehouseUnitContext(request);
     return warehouseReturnCheckEventsResponseSchema.parse(
-      await listWarehouseReturnCheckEvents(query),
+      await listWarehouseReturnCheckEvents(query, unitId),
     );
   });
 
@@ -1362,8 +1486,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       warehouseReturnCheckItemsQuerySchema,
       request.query,
     );
+    const { unitId } = getWarehouseUnitContext(request);
     return warehouseReturnCheckItemsResponseSchema.parse(
-      await listWarehouseReturnCheckItems(query),
+      await listWarehouseReturnCheckItems(query, unitId),
     );
   });
 
@@ -1372,8 +1497,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       warehouseReturnCheckLookupQuerySchema,
       request.query,
     );
+    const { unitId } = getWarehouseUnitContext(request);
     return warehouseReturnCheckLookupResponseSchema.parse(
-      await lookupWarehouseReturnCheckItem(query),
+      await lookupWarehouseReturnCheckItem(query, unitId),
     );
   });
 
@@ -1385,9 +1511,11 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         warehouseReturnCheckConfirmRequestSchema,
         request.body,
       );
+      const { unitId } = getWarehouseUnitContext(request);
       const response = await confirmWarehouseReturnCheck(
         input,
         actorFrom(request),
+        unitId,
       );
       await audit(request, 'warehouse.return_check.confirmed', 'warehouse_return_checks', response.check.id, {
         eventId: response.check.eventId,

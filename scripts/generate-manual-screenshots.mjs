@@ -766,6 +766,11 @@ async function seedDatabase() {
     await insert('warehouses', {
       id: warehouseId,
       name: 'Galpão Central',
+      unit_type: 'MATRIZ',
+      has_warehouse: true,
+      is_cost_center: true,
+      cost_center_code: 'CC-MATRIZ',
+      cnpj: '11222333000181',
       address_zip_code: '03047000',
       address_state_id: stateId,
       address_city_id: cityId,
@@ -777,9 +782,35 @@ async function seedDatabase() {
       is_active: true,
       created_by: adminUserId,
     });
+    const campinasId = randomUUID();
+    await insert('warehouses', {
+      id: campinasId,
+      name: 'Filial Oeste',
+      unit_type: 'FILIAL',
+      has_warehouse: true,
+      is_cost_center: false,
+      cost_center_code: null,
+      cnpj: null,
+      address_zip_code: '13010000',
+      address_state_id: stateId,
+      address_city_id: cityId,
+      address_street: 'Avenida das Nações',
+      address_number: '1200',
+      address_neighborhood: 'Centro',
+      address_complement: 'Galpão 3',
+      notes: 'Unidade de apoio para eventos no interior.',
+      is_active: true,
+      created_by: adminUserId,
+    });
     await q(
       `INSERT INTO warehouse_contacts (warehouse_id, user_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING`,
       [warehouseId, adminUserId, users.camila],
+    );
+    await q(
+      `INSERT INTO user_company_unit_permissions (user_id, unit_id, can_access_warehouse, module_permissions)
+       VALUES ($1, $2, true, '{}'::jsonb), ($1, $3, true, '{}'::jsonb), ($4, $2, true, '{}'::jsonb)
+       ON CONFLICT (user_id, unit_id) DO NOTHING`,
+      [adminUserId, warehouseId, campinasId, users.camila],
     );
 
     const catLed = await insert('warehouse_categories', {
@@ -3497,7 +3528,16 @@ async function seedDatabase() {
 
     await q('COMMIT');
     log('Seed concluído.');
-    return { events, leads, contracts, users, adminUserId, venues: { venue1Id, venue2Id }, people };
+    return {
+      events,
+      leads,
+      contracts,
+      users,
+      adminUserId,
+      venues: { venue1Id, venue2Id },
+      people,
+      warehouseIds: { warehouseId, campinasId },
+    };
   } catch (error) {
     await db.query('ROLLBACK').catch(() => {});
     throw error;
@@ -3638,10 +3678,15 @@ async function captureScreenshots(ids) {
     await shot(desktop, 'evento-detalhe.png');
 
     // Armazém
-    await gotoAndWait(desktop, '/armazem?tab=expedicao', '[data-list-status]');
+    await gotoAndWait(desktop, '/armazem', 'text=Selecione o Armazém');
+    await desktop.waitForTimeout(700);
+    await shot(desktop, 'armazem-selecao.png');
+
+    const armazemUnit = `unitId=${ids.warehouseIds.warehouseId}`;
+    await gotoAndWait(desktop, `/armazem?${armazemUnit}&tab=expedicao`, '[data-list-status]');
     await shot(desktop, 'armazem-expedicao.png');
 
-    await gotoAndWait(desktop, '/armazem?tab=expedicao&subtab=return-check', '[data-return-event-select]');
+    await gotoAndWait(desktop, `/armazem?${armazemUnit}&tab=expedicao&subtab=return-check`, '[data-return-event-select]');
     await desktop.locator('[data-return-event-select]').selectOption({ label: 'Festival de Verão' }).catch(async () => {
       const options = await desktop.locator('[data-return-event-select] option').allTextContents();
       const target = options.find((text) => text.includes('Festival de Verão'));
@@ -3652,11 +3697,11 @@ async function captureScreenshots(ids) {
     await desktop.waitForTimeout(1200);
     await shot(desktop, 'armazem-retorno.png');
 
-    await gotoAndWait(desktop, `/armazem/expedicao/listas/${ids.listIds.event3}`, 'text=Progresso desta lista');
+    await gotoAndWait(desktop, `/armazem/expedicao/listas/${ids.listIds.event3}?${armazemUnit}`, 'text=Progresso desta lista');
     await desktop.waitForTimeout(900);
     await shot(desktop, 'armazem-lista.png');
 
-    await gotoAndWait(desktop, '/armazem?tab=equipamentos', 'text=Painel LED P2.6 Indoor');
+    await gotoAndWait(desktop, `/armazem?${armazemUnit}&tab=equipamentos`, 'text=Painel LED P2.6 Indoor');
     await desktop.waitForTimeout(900);
     await shot(desktop, 'armazem-equipamentos.png');
 
@@ -3705,6 +3750,9 @@ async function captureScreenshots(ids) {
     await gotoAndWait(desktop, '/usuarios', 'table tbody tr');
     await desktop.waitForTimeout(900);
     await shot(desktop, 'usuarios.png');
+    await gotoAndWait(desktop, '/configuracoes?tab=warehouse', 'text=Unidades, Matriz e Filiais');
+    await desktop.waitForTimeout(900);
+    await shot(desktop, 'configuracoes-unidades.png');
     await gotoAndWait(desktop, '/configuracoes', '[data-general-settings-card]');
     await desktop.waitForTimeout(900);
     await shot(desktop, 'configuracoes.png');
@@ -3721,7 +3769,7 @@ async function captureScreenshots(ids) {
     const mobile = await login(mobileContext);
     await gotoAndWait(mobile, '/meus-eventos', '[data-my-event-card]');
     await shot(mobile, 'meus-eventos-mobile.png');
-    await gotoAndWait(mobile, '/armazem?tab=expedicao', '[data-list-status]');
+    await gotoAndWait(mobile, `/armazem?${armazemUnit}&tab=expedicao`, '[data-list-status]');
     await shot(mobile, 'armazem-mobile.png');
     await gotoAndWait(mobile, `/coordenador/eventos/${ids.events.event4}`, '[data-coordinator-day-card]');
     await shot(mobile, 'coordenador-mobile.png');

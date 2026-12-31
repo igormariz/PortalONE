@@ -34,9 +34,9 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   createLogisticsKit,
   getLogisticsKit,
-  listWarehouseCaseModels,
-  listWarehouseCategories,
-  listWarehouseItemModels,
+  listLogisticsCatalogCaseModels,
+  listLogisticsCatalogCategories,
+  listLogisticsCatalogItemModels,
   updateLogisticsKit,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
@@ -244,13 +244,13 @@ export function LogisticsKitPage() {
     setCatalogError(null);
     try {
       const [caseModels, itemModels, categoryList] = await Promise.all([
-        listWarehouseCaseModels({ isActive: 'true' }),
-        listWarehouseItemModels({
+        listLogisticsCatalogCaseModels({ isActive: 'true' }),
+        listLogisticsCatalogItemModels({
           isActive: 'true',
           itemKind: 'EQUIPAMENTO',
           equipmentMode: 'INDIVIDUAL',
         }),
-        listWarehouseCategories(),
+        listLogisticsCatalogCategories(),
       ]);
       if (requestId !== catalogRequestRef.current) return;
       const caseOptions: KitModelOption[] = caseModels

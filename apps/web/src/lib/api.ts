@@ -43,6 +43,26 @@ type SessionListener = (session: AuthSession | null) => void;
 let accessToken: string | null = null;
 let sessionListener: SessionListener | null = null;
 let refreshPromise: Promise<AuthSession | null> | null = null;
+let activeWarehouseUnitId: string | null = null;
+
+export function setActiveWarehouseUnitId(unitId: string | null): void {
+  activeWarehouseUnitId = unitId;
+}
+
+export function getActiveWarehouseUnitId(): string | null {
+  return activeWarehouseUnitId;
+}
+
+function applyWarehouseUnitHeader(path: string, headers: Headers): void {
+  if (
+    activeWarehouseUnitId &&
+    path.startsWith('/api/private/warehouse/') &&
+    !path.startsWith('/api/private/warehouse/my-units') &&
+    !headers.has('x-warehouse-unit-id')
+  ) {
+    headers.set('x-warehouse-unit-id', activeWarehouseUnitId);
+  }
+}
 
 export function setSessionListener(listener: SessionListener): () => void {
   sessionListener = listener;
@@ -87,6 +107,7 @@ async function send(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
+  applyWarehouseUnitHeader(path, headers);
 
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -262,6 +283,7 @@ async function sendFormData(
 ): Promise<Response> {
   const headers = new Headers();
   headers.set('Accept', 'application/json');
+  applyWarehouseUnitHeader(path, headers);
 
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -314,15 +336,17 @@ export async function apiFetchBlob(
   options: { method?: 'GET' | 'POST' } = {},
 ): Promise<Blob> {
   const method = options.method ?? 'GET';
-  const request = () =>
-    fetch(`${getBaseUrl()}${path}`, {
+  const request = () => {
+    const headers = new Headers();
+    applyWarehouseUnitHeader(path, headers);
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    return fetch(`${getBaseUrl()}${path}`, {
       method,
-      headers: accessToken
-        ? { Authorization: `Bearer ${accessToken}` }
-        : undefined,
+      headers,
       credentials: 'include',
       cache: 'no-store',
     });
+  };
 
   let response = await request();
 

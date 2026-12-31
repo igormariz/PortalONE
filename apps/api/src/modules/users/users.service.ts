@@ -1,6 +1,7 @@
 import {
   getPersonDisplayName,
   type AdminUser,
+  type CompanyUnitType,
   type PersonPhone,
   type RoleSummary,
   type UserCreateRequest,
@@ -22,8 +23,10 @@ import {
   userJobRoles,
   userRoles,
   users,
+  userCompanyUnitPermissions,
   userSessions,
   warehouseContacts,
+  warehouses,
   type NewUser,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -71,10 +74,44 @@ type UserRow = {
   personPhones: PersonPhone[];
 };
 
+async function getCompanyUnitsByUserIds(
+  userIds: string[],
+): Promise<Map<string, AdminUser['companyUnits']>> {
+  const result = new Map<string, AdminUser['companyUnits']>();
+  if (userIds.length === 0) return result;
+  const rows = await db
+    .select({
+      userId: userCompanyUnitPermissions.userId,
+      unitId: warehouses.id,
+      name: warehouses.name,
+      unitType: warehouses.unitType,
+      canAccessWarehouse: userCompanyUnitPermissions.canAccessWarehouse,
+    })
+    .from(userCompanyUnitPermissions)
+    .innerJoin(warehouses, eq(warehouses.id, userCompanyUnitPermissions.unitId))
+    .where(inArray(userCompanyUnitPermissions.userId, userIds))
+    .orderBy(
+      sql`case when ${warehouses.unitType} = 'MATRIZ' then 0 else 1 end`,
+      asc(warehouses.name),
+    );
+  for (const row of rows) {
+    const list = result.get(row.userId) ?? [];
+    list.push({
+      unitId: row.unitId,
+      name: row.name,
+      unitType: row.unitType as CompanyUnitType,
+      canAccessWarehouse: row.canAccessWarehouse,
+    });
+    result.set(row.userId, list);
+  }
+  return result;
+}
+
 function toAdminUser(
   row: UserRow,
   userRolesList: RoleSummary[],
   jobFunctions: UserJobFunction[],
+  companyUnits: AdminUser['companyUnits'],
 ): AdminUser {
   const displayName = getPersonDisplayName({
     isPf: row.personIsPf,
@@ -106,6 +143,7 @@ function toAdminUser(
     },
     roles: userRolesList,
     jobFunctions,
+    companyUnits,
   };
 }
 
@@ -279,16 +317,19 @@ export async function listUsers(): Promise<AdminUser[]> {
       sql`coalesce(${people.tradeName}, ${people.name}, ${people.legalName}, '') asc`,
     );
   const userIds = rows.map((row) => row.id);
-  const [rolesByUser, jobFunctionsByUser] = await Promise.all([
-    getRolesByUserIds(userIds),
-    getJobFunctionsByUserIds(userIds),
-  ]);
+  const [rolesByUser, jobFunctionsByUser, companyUnitsByUser] =
+    await Promise.all([
+      getRolesByUserIds(userIds),
+      getJobFunctionsByUserIds(userIds),
+      getCompanyUnitsByUserIds(userIds),
+    ]);
 
   return rows.map((row) =>
     toAdminUser(
       row,
       rolesByUser.get(row.id) ?? [],
       jobFunctionsByUser.get(row.id) ?? [],
+      companyUnitsByUser.get(row.id) ?? [],
     ),
   );
 }
@@ -305,14 +346,17 @@ export async function getUserById(userId: string): Promise<AdminUser | null> {
     return null;
   }
 
-  const [rolesByUser, jobFunctionsByUser] = await Promise.all([
-    getRolesByUserIds([row.id]),
-    getJobFunctionsByUserIds([row.id]),
-  ]);
+  const [rolesByUser, jobFunctionsByUser, companyUnitsByUser] =
+    await Promise.all([
+      getRolesByUserIds([row.id]),
+      getJobFunctionsByUserIds([row.id]),
+      getCompanyUnitsByUserIds([row.id]),
+    ]);
   return toAdminUser(
     row,
     rolesByUser.get(row.id) ?? [],
     jobFunctionsByUser.get(row.id) ?? [],
+    companyUnitsByUser.get(row.id) ?? [],
   );
 }
 

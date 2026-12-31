@@ -68,7 +68,24 @@ type PhysicalUnit = {
   contentsSummary: string | null;
   status: string;
   caseId: string | null;
+  warehouseId: string | null;
 };
+
+function assertPhysicalUnitInWarehouse(
+  physical: PhysicalUnit,
+  unitId?: string,
+): void {
+  if (!unitId) return;
+  // Itens legados sem localização definida continuam operáveis na unidade
+  // ativa; itens vinculados a outra unidade nunca podem ser operados aqui.
+  if (physical.warehouseId && physical.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este item pertence a outra unidade de armazém.',
+    );
+  }
+}
 
 type ListContext = {
   list: ListRow;
@@ -215,6 +232,7 @@ async function resolvePhysicalUnit(
       contentsSummary,
       status: caseRow.caseRow.status,
       caseId: null,
+      warehouseId: caseRow.caseRow.warehouseId,
     };
   }
 
@@ -250,6 +268,7 @@ async function resolvePhysicalUnit(
     contentsSummary: null,
     status: assetRow.assetRow.status,
     caseId: assetRow.assetRow.caseId,
+    warehouseId: assetRow.assetRow.warehouseId,
   };
 }
 
@@ -511,6 +530,7 @@ function buildLookupResponse(input: {
 export async function lookupWarehouseEquipmentListUnit(
   listId: string,
   query: WarehouseEquipmentListLookupQuery,
+  unitId?: string,
 ): Promise<WarehouseEquipmentListLookupResponse> {
   const ctx = await loadListContext(db, listId);
   await assertWarehouseCanSeparateEvent(db, ctx.eventId, listId);
@@ -518,6 +538,7 @@ export async function lookupWarehouseEquipmentListUnit(
   const code = normalizeUnitCode(query.code);
   const mode = query.mode;
   const physical = await resolvePhysicalUnit(db, code);
+  if (physical) assertPhysicalUnitInWarehouse(physical, unitId);
   if (!physical) {
     return buildLookupResponse({
       status: 'NOT_FOUND',
@@ -781,6 +802,7 @@ export async function confirmWarehouseEquipmentListUnit(
   listId: string,
   input: WarehouseEquipmentListConfirmUnitRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<WarehouseEquipmentListUnitMutationResponse> {
   let eventId: string;
   let itemId: string;
@@ -801,6 +823,7 @@ export async function confirmWarehouseEquipmentListUnit(
           `Código "${code}" não encontrado no cadastro do Armazém.`,
         );
       }
+      assertPhysicalUnitInWarehouse(physical, unitId);
 
       const items = await findListItemsForPhysical(
         tx,
@@ -1280,6 +1303,7 @@ function sortAvailableEquipmentListItems(
 export async function listAvailableWarehouseEquipmentListItems(
   listId: string,
   itemId: string,
+  unitId?: string,
 ): Promise<WarehouseEquipmentListAvailableItemsResponse> {
   const context = await loadSeparationItemContext(db, listId, itemId);
   const neededQty = context.item.quantity;
@@ -1319,6 +1343,14 @@ export async function listAvailableWarehouseEquipmentListItems(
           and(
             eq(warehouseCases.caseModelId, context.modelId),
             eq(warehouseCases.status, 'DISPONIVEL'),
+            ...(unitId
+              ? [
+                  or(
+                    eq(warehouseCases.warehouseId, unitId),
+                    isNull(warehouseCases.warehouseId),
+                  )!,
+                ]
+              : []),
           ),
         )
         .orderBy(asc(warehouseCases.caseCode))
@@ -1336,6 +1368,14 @@ export async function listAvailableWarehouseEquipmentListItems(
             eq(warehouseAssets.itemModelId, context.modelId),
             eq(warehouseAssets.status, 'DISPONIVEL'),
             isNull(warehouseAssets.caseId),
+            ...(unitId
+              ? [
+                  or(
+                    eq(warehouseAssets.warehouseId, unitId),
+                    isNull(warehouseAssets.warehouseId),
+                  )!,
+                ]
+              : []),
           ),
         )
         .orderBy(asc(warehouseAssets.assetCode));
@@ -1387,6 +1427,7 @@ export async function confirmWarehouseEquipmentListSelection(
   itemId: string,
   input: WarehouseEquipmentListConfirmSelectionRequest,
   actor: LogisticsActor,
+  unitId?: string,
 ): Promise<WarehouseEquipmentListConfirmSelectionResponse> {
   let eventId = '';
   let confirmedCodes: string[] = [];
@@ -1511,6 +1552,7 @@ export async function confirmWarehouseEquipmentListSelection(
             `O item ${code} não está mais disponível para saída.`,
           );
         }
+        assertPhysicalUnitInWarehouse(physical, unitId);
         const belongsToLineModel = isCaseLine
           ? physical.entityType === 'CASE' &&
             physical.modelId === context.modelId

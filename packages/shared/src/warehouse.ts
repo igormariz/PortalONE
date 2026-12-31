@@ -1,8 +1,26 @@
 import { z } from 'zod';
+import { isValidCnpj, onlyDigits } from './brazil.js';
 import {
   warehouseCodeSchema,
   warehouseManualCodeInputSchema,
 } from './common.js';
+
+export const companyUnitTypeSchema = z.enum(['MATRIZ', 'FILIAL', 'UNIDADE']);
+export type CompanyUnitType = z.infer<typeof companyUnitTypeSchema>;
+
+export const COMPANY_UNIT_TYPE_LABELS: Record<CompanyUnitType, string> = {
+  MATRIZ: 'Matriz',
+  FILIAL: 'Filial',
+  UNIDADE: 'Unidade',
+};
+
+export const companyUnitModulePermissionsSchema = z.record(
+  z.string(),
+  z.unknown(),
+);
+export type CompanyUnitModulePermissions = z.infer<
+  typeof companyUnitModulePermissionsSchema
+>;
 
 export const warehouseStatusSchema = z.enum([
   'DISPONIVEL',
@@ -199,6 +217,11 @@ export const warehouseReferenceSchema = z.object({
 });
 
 export const warehouseLocationSchema = warehouseReferenceSchema.extend({
+  unitType: companyUnitTypeSchema,
+  hasWarehouse: z.boolean(),
+  isCostCenter: z.boolean(),
+  costCenterCode: z.string().nullable(),
+  cnpj: z.string().nullable(),
   zipCode: z.string().nullable(),
   stateId: z.number().int().positive(),
   stateUf: z.string().min(2).max(2),
@@ -214,6 +237,7 @@ export const warehouseLocationSchema = warehouseReferenceSchema.extend({
   contacts: z.array(warehouseContactUserSchema),
   assetCount: z.number().int().nonnegative(),
   caseCount: z.number().int().nonnegative(),
+  userCount: z.number().int().nonnegative(),
   createdBy: z
     .object({ id: z.uuid(), name: z.string().min(1) })
     .nullable(),
@@ -221,9 +245,110 @@ export const warehouseLocationSchema = warehouseReferenceSchema.extend({
   updatedAt: z.iso.datetime(),
 });
 
+export const companyUnitUsersResponseSchema = z.object({
+  unitId: z.uuid(),
+  users: z.array(
+    z.object({
+      userId: z.uuid(),
+      name: z.string().min(1),
+      email: z.string().min(1),
+      isActive: z.boolean(),
+      linked: z.boolean(),
+      canAccessWarehouse: z.boolean(),
+      modulePermissions: companyUnitModulePermissionsSchema,
+    }),
+  ),
+});
+
+export const companyUnitUsersUpdateItemSchema = z.object({
+  userId: z.uuid(),
+  canAccessWarehouse: z.boolean().default(true),
+  modulePermissions: companyUnitModulePermissionsSchema.optional(),
+});
+
+export const companyUnitUsersUpdateRequestSchema = z.object({
+  users: z
+    .array(companyUnitUsersUpdateItemSchema)
+    .max(1000)
+    .transform((items) => {
+      const seen = new Set<string>();
+      return items.filter((item) => {
+        if (seen.has(item.userId)) return false;
+        seen.add(item.userId);
+        return true;
+      });
+    }),
+});
+
+export const userCompanyUnitsResponseSchema = z.object({
+  userId: z.uuid(),
+  units: z.array(
+    z.object({
+      unitId: z.uuid(),
+      name: z.string().min(1),
+      unitType: companyUnitTypeSchema,
+      hasWarehouse: z.boolean(),
+      isCostCenter: z.boolean(),
+      isActive: z.boolean(),
+      linked: z.boolean(),
+      canAccessWarehouse: z.boolean(),
+      modulePermissions: companyUnitModulePermissionsSchema,
+    }),
+  ),
+});
+
+export const userCompanyUnitsUpdateItemSchema = z.object({
+  unitId: z.uuid(),
+  canAccessWarehouse: z.boolean().default(true),
+  modulePermissions: companyUnitModulePermissionsSchema.optional(),
+});
+
+export const userCompanyUnitsUpdateRequestSchema = z.object({
+  units: z
+    .array(userCompanyUnitsUpdateItemSchema)
+    .max(500)
+    .transform((items) => {
+      const seen = new Set<string>();
+      return items.filter((item) => {
+        if (seen.has(item.unitId)) return false;
+        seen.add(item.unitId);
+        return true;
+      });
+    }),
+});
+
+export const warehouseUserUnitSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  unitType: companyUnitTypeSchema,
+  city: z.string().min(1),
+  state: z.string().min(1),
+  addressSummary: z.string().min(1),
+  caseCount: z.number().int().nonnegative(),
+  assetCount: z.number().int().nonnegative(),
+});
+
+export const warehouseMyUnitsResponseSchema = z.object({
+  units: z.array(warehouseUserUnitSchema),
+});
+
+export const warehouseUnitContextQuerySchema = z.object({
+  unitId: z.uuid().optional(),
+});
+
+export const companyUnitsResponseSchema = z.object({
+  units: z.array(warehouseLocationSchema),
+});
+
+export const companyUnitResponseSchema = z.object({
+  unit: warehouseLocationSchema,
+});
+
 export const warehouseLocationQuerySchema = z.object({
   q: optionalQueryText,
   isActive: z.enum(['all', 'true', 'false']).default('all'),
+  unitType: companyUnitTypeSchema.optional(),
+  hasWarehouse: booleanQuery,
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -264,6 +389,13 @@ const warehouseContactIdsSchema = z
   .default([])
   .transform((ids) => [...new Set(ids)]);
 
+const nullableCnpjInputSchema = z
+  .union([z.string().trim().max(24), z.null()])
+  .transform((value) => (value === null ? null : onlyDigits(value) || null))
+  .refine((value) => value === null || isValidCnpj(value), {
+    message: 'CNPJ inválido.',
+  });
+
 const warehouseAddressUpdateInputSchema = z.object({
   addressZipCode: optionalText(12),
   addressStateId: z.coerce.number().int().positive().optional(),
@@ -286,7 +418,13 @@ const warehouseAddressUpdateInputSchema = z.object({
 
 export const warehouseLocationCreateRequestSchema =
   warehouseAddressInputSchema.extend({
-    name: z.string().trim().min(2, 'Informe o nome do armazém.').max(160),
+    name: z.string().trim().min(2, 'Informe o nome da unidade.').max(160),
+    unitType: companyUnitTypeSchema.default('FILIAL'),
+    hasWarehouse: z.boolean().default(true),
+    isCostCenter: z.boolean().default(false),
+    costCenterCode: optionalText(40),
+    cnpj: nullableCnpjInputSchema.optional().default(null),
+    isActive: z.boolean().optional(),
     notes: optionalText(5_000),
     contactUserIds: warehouseContactIdsSchema,
   });
@@ -294,6 +432,12 @@ export const warehouseLocationCreateRequestSchema =
 export const warehouseLocationUpdateRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(160).optional(),
+    unitType: companyUnitTypeSchema.optional(),
+    hasWarehouse: z.boolean().optional(),
+    isCostCenter: z.boolean().optional(),
+    costCenterCode: optionalText(40),
+    cnpj: nullableCnpjInputSchema.optional(),
+    isActive: z.boolean().optional(),
     ...warehouseAddressUpdateInputSchema.shape,
     notes: optionalText(5_000),
     contactUserIds: z
@@ -1203,3 +1347,21 @@ export type WarehouseBundleUpdateRequest = z.infer<
   typeof warehouseBundleUpdateRequestSchema
 >;
 export type WarehouseArchiveRequest = z.infer<typeof warehouseArchiveRequestSchema>;
+export type CompanyUnitUsersResponse = z.infer<
+  typeof companyUnitUsersResponseSchema
+>;
+export type CompanyUnitUsersUpdateRequest = z.infer<
+  typeof companyUnitUsersUpdateRequestSchema
+>;
+export type UserCompanyUnitsResponse = z.infer<
+  typeof userCompanyUnitsResponseSchema
+>;
+export type UserCompanyUnitsUpdateRequest = z.infer<
+  typeof userCompanyUnitsUpdateRequestSchema
+>;
+export type WarehouseUserUnit = z.infer<typeof warehouseUserUnitSchema>;
+export type WarehouseMyUnitsResponse = z.infer<
+  typeof warehouseMyUnitsResponseSchema
+>;
+export type CompanyUnitsResponse = z.infer<typeof companyUnitsResponseSchema>;
+export type CompanyUnitResponse = z.infer<typeof companyUnitResponseSchema>;

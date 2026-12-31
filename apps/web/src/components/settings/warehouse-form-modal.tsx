@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type {
-  WarehouseContactUser,
-  WarehouseLocation,
-  WarehouseLocationCreateRequest,
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type CompanyUnitType,
+  type WarehouseContactUser,
+  type WarehouseLocation,
+  type WarehouseLocationCreateRequest,
 } from '@portalone/shared';
 import { Loader2, Save, UserRoundPlus, X } from 'lucide-react';
 import {
@@ -22,6 +24,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues, digitsOnly } from '@/lib/form-validation';
@@ -44,6 +47,12 @@ const EMPTY_ADDRESS: AddressValue = {
 
 type WarehouseFormState = {
   name: string;
+  unitType: CompanyUnitType;
+  cnpj: string;
+  hasWarehouse: boolean;
+  isCostCenter: boolean;
+  costCenterCode: string;
+  isActive: boolean;
   address: AddressValue;
   notes: string;
   contacts: WarehouseContactUser[];
@@ -53,6 +62,12 @@ function buildInitialState(warehouse: WarehouseLocation | null): WarehouseFormSt
   if (!warehouse) {
     return {
       name: '',
+      unitType: 'FILIAL',
+      cnpj: '',
+      hasWarehouse: true,
+      isCostCenter: false,
+      costCenterCode: '',
+      isActive: true,
       address: { ...EMPTY_ADDRESS },
       notes: '',
       contacts: [],
@@ -61,6 +76,12 @@ function buildInitialState(warehouse: WarehouseLocation | null): WarehouseFormSt
 
   return {
     name: warehouse.name,
+    unitType: warehouse.unitType,
+    cnpj: warehouse.cnpj ?? '',
+    hasWarehouse: warehouse.hasWarehouse,
+    isCostCenter: warehouse.isCostCenter,
+    costCenterCode: warehouse.costCenterCode ?? '',
+    isActive: warehouse.isActive,
     address: {
       zipCode: warehouse.zipCode ?? '',
       street: warehouse.street,
@@ -124,7 +145,7 @@ export function WarehouseFormModal({
     const formElement = event.currentTarget;
     const issues = collectFormIssues(formElement, {
       fieldLabels: {
-        'warehouse-name': 'Nome do armazém',
+        'warehouse-name': 'Nome da unidade',
         'warehouse-address-street': 'Rua',
         'warehouse-address-neighborhood': 'Bairro',
       },
@@ -133,7 +154,15 @@ export function WarehouseFormModal({
           ? [
               {
                 fieldId: 'warehouse-name',
-                message: 'Informe o nome do armazém.',
+                message: 'Informe o nome da unidade.',
+              },
+            ]
+          : []),
+        ...(form.isCostCenter && !form.costCenterCode.trim()
+          ? [
+              {
+                fieldId: 'warehouse-cost-center-code',
+                message: 'Informe o código da central de custos.',
               },
             ]
           : []),
@@ -169,6 +198,12 @@ export function WarehouseFormModal({
 
     const payload: WarehouseLocationCreateRequest = {
       name: form.name.trim(),
+      unitType: form.unitType,
+      cnpj: form.cnpj.replace(/\D/g, '') || null,
+      hasWarehouse: form.hasWarehouse,
+      isCostCenter: form.isCostCenter,
+      costCenterCode: form.costCenterCode.trim() || null,
+      isActive: form.isActive,
       addressZipCode: form.address.zipCode.trim() || null,
       addressStateId: form.address.stateId!,
       addressCityId: form.address.cityId!,
@@ -185,10 +220,10 @@ export function WarehouseFormModal({
     try {
       if (warehouse) {
         await updateWarehouse(warehouse.id, payload);
-        onSaved('Armazém atualizado com sucesso.');
+        onSaved('Unidade atualizada com sucesso.');
       } else {
         await createWarehouse(payload);
-        onSaved('Armazém cadastrado com sucesso.');
+        onSaved('Unidade cadastrada com sucesso.');
       }
       onOpenChange(false);
     } catch (caught) {
@@ -203,6 +238,8 @@ export function WarehouseFormModal({
           addressNeighborhood: 'Bairro',
           addressZipCode: 'CEP',
           contactUserIds: 'Contatos',
+          cnpj: 'CNPJ',
+          costCenterCode: 'Código da central de custos',
         },
       });
       if (!shown) setError(getErrorMessage(caught));
@@ -220,10 +257,10 @@ export function WarehouseFormModal({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogHeader>
-            <DialogTitle>{warehouse ? 'Editar armazém' : 'Novo armazém'}</DialogTitle>
+            <DialogTitle>{warehouse ? 'Editar unidade' : 'Nova unidade'}</DialogTitle>
             <DialogDescription>
-              Cadastre o endereço físico e os usuários responsáveis por receber e
-              liberar equipamentos.
+              Cadastre a unidade, matriz ou filial, o endereço e os usuários
+              responsáveis por receber e liberar equipamentos.
             </DialogDescription>
           </DialogHeader>
 
@@ -234,19 +271,121 @@ export function WarehouseFormModal({
               </div>
             ) : null}
 
-            <div className="space-y-2">
-              <Label htmlFor="warehouse-name">
-                Nome do armazém <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="warehouse-name"
-                value={form.name}
-                onChange={(event) => patch({ name: event.target.value })}
-                placeholder="Ex.: Galpão Central"
-                minLength={2}
-                maxLength={160}
-                required
-              />
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="warehouse-name">
+                  Nome da unidade <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="warehouse-name"
+                  value={form.name}
+                  onChange={(event) => patch({ name: event.target.value })}
+                  placeholder="Ex.: Galpão Central"
+                  minLength={2}
+                  maxLength={160}
+                  required
+                />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="warehouse-unit-type">Tipo</Label>
+                <Select
+                  id="warehouse-unit-type"
+                  value={form.unitType}
+                  onChange={(event) =>
+                    patch({ unitType: event.target.value as CompanyUnitType })
+                  }
+                >
+                  {(Object.keys(COMPANY_UNIT_TYPE_LABELS) as CompanyUnitType[]).map(
+                    (type) => (
+                      <option key={type} value={type}>
+                        {COMPANY_UNIT_TYPE_LABELS[type]}
+                      </option>
+                    ),
+                  )}
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="warehouse-cnpj">CNPJ (opcional)</Label>
+                <Input
+                  id="warehouse-cnpj"
+                  value={form.cnpj}
+                  onChange={(event) => patch({ cnpj: event.target.value })}
+                  placeholder="Somente números"
+                  inputMode="numeric"
+                  maxLength={18}
+                />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor="warehouse-status">Situação</Label>
+                <Select
+                  id="warehouse-status"
+                  value={form.isActive ? 'active' : 'inactive'}
+                  onChange={(event) =>
+                    patch({ isActive: event.target.value === 'active' })
+                  }
+                >
+                  <option value="active">Ativo</option>
+                  <option value="inactive">Inativo</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid min-w-0 gap-3 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-4 sm:grid-cols-2">
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.hasWarehouse}
+                  onChange={(event) =>
+                    patch({ hasWarehouse: event.target.checked })
+                  }
+                  className="mt-0.5 size-4 accent-amber-600"
+                />
+                <span>
+                  <span className="block font-medium text-zinc-900">
+                    Opera como Armazém
+                  </span>
+                  <span className="block text-xs text-zinc-500">
+                    Permite selecionar esta unidade no módulo Armazém.
+                  </span>
+                </span>
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.isCostCenter}
+                  onChange={(event) =>
+                    patch({ isCostCenter: event.target.checked })
+                  }
+                  className="mt-0.5 size-4 accent-amber-600"
+                />
+                <span>
+                  <span className="block font-medium text-zinc-900">
+                    Central de Custos
+                  </span>
+                  <span className="block text-xs text-zinc-500">
+                    Identifica a unidade como centro de custo.
+                  </span>
+                </span>
+              </label>
+              {form.isCostCenter ? (
+                <div className="min-w-0 space-y-2 sm:col-span-2">
+                  <Label htmlFor="warehouse-cost-center-code">
+                    Código da central de custos
+                  </Label>
+                  <Input
+                    id="warehouse-cost-center-code"
+                    value={form.costCenterCode}
+                    onChange={(event) =>
+                      patch({ costCenterCode: event.target.value })
+                    }
+                    placeholder="Ex.: CC-001"
+                    maxLength={40}
+                  />
+                </div>
+              ) : null}
             </div>
 
             <AddressFields
@@ -255,7 +394,7 @@ export function WarehouseFormModal({
                 patch({ address: { ...form.address, ...addressPatch } })
               }
               required
-              legend="Endereço do armazém"
+              legend="Endereço da unidade"
               idPrefix="warehouse-address"
             />
 
@@ -263,7 +402,7 @@ export function WarehouseFormModal({
               <div className="space-y-1">
                 <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
                   <UserRoundPlus className="size-4 text-amber-600" />
-                  Contatos do armazém
+                  Contatos da unidade
                 </p>
                 <p className="text-xs text-zinc-500">
                   Selecione usuários ativos do sistema. Eles serão exibidos como
@@ -367,7 +506,7 @@ export function WarehouseFormModal({
               ) : (
                 <Save className="size-4" />
               )}
-              {submitting ? 'Salvando...' : 'Salvar armazém'}
+              {submitting ? 'Salvando...' : 'Salvar unidade'}
             </Button>
           </DialogFooter>
         </form>

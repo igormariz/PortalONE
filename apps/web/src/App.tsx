@@ -38,6 +38,7 @@ import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
 import { WarehouseEquipmentListPage } from '@/pages/warehouse-equipment-list-page';
 import { WarehouseItemModelDetailPage } from '@/pages/warehouse-item-model-detail-page';
 import { WarehousePage } from '@/pages/warehouse-page';
+import { WarehouseUnitGate } from '@/components/warehouse/warehouse-unit-gate';
 
 function ContractsRedirect() {
   const [searchParams] = useSearchParams();
@@ -80,7 +81,13 @@ function WarehouseDispatchRoute() {
   const listId = searchParams.get('listId');
 
   if (listId) {
-    return <Navigate to={`/armazem/expedicao/listas/${listId}`} replace />;
+    const unitId = searchParams.get('unitId');
+    return (
+      <Navigate
+        to={`/armazem/expedicao/listas/${listId}${unitId ? `?unitId=${unitId}` : ''}`}
+        replace
+      />
+    );
   }
 
   return (
@@ -150,7 +157,9 @@ export function App() {
                 path="armazem"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehousePage />
+                    <WarehouseUnitGate>
+                      <WarehousePage />
+                    </WarehouseUnitGate>
                   </RequirePermission>
                 }
               />
@@ -158,7 +167,9 @@ export function App() {
                 path="armazem/modelos/:modelId"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehouseItemModelDetailPage />
+                    <WarehouseUnitGate>
+                      <WarehouseItemModelDetailPage />
+                    </WarehouseUnitGate>
                   </RequirePermission>
                 }
               />
@@ -166,7 +177,9 @@ export function App() {
                 path="armazem/cases/:caseModelId"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehouseCaseModelDetailPage />
+                    <WarehouseUnitGate>
+                      <WarehouseCaseModelDetailPage />
+                    </WarehouseUnitGate>
                   </RequirePermission>
                 }
               />
@@ -174,19 +187,29 @@ export function App() {
                 path="armazem/expedicao/listas/:listId"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehouseEquipmentListPage />
+                    <WarehouseUnitGate>
+                      <WarehouseEquipmentListPage />
+                    </WarehouseUnitGate>
                   </RequirePermission>
                 }
               />
               <Route
                 path="armazem/expedicao/:eventId"
-                element={<WarehouseDispatchRoute />}
+                element={
+                  <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
+                    <WarehouseUnitGate>
+                      <WarehouseDispatchRoute />
+                    </WarehouseUnitGate>
+                  </RequirePermission>
+                }
               />
               <Route
                 path="armazem/expedicao/:eventId/conferencia"
                 element={
                   <RequirePermission anyOf={['equipment:read', 'equipment:manage']}>
-                    <WarehouseCheckoutScannerPage />
+                    <WarehouseUnitGate>
+                      <WarehouseCheckoutScannerPage />
+                    </WarehouseUnitGate>
                   </RequirePermission>
                 }
               />

@@ -1,5 +1,5 @@
 import type { WarehouseSummary } from '@portalone/shared';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   warehouseAssets,
@@ -10,7 +10,28 @@ import {
   warehouseItemModels,
 } from '../../db/schema/index.js';
 
-export async function getWarehouseSummary(): Promise<WarehouseSummary> {
+export async function getWarehouseSummary(
+  unitId?: string,
+): Promise<WarehouseSummary> {
+  const withUnit = (unitCondition: SQL | undefined, condition?: SQL) => {
+    if (unitCondition && condition) return and(unitCondition, condition);
+    return unitCondition ?? condition;
+  };
+  const assetUnit = unitId
+    ? eq(warehouseAssets.warehouseId, unitId)
+    : undefined;
+  const caseUnit = unitId ? eq(warehouseCases.warehouseId, unitId) : undefined;
+  const countAssets = (condition?: SQL) =>
+    db
+      .select({ value: count() })
+      .from(warehouseAssets)
+      .where(withUnit(assetUnit, condition));
+  const countCases = (condition?: SQL) =>
+    db
+      .select({ value: count() })
+      .from(warehouseCases)
+      .where(withUnit(caseUnit, condition));
+
   const [
     categoryTotal,
     categoryActive,
@@ -49,52 +70,19 @@ export async function getWarehouseSummary(): Promise<WarehouseSummary> {
       .select({ value: count() })
       .from(warehouseCaseModels)
       .where(eq(warehouseCaseModels.isActive, true)),
-    db.select({ value: count() }).from(warehouseAssets),
-    db
-      .select({ value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.status, 'DISPONIVEL')),
-    db
-      .select({ value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.status, 'MANUTENCAO')),
-    db
-      .select({ value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.status, 'AVARIADO')),
-    db
-      .select({ value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.status, 'BAIXADO')),
-    db.select({ value: count() }).from(warehouseCases),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.status, 'DISPONIVEL')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.status, 'MANUTENCAO')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.status, 'AVARIADO')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.status, 'BAIXADO')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.integrityStatus, 'COMPLETO')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.integrityStatus, 'INCOMPLETO')),
-    db
-      .select({ value: count() })
-      .from(warehouseCases)
-      .where(eq(warehouseCases.integrityStatus, 'AVARIADO')),
+    countAssets(),
+    countAssets(eq(warehouseAssets.status, 'DISPONIVEL')),
+    countAssets(eq(warehouseAssets.status, 'MANUTENCAO')),
+    countAssets(eq(warehouseAssets.status, 'AVARIADO')),
+    countAssets(eq(warehouseAssets.status, 'BAIXADO')),
+    countCases(),
+    countCases(eq(warehouseCases.status, 'DISPONIVEL')),
+    countCases(eq(warehouseCases.status, 'MANUTENCAO')),
+    countCases(eq(warehouseCases.status, 'AVARIADO')),
+    countCases(eq(warehouseCases.status, 'BAIXADO')),
+    countCases(eq(warehouseCases.integrityStatus, 'COMPLETO')),
+    countCases(eq(warehouseCases.integrityStatus, 'INCOMPLETO')),
+    countCases(eq(warehouseCases.integrityStatus, 'AVARIADO')),
     db.select({ value: count() }).from(warehouseBundles),
     db
       .select({ value: count() })

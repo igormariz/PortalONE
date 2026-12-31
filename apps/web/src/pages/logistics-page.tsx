@@ -77,7 +77,7 @@ import {
   getLogisticsKpiSummary,
   listLogisticsEvents,
   listLogisticsKits,
-  listWarehouseCategories,
+  listLogisticsCatalogCategories,
   setLogisticsKitActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
@@ -1244,7 +1244,7 @@ function LogisticsKitsTab({
             searchPlaceholder="Filtrar categoria..."
             allowClear
             loadOptions={async (query) => {
-              const categories = await listWarehouseCategories();
+              const categories = await listLogisticsCatalogCategories();
               const normalized = query.trim().toLowerCase();
               const filtered = categories.filter(
                 (item) =>

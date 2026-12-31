@@ -7,22 +7,24 @@ export const moduleCadastrosAdministracao: ManualModule = {
   title: 'Cadastros & Administração',
   shortTitle: 'Cadastros & Administração',
   description:
-    'Pessoas (pessoa física, pessoa jurídica ou as duas coisas), Locais de eventos, Usuários vinculados a Pessoas, Perfis e permissões, Configurações do sistema (Geral, Pessoas, Usuários, Locais, Armazém, CRM / Kanban, Logística e Import/Export) e Auditoria com a Verificação de saúde.',
+    'Pessoas (pessoa física, pessoa jurídica ou as duas coisas), Locais de eventos, Usuários vinculados a Pessoas com permissões por unidade, Perfis e permissões, Configurações do sistema (Geral, Pessoas, Usuários, Locais, Unidades, Matriz e Filiais, CRM / Kanban, Logística e Import/Export) e Auditoria com a Verificação de saúde.',
   icon: 'settings',
   accent: 'zinc',
   estimatedMinutes: 24,
-  lastUpdated: '2026-12-29',
+  lastUpdated: '2026-12-31',
   whereToFind: [
     'Menu lateral → Administração → Pessoas',
     'Menu lateral → Administração → Locais',
     'Menu lateral → Administração → Usuários',
     'Menu lateral → Administração → Usuários → aba Perfis e permissões',
+    'Menu lateral → Administração → Configurações → aba Unidades, Matriz e Filiais',
     'Menu lateral → Administração → Configurações',
     'Menu lateral → Administração → Auditoria',
   ],
   whoCanAccess: [
     'Administradores, gestores, operações e Adm/Financeiro com acesso aos cadastros conforme o seu perfil',
     'Cada tela e cada aba aparece conforme as permissões do seu perfil: Pessoas, Locais, Usuários, Perfis e permissões, Configurações e Auditoria',
+    'As permissões por unidade (acessar ou gerenciar o Armazém) podem ser ajustadas em Configurações → Unidades, Matriz e Filiais → Usuários e permissões ou no formulário de cada usuário',
     'A exclusão permanente de pessoas, locais, usuários, perfis, itens de configuração e registros só aparece para quem recebeu essa permissão do administrador',
   ],
   audiences: ['Administradores', 'Gestores', 'Operações', 'Adm/Financeiro'],
@@ -41,7 +43,12 @@ export const moduleCadastrosAdministracao: ManualModule = {
     'classificações',
     'cargos',
     'funções',
-    'armazéns',
+    'unidades',
+    'matriz',
+    'filiais',
+    'unidade ativa',
+    'opera como armazém',
+    'central de custos',
     'crm kanban',
     'equipe sugerida',
     'import export',
@@ -480,6 +487,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
       paragraphs: [
         'Cada usuário é vinculado a uma única pessoa. Ao criar um usuário, selecione uma pessoa existente que ainda não tenha conta pelo seletor de pessoas ou cadastre uma nova pessoa ali mesmo. O e-mail de acesso pode ser diferente do e-mail de contato da pessoa.',
         'O formulário de usuário não altera nome, documentos ou endereço: esses dados pertencem à pessoa vinculada e podem ser abertos pelo botão Editar dados pessoais, para quem pode gerenciar Pessoas. O sistema impede desativar a própria conta, ficar sem administrador ativo e repetir e-mail de acesso.',
+        'O formulário de usuário tem a seção Unidades, Matriz e Filiais (permissões por local). Nela aparecem as unidades cadastradas; para cada unidade que opera como Armazém, marque Acessa o Armazém para liberar a entrada e Gerencia o Armazém para permitir operações de separação, saída, retorno e edição. Unidades sem armazém aparecem apenas informadas. As escolhas são salvas junto com o usuário.',
         'A lista de usuários tem busca por nome ou e-mail, cartões no celular e tabela no computador com Usuário, Perfis, Status, Último acesso e Ações (Editar dados pessoais, Editar usuário e Excluir usuário, este somente para quem tem permissão de exclusão permanente e nunca para a própria conta).',
       ],
       images: [
@@ -546,6 +554,13 @@ export const moduleCadastrosAdministracao: ManualModule = {
           required: 'Ao menos um quando o usuário pode atribuir perfis e há perfis disponíveis',
           rules:
             'As permissões efetivas são a soma das permissões dos perfis selecionados. Sem permissão para consultar perfis, os perfis atuais são preservados e um aviso é exibido.',
+        },
+        {
+          name: 'Unidades, Matriz e Filiais (permissões por local)',
+          type: 'Caixas de seleção por unidade',
+          required: 'Não (sem unidade liberada o usuário não abre o Armazém)',
+          rules:
+            'Cada unidade que opera como Armazém mostra as opções Acessa o Armazém e Gerencia o Armazém. Marcar Gerencia o Armazém também marca Acessa o Armazém. Unidades sem armazém informam que não operam como armazém. As escolhas são gravadas em cada unidade e atualizam as telas abertas sem recarregar a página.',
         },
       ],
       actions: [
@@ -762,7 +777,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
       id: 'configuracoes',
       title: 'Configurações do sistema',
       lead:
-        'A tela Configurações tem o aviso de topo PARÂMETROS DO SISTEMA, o título “Configurações de cadastros” e a descrição “Gerencie parâmetros gerais, pessoas, usuários, locais, armazém, opções do CRM e import/export.”. As abas são: Geral, Pessoas, Usuários, Locais, Armazém, CRM / Kanban, Logística e Import/Export.',
+        'A tela Configurações tem o aviso de topo PARÂMETROS DO SISTEMA, o título “Configurações de cadastros” e a descrição “Gerencie parâmetros gerais, pessoas, usuários, locais, armazém, opções do CRM e import/export.”. As abas são: Geral, Pessoas, Usuários, Locais, Unidades, Matriz e Filiais, CRM / Kanban, Logística e Import/Export.',
       paragraphs: [
         'A tela exige permissão de leitura para consultar e de gerenciamento para alterar. Sem permissão de gerenciamento, os campos e botões de ligar/desligar ficam desabilitados e os botões de salvar ou criar ficam ocultos. As abas e subabas guardam a última escolha no endereço da página, e as atualizações chegam sozinhas.',
         'Configurações → Geral concentra o botão de data e hora manual do coordenador e os dados da empresa usados na conferência automática de NF-e (CNPJ do Tomador e Razão social). Esses dados são gravados com registro na Auditoria.',
@@ -773,7 +788,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
           file: 'configuracoes.png',
           alt: 'Tela Configurações com abas e painel Geral destacando CNPJ da empresa e opção do coordenador.',
           caption:
-            'Configurações: abas Geral, Pessoas, Usuários, Locais, Armazém, CRM / Kanban, Logística e Import/Export. Em Geral ficam o botão de ligar/desligar de data e hora personalizada do coordenador e o cartão Dados da empresa (NF-e) com CNPJ da empresa (Tomador NF-e) e Razão social.',
+            'Configurações: abas Geral, Pessoas, Usuários, Locais, Unidades, Matriz e Filiais, CRM / Kanban, Logística e Import/Export. Em Geral ficam o botão de ligar/desligar de data e hora personalizada do coordenador e o cartão Dados da empresa (NF-e) com CNPJ da empresa (Tomador NF-e) e Razão social.',
           viewport: 'computador',
         },
       ],
@@ -799,7 +814,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
           rules: 'Até 200 caracteres. O texto de exemplo é “Razão social (opcional)”.',
         },
         {
-          name: 'Classificações de pessoas / Tipos de locais / Cargos / Funções e níveis / Armazéns / Etapas do CRM / Equipe sugerida',
+          name: 'Classificações de pessoas / Tipos de locais / Cargos / Funções e níveis / Etapas do CRM / Equipe sugerida',
           type: 'Catálogos das respectivas abas',
           required: 'Conforme o cadastro',
           rules:
@@ -822,7 +837,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
           conditions: 'Aparece apenas para quem pode gerenciar Configurações.',
         },
         {
-          label: 'Nova classificação / Novo tipo / Novo cargo / Nova função / Novo Armazém / Nova etapa / Novo motivo',
+          label: 'Nova classificação / Novo tipo / Novo cargo / Nova função / Nova etapa / Novo motivo',
           location: 'Cabeçalho de cada catálogo',
           behavior: 'Abre a janela de criação do catálogo correspondente.',
           conditions: 'Exige permissão de gerenciamento de Configurações.',
@@ -846,10 +861,16 @@ export const moduleCadastrosAdministracao: ManualModule = {
             'Pede confirmação e guarda uma cópia do registro na Auditoria. Exige permissão de exclusão permanente. Itens do sistema são bloqueados e itens vinculados não podem ser excluídos.',
         },
         {
-          label: 'Arquivar / Reativar / Excluir armazém',
-          location: 'Configurações → Armazém → Armazéns (Locais)',
+          label: 'Nova unidade / Editar / Inativar / Ativar / Excluir unidade',
+          location: 'Configurações → Unidades, Matriz e Filiais',
           behavior:
-            'Arquiva ou reativa o armazém físico e permite excluir para quem tem permissão de exclusão permanente. O formulário cadastra nome, endereço da base oficial, contatos (usuários ativos) e observações.',
+            'Abre o formulário de unidade com nome, tipo (Matriz, Filial ou Unidade), CNPJ opcional, situação (Ativo ou Inativo), Opera como Armazém, Central de Custos com código, endereço da base oficial, contatos (usuários ativos) e observações. A exclusão exige permissão de exclusão permanente.',
+        },
+        {
+          label: 'Usuários e permissões',
+          location: 'Configurações → Unidades, Matriz e Filiais (em cada unidade)',
+          behavior:
+            'Abre a janela Usuários e permissões da unidade, com a lista de usuários e as opções Acessa o Armazém e Gerencia o Armazém. As alterações valem na hora e atualizam as telas abertas do Armazém sem recarregar a página.',
         },
         {
           label: 'Salvar configuração (Equipe sugerida) / Descartar alterações',
@@ -889,7 +910,171 @@ export const moduleCadastrosAdministracao: ManualModule = {
         {
           title: 'Guia rápido das abas',
           body:
-            'Geral: parâmetros de operação e dados da empresa para NF-e; Pessoas: classificações; Usuários: cargos, funções, níveis e valores; Locais: tipos de locais; Armazém: armazéns físicos; CRM / Kanban: etapas e catálogos do funil; Logística: equipe sugerida; Import/Export: carga em lote do catálogo do Armazém.',
+            'Geral: parâmetros de operação e dados da empresa para NF-e; Pessoas: classificações; Usuários: cargos, funções, níveis e valores; Locais: tipos de locais; Unidades, Matriz e Filiais: matriz, filiais e unidades, com tipo, CNPJ, central de custos, armazém e usuários por local; CRM / Kanban: etapas e catálogos do funil; Logística: equipe sugerida; Import/Export: carga em lote do catálogo do Armazém.',
+        },
+      ],
+    },
+    {
+      id: 'unidades',
+      title: 'Unidades, Matriz e Filiais',
+      lead:
+        'A aba Unidades, Matriz e Filiais fica em Configurações e reúne a matriz, as filiais e as unidades da empresa em um único cadastro. Cada unidade informa se opera como Armazém, se é Central de Custos e quais usuários podem acessá-la.',
+      paragraphs: [
+        'A tela tem o título “Unidades, Matriz e Filiais”, busca por nome, CNPJ, cidade, bairro ou contato, filtro de status (Todos os status, Ativas e Inativas) e o botão “Nova unidade” para quem pode gerenciar Configurações. No computador a lista é uma tabela; no celular vira cartões.',
+        'Cada unidade mostra etiquetas de tipo (Matriz, Filial ou Unidade), “Opera como Armazém” ou “Sem armazém”, “Central de Custos” com o código quando marcada, CNPJ quando informado e o status Ativo ou Inativo. Também mostra a quantidade de equipamentos, de Cases e de usuários vinculados, além dos contatos responsáveis.',
+        'Toda unidade tem o botão “Usuários e permissões”, que abre a janela de mesmo nome. Nela, cada usuário aparece com as opções “Acessa o Armazém” e “Gerencia o Armazém”. Para quem só consulta, marque apenas Acessa o Armazém; para quem inicia separação, registra saída ou retorno e edita o catálogo, marque também Gerencia o Armazém.',
+        'As mudanças de unidade e de vínculo de usuários são registradas na Auditoria e aparecem sozinhas nas telas abertas do Armazém, sem precisar recarregar a página. Se uma unidade for inativada ou deixar de operar como Armazém, ela deixa de aparecer na escolha de unidade do Armazém.',
+      ],
+      images: [
+        {
+          id: 'configuracoes-unidades',
+          file: 'configuracoes-unidades.png',
+          alt: 'Aba Unidades, Matriz e Filiais com matriz e filial, etiquetas de tipo, armazém, central de custos, contagens e botão Usuários e permissões.',
+          caption:
+            'Configurações → Unidades, Matriz e Filiais: busca, filtro de status, botão Nova unidade, etiquetas de tipo, armazém e central de custos, contagens de equipamentos, Cases e usuários e o botão Usuários e permissões.',
+          viewport: 'computador',
+        },
+      ],
+      fields: [
+        {
+          name: 'Nome da unidade *',
+          type: 'Texto',
+          required: 'Sim',
+          rules: 'Mínimo de 2 e máximo de 160 caracteres. Exemplo: “Galpão Central”.',
+        },
+        {
+          name: 'Tipo',
+          type: 'Lista de escolha',
+          required: 'Sim (padrão Filial)',
+          rules: 'Opções Matriz, Filial e Unidade. A Matriz aparece primeiro na lista e na escolha do Armazém.',
+        },
+        {
+          name: 'CNPJ (opcional)',
+          type: 'Texto numérico',
+          required: 'Não',
+          rules: 'Quando informado, precisa ter 14 dígitos e dígitos verificadores válidos. Não pode repetir o CNPJ de outra unidade.',
+        },
+        {
+          name: 'Situação',
+          type: 'Lista de escolha',
+          required: 'Sim (padrão Ativo)',
+          rules: 'Ativo ou Inativo. Unidades inativas não aparecem na escolha do Armazém.',
+        },
+        {
+          name: 'Opera como Armazém',
+          type: 'Caixa de marcação',
+          required: 'Não (padrão marcado)',
+          rules: 'Quando marcado, a unidade pode ser escolhida no módulo Armazém e recebe equipamentos, Cases e vínculos de usuários.',
+        },
+        {
+          name: 'Central de Custos',
+          type: 'Caixa de marcação',
+          required: 'Não (padrão desmarcado)',
+          rules: 'Ao marcar, aparece o campo Código da central de custos, obrigatório com até 40 caracteres. Exemplo: “CC-001”.',
+        },
+        {
+          name: 'Endereço da unidade',
+          type: 'Campos de endereço da base oficial',
+          required: 'Estado, cidade, rua e bairro obrigatórios',
+          rules: 'CEP opcional com 8 dígitos; número e complemento opcionais. Estado e cidade são escolhidos nas listas oficiais e a cidade precisa pertencer ao estado.',
+        },
+        {
+          name: 'Contatos da unidade',
+          type: 'Seletor de usuários ativos',
+          required: 'Não',
+          rules: 'Busca usuários ativos por nome ou e-mail e mostra os contatos em etiquetas removíveis. Exibidos como responsáveis pela unidade.',
+        },
+        {
+          name: 'Observações',
+          type: 'Área de texto',
+          required: 'Não',
+          rules: 'Até 5.000 caracteres. Exemplo: horários de carga e descarga e instruções de acesso.',
+        },
+      ],
+      actions: [
+        {
+          label: 'Nova unidade',
+          location: 'Cabeçalho da aba Unidades, Matriz e Filiais',
+          behavior: 'Abre a janela Nova unidade com os campos do cadastro.',
+          conditions: 'Exige permissão de gerenciamento de Configurações.',
+        },
+        {
+          label: 'Editar',
+          location: 'Cartão ou linha da unidade',
+          behavior: 'Abre a janela Editar unidade com os dados atuais preenchidos.',
+          conditions: 'Exige permissão de gerenciamento de Configurações.',
+        },
+        {
+          label: 'Inativar / Ativar',
+          location: 'Cartão ou linha da unidade',
+          behavior: 'Muda a situação da unidade entre Ativo e Inativo. A tela do Armazém é atualizada sem recarregar a página.',
+          conditions: 'Exige permissão de gerenciamento de Configurações.',
+        },
+        {
+          label: 'Usuários e permissões',
+          location: 'Cartão ou linha da unidade',
+          behavior: 'Abre a janela Usuários e permissões da unidade com caixas Acessa o Armazém e Gerencia o Armazém para cada usuário e o botão Salvar permissões.',
+          conditions: 'Disponível para consulta; salvar exige permissão de gerenciamento de Configurações ou de edição de Usuários.',
+        },
+        {
+          label: 'Salvar unidade / Cancelar',
+          location: 'Rodapé da janela de unidade',
+          behavior: 'Confere os campos e grava a unidade com aviso de sucesso; Cancelar fecha sem gravar.',
+        },
+        {
+          label: 'Excluir unidade',
+          location: 'Ação de lixeira no cartão ou na linha da unidade',
+          behavior: 'Pede confirmação, guarda uma cópia na Auditoria e remove a unidade. Unidades com vínculos ou registros que impedem a exclusão são protegidas.',
+          conditions: 'Exige permissão de exclusão permanente.',
+        },
+      ],
+      statuses: [
+        {
+          label: 'Ativo',
+          kind: 'Situação da unidade',
+          meaning: 'A unidade está disponível para vínculos e, quando Opera como Armazém, aparece na escolha do Armazém.',
+          tone: 'emerald',
+        },
+        {
+          label: 'Inativo',
+          kind: 'Situação da unidade',
+          meaning: 'A unidade fica fora da escolha do Armazém e não recebe novos vínculos operacionais.',
+          tone: 'zinc',
+        },
+        {
+          label: 'Opera como Armazém',
+          kind: 'Etiqueta de configuração',
+          meaning: 'Indica que a unidade tem armazém físico e pode ser liberada para usuários no módulo Armazém.',
+          tone: 'amber',
+        },
+        {
+          label: 'Sem armazém',
+          kind: 'Etiqueta de configuração',
+          meaning: 'Indica que a unidade não opera como Armazém; ela aparece no cadastro e nos vínculos, mas não na escolha do Armazém.',
+          tone: 'zinc',
+        },
+      ],
+      commonErrors: [
+        {
+          question: '“Seu usuário não está vinculado a nenhuma unidade de armazém.”',
+          answer:
+            'O usuário não tem nenhuma unidade ativa com Opera como Armazém marcada e Acessa o Armazém ligado. Abra Usuários e permissões na unidade desejada ou o formulário do usuário e marque Acessa o Armazém.',
+        },
+        {
+          question: '“Informe um CNPJ válido com 14 dígitos ou deixe o campo vazio.”',
+          answer: 'Digite um CNPJ com dígitos verificadores corretos ou deixe o campo CNPJ em branco.',
+        },
+        {
+          question: 'A unidade não aparece na tela Selecione o Armazém',
+          answer:
+            'Confira se a unidade está Ativa, se Opera como Armazém está marcado e se o usuário tem Acessa o Armazém marcado nessa unidade.',
+        },
+      ],
+      tips: [
+        {
+          title: 'Matriz e filiais no lugar certo',
+          body:
+            'Use o Tipo para diferenciar Matriz, Filial e Unidade. A Matriz aparece primeiro na lista e nos cartões de escolha do Armazém; as demais aparecem em ordem alfabética.',
         },
       ],
     },

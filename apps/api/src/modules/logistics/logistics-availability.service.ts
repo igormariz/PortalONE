@@ -46,6 +46,7 @@ function overlapCondition(departure: Date, ret: Date) {
 export async function listLogisticsAvailableUnits(
   eventId: string,
   query: LogisticsAvailableUnitsQuery,
+  unitId?: string,
 ): Promise<LogisticsAvailableUnit[]> {
   const event = await loadEventForLogistics(db, eventId);
   await assertWarehouseCanSeparateEvent(db, eventId);
@@ -106,6 +107,12 @@ export async function listLogisticsAvailableUnits(
           eq(warehouseAssets.itemModelId, demand.itemModelId!),
           eq(warehouseAssets.status, 'DISPONIVEL'),
           isNull(warehouseAssets.caseId),
+          unitId
+            ? or(
+                eq(warehouseAssets.warehouseId, unitId),
+                isNull(warehouseAssets.warehouseId),
+              )
+            : undefined,
           pattern
             ? or(
                 ilike(warehouseAssets.assetCode, pattern),
@@ -195,6 +202,12 @@ export async function listLogisticsAvailableUnits(
         eq(warehouseCases.caseModelId, demand.caseModelId!),
         eq(warehouseCases.status, 'DISPONIVEL'),
         sql`${warehouseCases.integrityStatus} <> 'AVARIADO'`,
+        unitId
+          ? or(
+              eq(warehouseCases.warehouseId, unitId),
+              isNull(warehouseCases.warehouseId),
+            )
+          : undefined,
         pattern
           ? or(
               ilike(warehouseCases.caseCode, pattern),

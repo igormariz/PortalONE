@@ -523,7 +523,7 @@ export function SettingsPage() {
           },
           {
             id: 'warehouse',
-            label: 'Armazém',
+            label: 'Unidades, Matriz e Filiais',
             icon: <WarehouseIcon className="size-4" />,
           },
           {

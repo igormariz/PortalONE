@@ -7,12 +7,13 @@ export const moduleArmazemExpedicao: ManualModule = {
   title: 'Armazém & Expedição',
   shortTitle: 'Armazém & Expedição',
   description:
-    'Controle físico do galpão e catálogo: fila de separação, conferência de retorno por evento ou livre, expedição com separação de unidades, saída e retorno, conferência por QR Code, leitor ou lista, escolha manual de unidades com “Selecionar X primeiros” e estorno, Cases, Equipamentos, Categorias e QR Codes.',
+    'Controle físico do galpão e catálogo por unidade: seleção do Armazém, unidade ativa, fila de separação, conferência de retorno por evento ou livre, expedição com separação de unidades, saída e retorno, conferência por QR Code, leitor ou lista, escolha manual de unidades com “Selecionar X primeiros” e estorno, Cases, Equipamentos, Categorias e QR Codes.',
   icon: 'warehouse',
   accent: 'amber',
   estimatedMinutes: 22,
-  lastUpdated: '2026-12-29',
+  lastUpdated: '2026-12-31',
   whereToFind: [
+    'Menu lateral → Armazém → Selecione o Armazém (quando o usuário tem acesso a mais de uma unidade)',
     'Menu lateral → Armazém → aba Expedição',
     'Menu lateral → Armazém → aba Cases',
     'Menu lateral → Armazém → aba Equipamentos',
@@ -22,6 +23,8 @@ export const moduleArmazemExpedicao: ManualModule = {
   ],
   whoCanAccess: [
     'Equipe do Armazém, Expedição, Logística e gestores com acesso ao Armazém',
+    'O usuário precisa estar vinculado a pelo menos uma unidade que opera como Armazém em Configurações → Unidades, Matriz e Filiais',
+    'Com uma única unidade liberada, o Armazém abre direto nessa unidade; com duas ou mais, é preciso escolher a unidade na tela Selecione o Armazém',
     'Consultar a fila, o catálogo e as conferências exige apenas acesso de leitura ao Armazém',
     'Iniciar separação, alocar unidades, registrar saída ou retorno, registrar avaria, editar o catálogo e criar Cases ou Equipamentos exige permissão de gerenciamento do Armazém',
     'A exclusão permanente de modelos, unidades, categorias e registros só aparece para quem recebeu essa permissão do administrador',
@@ -30,6 +33,14 @@ export const moduleArmazemExpedicao: ManualModule = {
   overviewKeywords: [
     'armazém',
     'armazem',
+    'unidade',
+    'unidades',
+    'unidade ativa',
+    'selecione o armazém',
+    'selecione o armazem',
+    'trocar unidade',
+    'matriz',
+    'filial',
     'expedição',
     'expedicao',
     'fila de separação',
@@ -53,6 +64,41 @@ export const moduleArmazemExpedicao: ManualModule = {
     'selecionar primeiros',
   ],
   sections: [
+    {
+      id: 'unidade-ativa',
+      title: 'Unidade ativa e seleção do Armazém',
+      lead:
+        'Todo o módulo Armazém trabalha com uma unidade ativa por vez. Os equipamentos, Cases, contagens e expedições exibidos pertencem à unidade escolhida.',
+      paragraphs: [
+        'Quando o usuário não está vinculado a nenhuma unidade que opera como Armazém, a tela mostra o aviso “Seu usuário não está vinculado a nenhuma unidade de armazém.”. Se o seu perfil tiver acesso às Configurações, também aparece o botão “Ir para Unidades, Matriz e Filiais”; caso contrário, peça ao administrador para vincular o seu usuário a uma unidade.',
+        'Quando existe apenas uma unidade liberada para o usuário, o Armazém abre direto nessa unidade e mostra no alto o selo “Unidade ativa: nome da unidade”. Quando existem duas ou mais unidades, o menu Armazém abre a tela “Selecione o Armazém”, com cartões contendo nome, tipo (Matriz, Filial ou Unidade), cidade, endereço, quantidade de equipamentos e quantidade de Cases. Escolha o cartão desejado e clique em “Acessar armazém”.',
+        'Depois de escolher, o selo “Unidade ativa: nome da unidade” aparece no alto das telas do Armazém e o botão “Trocar unidade” permite voltar à tela de seleção. A unidade escolhida é mantida ao trocar de aba, de subaba e ao abrir telas internas, como o detalhe de uma lista de separação, um modelo de Case ou um modelo de Equipamento.',
+        'As Categorias do catálogo são compartilhadas entre as unidades, mas continuam exigindo uma unidade ativa válida para serem abertas. Equipamentos e Cases criados no Armazém ficam vinculados automaticamente à unidade ativa. Na Expedição e na Conferência, as listas e os eventos continuam visíveis para todas as unidades, mas os itens físicos disponíveis para separação, retirada, retorno e conferência respeitam a unidade ativa; itens antigos sem unidade definida continuam operáveis, e itens de outra unidade não podem ser operados.',
+      ],
+      bullets: [
+        'Nenhuma unidade vinculada: aparece o aviso e o módulo não abre equipamentos, Cases ou expedições.',
+        'Uma unidade vinculada: o Armazém abre direto com o selo “Unidade ativa: nome da unidade”.',
+        'Duas ou mais unidades: o menu Armazém abre a tela “Selecione o Armazém” com os cartões de cada unidade.',
+        'Dentro do Armazém: o botão “Trocar unidade” exibe novamente a tela de escolha.',
+        'Ao mudar unidades ou permissões em Configurações, as telas abertas se atualizam sozinhas, sem recarregar a página.',
+      ],
+      images: [
+        {
+          id: 'armazem-selecao',
+          file: 'armazem-selecao.png',
+          alt: 'Tela Selecione o Armazém com cartões de unidades, tipo, cidade, endereço, contagens e botão Acessar armazém.',
+          caption:
+            'Tela Selecione o Armazém: cada cartão mostra nome, tipo (Matriz, Filial ou Unidade), cidade, endereço, quantidade de equipamentos e de Cases, com o botão Acessar armazém.',
+          viewport: 'computador',
+        },
+      ],
+      callout: {
+        title: 'O que acontece ao acessar outra unidade',
+        body:
+          'Ao escolher outra unidade, todas as abas passam a listar apenas os equipamentos, Cases, categorias vinculadas e permissões daquela unidade. O catálogo de Categorias continua igual para todas as unidades.',
+        tone: 'amber',
+      },
+    },
     {
       id: 'visao-geral',
       title: 'Visão geral do Armazém & Expedição',

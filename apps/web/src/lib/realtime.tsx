@@ -192,12 +192,14 @@ export function useRealtimeSubscription({
   eventId = null,
   entityId = null,
   debounceMs = 180,
+  enabled = true,
   onEvent,
 }: {
   domains: RealtimeDomain[];
   eventId?: string | null;
   entityId?: string | null;
   debounceMs?: number;
+  enabled?: boolean;
   onEvent: (event: RealtimeEventEnvelope) => void;
 }): void {
   const context = useContext(RealtimeContext);
@@ -215,7 +217,7 @@ export function useRealtimeSubscription({
   });
 
   useEffect(() => {
-    if (!subscribe) return;
+    if (!subscribe || !enabled) return;
     let timer: number | null = null;
     let latest: RealtimeEventEnvelope | null = null;
 
@@ -253,5 +255,5 @@ export function useRealtimeSubscription({
       unsubscribe();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [subscribe, debounceMs]);
+  }, [subscribe, debounceMs, enabled]);
 }

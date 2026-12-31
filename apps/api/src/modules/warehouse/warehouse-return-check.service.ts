@@ -22,6 +22,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -87,7 +88,22 @@ type PhysicalTarget = {
   caseId: string | null;
   parentCaseCode: string | null;
   currentStatus: string;
+  warehouseId: string | null;
 };
+
+function assertReturnTargetInWarehouseUnit(
+  target: PhysicalTarget,
+  unitId?: string,
+): void {
+  if (!unitId) return;
+  if (target.warehouseId && target.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este item pertence a outra unidade de armazém.',
+    );
+  }
+}
 
 type ActiveAllocationCandidate = {
   allocationId: string;
@@ -231,6 +247,7 @@ function mapCaseTarget(row: {
     caseId: null,
     parentCaseCode: null,
     currentStatus: row.caseRow.status,
+    warehouseId: row.caseRow.warehouseId,
   };
 }
 
@@ -253,6 +270,7 @@ function mapAssetTarget(row: {
     caseId: row.asset.caseId,
     parentCaseCode: row.parentCaseCode ?? null,
     currentStatus: row.asset.status,
+    warehouseId: row.asset.warehouseId,
   };
 }
 
@@ -613,15 +631,22 @@ function buildReturnCheckItem(
 
 export async function listWarehouseReturnCheckEvents(
   query: WarehouseReturnCheckEventsQuery,
+  unitId?: string,
 ): Promise<WarehouseReturnCheckEventsResponse> {
   const coordinatorUser = alias(users, 'return_check_coordinator_user');
   const coordinatorPerson = alias(people, 'return_check_coordinator_person');
   const producerUser = alias(users, 'return_check_producer_user');
   const producerPerson = alias(people, 'return_check_producer_person');
 
-  const pendingCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO') and ("la"."case_id" is not null or "la"."asset_id" is not null) and not exists (select 1 from "warehouse_return_checks" "rc" where "rc"."allocation_id" = "la"."id")), 0)::int`;
-  const checkedCountSql = sql<number>`coalesce((select count(*) from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id"), 0)::int`;
-  const lastActivitySql = sql`coalesce((select max("rc"."checked_at") from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id"), "events"."event_start_at")`;
+  const unitAllocationFilter = unitId
+    ? sql`and (case when "la"."asset_id" is not null then exists (select 1 from "warehouse_assets" "wa_u" where "wa_u"."id" = "la"."asset_id" and ("wa_u"."warehouse_id" = ${unitId} or "wa_u"."warehouse_id" is null)) else exists (select 1 from "warehouse_cases" "wc_u" where "wc_u"."id" = "la"."case_id" and ("wc_u"."warehouse_id" = ${unitId} or "wc_u"."warehouse_id" is null)) end)`
+    : sql``;
+  const unitCheckFilter = unitId
+    ? sql`and (("rc"."asset_id" is not null and exists (select 1 from "warehouse_assets" "wa_rc" where "wa_rc"."id" = "rc"."asset_id" and ("wa_rc"."warehouse_id" = ${unitId} or "wa_rc"."warehouse_id" is null))) or ("rc"."case_id" is not null and exists (select 1 from "warehouse_cases" "wc_rc" where "wc_rc"."id" = "rc"."case_id" and ("wc_rc"."warehouse_id" = ${unitId} or "wc_rc"."warehouse_id" is null))))`
+    : sql``;
+  const pendingCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO') and ("la"."case_id" is not null or "la"."asset_id" is not null) ${unitAllocationFilter} and not exists (select 1 from "warehouse_return_checks" "rc" where "rc"."allocation_id" = "la"."id")), 0)::int`;
+  const checkedCountSql = sql<number>`coalesce((select count(*) from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id" ${unitCheckFilter}), 0)::int`;
+  const lastActivitySql = sql`coalesce((select max("rc"."checked_at") from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id" ${unitCheckFilter}), "events"."event_start_at")`;
 
   const rows = await db
     .select({
@@ -700,6 +725,40 @@ export async function listWarehouseReturnCheckEvents(
               ),
             ),
         ),
+        ...(unitId
+          ? [
+              or(
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(warehouseAssets)
+                    .where(
+                      and(
+                        eq(warehouseAssets.id, logisticsAllocations.assetId),
+                        or(
+                          eq(warehouseAssets.warehouseId, unitId),
+                          isNull(warehouseAssets.warehouseId),
+                        ),
+                      ),
+                    ),
+                ),
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(warehouseCases)
+                    .where(
+                      and(
+                        eq(warehouseCases.id, logisticsAllocations.caseId),
+                        or(
+                          eq(warehouseCases.warehouseId, unitId),
+                          isNull(warehouseCases.warehouseId),
+                        ),
+                      ),
+                    ),
+                ),
+              )!,
+            ]
+          : []),
       ),
     );
 
@@ -743,6 +802,7 @@ export async function listWarehouseReturnCheckEvents(
 
 export async function listWarehouseReturnCheckItems(
   query: WarehouseReturnCheckItemsQuery,
+  unitId?: string,
 ): Promise<WarehouseReturnCheckItemsResponse> {
   const search = query.search ? normalizeTextForSearch(query.search) : '';
   const rawSearch = query.search?.trim() ?? '';
@@ -784,6 +844,18 @@ export async function listWarehouseReturnCheckItems(
   if (query.mode === 'EVENT') {
     assetConditions.push(eq(logisticsAllocations.eventId, query.eventId!));
     caseConditions.push(eq(logisticsAllocations.eventId, query.eventId!));
+  }
+  if (unitId) {
+    const assetUnitCondition = or(
+      eq(warehouseAssets.warehouseId, unitId),
+      isNull(warehouseAssets.warehouseId),
+    )!;
+    const caseUnitCondition = or(
+      eq(warehouseCases.warehouseId, unitId),
+      isNull(warehouseCases.warehouseId),
+    )!;
+    assetConditions.push(assetUnitCondition);
+    caseConditions.push(caseUnitCondition);
   }
   if (search) {
     const assetTextCondition = textSearchCondition(search, [
@@ -915,6 +987,7 @@ export async function listWarehouseReturnCheckItems(
 
 export async function lookupWarehouseReturnCheckItem(
   query: WarehouseReturnCheckLookupQuery,
+  unitId?: string,
 ): Promise<WarehouseReturnCheckLookupResponse> {
   if (query.mode === 'EVENT') {
     await assertEventExists(db, query.eventId!);
@@ -937,6 +1010,7 @@ export async function lookupWarehouseReturnCheckItem(
       `Código '${normalized}' não encontrado no Armazém.`,
     );
   }
+  assertReturnTargetInWarehouseUnit(target, unitId);
   await assertAssetInsideCaseError(target);
 
   const selectedEventId = query.mode === 'EVENT' ? query.eventId! : null;
@@ -994,6 +1068,7 @@ async function loadDemandModel(
 export async function confirmWarehouseReturnCheck(
   input: WarehouseReturnCheckConfirmRequest,
   actor: { userId: string },
+  unitId?: string,
 ): Promise<WarehouseReturnCheckConfirmResponse> {
   try {
     const result = await db.transaction(async (tx) => {
@@ -1029,6 +1104,7 @@ export async function confirmWarehouseReturnCheck(
         }
 
         target = await loadPhysicalTargetForAllocation(tx, allocation);
+        assertReturnTargetInWarehouseUnit(target, unitId);
         if (input.code) {
           const normalizedCode = normalizeScanCode(input.code);
           const codeTarget = await resolvePhysicalTarget(tx, normalizedCode);
@@ -1068,6 +1144,7 @@ export async function confirmWarehouseReturnCheck(
             `Código '${normalizedCode}' não encontrado no Armazém.`,
           );
         }
+        assertReturnTargetInWarehouseUnit(target, unitId);
         await assertAssetInsideCaseError(target);
 
         const selectedEventId =

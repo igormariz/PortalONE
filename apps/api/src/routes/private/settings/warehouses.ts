@@ -20,6 +20,7 @@ import {
 } from '../../../auth/rbac.js';
 import { getRequestMetadata } from '../../../lib/request-meta.js';
 import { parseInput } from '../../../lib/validation.js';
+import { publishRealtime } from '../../../modules/realtime/realtime.broker.js';
 import {
   createWarehouseLocation,
   deleteWarehouseLocation,
@@ -39,6 +40,16 @@ const readPermission = requireAnyPermission([
   'logistics:manage',
 ]);
 const managePermission = requirePermission('settings:manage');
+
+function publishWarehouseLocationChanged(
+  action: string,
+  entityId: string,
+  actorUserId: string,
+): void {
+  for (const domain of ['settings', 'users', 'warehouse'] as const) {
+    publishRealtime({ domain, action, entityId, actorUserId });
+  }
+}
 
 async function audit(
   request: FastifyRequest,
@@ -100,7 +111,15 @@ export const warehouseSettingsRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'warehouse.create', warehouse.id, {
         name: warehouse.name,
         contactUserIds: input.contactUserIds,
+        unitType: warehouse.unitType,
+        hasWarehouse: warehouse.hasWarehouse,
+        isCostCenter: warehouse.isCostCenter,
       });
+      publishWarehouseLocationChanged(
+        'company_unit.created',
+        warehouse.id,
+        auth.user.id,
+      );
       return reply.code(201).send(warehouseResponseSchema.parse({ warehouse }));
     },
   );
@@ -116,6 +135,11 @@ export const warehouseSettingsRoutes: FastifyPluginAsync = async (app) => {
       fields: Object.keys(input),
       contactUserIds: input.contactUserIds ?? null,
     });
+    publishWarehouseLocationChanged(
+      'company_unit.updated',
+      warehouse.id,
+      getAuthContext(request).user.id,
+    );
     return warehouseResponseSchema.parse({ warehouse });
   });
 
@@ -131,6 +155,11 @@ export const warehouseSettingsRoutes: FastifyPluginAsync = async (app) => {
         input.isActive ? 'warehouse.unarchive' : 'warehouse.archive',
         id,
         { isActive: input.isActive },
+      );
+      publishWarehouseLocationChanged(
+        input.isActive ? 'company_unit.unarchived' : 'company_unit.archived',
+        warehouse.id,
+        getAuthContext(request).user.id,
       );
       return warehouseResponseSchema.parse({ warehouse });
     },
@@ -148,6 +177,11 @@ export const warehouseSettingsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
+      publishWarehouseLocationChanged(
+        'company_unit.deleted',
+        id,
+        auth.user.id,
+      );
 
       return successResponseSchema.parse({ success: true });
     },
