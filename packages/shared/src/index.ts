@@ -19,6 +19,7 @@ export * from './imports.js';
 export * from './locations.js';
 export * from './logistics-team-planning.js';
 export * from './logistics.js';
+export * from './maintenance.js';
 export * from './my-events.js';
 export * from './people.js';
 export * from './realtime.js';

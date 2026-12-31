@@ -9,6 +9,7 @@ export * from './event-technical-projects.js';
 export * from './finance.js';
 export * from './locations.js';
 export * from './logistics.js';
+export * from './maintenance.js';
 export * from './logistics-team-templates.js';
 export * from './people.js';
 export * from './settings.js';

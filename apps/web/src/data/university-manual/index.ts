@@ -11,6 +11,7 @@ import { moduleCrmPipeline } from './crm-pipeline';
 import { moduleAgendaEventos } from './agenda-eventos';
 import { moduleEventosDetalhe } from './eventos-detalhe';
 import { moduleArmazemExpedicao } from './armazem-expedicao';
+import { moduleManutencao } from './manutencao';
 import { moduleLogisticaReservas } from './logistica-reservas';
 import { moduleCoordenador } from './coordenador';
 import { moduleAdmFinanceiro } from './adm-financeiro';
@@ -27,6 +28,7 @@ export const UNIVERSITY_MANUAL: ManualModule[] = [
   moduleAgendaEventos,
   moduleEventosDetalhe,
   moduleArmazemExpedicao,
+  moduleManutencao,
   moduleLogisticaReservas,
   moduleCoordenador,
   moduleAdmFinanceiro,

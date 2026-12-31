@@ -2,7 +2,7 @@ import type { ManualModule } from './types';
 
 export const moduleAdmFinanceiro: ManualModule = {
   slug: 'adm-financeiro',
-  order: 11,
+  order: 12,
   group: 'Gestão e Administração',
   title: 'Adm/Financeiro: Contratos, Modelos e NF-es',
   shortTitle: 'Adm/Financeiro',

@@ -2,7 +2,7 @@ import type { ManualModule } from './types';
 
 export const moduleLogisticaReservas: ManualModule = {
   slug: 'logistica-reservas',
-  order: 9,
+  order: 10,
   group: 'Operação',
   title: 'Logística e Reservas',
   shortTitle: 'Logística e Reservas',

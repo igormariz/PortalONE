@@ -2,7 +2,7 @@ import type { ManualModule } from './types';
 
 export const moduleCoordenador: ManualModule = {
   slug: 'coordenador',
-  order: 10,
+  order: 11,
   group: 'Operação',
   title: 'Coordenador',
   shortTitle: 'Coordenador',

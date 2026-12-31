@@ -117,6 +117,12 @@ import {
   companyUnitUsersResponseSchema,
   userCompanyUnitsResponseSchema,
   warehouseMyUnitsResponseSchema,
+  maintenanceOrdersResponseSchema,
+  maintenanceOrderResponseSchema,
+  maintenanceCandidatesResponseSchema,
+  maintenanceLookupResponseSchema,
+  maintenanceProvidersResponseSchema,
+  maintenanceOptionsResponseSchema,
   warehouseItemModelDetailResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
@@ -361,6 +367,18 @@ import {
   type WarehouseLocationQuery,
   type WarehouseLocationUpdateRequest,
   type WarehouseMyUnitsResponse,
+  type MaintenanceCandidate,
+  type MaintenanceCostCreateRequest,
+  type MaintenanceCostUpdateRequest,
+  type MaintenanceDiscardRequest,
+  type MaintenanceOrderCreateRequest,
+  type MaintenanceOrderDetail,
+  type MaintenanceOrderListQuery,
+  type MaintenanceOrderUpdateRequest,
+  type MaintenanceOrdersResponse,
+  type MaintenanceOptionsResponse,
+  type MaintenancePersonSummary,
+  type MaintenanceResolveRequest,
   type WarehouseModelsQuery,
   type WarehouseScanOptionsQuery,
   type WarehouseScanOptionsResponse,
@@ -3342,6 +3360,186 @@ export async function setUserCompanyUnits(
     body: input,
     schema: userCompanyUnitsResponseSchema,
   });
+}
+
+export async function listMaintenanceOrders(
+  query: Partial<MaintenanceOrderListQuery> = {},
+): Promise<MaintenanceOrdersResponse> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.status) params.set('status', query.status);
+  if (query.maintenanceType) params.set('maintenanceType', query.maintenanceType);
+  if (query.origin) params.set('origin', query.origin);
+  if (query.unitId) params.set('unitId', query.unitId);
+  if (query.costCenterUnitId) params.set('costCenterUnitId', query.costCenterUnitId);
+  if (query.limit) params.set('limit', String(query.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest(`/api/private/maintenance/orders${suffix}`, {
+    schema: maintenanceOrdersResponseSchema,
+  });
+}
+
+export async function getMaintenanceOrder(
+  orderId: string,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(`/api/private/maintenance/orders/${orderId}`, {
+    schema: maintenanceOrderResponseSchema,
+  });
+  return response.order;
+}
+
+export async function createMaintenanceOrder(
+  input: MaintenanceOrderCreateRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest('/api/private/maintenance/orders', {
+    method: 'POST',
+    body: input,
+    schema: maintenanceOrderResponseSchema,
+  });
+  return response.order;
+}
+
+export async function updateMaintenanceOrder(
+  orderId: string,
+  input: MaintenanceOrderUpdateRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function addMaintenanceCost(
+  orderId: string,
+  input: MaintenanceCostCreateRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}/costs`,
+    {
+      method: 'POST',
+      body: input,
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function updateMaintenanceCost(
+  orderId: string,
+  costId: string,
+  input: MaintenanceCostUpdateRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}/costs/${costId}`,
+    {
+      method: 'PATCH',
+      body: input,
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function deleteMaintenanceCost(
+  orderId: string,
+  costId: string,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}/costs/${costId}`,
+    {
+      method: 'DELETE',
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function resolveMaintenanceOrder(
+  orderId: string,
+  input: MaintenanceResolveRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}/resolve`,
+    {
+      method: 'POST',
+      body: input,
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function discardMaintenanceOrder(
+  orderId: string,
+  input: MaintenanceDiscardRequest,
+): Promise<MaintenanceOrderDetail> {
+  const response = await apiRequest(
+    `/api/private/maintenance/orders/${orderId}/discard`,
+    {
+      method: 'POST',
+      body: input,
+      schema: maintenanceOrderResponseSchema,
+    },
+  );
+  return response.order;
+}
+
+export async function listMaintenanceCandidates(query: {
+  search?: string;
+  targetType?: 'ALL' | 'CASE' | 'ASSET';
+  limit?: number;
+} = {}): Promise<MaintenanceCandidate[]> {
+  const params = new URLSearchParams();
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.targetType) params.set('targetType', query.targetType);
+  if (query.limit) params.set('limit', String(query.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(
+    `/api/private/maintenance/candidates${suffix}`,
+    { schema: maintenanceCandidatesResponseSchema },
+  );
+  return response.items;
+}
+
+export async function lookupMaintenanceItem(
+  code: string,
+): Promise<MaintenanceCandidate> {
+  const response = await apiRequest(
+    `/api/private/maintenance/lookup?code=${encodeURIComponent(code)}`,
+    { schema: maintenanceLookupResponseSchema },
+  );
+  return response.item;
+}
+
+export async function listMaintenanceProviders(
+  query: { q?: string; limit?: number } = {},
+): Promise<MaintenancePersonSummary[]> {
+  const params = new URLSearchParams();
+  if (query.q?.trim()) params.set('q', query.q.trim());
+  if (query.limit) params.set('limit', String(query.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  const response = await apiRequest(
+    `/api/private/maintenance/providers${suffix}`,
+    { schema: maintenanceProvidersResponseSchema },
+  );
+  return response.items;
+}
+
+export async function getMaintenanceOptions(): Promise<MaintenanceOptionsResponse> {
+  return apiRequest('/api/private/maintenance/options', {
+    schema: maintenanceOptionsResponseSchema,
+  });
+}
+
+export async function fetchMaintenanceMediaBlob(filename: string): Promise<Blob> {
+  return apiFetchBlob(
+    `/api/private/maintenance/media/${encodeURIComponent(filename)}`,
+  );
 }
 
 export async function listWarehouseMyUnits(): Promise<WarehouseMyUnitsResponse> {

@@ -131,6 +131,20 @@ export const PERMISSION_CATALOG = [
       'Permite consultar categorias, modelos, equipamentos, cases físicos e as listas de reserva recebidas da Logística.',
   },
   {
+    code: 'maintenance:read',
+    module: 'maintenance',
+    name: 'Manutenção',
+    description:
+      'Permite visualizar ordens de serviço de manutenção, custos, histórico e itens disponíveis.',
+  },
+  {
+    code: 'maintenance:manage',
+    module: 'maintenance',
+    name: 'Manutenção',
+    description:
+      'Permite abrir, editar, lançar custos, concluir e baixar ordens de serviço de manutenção.',
+  },
+  {
     code: 'equipment:manage',
     module: 'equipment',
     name: 'Armazém (Equipamentos)',
@@ -247,6 +261,8 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'crm:manage',
       'contracts:read',
       'contracts:manage',
+      'maintenance:read',
+      'maintenance:manage',
       'equipment:read',
       'equipment:manage',
       'events:read',
@@ -302,6 +318,7 @@ export const SYSTEM_ROLE_CATALOG: readonly SystemRoleDefinition[] = [
       'venues:read',
       'crm:read',
       'contracts:read',
+      'maintenance:read',
       'equipment:read',
       'events:read',
       'logistics:read',

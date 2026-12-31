@@ -1,7 +1,6 @@
 import {
   formatEventCode,
   getPersonDisplayName,
-  type WarehouseMaintenanceOrder as SharedWarehouseMaintenanceOrder,
   type WarehouseReturnCheckConfirmRequest,
   type WarehouseReturnCheckConfirmResponse,
   type WarehouseReturnCheckEvent,
@@ -65,6 +64,10 @@ import {
 import { applyPhysicalEquipmentListChange } from '../logistics/event-equipment-lists.service.js';
 import { eventLeadNotLostCondition } from '../events/event-lost-filter.js';
 import { normalizeScanCode } from './warehouse-scan.service.js';
+import {
+  createReturnCheckMaintenanceOrderTx,
+  maintenanceOrderToShared,
+} from '../maintenance/maintenance.service.js';
 import {
   addWarehouseHistory,
   type WarehouseDb,
@@ -175,10 +178,6 @@ function textSearchCondition(
   )!;
 }
 
-function toIso(value: Date | null | undefined): string | null {
-  return value ? value.toISOString() : null;
-}
-
 function toReturnCheckRecord(row: ReturnCheckRow): WarehouseReturnCheckRecord {
   return {
     id: row.id,
@@ -195,32 +194,6 @@ function toReturnCheckRecord(row: ReturnCheckRow): WarehouseReturnCheckRecord {
     checkedByUserId: row.checkedByUserId,
     checkedByName: row.checkedByName,
     checkedAt: row.checkedAt.toISOString(),
-  };
-}
-
-function toMaintenanceOrder(
-  row: MaintenanceOrderRow,
-): SharedWarehouseMaintenanceOrder {
-  return {
-    id: row.id,
-    targetType:
-      row.targetType as SharedWarehouseMaintenanceOrder['targetType'],
-    caseId: row.caseId,
-    assetId: row.assetId,
-    itemCode: row.itemCode,
-    itemName: row.itemName,
-    sourceEventId: row.sourceEventId,
-    returnCheckId: row.returnCheckId,
-    status: row.status as SharedWarehouseMaintenanceOrder['status'],
-    reportedNotes: row.reportedNotes,
-    reportedByUserId: row.reportedByUserId,
-    reportedByName: row.reportedByName,
-    reportedAt: row.reportedAt.toISOString(),
-    resolvedByUserId: row.resolvedByUserId,
-    resolvedAt: toIso(row.resolvedAt),
-    resolutionNotes: row.resolutionNotes,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -1470,39 +1443,26 @@ export async function confirmWarehouseReturnCheck(
 
       let maintenanceRow: MaintenanceOrderRow | null = null;
       if (input.outcome === 'MAINTENANCE') {
-        const [order] = await tx
-          .insert(warehouseMaintenanceOrders)
-          .values({
-            targetType: target.targetType,
-            caseId:
-              target.targetType === 'CASE' ? allocation.caseId : null,
-            assetId:
-              target.targetType === 'ASSET' ? allocation.assetId : null,
-            itemCode: target.code,
-            itemName: target.name,
-            sourceEventId: allocation.eventId,
-            returnCheckId: checkRow.id,
-            status: 'OPEN',
-            reportedNotes: outcomeNotes,
-            reportedByUserId: actor.userId,
-            reportedByName: actorName,
-            reportedAt: now,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning();
-        if (!order) {
-          throw new Error(
-            'Não foi possível abrir a ordem de manutenção.',
-          );
-        }
-        maintenanceRow = order;
+        maintenanceRow = await createReturnCheckMaintenanceOrderTx(tx, {
+          targetType: target.targetType,
+          caseId: target.targetType === 'CASE' ? allocation.caseId : null,
+          assetId: target.targetType === 'ASSET' ? allocation.assetId : null,
+          itemCode: target.code,
+          itemName: target.name,
+          sourceEventId: allocation.eventId,
+          returnCheckId: checkRow.id,
+          reportedNotes: outcomeNotes ?? null,
+          reportedByUserId: actor.userId,
+          reportedByName: actorName,
+          warehouseId: target.warehouseId,
+          now,
+        });
       }
 
       return {
         check: toReturnCheckRecord(checkRow),
         maintenanceOrder: maintenanceRow
-          ? toMaintenanceOrder(maintenanceRow)
+          ? maintenanceOrderToShared(maintenanceRow)
           : null,
         eventId: allocation.eventId,
       };
@@ -1510,9 +1470,12 @@ export async function confirmWarehouseReturnCheck(
 
     const domains = [
       'warehouse',
+      'warehouse_inventory',
       'logistics_events',
       'events',
+      'equipment_lists',
       'coordinator',
+      'maintenance',
     ] as const;
     for (const domain of domains) {
       publishRealtime({

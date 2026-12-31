@@ -281,6 +281,13 @@
       "when": 1798748876287,
       "tag": "0039_company_units_and_user_access",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798755814146,
+      "tag": "0040_maintenance_module",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,7 @@ import {
   Truck,
   Warehouse,
   Workflow,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -27,6 +28,7 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   'calendar-range': CalendarRange,
   event: CalendarCheck,
   warehouse: Warehouse,
+  wrench: Wrench,
   truck: Truck,
   'clipboard-check': ClipboardCheck,
   landmark: Landmark,

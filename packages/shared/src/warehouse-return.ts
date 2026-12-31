@@ -5,7 +5,9 @@ export const warehouseReturnCheckOutcomeSchema = z.enum(['OK', 'MAINTENANCE']);
 export const warehouseReturnCheckTargetTypeSchema = z.enum(['CASE', 'ASSET']);
 export const warehouseMaintenanceOrderStatusSchema = z.enum([
   'OPEN',
+  'IN_PROGRESS',
   'RESOLVED',
+  'DISCARDED',
 ]);
 export const warehouseReturnCheckHistoryFilterSchema = z.enum([
   'ALL',
@@ -161,6 +163,19 @@ export const warehouseMaintenanceOrderSchema = z.object({
   assetId: z.uuid().nullable(),
   itemCode: z.string().min(1),
   itemName: z.string().min(1),
+  orderNumber: z.number().int().positive(),
+  orderCode: z.string().min(1),
+  origin: z.enum(['RETURN_CHECK', 'MANUAL']),
+  maintenanceType: z.enum(['INTERNAL', 'EXTERNAL']),
+  unitId: z.uuid().nullable(),
+  externalProviderPersonId: z.uuid().nullable(),
+  costCenterUnitId: z.uuid().nullable(),
+  assignedTechnicianName: z.string().nullable(),
+  sentToExternalAt: z.iso.datetime().nullable(),
+  expectedReturnDate: z.string().nullable(),
+  returnedFromExternalAt: z.iso.datetime().nullable(),
+  diagnosisNotes: z.string().nullable(),
+  totalCostCents: z.number().int().nonnegative(),
   sourceEventId: z.uuid().nullable(),
   returnCheckId: z.uuid().nullable(),
   status: warehouseMaintenanceOrderStatusSchema,
@@ -169,6 +184,7 @@ export const warehouseMaintenanceOrderSchema = z.object({
   reportedByName: z.string().min(1),
   reportedAt: z.iso.datetime(),
   resolvedByUserId: z.uuid().nullable(),
+  resolvedByName: z.string().nullable(),
   resolvedAt: z.iso.datetime().nullable(),
   resolutionNotes: z.string().nullable(),
   createdAt: z.iso.datetime(),

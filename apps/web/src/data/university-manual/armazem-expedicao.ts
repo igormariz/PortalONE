@@ -108,6 +108,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         'A aba Expedição concentra a Fila de separação e a Conferência de retorno. As demais abas formam o catálogo (modelos de Case, modelos de Equipamento e Categorias). Cada modelo tem uma página de detalhe própria para gerenciar as unidades físicas (Cases ou Equipamentos) e emitir QR Codes.',
         'Quem tem apenas acesso de leitura pode consultar as telas. A permissão de gerenciamento do Armazém libera iniciar separação, alocar, registrar saída e retorno, registrar avaria, editar o catálogo, criar Cases e Equipamentos e arquivar modelos. As exclusões permanentes exigem a permissão de exclusão permanente e são registradas na Auditoria com uma cópia do registro excluído.',
         'O cabeçalho sempre traz o botão Atualizar e uma ação conforme a aba: Novo Case (aba Cases), Novo Equipamento (aba Equipamentos) ou Nova Categoria (aba Categorias), visíveis apenas para quem pode gerenciar o Armazém.',
+        'Quando a Conferência de retorno registra um item com desfecho Manutenção, o sistema abre automaticamente uma ordem de serviço no módulo Manutenção (Menu lateral → Operação → Manutenção), com origem Conferência de retorno e o código do evento. O item fica bloqueado para novas reservas e separações até a conclusão da manutenção.',
       ],
       images: [
         {

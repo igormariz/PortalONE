@@ -1533,9 +1533,18 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
           targetType: response.maintenanceOrder.targetType,
           itemCode: response.maintenanceOrder.itemCode,
           itemName: response.maintenanceOrder.itemName,
+          orderCode: response.maintenanceOrder.orderCode,
           sourceEventId: response.maintenanceOrder.sourceEventId,
           returnCheckId: response.maintenanceOrder.returnCheckId,
           reportedNotes: response.maintenanceOrder.reportedNotes,
+        });
+        await audit(request, 'maintenance.order.created', 'warehouse_maintenance_orders', response.maintenanceOrder.id, {
+          orderCode: response.maintenanceOrder.orderCode,
+          origin: response.maintenanceOrder.origin,
+          targetType: response.maintenanceOrder.targetType,
+          itemCode: response.maintenanceOrder.itemCode,
+          sourceEventId: response.maintenanceOrder.sourceEventId,
+          returnCheckId: response.maintenanceOrder.returnCheckId,
         });
       }
       return reply.send(

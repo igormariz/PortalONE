@@ -2,7 +2,7 @@ import type { ManualModule } from './types';
 
 export const moduleCadastrosAdministracao: ManualModule = {
   slug: 'cadastros-administracao',
-  order: 12,
+  order: 13,
   group: 'Gestão e Administração',
   title: 'Cadastros & Administração',
   shortTitle: 'Cadastros & Administração',
@@ -924,6 +924,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
         'Cada unidade mostra etiquetas de tipo (Matriz, Filial ou Unidade), “Opera como Armazém” ou “Sem armazém”, “Central de Custos” com o código quando marcada, CNPJ quando informado e o status Ativo ou Inativo. Também mostra a quantidade de equipamentos, de Cases e de usuários vinculados, além dos contatos responsáveis.',
         'Toda unidade tem o botão “Usuários e permissões”, que abre a janela de mesmo nome. Nela, cada usuário aparece com as opções “Acessa o Armazém” e “Gerencia o Armazém”. Para quem só consulta, marque apenas Acessa o Armazém; para quem inicia separação, registra saída ou retorno e edita o catálogo, marque também Gerencia o Armazém.',
         'As mudanças de unidade e de vínculo de usuários são registradas na Auditoria e aparecem sozinhas nas telas abertas do Armazém, sem precisar recarregar a página. Se uma unidade for inativada ou deixar de operar como Armazém, ela deixa de aparecer na escolha de unidade do Armazém.',
+        'As unidades ativas marcadas como Central de Custos aparecem como opção de Central de custos nas ordens de serviço do módulo Manutenção e nos lançamentos de custo. Pessoas PF e PJ cadastradas em Pessoas podem ser escolhidas como assistência externa ou fornecedor/prestador nas ordens de serviço.',
       ],
       images: [
         {

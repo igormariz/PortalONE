@@ -16,6 +16,7 @@ import {
   Settings2,
   Truck,
   Users,
+  Wrench,
   UsersRound,
   Warehouse,
   X,
@@ -109,6 +110,12 @@ const NAV_GROUPS: NavGroup[] = [
         permissions: ['equipment:read', 'equipment:manage'],
       },
       {
+        label: 'Manutenção',
+        to: '/manutencao',
+        icon: Wrench,
+        permissions: ['maintenance:read', 'maintenance:manage'],
+      },
+      {
         label: 'Logística',
         to: '/logistica',
         icon: Truck,
@@ -167,6 +174,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/crm': 'CRM / Pipeline',
   '/eventos': 'Eventos',
   '/armazem': 'Armazém',
+  '/manutencao': 'Manutenção',
   '/logistica': 'Logística',
   '/coordenador': 'Coordenador',
   '/adm-financeiro': 'Adm/Financeiro',
@@ -438,7 +446,9 @@ export function AppLayout() {
                 ? 'Eventos'
                 : location.pathname.startsWith('/armazem')
                   ? 'Armazém'
-                  : location.pathname.startsWith('/logistica')
+                  : location.pathname.startsWith('/manutencao')
+                    ? 'Manutenção'
+                    : location.pathname.startsWith('/logistica')
                     ? 'Logística'
                     : location.pathname.startsWith('/coordenador')
                       ? 'Coordenador'

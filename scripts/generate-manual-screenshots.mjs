@@ -973,6 +973,48 @@ async function seedDatabase() {
       updated_at: '2025-03-12T10:00:00-03:00',
     });
 
+    const maintenanceProviderId = await insertPerson(
+      {
+        isPf: false,
+        isPj: true,
+        tradeName: 'Assistência Técnica Alfa',
+        legalName: 'Alfa Serviços Técnicos LTDA',
+        cnpj: makeCnpj('909090900001'),
+        email: 'contato@alfatecnica.com.br',
+        phone: '(11) 98888-7777',
+      },
+      ['fornecedor'],
+    );
+    const maintenanceCaseExternalId = randomUUID();
+    await insert('warehouse_cases', {
+      id: maintenanceCaseExternalId,
+      case_code: '00031',
+      case_model_id: caseModelId.id,
+      warehouse_id: warehouseId,
+      status: 'MANUTENCAO',
+      integrity_status: 'COMPLETO',
+      nickname: 'PA Em Manutenção Externa',
+      location_label: 'Expedição / Assistência externa',
+      notes: 'Case enviado para assistência externa.',
+      created_at: '2026-12-28T08:00:00-03:00',
+      updated_at: '2026-12-28T09:00:00-03:00',
+    });
+    const maintenanceCaseInternalId = randomUUID();
+    await insert('warehouse_cases', {
+      id: maintenanceCaseInternalId,
+      case_code: '00032',
+      case_model_id: caseModelId.id,
+      warehouse_id: warehouseId,
+      status: 'MANUTENCAO',
+      integrity_status: 'COMPLETO',
+      nickname: 'PA Revisão Interna',
+      location_label: 'Bancada de manutenção',
+      notes: 'Case em manutenção interna.',
+      created_at: '2026-12-29T08:00:00-03:00',
+      updated_at: '2026-12-29T09:00:00-03:00',
+    });
+    const maintenanceOrderIds = {};
+
     const assetIds = {};
     const insertAsset = async (code, model, extra = {}) => {
       const asset = await insert('warehouse_assets', {
@@ -2585,6 +2627,156 @@ async function seedDatabase() {
     });
 
     // ------------------------------------------------------------------
+    // Manutenção: ordens de serviço, custos e histórico
+    // ------------------------------------------------------------------
+    const maintenanceExternalOrderId = randomUUID();
+    const maintenanceInternalOrderId = randomUUID();
+    maintenanceOrderIds.external = maintenanceExternalOrderId;
+    maintenanceOrderIds.internal = maintenanceInternalOrderId;
+    await insert('warehouse_maintenance_orders', {
+      id: maintenanceExternalOrderId,
+      target_type: 'CASE',
+      case_id: maintenanceCaseExternalId,
+      asset_id: null,
+      item_code: '00031',
+      item_name: 'Case 6x Painel LED P2.6 + Processador - PA Em Manutenção Externa',
+      order_number: 1,
+      order_code: 'OS00001',
+      origin: 'RETURN_CHECK',
+      maintenance_type: 'EXTERNAL',
+      unit_id: warehouseId,
+      external_provider_person_id: maintenanceProviderId,
+      cost_center_unit_id: warehouseId,
+      assigned_technician_name: null,
+      sent_to_external_at: '2026-12-28T09:30:00-03:00',
+      expected_return_date: '2027-01-10',
+      returned_from_external_at: null,
+      diagnosis_notes: 'Troca da fonte de alimentação e revisão do processador.',
+      total_cost_cents: 65000,
+      source_event_id: events.event2,
+      return_check_id: null,
+      status: 'IN_PROGRESS',
+      reported_notes: 'Painel com falha de alimentação após o evento.',
+      reported_by_user_id: adminUserId,
+      reported_by_name: 'Marina Almeida',
+      reported_at: '2026-12-28T09:00:00-03:00',
+      created_at: '2026-12-28T09:00:00-03:00',
+      updated_at: '2026-12-29T14:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_orders', {
+      id: maintenanceInternalOrderId,
+      target_type: 'CASE',
+      case_id: maintenanceCaseInternalId,
+      asset_id: null,
+      item_code: '00032',
+      item_name: 'Case 6x Painel LED P2.6 + Processador - PA Revisão Interna',
+      order_number: 2,
+      order_code: 'OS00002',
+      origin: 'MANUAL',
+      maintenance_type: 'INTERNAL',
+      unit_id: warehouseId,
+      external_provider_person_id: null,
+      cost_center_unit_id: warehouseId,
+      assigned_technician_name: 'Lucas Martins',
+      sent_to_external_at: null,
+      expected_return_date: null,
+      returned_from_external_at: null,
+      diagnosis_notes: null,
+      total_cost_cents: 0,
+      source_event_id: null,
+      return_check_id: null,
+      status: 'OPEN',
+      reported_notes: 'Revisão preventiva de conectores e ventilação.',
+      reported_by_user_id: adminUserId,
+      reported_by_name: 'Marina Almeida',
+      reported_at: '2026-12-29T10:30:00-03:00',
+      created_at: '2026-12-29T10:30:00-03:00',
+      updated_at: '2026-12-29T10:30:00-03:00',
+    });
+    await insert('warehouse_maintenance_costs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      category: 'PECA',
+      description: 'Fonte de alimentação 24V',
+      amount_cents: 45000,
+      cost_date: '2026-12-29',
+      supplier_person_id: maintenanceProviderId,
+      cost_center_unit_id: warehouseId,
+      invoice_number: 'NF 4521',
+      notes: 'Peça original com garantia de 90 dias.',
+      created_by_user_id: adminUserId,
+      created_by_name: 'Marina Almeida',
+      created_at: '2026-12-29T11:00:00-03:00',
+      updated_at: '2026-12-29T11:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_costs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      category: 'MAO_DE_OBRA',
+      description: 'Mão de obra técnica especializada',
+      amount_cents: 20000,
+      cost_date: '2026-12-29',
+      supplier_person_id: maintenanceProviderId,
+      cost_center_unit_id: warehouseId,
+      invoice_number: 'Recibo 118',
+      notes: null,
+      created_by_user_id: adminUserId,
+      created_by_name: 'Marina Almeida',
+      created_at: '2026-12-29T14:00:00-03:00',
+      updated_at: '2026-12-29T14:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_logs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      action: 'OPENED',
+      summary: 'Ordem de serviço OS00001 aberta pela Conferência de retorno.',
+      details: 'Painel com falha de alimentação após o evento.',
+      actor_user_id: adminUserId,
+      actor_name: 'Marina Almeida',
+      created_at: '2026-12-28T09:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_logs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      action: 'UPDATED',
+      summary: 'Ordem de serviço OS00001: atendimento iniciado, dados do atendimento atualizados.',
+      details: null,
+      actor_user_id: adminUserId,
+      actor_name: 'Marina Almeida',
+      created_at: '2026-12-28T09:30:00-03:00',
+    });
+    await insert('warehouse_maintenance_logs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      action: 'COST_ADDED',
+      summary: 'Custo adicionado: Peça — R$ 450,00.',
+      details: 'Fonte de alimentação 24V',
+      actor_user_id: adminUserId,
+      actor_name: 'Marina Almeida',
+      created_at: '2026-12-29T11:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_logs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceExternalOrderId,
+      action: 'COST_ADDED',
+      summary: 'Custo adicionado: Mão de obra — R$ 200,00.',
+      details: 'Mão de obra técnica especializada',
+      actor_user_id: adminUserId,
+      actor_name: 'Marina Almeida',
+      created_at: '2026-12-29T14:00:00-03:00',
+    });
+    await insert('warehouse_maintenance_logs', {
+      id: randomUUID(),
+      maintenance_order_id: maintenanceInternalOrderId,
+      action: 'OPENED',
+      summary: 'Ordem de serviço OS00002 aberta manualmente.',
+      details: 'Revisão preventiva de conectores e ventilação.',
+      actor_user_id: adminUserId,
+      actor_name: 'Marina Almeida',
+      created_at: '2026-12-29T10:30:00-03:00',
+    });
+
+    // ------------------------------------------------------------------
     // Demandas, listas de equipamentos, alocações e retornos
     // ------------------------------------------------------------------
     const insertDemand = async (eventId, targetType, modelId, quantity, extra = {}) => {
@@ -2868,6 +3060,11 @@ async function seedDatabase() {
       asset_id: assetIds['00016'],
       item_code: '00016',
       item_name: 'Moving Beam 380W',
+      order_number: 3,
+      order_code: 'OS00003',
+      origin: 'RETURN_CHECK',
+      maintenance_type: 'INTERNAL',
+      unit_id: warehouseId,
       source_event_id: events.event2,
       return_check_id: checkE2Maintenance.id,
       status: 'OPEN',
@@ -3537,6 +3734,7 @@ async function seedDatabase() {
       venues: { venue1Id, venue2Id },
       people,
       warehouseIds: { warehouseId, campinasId },
+      maintenanceOrderIds,
     };
   } catch (error) {
     await db.query('ROLLBACK').catch(() => {});
@@ -3705,6 +3903,18 @@ async function captureScreenshots(ids) {
     await desktop.waitForTimeout(900);
     await shot(desktop, 'armazem-equipamentos.png');
 
+    // Manutenção
+    await gotoAndWait(desktop, '/manutencao', '[data-maintenance-order-row]');
+    await desktop.waitForTimeout(900);
+    await shot(desktop, 'manutencao.png');
+    await gotoAndWait(
+      desktop,
+      `/manutencao/${ids.maintenanceOrderIds.external}`,
+      '[data-maintenance-total-cost]',
+    );
+    await desktop.waitForTimeout(900);
+    await shot(desktop, 'manutencao-detalhe.png');
+
     // Logística
     await gotoAndWait(desktop, '/logistica', '[data-logistics-event-card]');
     await shot(desktop, 'logistica.png');
@@ -3771,6 +3981,16 @@ async function captureScreenshots(ids) {
     await shot(mobile, 'meus-eventos-mobile.png');
     await gotoAndWait(mobile, `/armazem?${armazemUnit}&tab=expedicao`, '[data-list-status]');
     await shot(mobile, 'armazem-mobile.png');
+    await gotoAndWait(mobile, '/manutencao', '[data-maintenance-order-card]');
+    await mobile.waitForTimeout(900);
+    await shot(mobile, 'manutencao-mobile.png');
+    await gotoAndWait(
+      mobile,
+      `/manutencao/${ids.maintenanceOrderIds.external}`,
+      '[data-maintenance-total-cost]',
+    );
+    await mobile.waitForTimeout(900);
+    await shot(mobile, 'manutencao-detalhe-mobile.png');
     await gotoAndWait(mobile, `/coordenador/eventos/${ids.events.event4}`, '[data-coordinator-day-card]');
     await shot(mobile, 'coordenador-mobile.png');
   } finally {

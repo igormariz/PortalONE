@@ -14,6 +14,7 @@ import { eventRoutes } from './events/index.js';
 import { financeRoutes } from './finance/index.js';
 import { locationRoutes } from './locations/index.js';
 import { logisticsCatalogRoutes } from './logistics/catalog.js';
+import { maintenanceRoutes } from './maintenance/index.js';
 import { logisticsRoutes } from './logistics/index.js';
 import { myEventsRoutes } from './my-events/index.js';
 import { peopleRoutes } from './people/index.js';
@@ -50,6 +51,7 @@ export const privateRoutes: FastifyPluginAsync = async (app) => {
   await app.register(coordinatorRoutes, { prefix: '/coordinator' });
   await app.register(logisticsCatalogRoutes, { prefix: '/logistics/catalog' });
   await app.register(logisticsRoutes, { prefix: '/logistics' });
+  await app.register(maintenanceRoutes, { prefix: '/maintenance' });
   await app.register(warehouseRoutes, { prefix: '/warehouse' });
   await app.register(dashboardRoutes, { prefix: '/dashboard' });
   await app.register(contractAssetRoutes, { prefix: '/contract-assets' });

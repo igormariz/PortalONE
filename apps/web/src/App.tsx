@@ -38,6 +38,8 @@ import { WarehouseDispatchPage } from '@/pages/warehouse-dispatch-page';
 import { WarehouseEquipmentListPage } from '@/pages/warehouse-equipment-list-page';
 import { WarehouseItemModelDetailPage } from '@/pages/warehouse-item-model-detail-page';
 import { WarehousePage } from '@/pages/warehouse-page';
+import { MaintenancePage } from '@/pages/maintenance-page';
+import { MaintenanceDetailPage } from '@/pages/maintenance-detail-page';
 import { WarehouseUnitGate } from '@/components/warehouse/warehouse-unit-gate';
 
 function ContractsRedirect() {
@@ -210,6 +212,22 @@ export function App() {
                     <WarehouseUnitGate>
                       <WarehouseCheckoutScannerPage />
                     </WarehouseUnitGate>
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="manutencao"
+                element={
+                  <RequirePermission anyOf={['maintenance:read', 'maintenance:manage']}>
+                    <MaintenancePage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="manutencao/:orderId"
+                element={
+                  <RequirePermission anyOf={['maintenance:read', 'maintenance:manage']}>
+                    <MaintenanceDetailPage />
                   </RequirePermission>
                 }
               />

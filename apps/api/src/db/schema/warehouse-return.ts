@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -11,7 +13,9 @@ import {
 import { users } from './auth.js';
 import { events } from './events.js';
 import { logisticsAllocations } from './logistics.js';
+import { people } from './people.js';
 import { warehouseAssets, warehouseCases } from './warehouse.js';
+import { warehouses } from './warehouses.js';
 
 export const warehouseReturnChecks = pgTable(
   'warehouse_return_checks',
@@ -86,6 +90,29 @@ export const warehouseMaintenanceOrders = pgTable(
     }),
     itemCode: text('item_code').notNull(),
     itemName: text('item_name').notNull(),
+    orderNumber: integer('order_number').notNull(),
+    orderCode: text('order_code').notNull(),
+    origin: text('origin').notNull().default('RETURN_CHECK'),
+    maintenanceType: text('maintenance_type').notNull().default('INTERNAL'),
+    unitId: uuid('unit_id').references(() => warehouses.id, {
+      onDelete: 'set null',
+    }),
+    externalProviderPersonId: uuid('external_provider_person_id').references(
+      () => people.id,
+      { onDelete: 'set null' },
+    ),
+    costCenterUnitId: uuid('cost_center_unit_id').references(
+      () => warehouses.id,
+      { onDelete: 'set null' },
+    ),
+    assignedTechnicianName: text('assigned_technician_name'),
+    sentToExternalAt: timestamp('sent_to_external_at', { withTimezone: true }),
+    expectedReturnDate: date('expected_return_date', { mode: 'string' }),
+    returnedFromExternalAt: timestamp('returned_from_external_at', {
+      withTimezone: true,
+    }),
+    diagnosisNotes: text('diagnosis_notes'),
+    totalCostCents: integer('total_cost_cents').notNull().default(0),
     sourceEventId: uuid('source_event_id').references(() => events.id, {
       onDelete: 'set null',
     }),
@@ -105,6 +132,7 @@ export const warehouseMaintenanceOrders = pgTable(
     resolvedByUserId: uuid('resolved_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    resolvedByName: text('resolved_by_name'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolutionNotes: text('resolution_notes'),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -118,6 +146,12 @@ export const warehouseMaintenanceOrders = pgTable(
     uniqueIndex('warehouse_maintenance_orders_return_check_unique').on(
       table.returnCheckId,
     ),
+    uniqueIndex('warehouse_maintenance_orders_order_number_unique').on(
+      table.orderNumber,
+    ),
+    uniqueIndex('warehouse_maintenance_orders_order_code_unique').on(
+      table.orderCode,
+    ),
     check(
       'warehouse_maintenance_orders_target_type_check',
       sql`${table.targetType} in ('CASE', 'ASSET')`,
@@ -128,11 +162,42 @@ export const warehouseMaintenanceOrders = pgTable(
     ),
     check(
       'warehouse_maintenance_orders_status_check',
-      sql`${table.status} in ('OPEN', 'RESOLVED')`,
+      sql`${table.status} in ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'DISCARDED')`,
+    ),
+    check(
+      'warehouse_maintenance_orders_origin_check',
+      sql`${table.origin} in ('RETURN_CHECK', 'MANUAL')`,
+    ),
+    check(
+      'warehouse_maintenance_orders_maintenance_type_check',
+      sql`${table.maintenanceType} in ('INTERNAL', 'EXTERNAL')`,
+    ),
+    check(
+      'warehouse_maintenance_orders_total_cost_check',
+      sql`${table.totalCostCents} >= 0`,
+    ),
+    check(
+      'warehouse_maintenance_orders_order_code_format',
+      sql`${table.orderCode} ~ '^OS[0-9]{5,}$'`,
+    ),
+    check(
+      'warehouse_maintenance_orders_order_number_check',
+      sql`${table.orderNumber} > 0`,
     ),
     index('warehouse_maintenance_orders_status_reported_idx').on(
       table.status,
       table.reportedAt.desc(),
+    ),
+    index('warehouse_maintenance_orders_status_type_idx').on(
+      table.status,
+      table.maintenanceType,
+    ),
+    index('warehouse_maintenance_orders_external_provider_idx').on(
+      table.externalProviderPersonId,
+    ),
+    index('warehouse_maintenance_orders_unit_idx').on(table.unitId),
+    index('warehouse_maintenance_orders_cost_center_idx').on(
+      table.costCenterUnitId,
     ),
     index('warehouse_maintenance_orders_case_idx').on(table.caseId),
     index('warehouse_maintenance_orders_asset_idx').on(table.assetId),
