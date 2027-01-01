@@ -171,7 +171,7 @@ export const logisticsAllocations = pgTable(
     ),
     entityType: text('entity_type').notNull(),
     assetId: uuid('asset_id').references(() => warehouseAssets.id, {
-      onDelete: 'restrict',
+      onDelete: 'set null',
     }),
     caseId: uuid('case_id').references(() => warehouseCases.id, {
       onDelete: 'restrict',
@@ -205,7 +205,7 @@ export const logisticsAllocations = pgTable(
     ),
     check(
       'logistics_allocations_polymorphic_check',
-      sql`((${table.entityType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null) or (${table.entityType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null and ${table.parentAllocationId} is null))`,
+      sql`((${table.entityType} = 'ASSET' and ${table.caseId} is null) or (${table.entityType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null and ${table.parentAllocationId} is null))`,
     ),
     check(
       'logistics_allocations_status_check',

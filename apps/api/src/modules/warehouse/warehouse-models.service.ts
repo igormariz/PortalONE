@@ -33,10 +33,15 @@ import {
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
 import {
+  auditLogs,
+  eventEquipmentListItems,
+  eventEquipmentLists,
+  eventEquipmentListItemUnits,
   events,
   logisticsAllocations,
   logisticsBulkCheckouts,
   logisticsDemands,
+  warehouseAssetHistory,
   warehouseAssets,
   warehouseBundleItems,
   warehouseCaseModelItems,
@@ -44,6 +49,8 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouseMaintenanceOrders,
+  warehouseReturnChecks,
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -428,45 +435,20 @@ export async function createWarehouseItemModel(
   return getWarehouseItemModel(created.id, unitId);
 }
 
-async function assertTrackingModeChangeAllowed(
+type ModelConversionResult = {
+  deletedIndividualUnitsCount: number;
+  newStockQuantity: number;
+};
+
+type ModelConversionAuditContext = {
+  actorUserId: string | null;
+  ipAddress: string | null;
+};
+
+async function assertBulkToAssetChangeAllowed(
   executor: WarehouseDb,
   itemModel: typeof warehouseItemModels.$inferSelect,
-  nextTrackByAsset: boolean,
 ): Promise<void> {
-  if (itemModel.trackByAsset === nextTrackByAsset) return;
-
-  if (!nextTrackByAsset) {
-    const [assetCount] = await executor
-      .select({ value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.itemModelId, itemModel.id));
-    const [compositionCount] = await executor
-      .select({ value: count() })
-      .from(warehouseCaseModelItems)
-      .where(eq(warehouseCaseModelItems.itemModelId, itemModel.id));
-    const [allocationCount] = await executor
-      .select({ value: count() })
-      .from(logisticsAllocations)
-      .innerJoin(
-        logisticsDemands,
-        eq(logisticsDemands.id, logisticsAllocations.demandId),
-      )
-      .where(eq(logisticsDemands.itemModelId, itemModel.id));
-
-    if (
-      (assetCount?.value ?? 0) > 0 ||
-      (compositionCount?.value ?? 0) > 0 ||
-      (allocationCount?.value ?? 0) > 0
-    ) {
-      throw new HttpError(
-        409,
-        'MODEL_TRACKING_MODE_LOCKED',
-        'Este modelo já possui equipamentos cadastrados, composição de case ou alocações e não pode passar a ser controlado por quantidade.',
-      );
-    }
-    return;
-  }
-
   const [activeBulk] = await executor
     .select({ id: logisticsBulkCheckouts.id })
     .from(logisticsBulkCheckouts)
@@ -485,6 +467,271 @@ async function assertTrackingModeChangeAllowed(
       'Este modelo possui saídas por quantidade em aberto e não pode passar a ser controlado por código individual.',
     );
   }
+}
+
+async function convertItemModelToQuantity(
+  executor: WarehouseDb,
+  itemModel: typeof warehouseItemModels.$inferSelect,
+  params: {
+    confirm: boolean;
+    requestedStockQuantity: number | undefined;
+    targetEquipmentMode: WarehouseEquipmentMode;
+  },
+): Promise<ModelConversionResult> {
+  const modelAssetScope = itemModel.warehouseId
+    ? and(
+        eq(warehouseAssets.itemModelId, itemModel.id),
+        eq(warehouseAssets.warehouseId, itemModel.warehouseId),
+      )
+    : and(
+        eq(warehouseAssets.itemModelId, itemModel.id),
+        isNull(warehouseAssets.warehouseId),
+      );
+
+  const compositionRows = await executor
+    .select({
+      id: warehouseCaseModels.id,
+      name: warehouseCaseModels.name,
+    })
+    .from(warehouseCaseModelItems)
+    .innerJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, warehouseCaseModelItems.caseModelId),
+    )
+    .where(eq(warehouseCaseModelItems.itemModelId, itemModel.id));
+
+  const assets = await executor
+    .select({
+      id: warehouseAssets.id,
+      assetCode: warehouseAssets.assetCode,
+      status: warehouseAssets.status,
+      caseId: warehouseAssets.caseId,
+    })
+    .from(warehouseAssets)
+    .where(modelAssetScope)
+    .for('update');
+
+  const linkedCaseIds = [
+    ...new Set(
+      assets
+        .map((asset) => asset.caseId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const linkedCases =
+    linkedCaseIds.length > 0
+      ? await executor
+          .select({ id: warehouseCases.id, caseCode: warehouseCases.caseCode })
+          .from(warehouseCases)
+          .where(inArray(warehouseCases.id, linkedCaseIds))
+      : [];
+
+  if (compositionRows.length > 0 || linkedCaseIds.length > 0) {
+    const reasons: string[] = [];
+    const uniqueComposition = [
+      ...new Map(compositionRows.map((row) => [row.id, row])).values(),
+    ];
+    if (uniqueComposition.length > 0) {
+      const names = uniqueComposition.slice(0, 3).map((row) => row.name);
+      reasons.push(
+        `faz parte da composição de ${uniqueComposition.length} modelo(s) de Case${names.length > 0 ? ` (${names.join(', ')})` : ''}`,
+      );
+    }
+    if (linkedCases.length > 0) {
+      const codes = linkedCases
+        .map((row) => row.caseCode)
+        .sort()
+        .slice(0, 3);
+      reasons.push(
+        `possui ${linkedCases.length} Case(s) físico(s) com unidades vinculadas${codes.length > 0 ? ` (${codes.join(', ')})` : ''}`,
+      );
+    }
+    throw new HttpError(
+      409,
+      'MODEL_CONVERSION_BLOCKED_BY_CASE',
+      `Este modelo não pode ser convertido para controle por quantidade porque ${reasons.join(' e ')}. Desvincule o modelo dos Cases antes de converter.`,
+      {
+        caseModelCount: uniqueComposition.length,
+        physicalCaseCount: linkedCases.length,
+      },
+    );
+  }
+
+  const assetIds = assets.map((asset) => asset.id);
+  if (assetIds.length > 0) {
+    const [activeAllocations, activeSeparationRows, openOrders] =
+      await Promise.all([
+        executor
+          .select({
+            id: logisticsAllocations.id,
+            eventName: events.name,
+          })
+          .from(logisticsAllocations)
+          .innerJoin(
+            events,
+            eq(events.id, logisticsAllocations.eventId),
+          )
+          .where(
+            and(
+              inArray(logisticsAllocations.assetId, assetIds),
+              inArray(logisticsAllocations.status, ['ALOCADO', 'RETIRADO']),
+            ),
+          ),
+        executor
+          .select({ listId: eventEquipmentLists.id })
+          .from(eventEquipmentListItemUnits)
+          .innerJoin(
+            eventEquipmentListItems,
+            eq(eventEquipmentListItems.id, eventEquipmentListItemUnits.listItemId),
+          )
+          .innerJoin(
+            eventEquipmentLists,
+            eq(eventEquipmentLists.id, eventEquipmentListItems.listId),
+          )
+          .where(
+            and(
+              inArray(eventEquipmentListItemUnits.equipmentUnitId, assetIds),
+              inArray(eventEquipmentLists.status, ['SENT', 'IN_SEPARATION']),
+            ),
+          ),
+        executor
+          .select({ orderCode: warehouseMaintenanceOrders.orderCode })
+          .from(warehouseMaintenanceOrders)
+          .where(
+            and(
+              inArray(warehouseMaintenanceOrders.assetId, assetIds),
+              inArray(warehouseMaintenanceOrders.status, [
+                'OPEN',
+                'IN_PROGRESS',
+              ]),
+            ),
+          ),
+      ]);
+
+    const separationListIds = [
+      ...new Set(activeSeparationRows.map((row) => row.listId)),
+    ];
+    if (activeAllocations.length > 0 || separationListIds.length > 0) {
+      const reasons: string[] = [];
+      if (activeAllocations.length > 0) {
+        const eventNames = [
+          ...new Set(
+            activeAllocations
+              .map((row) => row.eventName)
+              .filter((name): name is string => Boolean(name)),
+          ),
+        ];
+        reasons.push(
+          `possui ${activeAllocations.length} unidade(s) alocada(s) ou em campo em evento ainda não devolvida(s)${eventNames.length > 0 ? ` (${eventNames.slice(0, 3).join(', ')})` : ''}`,
+        );
+      }
+      if (separationListIds.length > 0) {
+        reasons.push(
+          `está em separação em andamento em ${separationListIds.length} lista(s) de equipamentos`,
+        );
+      }
+      throw new HttpError(
+        409,
+        'MODEL_CONVERSION_BLOCKED_BY_ALLOCATION',
+        `Este modelo não pode ser convertido para controle por quantidade porque ${reasons.join(' e ')}. Finalize a devolução ou a separação antes de converter.`,
+        {
+          activeAllocationsCount: activeAllocations.length,
+          activeSeparationListCount: separationListIds.length,
+        },
+      );
+    }
+
+    if (openOrders.length > 0) {
+      const orderCodes = [
+        ...new Set(openOrders.map((row) => row.orderCode)),
+      ].sort();
+      throw new HttpError(
+        409,
+        'MODEL_CONVERSION_BLOCKED_BY_MAINTENANCE',
+        `Este modelo não pode ser convertido para controle por quantidade porque possui ordem(ns) de serviço em aberto: ${orderCodes.join(', ')}. Finalize ou cancele a manutenção antes de converter.`,
+        { maintenanceOrderCodes: orderCodes },
+      );
+    }
+  }
+
+  if (params.targetEquipmentMode === 'EM_CASE') {
+    throw new HttpError(
+      409,
+      'MODEL_TRACKING_MODE_LOCKED',
+      'Equipamentos do tipo Em Case exigem controle por código individual no Armazém.',
+    );
+  }
+
+  const registeredUnitsCount = assets.length;
+  const suggestedStockQuantity = assets.filter(
+    (asset) => asset.status !== 'BAIXADO',
+  ).length;
+
+  if (registeredUnitsCount > 0 && !params.confirm) {
+    throw new HttpError(
+      409,
+      'MODEL_CONVERSION_CONFIRMATION_REQUIRED',
+      `Este modelo possui ${registeredUnitsCount} equipamento(s) individual(is) cadastrado(s). Ao confirmar, esses cadastros individuais (e seus códigos/QR Codes) serão excluídos e o modelo passará a ser controlado por quantidade única em estoque (Nome × Quantidade). Saldo sugerido: ${suggestedStockQuantity}.`,
+      { registeredUnitsCount, suggestedStockQuantity },
+    );
+  }
+
+  const newStockQuantity =
+    params.requestedStockQuantity ?? itemModel.bulkStockQuantity ?? 0;
+  if (!Number.isInteger(newStockQuantity) || newStockQuantity < 0) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_STOCK_QUANTITY_INVALID',
+      'Informe a quantidade total em estoque como inteiro maior ou igual a zero.',
+    );
+  }
+
+  if (assetIds.length > 0) {
+    await executor
+      .update(warehouseReturnChecks)
+      .set({ assetId: null })
+      .where(inArray(warehouseReturnChecks.assetId, assetIds));
+    await executor
+      .update(warehouseMaintenanceOrders)
+      .set({ assetId: null })
+      .where(
+        and(
+          inArray(warehouseMaintenanceOrders.assetId, assetIds),
+          inArray(warehouseMaintenanceOrders.status, [
+            'RESOLVED',
+            'DISCARDED',
+          ]),
+        ),
+      );
+    await executor
+      .update(logisticsAllocations)
+      .set({ assetId: null, updatedAt: new Date() })
+      .where(
+        and(
+          inArray(logisticsAllocations.assetId, assetIds),
+          inArray(logisticsAllocations.status, [
+            'DEVOLVIDO',
+            'AVARIADO',
+            'CANCELADO',
+          ]),
+        ),
+      );
+    await executor
+      .update(eventEquipmentListItemUnits)
+      .set({ equipmentUnitId: null })
+      .where(inArray(eventEquipmentListItemUnits.equipmentUnitId, assetIds));
+    await executor
+      .delete(warehouseAssetHistory)
+      .where(inArray(warehouseAssetHistory.assetId, assetIds));
+    await executor
+      .delete(warehouseAssets)
+      .where(inArray(warehouseAssets.id, assetIds));
+  }
+
+  return {
+    deletedIndividualUnitsCount: registeredUnitsCount,
+    newStockQuantity,
+  };
 }
 
 async function assertEquipmentModeChangeAllowed(
@@ -570,6 +817,7 @@ export async function updateWarehouseItemModel(
   id: string,
   input: WarehouseItemModelUpdateRequest,
   unitId?: string,
+  auditContext?: ModelConversionAuditContext,
 ): Promise<WarehouseItemModel> {
   await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -612,31 +860,47 @@ export async function updateWarehouseItemModel(
       existing.equipmentMode as WarehouseEquipmentMode;
     const nextEquipmentMode =
       input.equipmentMode ?? existingEquipmentMode;
+    const requestedStockQuantity =
+      input.bulkStockQuantity ?? input.stockQuantity;
     let nextTrackByAsset = existing.trackByAsset;
     let nextBulkStockQuantity =
-      input.bulkStockQuantity ?? existing.bulkStockQuantity;
+      requestedStockQuantity ?? existing.bulkStockQuantity;
+    let conversionResult: ModelConversionResult | null = null;
 
-    if (nextEquipmentMode !== existingEquipmentMode) {
-      await assertEquipmentModeChangeAllowed(tx, existing, nextEquipmentMode);
-    }
-
-    if (nextEquipmentMode === 'EM_CASE') {
-      if (input.trackByAsset === false) {
-        throw new HttpError(
-          409,
-          'MODEL_TRACKING_MODE_LOCKED',
-          'Equipamentos do tipo Em Case exigem controle por código individual no Armazém.',
-        );
-      }
-      nextTrackByAsset = true;
-      nextBulkStockQuantity = 0;
+    if (existing.trackByAsset && input.trackByAsset === false) {
+      conversionResult = await convertItemModelToQuantity(tx, existing, {
+        confirm: input.confirmConvertToQuantity === true,
+        requestedStockQuantity,
+        targetEquipmentMode: nextEquipmentMode,
+      });
+      nextTrackByAsset = false;
+      nextBulkStockQuantity = conversionResult.newStockQuantity;
     } else {
-      nextTrackByAsset = input.trackByAsset ?? existing.trackByAsset;
-      if (input.trackByAsset !== undefined) {
-        await assertTrackingModeChangeAllowed(tx, existing, nextTrackByAsset);
+      if (nextEquipmentMode !== existingEquipmentMode) {
+        await assertEquipmentModeChangeAllowed(tx, existing, nextEquipmentMode);
       }
-      if (nextTrackByAsset) {
+
+      if (nextEquipmentMode === 'EM_CASE') {
+        if (input.trackByAsset === false) {
+          throw new HttpError(
+            409,
+            'MODEL_TRACKING_MODE_LOCKED',
+            'Equipamentos do tipo Em Case exigem controle por código individual no Armazém.',
+          );
+        }
+        nextTrackByAsset = true;
         nextBulkStockQuantity = 0;
+      } else {
+        nextTrackByAsset = input.trackByAsset ?? existing.trackByAsset;
+        if (nextTrackByAsset) {
+          if (input.trackByAsset === true && !existing.trackByAsset) {
+            await assertBulkToAssetChangeAllowed(tx, existing);
+          }
+          nextBulkStockQuantity = 0;
+        } else {
+          nextBulkStockQuantity =
+            requestedStockQuantity ?? existing.bulkStockQuantity;
+        }
       }
     }
 
@@ -688,6 +952,23 @@ export async function updateWarehouseItemModel(
         updatedAt: new Date(),
       })
       .where(eq(warehouseItemModels.id, id));
+
+    if (conversionResult) {
+      await tx.insert(auditLogs).values({
+        actorUserId: auditContext?.actorUserId ?? null,
+        action: 'warehouse.equipment_model.converted_to_quantity',
+        resource: 'warehouse_item_models',
+        resourceId: id,
+        metadata: {
+          modelId: id,
+          warehouseId: existing.warehouseId,
+          deletedIndividualUnitsCount:
+            conversionResult.deletedIndividualUnitsCount,
+          newStockQuantity: conversionResult.newStockQuantity,
+        },
+        ipAddress: auditContext?.ipAddress ?? null,
+      });
+    }
   });
 
   return getWarehouseItemModel(id, unitId);

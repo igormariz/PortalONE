@@ -592,6 +592,13 @@ export const warehouseItemModelUpdateRequestSchema = z
       .min(0)
       .max(1_000_000)
       .optional(),
+    stockQuantity: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .optional(),
+    confirmConvertToQuantity: z.boolean().optional(),
     description: optionalText(3_000),
     weightKg: nullableWeight,
     heightCm: nullableDimension,

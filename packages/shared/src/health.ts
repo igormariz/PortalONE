@@ -66,6 +66,8 @@ export const apiErrorSchema = z.object({
     message: z.string().min(1),
     field: z.string().optional(),
     existingPerson: personDocumentLookupSchema.optional(),
+    registeredUnitsCount: z.number().int().nonnegative().optional(),
+    suggestedStockQuantity: z.number().int().nonnegative().optional(),
     shortages: z.array(apiErrorShortageSchema).optional(),
     summary: warehouseImportSummarySchema.optional(),
     errors: z.array(warehouseImportPreviewRowSchema).optional(),

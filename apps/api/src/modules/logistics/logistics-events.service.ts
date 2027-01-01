@@ -606,6 +606,28 @@ async function buildLogisticsEventDetail(
     updatedAt: row.demand.updatedAt.toISOString(),
   }));
 
+  const allocationModelFallback = new Map<
+    string,
+    {
+      modelId: string;
+      modelName: string | null;
+      categoryName: string | null;
+      categoryColor: string | null;
+      thumbPath: string | null;
+    }
+  >();
+  for (const demand of demands) {
+    const modelId = demand.itemModelId ?? demand.caseModelId;
+    if (!modelId) continue;
+    allocationModelFallback.set(demand.id, {
+      modelId,
+      modelName: demand.itemModelName ?? demand.caseModelName ?? null,
+      categoryName: demand.categoryName ?? null,
+      categoryColor: demand.categoryColor ?? null,
+      thumbPath: demand.itemModelThumbPath ?? demand.caseModelThumbPath ?? null,
+    });
+  }
+
   const availabilityModels = demands
     .map((demand) => {
       const modelId = demand.itemModelId ?? demand.caseModelId;
@@ -644,6 +666,57 @@ async function buildLogisticsEventDetail(
     .from(logisticsAllocations)
     .where(eq(logisticsAllocations.eventId, eventId))
     .orderBy(asc(logisticsAllocations.createdAt), asc(logisticsAllocations.id));
+
+  const missingDemandIds = [
+    ...new Set(
+      allocationRows
+        .map((row) => row.demandId)
+        .filter((id) => !allocationModelFallback.has(id)),
+    ),
+  ];
+  if (missingDemandIds.length > 0) {
+    const missingDemandRows = await db
+      .select({
+        demand: logisticsDemands,
+        itemModelName: warehouseItemModels.name,
+        itemModelThumbPath: warehouseItemModels.thumbPath,
+        itemCategoryName: itemCategory.name,
+        itemCategoryColor: itemCategory.color,
+        caseModelName: warehouseCaseModels.name,
+        caseModelThumbPath: warehouseCaseModels.thumbPath,
+        caseCategoryName: caseCategory.name,
+        caseCategoryColor: caseCategory.color,
+      })
+      .from(logisticsDemands)
+      .leftJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, logisticsDemands.itemModelId),
+      )
+      .leftJoin(
+        itemCategory,
+        eq(itemCategory.id, warehouseItemModels.categoryId),
+      )
+      .leftJoin(
+        warehouseCaseModels,
+        eq(warehouseCaseModels.id, logisticsDemands.caseModelId),
+      )
+      .leftJoin(
+        caseCategory,
+        eq(caseCategory.id, warehouseCaseModels.categoryId),
+      )
+      .where(inArray(logisticsDemands.id, missingDemandIds));
+    for (const row of missingDemandRows) {
+      const modelId = row.demand.itemModelId ?? row.demand.caseModelId;
+      if (!modelId) continue;
+      allocationModelFallback.set(row.demand.id, {
+        modelId,
+        modelName: row.itemModelName ?? row.caseModelName ?? null,
+        categoryName: row.itemCategoryName ?? row.caseCategoryName ?? null,
+        categoryColor: row.itemCategoryColor ?? row.caseCategoryColor ?? null,
+        thumbPath: row.itemModelThumbPath ?? row.caseModelThumbPath ?? null,
+      });
+    }
+  }
 
   const assetIds = [
     ...new Set(
@@ -750,6 +823,14 @@ async function buildLogisticsEventDetail(
   for (const row of allocationRows) {
     const assetInfo = row.assetId ? assetById.get(row.assetId) : undefined;
     const caseInfo = row.caseId ? caseById.get(row.caseId) : undefined;
+    const demandModel = allocationModelFallback.get(row.demandId);
+    const resolvedModelId =
+      assetInfo?.model.id ??
+      caseInfo?.model.id ??
+      demandModel?.modelId ??
+      row.assetId ??
+      row.caseId;
+    if (!resolvedModelId) continue;
     const base: LogisticsAllocationBase = {
       id: row.id,
       eventId: row.eventId,
@@ -761,15 +842,27 @@ async function buildLogisticsEventDetail(
       entityCode:
         assetInfo?.asset.assetCode ?? caseInfo?.caseRow.caseCode ?? '—',
       caseNickname: caseInfo?.caseRow.nickname ?? null,
-      modelId:
-        assetInfo?.model.id ?? caseInfo?.model.id ?? row.assetId ?? row.caseId!,
-      modelName: assetInfo?.model.name ?? caseInfo?.model.name ?? '—',
+      modelId: resolvedModelId,
+      modelName:
+        assetInfo?.model.name ??
+        caseInfo?.model.name ??
+        demandModel?.modelName ??
+        '—',
       categoryName:
-        assetInfo?.categoryName ?? caseInfo?.categoryName ?? null,
+        assetInfo?.categoryName ??
+        caseInfo?.categoryName ??
+        demandModel?.categoryName ??
+        null,
       categoryColor:
-        assetInfo?.categoryColor ?? caseInfo?.categoryColor ?? null,
+        assetInfo?.categoryColor ??
+        caseInfo?.categoryColor ??
+        demandModel?.categoryColor ??
+        null,
       thumbPath:
-        assetInfo?.model.thumbPath ?? caseInfo?.model.thumbPath ?? null,
+        assetInfo?.model.thumbPath ??
+        caseInfo?.model.thumbPath ??
+        demandModel?.thumbPath ??
+        null,
       warehouseStatus:
         (assetInfo?.asset.status as LogisticsAllocation['warehouseStatus']) ??
         (caseInfo?.caseRow.status as LogisticsAllocation['warehouseStatus']) ??

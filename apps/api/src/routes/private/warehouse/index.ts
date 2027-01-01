@@ -288,6 +288,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         'warehouse_inventory',
         'warehouse',
         'logistics_events',
+        'events',
         'settings',
       ] as const) {
         publishRealtime({
@@ -488,7 +489,12 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         'Não é possível mover um modelo de equipamento para outra unidade.',
       );
     }
-    const itemModel = await updateWarehouseItemModel(id, input, unitId);
+    const auth = getAuthContext(request);
+    const metadata = getRequestMetadata(request);
+    const itemModel = await updateWarehouseItemModel(id, input, unitId, {
+      actorUserId: auth.user.id,
+      ipAddress: metadata.ipAddress,
+    });
     await audit(request, 'warehouse.item_model.update', 'warehouse_item_models', id, {
       fields: Object.keys(input),
       warehouseId: unitId,

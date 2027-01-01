@@ -11,7 +11,7 @@ export const moduleArmazemExpedicao: ManualModule = {
   icon: 'warehouse',
   accent: 'amber',
   estimatedMinutes: 22,
-  lastUpdated: '2026-12-31',
+  lastUpdated: '2027-01-01',
   whereToFind: [
     'Menu lateral → Armazém → Selecione o Armazém (quando o usuário tem acesso a mais de uma unidade)',
     'Menu lateral → Armazém → aba Expedição',
@@ -899,6 +899,9 @@ export const moduleArmazemExpedicao: ManualModule = {
       paragraphs: [
         'No modelo de Case, a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada Case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados da mesma unidade ativa. O sistema nunca cria unidades extras além do estoque real.',
         'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status ou Case e gerenciar cada unidade. A lista mostra somente os equipamentos da unidade ativa, sem filtro por armazém e sem o botão “Sem armazém”. Quando é controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
+        'É possível converter um modelo de código individual para controle por quantidade pela janela Editar modelo. Ao desmarcar a opção de controle por código individual, o campo Quantidade total em estoque aparece com a sugestão da quantidade atual de equipamentos cadastrados, que pode ser alterada pelo usuário. Ao clicar em Salvar modelo, o sistema abre a janela de confirmação “Converter para controle por quantidade?” com a quantidade de equipamentos individuais que será excluída, junto com seus códigos e QR Codes, e o campo Quantidade total em estoque após a conversão já preenchido para ajuste antes de confirmar.',
+        'Ao clicar em Excluir individuais e converter, os equipamentos individuais daquele modelo são excluídos, o modelo passa a ser controlado por quantidade única em estoque (Nome × Quantidade) e o saldo informado passa a valer imediatamente na Logística, nos Kits de equipamentos e nas telas abertas. O histórico de conferências e ordens de serviço já concluídas é preservado.',
+        'A conversão não é permitida quando existe um impedimento em andamento. O sistema mostra um aviso claro em três situações: quando o modelo ou alguma unidade dele faz parte de um Case ou está dentro de um Case físico; quando alguma unidade está alocada, em campo ou em separação em andamento em um evento; e quando alguma unidade possui uma ordem de serviço de manutenção em aberto, informando o código da ordem. Nesses casos, desvincule os Cases, finalize a devolução ou a separação, ou conclua a manutenção antes de tentar novamente.',
         'As janelas de detalhe de Equipamento e de Case mostram a Unidade ativa em um quadro somente para consulta; o registro permanece na unidade ativa e não há escolha de outro armazém. As janelas de cadastro de Equipamento e de Case também exibem a Unidade ativa e só aceitam modelos da mesma unidade.',
       ],
       bullets: [
@@ -908,6 +911,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Filtros de Cases físicos: busca por código (1 ou 00001), apelido ou localização; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto e Avariado).',
         'Filtros de Equipamentos: busca por código, série, localização ou Case; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres).',
         'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar ou Reativar, Excluir modelo (para quem tem permissão de exclusão permanente) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
+        'Conversão para controle por quantidade: na janela Editar modelo de um Equipamento Individual com equipamentos cadastrados, desmarque a opção de controle por código individual e clique em Salvar modelo. A janela de confirmação mostra quantos equipamentos individuais serão excluídos e permite ajustar o estoque final antes de clicar em Excluir individuais e converter.',
         'Ações por unidade: Gerenciar (abre a janela de detalhe), QR Code (gera, baixa ou imprime) e Excluir Case ou Equipamento (para quem tem permissão de exclusão permanente).',
         'Alertas de integridade do Case: “Falta 2x Cabo de força (atual/esperado)”, itens acima da receita ou itens fora da receita.',
       ],
@@ -937,7 +941,7 @@ export const moduleArmazemExpedicao: ManualModule = {
           type: 'Dois botões de cartão (Equipamento Individual ou Equipamento em Case)',
           required: 'Sim',
           rules:
-            'Em Case força o controle por código individual e estoque por quantidade zero. Individual permite marcar ou desmarcar “Saída controlada por código individual”.',
+            'Em Case força o controle por código individual e estoque por quantidade zero. Individual permite marcar ou desmarcar a opção de controle por código individual. Ao desmarcar em um modelo com equipamentos cadastrados, o campo Quantidade total em estoque sugere a quantidade atual de equipamentos ativos e pode ser editado antes de salvar.',
         },
         {
           name: 'Categoria *',
@@ -974,7 +978,14 @@ export const moduleArmazemExpedicao: ManualModule = {
           type: 'Campo numérico (Individual por quantidade)',
           required: 'Sim quando não é controlado por código',
           rules:
-            'Número inteiro maior ou igual a 0. Define o saldo operacional do item controlado por nome e quantidade.',
+            'Número inteiro maior ou igual a 0. Define o saldo operacional do item controlado por nome e quantidade. Ao converter um modelo com equipamentos cadastrados, o campo aparece com a sugestão da quantidade atual de equipamentos ativos e pode ser ajustado antes de salvar.',
+        },
+        {
+          name: 'Quantidade total em estoque após a conversão *',
+          type: 'Campo numérico na janela de confirmação',
+          required: 'Sim na conversão para controle por quantidade',
+          rules:
+            'Abre na janela “Converter para controle por quantidade?” já preenchido com a quantidade escolhida pelo usuário ou com a quantidade sugerida de equipamentos ativos. Aceita número inteiro maior ou igual a zero e pode ser ajustado antes de clicar em Excluir individuais e converter.',
         },
         {
           name: 'Descrição',
@@ -1054,6 +1065,14 @@ export const moduleArmazemExpedicao: ManualModule = {
           behavior:
             'Baixa o PNG do QR Code ou abre a janela de impressão com a etiqueta (QR Code, código e nome do modelo).',
         },
+        {
+          label: 'Excluir individuais e converter',
+          location: 'Janela Converter para controle por quantidade?',
+          behavior:
+            'Confirma a conversão do modelo de código individual para controle por quantidade: exclui os equipamentos individuais cadastrados, mantém o histórico de conferências e ordens de serviço concluídas e grava o saldo informado no campo Quantidade total em estoque após a conversão. O botão Cancelar fecha a confirmação sem excluir nem salvar.',
+          conditions:
+            'Aparece ao salvar um modelo Individual com equipamentos cadastrados e sem impedimento em andamento. Exige permissão de gerenciamento do Armazém.',
+        },
       ],
       statuses: [
         {
@@ -1103,6 +1122,26 @@ export const moduleArmazemExpedicao: ManualModule = {
           question: '“O equipamento 00001 pertence a outra unidade de armazém e não pode entrar neste case.”',
           answer:
             'Cases e Equipamentos só podem ser vinculados quando pertencem à mesma unidade ativa. Confira o número do equipamento ou troque de unidade.',
+        },
+        {
+          question: '“Este modelo possui 3 equipamento(s) individual(is) cadastrado(s). Ao confirmar, esses cadastros individuais (e seus códigos/QR Codes) serão excluídos...”',
+          answer:
+            'É o aviso da janela de confirmação da conversão para controle por quantidade. Confira o saldo final sugerido, ajuste se precisar e clique em Excluir individuais e converter. Se não quiser converter, clique em Cancelar.',
+        },
+        {
+          question: '“Este modelo não pode ser convertido para controle por quantidade porque possui ordem(ns) de serviço em aberto: OS00001...”',
+          answer:
+            'Existe uma ordem de serviço de manutenção em aberto para uma unidade deste modelo. Finalize ou cancele a manutenção antes de converter o modelo para controle por quantidade.',
+        },
+        {
+          question: '“Este modelo não pode ser convertido para controle por quantidade porque possui unidade(s) alocada(s) ou em campo em evento ainda não devolvida(s)...”',
+          answer:
+            'Alguma unidade deste modelo está separada, alocada ou em campo em um evento. Finalize a devolução ou a separação em andamento antes de converter o modelo.',
+        },
+        {
+          question: '“Este modelo não pode ser convertido para controle por quantidade porque faz parte da composição de 1 modelo(s) de Case...”',
+          answer:
+            'O modelo está na receita de um Case ou possui unidades dentro de um Case físico. Remova o modelo da composição do Case ou desvincule as unidades antes de converter.',
         },
       ],
     },

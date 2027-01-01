@@ -32,7 +32,7 @@ export const warehouseReturnChecks = pgTable(
       onDelete: 'restrict',
     }),
     assetId: uuid('asset_id').references(() => warehouseAssets.id, {
-      onDelete: 'restrict',
+      onDelete: 'set null',
     }),
     itemCode: text('item_code').notNull(),
     itemName: text('item_name').notNull(),
@@ -57,7 +57,7 @@ export const warehouseReturnChecks = pgTable(
     ),
     check(
       'warehouse_return_checks_polymorphic_check',
-      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null))`,
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null))`,
     ),
     check(
       'warehouse_return_checks_mode_check',
@@ -86,7 +86,7 @@ export const warehouseMaintenanceOrders = pgTable(
       onDelete: 'restrict',
     }),
     assetId: uuid('asset_id').references(() => warehouseAssets.id, {
-      onDelete: 'restrict',
+      onDelete: 'set null',
     }),
     itemCode: text('item_code').notNull(),
     itemName: text('item_name').notNull(),
@@ -158,7 +158,7 @@ export const warehouseMaintenanceOrders = pgTable(
     ),
     check(
       'warehouse_maintenance_orders_polymorphic_check',
-      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.assetId} is not null and ${table.caseId} is null))`,
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null))`,
     ),
     check(
       'warehouse_maintenance_orders_status_check',

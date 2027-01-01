@@ -295,6 +295,13 @@
       "when": 1798762092256,
       "tag": "0041_unit_scoping_models_cases_kits",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798816669046,
+      "tag": "0042_equipment_model_conversion_history",
+      "breakpoints": true
     }
   ]
 }

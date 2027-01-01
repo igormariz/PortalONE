@@ -3,13 +3,16 @@ import type {
   WarehouseCategory,
   WarehouseEquipmentMode,
   WarehouseItemModel,
+  WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
 import {
+  AlertTriangle,
   Briefcase,
   Cpu,
   ImagePlus,
   Loader2,
   Save,
+  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { useValidationAlert } from '@/components/ui/floating-alert';
@@ -29,6 +32,7 @@ import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
+import { ApiError } from '@/lib/api';
 import { collectFormIssues } from '@/lib/form-validation';
 import { getErrorMessage } from '@/lib/format';
 import {
@@ -56,6 +60,53 @@ function parseDimensionInput(value: string): {
     return { value: null, invalid: true };
   }
   return { value: Math.round(parsed * 100) / 100, invalid: false };
+}
+
+type ItemModelSavePayload = WarehouseItemModelUpdateRequest & {
+  categoryId: string;
+  name: string;
+  itemKind: 'EQUIPAMENTO';
+  equipmentMode: WarehouseEquipmentMode;
+  trackByAsset: boolean;
+  bulkStockQuantity: number;
+};
+
+type ConversionPromptState = {
+  payload: ItemModelSavePayload;
+  registeredUnitsCount: number;
+  suggestedStockQuantity: number;
+  stockQuantity: string;
+  error: string | null;
+};
+
+function readConversionConfirmation(
+  error: ApiError,
+  itemModel: WarehouseItemModel | null,
+): { registeredUnitsCount: number; suggestedStockQuantity: number } {
+  const root =
+    error.payload && typeof error.payload === 'object'
+      ? (error.payload as {
+          error?: {
+            registeredUnitsCount?: unknown;
+            suggestedStockQuantity?: unknown;
+          };
+        })
+      : null;
+  const count = root?.error?.registeredUnitsCount;
+  const suggested = root?.error?.suggestedStockQuantity;
+  const fallbackCount = itemModel
+    ? itemModel.assetCounts.total + itemModel.assetCounts.retired
+    : 0;
+  return {
+    registeredUnitsCount:
+      typeof count === 'number' && Number.isFinite(count)
+        ? Math.max(0, Math.trunc(count))
+        : fallbackCount,
+    suggestedStockQuantity:
+      typeof suggested === 'number' && Number.isFinite(suggested)
+        ? Math.max(0, Math.trunc(suggested))
+        : (itemModel?.assetCounts.total ?? 0),
+  };
 }
 
 export function WarehouseItemModelDialog({
@@ -97,9 +148,16 @@ export function WarehouseItemModelDialog({
   const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conversionPrompt, setConversionPrompt] =
+    useState<ConversionPromptState | null>(null);
+  const [conversionSubmitting, setConversionSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setConversionPrompt(null);
+      setConversionSubmitting(false);
+      return;
+    }
     const initialMode: WarehouseEquipmentMode =
       itemModel?.equipmentMode ?? 'INDIVIDUAL';
     setCategoryId(
@@ -152,6 +210,8 @@ export function WarehouseItemModelDialog({
     setRemoveImage(false);
     setAttempted(false);
     setError(null);
+    setConversionPrompt(null);
+    setConversionSubmitting(false);
   }, [open, itemModel, categories]);
 
   useEffect(() => {
@@ -166,6 +226,114 @@ export function WarehouseItemModelDialog({
 
   const isCaseEquipment = equipmentMode === 'EM_CASE';
   const selectedCategory = categories.find((cat) => cat.id === categoryId);
+  const registeredUnitsCount = itemModel
+    ? itemModel.assetCounts.total + itemModel.assetCounts.retired
+    : 0;
+  const isConversionToQuantity = Boolean(
+    itemModel && !isCaseEquipment && itemModel.trackByAsset && !trackByAsset,
+  );
+
+  function handleTrackByAssetChange(checked: boolean) {
+    if (
+      !checked &&
+      itemModel &&
+      itemModel.trackByAsset &&
+      !isCaseEquipment &&
+      registeredUnitsCount > 0
+    ) {
+      const currentStock = Number(bulkStockQuantity);
+      if (!bulkStockQuantity.trim() || !Number.isFinite(currentStock) || currentStock <= 0) {
+        setBulkStockQuantity(String(itemModel.assetCounts.total));
+      }
+    }
+    setTrackByAsset(checked);
+  }
+
+  async function persistModel(
+    payload: ItemModelSavePayload,
+    conversion?: {
+      registeredUnitsCount: number;
+      newStockQuantity: number;
+    },
+  ) {
+    let saved = itemModel
+      ? await updateWarehouseItemModel(itemModel.id, payload)
+      : await createWarehouseItemModel(payload);
+
+    if (imageFile) {
+      saved = await uploadWarehouseItemModelImage(saved.id, imageFile);
+    } else if (removeImage && saved.imagePath) {
+      saved = await deleteWarehouseItemModelImage(saved.id);
+    }
+
+    onSaved(
+      conversion
+        ? `Modelo convertido para controle por quantidade. ${conversion.registeredUnitsCount} equipamento(s) individual(is) removido(s) e estoque definido em ${conversion.newStockQuantity}.`
+        : itemModel
+          ? 'Modelo atualizado com sucesso.'
+          : 'Modelo de equipamento criado.',
+      saved,
+      !itemModel,
+    );
+    setConversionPrompt(null);
+    onOpenChange(false);
+  }
+
+  async function handleConfirmConversion() {
+    if (!conversionPrompt || !itemModel || conversionSubmitting) return;
+    const rawStock = conversionPrompt.stockQuantity.trim();
+    const parsedStock = Number(rawStock);
+    if (!/^\d+$/.test(rawStock) || !Number.isInteger(parsedStock) || parsedStock < 0) {
+      setConversionPrompt((current) =>
+        current
+          ? {
+              ...current,
+              error:
+                'Informe a quantidade total em estoque como inteiro maior ou igual a zero.',
+            }
+          : current,
+      );
+      return;
+    }
+
+    setConversionSubmitting(true);
+    setConversionPrompt((current) =>
+      current ? { ...current, error: null } : current,
+    );
+    try {
+      await persistModel(
+        {
+          ...conversionPrompt.payload,
+          bulkStockQuantity: parsedStock,
+          confirmConvertToQuantity: true,
+        },
+        {
+          registeredUnitsCount: conversionPrompt.registeredUnitsCount,
+          newStockQuantity: parsedStock,
+        },
+      );
+    } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        caught.code.startsWith('MODEL_CONVERSION_BLOCKED_BY_')
+      ) {
+        setConversionPrompt(null);
+        setError(null);
+        showValidationAlert({
+          title: 'Conversão bloqueada',
+          messages: [getErrorMessage(caught)],
+          tone: 'warning',
+        });
+        return;
+      }
+      const message = getErrorMessage(caught);
+      setConversionPrompt((current) =>
+        current ? { ...current, error: message } : current,
+      );
+    } finally {
+      setConversionSubmitting(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,49 +421,66 @@ export function WarehouseItemModelDialog({
       return;
     }
 
+    const effectiveMode: WarehouseEquipmentMode = equipmentMode;
+    const effectiveTrackByAsset =
+      effectiveMode === 'EM_CASE' ? true : trackByAsset;
+    const payload: ItemModelSavePayload = {
+      categoryId,
+      name: name.trim(),
+      brand: brand.trim() || null,
+      modelCode: modelCode.trim() || null,
+      itemKind: 'EQUIPAMENTO' as const,
+      equipmentMode: effectiveMode,
+      trackByAsset: effectiveTrackByAsset,
+      bulkStockQuantity:
+        effectiveMode === 'EM_CASE' || effectiveTrackByAsset
+          ? 0
+          : Number(bulkStockQuantity),
+      description: description.trim() || null,
+      weightKg: weightKg ? Number(weightKg) : null,
+      heightCm: parsedDimensions[0]?.parsed.value ?? null,
+      lengthCm: parsedDimensions[1]?.parsed.value ?? null,
+      widthCm: parsedDimensions[2]?.parsed.value ?? null,
+      powerWatts: powerWatts ? Number(powerWatts) : null,
+    };
+
     setSubmitting(true);
     setError(null);
     try {
-      const effectiveMode: WarehouseEquipmentMode = equipmentMode;
-      const effectiveTrackByAsset =
-        effectiveMode === 'EM_CASE' ? true : trackByAsset;
-      const payload = {
-        categoryId,
-        name: name.trim(),
-        brand: brand.trim() || null,
-        modelCode: modelCode.trim() || null,
-        itemKind: 'EQUIPAMENTO' as const,
-        equipmentMode: effectiveMode,
-        trackByAsset: effectiveTrackByAsset,
-        bulkStockQuantity:
-          effectiveMode === 'EM_CASE' || effectiveTrackByAsset
-            ? 0
-            : Number(bulkStockQuantity),
-        description: description.trim() || null,
-        weightKg: weightKg ? Number(weightKg) : null,
-        heightCm: parsedDimensions[0]?.parsed.value ?? null,
-        lengthCm: parsedDimensions[1]?.parsed.value ?? null,
-        widthCm: parsedDimensions[2]?.parsed.value ?? null,
-        powerWatts: powerWatts ? Number(powerWatts) : null,
-      };
-
-      let saved = itemModel
-        ? await updateWarehouseItemModel(itemModel.id, payload)
-        : await createWarehouseItemModel(payload);
-
-      if (imageFile) {
-        saved = await uploadWarehouseItemModelImage(saved.id, imageFile);
-      } else if (removeImage && saved.imagePath) {
-        saved = await deleteWarehouseItemModelImage(saved.id);
-      }
-
-      onSaved(
-        itemModel ? 'Modelo atualizado com sucesso.' : 'Modelo de equipamento criado.',
-        saved,
-        !itemModel,
-      );
-      onOpenChange(false);
+      await persistModel(payload);
     } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        caught.code === 'MODEL_CONVERSION_CONFIRMATION_REQUIRED'
+      ) {
+        const details = readConversionConfirmation(caught, itemModel);
+        const chosenStock = Number(bulkStockQuantity);
+        const initialStock =
+          Number.isInteger(chosenStock) && chosenStock > 0
+            ? chosenStock
+            : details.suggestedStockQuantity;
+        setError(null);
+        setConversionPrompt({
+          payload,
+          registeredUnitsCount: details.registeredUnitsCount,
+          suggestedStockQuantity: details.suggestedStockQuantity,
+          stockQuantity: String(initialStock),
+          error: null,
+        });
+        return;
+      }
+      if (
+        caught instanceof ApiError &&
+        caught.code.startsWith('MODEL_CONVERSION_BLOCKED_BY_')
+      ) {
+        setError(null);
+        showValidationAlert({
+          title: 'Conversão bloqueada',
+          messages: [getErrorMessage(caught)],
+          tone: 'warning',
+        });
+        return;
+      }
       const shown = validation.showApiValidationError(caught, {
         form,
         title: 'Não foi possível salvar o modelo',
@@ -315,6 +500,7 @@ export function WarehouseItemModelDialog({
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <form
@@ -555,7 +741,7 @@ export function WarehouseItemModelDialog({
                       id="warehouse-item-track-by-asset"
                       checked={trackByAsset}
                       onCheckedChange={(checked) =>
-                        setTrackByAsset(checked === true)
+                        handleTrackByAssetChange(checked === true)
                       }
                       aria-label="Checkout controlado por código individual"
                     />
@@ -593,6 +779,22 @@ export function WarehouseItemModelDialog({
                         disponibilidade do período e conferido por quantidade na
                         expedição.
                       </p>
+                      {isConversionToQuantity && registeredUnitsCount > 0 ? (
+                        <div
+                          data-conversion-stock-hint="true"
+                          className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 p-2.5 text-[11px] leading-4 text-amber-950"
+                        >
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                          <span>
+                            Este modelo possui{' '}
+                            <strong>{registeredUnitsCount}</strong>{' '}
+                            equipamento(s) individual(is) cadastrado(s). Ao
+                            salvar, será pedida confirmação para excluir esses
+                            cadastros individuais e definir o estoque em
+                            quantidade.
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -681,5 +883,146 @@ export function WarehouseItemModelDialog({
         </form>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      open={Boolean(conversionPrompt)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !conversionSubmitting) setConversionPrompt(null);
+      }}
+    >
+      <DialogContent
+        className="max-w-lg"
+        data-model-conversion-confirm="true"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
+        {conversionPrompt ? (
+          <>
+            <DialogHeader>
+              <div className="flex items-start gap-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-rose-200/80 bg-rose-50 text-rose-600 shadow-xs">
+                  <AlertTriangle className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle>
+                    Converter para controle por quantidade?
+                  </DialogTitle>
+                  <DialogDescription className="leading-6">
+                    Este modelo possui{' '}
+                    <strong className="font-semibold text-zinc-800">
+                      {conversionPrompt.registeredUnitsCount} equipamento(s)
+                      individual(is)
+                    </strong>{' '}
+                    cadastrado(s). Ao confirmar, esses cadastros individuais (e
+                    seus códigos/QR Codes) serão{' '}
+                    <strong className="font-semibold text-rose-700">
+                      excluídos
+                    </strong>{' '}
+                    e o modelo passará a ser controlado por quantidade única em
+                    estoque (<strong>Nome × Quantidade</strong>).
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              {conversionPrompt.error ? (
+                <div
+                  role="alert"
+                  data-model-conversion-error="true"
+                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <span className="min-w-0 break-words">
+                    {conversionPrompt.error}
+                  </span>
+                </div>
+              ) : null}
+              <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
+                <p className="text-[10px] font-semibold tracking-wide text-zinc-500 uppercase">
+                  Modelo selecionado
+                </p>
+                <p className="mt-1 text-sm font-bold break-words text-zinc-900">
+                  {itemModel?.name ?? name}
+                </p>
+                {itemModel?.modelCode ? (
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    Código comercial: {itemModel.modelCode}
+                  </p>
+                ) : null}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="warehouse-item-conversion-stock">
+                  Quantidade total em estoque após a conversão *
+                </Label>
+                <Input
+                  id="warehouse-item-conversion-stock"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={conversionPrompt.stockQuantity}
+                  onChange={(event) =>
+                    setConversionPrompt((current) =>
+                      current
+                        ? {
+                            ...current,
+                            stockQuantity: event.target.value,
+                            error: null,
+                          }
+                        : current,
+                    )
+                  }
+                  disabled={conversionSubmitting}
+                  required
+                />
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  Valor sugerido pela quantidade de equipamentos ativos:{' '}
+                  <strong>{conversionPrompt.suggestedStockQuantity}</strong>.
+                  Você pode ajustar antes de confirmar.
+                </p>
+              </div>
+              <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/75 p-3.5 text-xs leading-5 text-rose-800">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0 text-rose-600" />
+                <p>
+                  Depois da conversão, os equipamentos individuais e seus QR
+                  Codes deixam de existir e o modelo passa a ser conferido
+                  apenas por nome e quantidade. Esta ação não pode ser
+                  desfeita.
+                </p>
+              </div>
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full sm:w-auto"
+                data-model-conversion-cancel="true"
+                onClick={() => setConversionPrompt(null)}
+                disabled={conversionSubmitting}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="min-h-11 w-full sm:w-auto"
+                data-model-conversion-submit="true"
+                onClick={() => void handleConfirmConversion()}
+                disabled={conversionSubmitting}
+              >
+                {conversionSubmitting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Trash2 className="size-4" />
+                )}
+                {conversionSubmitting
+                  ? 'Convertendo...'
+                  : 'Excluir individuais e converter'}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
