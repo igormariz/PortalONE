@@ -13,7 +13,6 @@ import {
   Box,
   Boxes,
   CheckCircle2,
-  Cpu,
   Layers,
   Loader2,
   Pencil,
@@ -76,15 +75,6 @@ const ASSET_STATUS_FILTERS: Array<{
   { value: 'EM_CAMPO', label: 'Em campo' },
   { value: 'MANUTENCAO', label: 'Manutenção' },
   { value: 'AVARIADO', label: 'Avariado' },
-];
-
-const CASE_LINK_FILTERS: Array<{
-  value: WarehouseAssetCaseLinkFilter;
-  label: string;
-}> = [
-  { value: 'ALL', label: 'Todos' },
-  { value: 'LINKED', label: 'Em Case' },
-  { value: 'UNLINKED', label: 'Livres' },
 ];
 
 function formatAcquisitionDate(value: string | null): string {
@@ -297,11 +287,17 @@ export function WarehouseItemModelDetailPage() {
     );
   }
 
-  const isEmCase = model.equipmentMode === 'EM_CASE';
   const isBulkEquipment = !model.trackByAsset;
   const dimensions = formatModelDimensions(model);
-  const allocatedOrInField =
-    model.summary.allocatedAssets + model.summary.checkedOutAssets;
+  const quantityCode = model.code ?? model.bulkCode ?? null;
+  const activeCaseLinkFilter: 'all' | 'available' | 'cases' | null =
+    statusFilter === 'BAIXADO'
+      ? null
+      : caseLinkFilter === 'LINKED'
+        ? 'cases'
+        : caseLinkFilter === 'UNLINKED' && statusFilter === 'DISPONIVEL'
+          ? 'available'
+          : 'all';
 
   return (
     <div className="min-w-0 space-y-6 pb-8">
@@ -402,20 +398,18 @@ export function WarehouseItemModelDetailPage() {
                 prefix={model.categoryPrefix}
                 color={model.categoryColor}
               />
-              {isEmCase ? (
-                <Badge variant="warning" className="gap-1">
-                  <Boxes className="size-3" />
-                  Equipamento em Case
+              {isBulkEquipment ? (
+                <Badge variant="outline" className="gap-1">
+                  <Layers className="size-3" />
+                  Quantidade
+                  {quantityCode ? ` · Cód. ${quantityCode}` : ''}
                 </Badge>
               ) : (
                 <Badge variant="secondary" className="gap-1">
-                  <Cpu className="size-3" />
-                  Equipamento Individual
+                  <QrCode className="size-3" />
+                  Código individual
                 </Badge>
               )}
-              {isBulkEquipment ? (
-                <Badge variant="outline">Por quantidade</Badge>
-              ) : null}
               <Badge variant={model.isActive ? 'success' : 'muted'}>
                 {model.isActive ? 'Ativo' : 'Arquivado'}
               </Badge>
@@ -519,67 +513,75 @@ export function WarehouseItemModelDetailPage() {
         </div>
       ) : null}
 
-      {/* KPI Strip / Mode Panel */}
-      {isTrackedEquipment ? (
-        <section
-          className={cn(
-            'grid grid-cols-2 gap-3',
-            isEmCase ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4',
-          )}
-        >
-          <StudioKpiCard
-            label="Total Ativos"
-            value={model.summary.totalAssets}
-            caption={
-              model.summary.retiredAssets > 0
-                ? `${model.summary.retiredAssets} baixado(s) no histórico`
-                : 'Unidades operacionais cadastradas'
-            }
-            icon={<Box className="size-4" />}
-            spotlight
-          />
-          <StudioKpiCard
-            label="Disponíveis"
-            value={model.summary.availableAssets}
-            caption="Livres no armazém agora"
-            icon={<CheckCircle2 className="size-4" />}
-            tone="emerald"
-          />
-          <StudioKpiCard
-            label="Alocados / Em campo"
-            value={allocatedOrInField}
-            caption={`${model.summary.allocatedAssets} alocado(s) · ${model.summary.checkedOutAssets} em campo`}
-            icon={<Truck className="size-4" />}
-            tone="blue"
-          />
+      {/* KPI Strip */}
+      <section
+        className={cn(
+          'grid grid-cols-2 gap-3',
+          model.inMaintenanceCount > 0 || model.allocatedStandaloneCount > 0
+            ? 'sm:grid-cols-3 xl:grid-cols-5'
+            : 'sm:grid-cols-3',
+        )}
+      >
+        <StudioKpiCard
+          label="Total no modelo"
+          value={model.totalCount}
+          caption={
+            isTrackedEquipment && model.summary.retiredAssets > 0
+              ? `${model.summary.retiredAssets} baixado(s) no histórico`
+              : isTrackedEquipment
+                ? 'Unidades operacionais cadastradas'
+                : `${model.totalCount} unidade(s) em estoque`
+          }
+          icon={<Box className="size-4" />}
+          spotlight
+        />
+        <StudioKpiCard
+          label="Disponíveis para reserva"
+          value={model.availableForReservationCount}
+          caption="Fora de Cases, manutenção e alocações"
+          icon={<CheckCircle2 className="size-4" />}
+          tone="emerald"
+        />
+        <StudioKpiCard
+          label="Vinculados a Cases"
+          value={model.inCasesCount}
+          caption={
+            isTrackedEquipment
+              ? 'Unidades em Cases físicos'
+              : 'Unidades por quantidade em Cases'
+          }
+          icon={<Boxes className="size-4" />}
+          tone="amber"
+        />
+        {model.inMaintenanceCount > 0 ? (
           <StudioKpiCard
             label="Em manutenção"
-            value={model.summary.maintenanceAssets}
+            value={model.inMaintenanceCount}
             caption={
-              model.summary.damagedAssets > 0
+              isTrackedEquipment && model.summary.damagedAssets > 0
                 ? `${model.summary.damagedAssets} avariado(s)`
                 : 'Unidades em revisão técnica'
             }
             icon={<Wrench className="size-4" />}
             tone={
-              model.summary.damagedAssets > 0
+              isTrackedEquipment && model.summary.damagedAssets > 0
                 ? 'rose'
-                : model.summary.maintenanceAssets > 0
-                  ? 'amber'
-                  : 'default'
+                : 'amber'
             }
           />
-          {isEmCase ? (
-            <StudioKpiCard
-              label="Em Cases / Livres"
-              value={`${model.summary.linkedToCaseAssets} / ${model.summary.unlinkedActiveAssets}`}
-              caption={`${model.summary.linkedToCaseAssets} em case · ${model.summary.unlinkedActiveAssets} livre(s) p/ case`}
-              icon={<Boxes className="size-4" />}
-              tone="amber"
-            />
-          ) : null}
-        </section>
-      ) : (
+        ) : null}
+        {model.allocatedStandaloneCount > 0 ? (
+          <StudioKpiCard
+            label="Alocados fora de Cases"
+            value={model.allocatedStandaloneCount}
+            caption="Em eventos ou saída avulsa"
+            icon={<Truck className="size-4" />}
+            tone="blue"
+          />
+        ) : null}
+      </section>
+
+      {isBulkEquipment ? (
         <section className="sv-surface rounded-3xl p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1.5">
@@ -592,27 +594,27 @@ export function WarehouseItemModelDetailPage() {
                   unidade(s) em estoque
                 </span>
               </div>
-              {model.code ? (
+              {quantityCode ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    data-model-quantity-code={model.code}
+                    data-model-quantity-code={quantityCode}
                     className="sv-stencil inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950"
                   >
                     <QrCode className="size-3.5" />
-                    Código único: {model.code}
+                    Código único: {quantityCode}
                   </span>
                   <span className="text-xs font-medium text-zinc-600">
-                    Disponível agora: {model.availableStockQuantity} un.
+                    Disponível agora: {model.availableForReservationCount} un.
                   </span>
                 </div>
               ) : null}
               <p className="max-w-2xl text-xs leading-5 text-zinc-600">
-                Este modelo é um <strong>Equipamento Individual</strong>{' '}
-                controlado por <strong>Nome × Quantidade</strong>. Todo o
-                estoque é representado por um único código e QR Code. Na
+                Este modelo é controlado por <strong>Nome × Quantidade</strong>.
+                Todo o estoque é representado por um único código e QR Code. Na
                 separação em lote e na conferência de retorno do Armazém, a
                 equipe lê o código ou QR Code e informa as quantidades
-                expedidas ou devolvidas.
+                expedidas ou devolvidas. Unidades vinculadas a Cases saem
+                automaticamente da disponibilidade avulsa.
               </p>
             </div>
 
@@ -629,13 +631,121 @@ export function WarehouseItemModelDetailPage() {
               </Button>
             ) : null}
           </div>
-          {model.code ? (
+          {quantityCode ? (
             <div className="mt-4 min-w-0 max-w-md" data-model-quantity-qr-section="true">
-              <WarehouseQrCode code={model.code} modelName={model.name} />
+              <WarehouseQrCode code={quantityCode} modelName={model.name} />
             </div>
           ) : null}
         </section>
-      )}
+      ) : null}
+
+      {isBulkEquipment ? (
+        <section
+          className="sv-surface space-y-4 rounded-3xl p-5"
+          data-model-quantity-cases="true"
+        >
+          <div>
+            <p className="sv-eyebrow">CASES FÍSICOS COM ESTE MODELO</p>
+            <h2 className="mt-0.5 flex items-center gap-2 text-base font-bold text-zinc-900">
+              <Boxes className="size-4 text-amber-600" />
+              Vinculados a Cases ({model.inCasesCount} un.)
+            </h2>
+          </div>
+          {model.caseLinks.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-4 text-xs text-zinc-500">
+              Nenhuma quantidade deste modelo está vinculada a Cases físicos.
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-3 md:hidden">
+                {model.caseLinks.map((link) => (
+                  <article
+                    key={link.caseId}
+                    data-model-quantity-case-link={link.caseId}
+                    className="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="sv-stencil text-sm font-bold text-zinc-900">
+                          {link.caseCode}
+                        </p>
+                        <p className="truncate text-xs font-medium text-zinc-600">
+                          {link.caseName}
+                        </p>
+                      </div>
+                      <WarehouseStatusBadge status={link.caseStatus} />
+                    </div>
+                    <p className="text-xs text-zinc-600">
+                      Quantidade:{' '}
+                      <strong className="sv-stencil text-zinc-900">
+                        {link.quantity} un.
+                      </strong>
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full rounded-full"
+                      onClick={() => setSelectedCaseId(link.caseId)}
+                    >
+                      Abrir Case
+                    </Button>
+                  </article>
+                ))}
+              </div>
+              <div className="hidden overflow-hidden rounded-2xl border border-zinc-200/80 md:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-zinc-200/80 bg-[#faf9f6] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                    <tr>
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Nome</th>
+                      <th className="px-4 py-3">Quantidade</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {model.caseLinks.map((link) => (
+                      <tr
+                        key={link.caseId}
+                        data-model-quantity-case-link={link.caseId}
+                      >
+                        <td className="px-4 py-3 align-middle">
+                          <span className="sv-stencil rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-bold text-zinc-900">
+                            {link.caseCode}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 align-middle text-sm font-medium text-zinc-800">
+                          {link.caseName}
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <span className="sv-stencil text-sm font-bold text-zinc-900">
+                            {link.quantity} un.
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 align-middle">
+                          <WarehouseStatusBadge status={link.caseStatus} />
+                        </td>
+                        <td className="px-4 py-3 text-right align-middle">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => setSelectedCaseId(link.caseId)}
+                          >
+                            Abrir Case
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      ) : null}
 
       {/* Equipment Units Management Section (tracked models only) */}
       {isTrackedEquipment ? (
@@ -676,16 +786,74 @@ export function WarehouseItemModelDetailPage() {
               />
             </div>
 
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="tablist"
+              aria-label="Filtros de vínculo e disponibilidade"
+            >
+              {(
+                [
+                  {
+                    key: 'all' as const,
+                    label: `Todos (${model.totalCount})`,
+                  },
+                  {
+                    key: 'available' as const,
+                    label: `Disponíveis / Avulsos (${model.availableForReservationCount})`,
+                  },
+                  {
+                    key: 'cases' as const,
+                    label: `Vinculados a Cases (${model.inCasesCount})`,
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = activeCaseLinkFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-model-asset-tab={tab.key}
+                    onClick={() => {
+                      if (tab.key === 'all') {
+                        setCaseLinkFilter('ALL');
+                        setStatusFilter('ALL');
+                      } else if (tab.key === 'available') {
+                        setCaseLinkFilter('UNLINKED');
+                        setStatusFilter('DISPONIVEL');
+                      } else {
+                        setCaseLinkFilter('LINKED');
+                        setStatusFilter('ALL');
+                      }
+                      setPage(1);
+                    }}
+                    className={cn(
+                      'inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                      active
+                        ? 'border-amber-400 bg-amber-50 text-amber-950'
+                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {ASSET_STATUS_FILTERS.map((filter) => {
-                  const active = statusFilter === filter.value;
+                  const active =
+                    statusFilter === filter.value &&
+                    caseLinkFilter === 'ALL';
                   return (
                     <button
                       key={filter.value}
                       type="button"
                       onClick={() => {
                         setStatusFilter(filter.value);
+                        setCaseLinkFilter('ALL');
                         setPage(1);
                       }}
                       className={cn(
@@ -705,6 +873,7 @@ export function WarehouseItemModelDetailPage() {
                   aria-pressed={statusFilter === 'BAIXADO'}
                   onClick={() => {
                     setStatusFilter('BAIXADO');
+                    setCaseLinkFilter('ALL');
                     setPage(1);
                   }}
                   className={cn(
@@ -719,29 +888,6 @@ export function WarehouseItemModelDetailPage() {
                     {model.summary.retiredAssets}
                   </span>
                 </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {isEmCase
-                  ? CASE_LINK_FILTERS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setCaseLinkFilter(opt.value);
-                          setPage(1);
-                        }}
-                        className={cn(
-                          'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                          caseLinkFilter === opt.value
-                            ? 'border-zinc-900 bg-zinc-900 text-white'
-                            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    ))
-                  : null}
               </div>
             </div>
           </div>
@@ -1043,8 +1189,65 @@ export function WarehouseItemModelDetailPage() {
         </section>
       ) : null}
 
-      {/* Linked Case Models section (always shown for EM_CASE or when populated) */}
-      {isEmCase || model.linkedCaseModels.length > 0 ? (
+      {isTrackedEquipment ? (
+        <section
+          className="sv-surface space-y-4 rounded-3xl p-5"
+          data-model-case-links="true"
+        >
+          <div>
+            <p className="sv-eyebrow">CASES FÍSICOS</p>
+            <h2 className="mt-0.5 flex items-center gap-2 text-base font-bold text-zinc-900">
+              <Boxes className="size-4 text-amber-600" />
+              Cases com este equipamento ({model.caseLinks.length})
+            </h2>
+          </div>
+          {model.caseLinks.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-200 bg-[#faf9f6] p-4 text-xs text-zinc-500">
+              Nenhum Case físico possui unidades deste equipamento vinculadas.
+            </p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {model.caseLinks.map((link) => (
+                <button
+                  key={link.caseId}
+                  type="button"
+                  data-model-case-link={link.caseId}
+                  onClick={() => setSelectedCaseId(link.caseId)}
+                  className="flex min-w-0 flex-col gap-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 text-left transition-colors hover:border-amber-300/80 hover:bg-amber-50/40"
+                >
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <span className="sv-stencil inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                      <Boxes className="size-3" />
+                      {link.caseCode}
+                    </span>
+                    <WarehouseStatusBadge status={link.caseStatus} />
+                  </div>
+                  <p className="truncate text-sm font-bold text-zinc-900">
+                    {link.caseName}
+                  </p>
+                  <p className="text-xs text-zinc-600">
+                    <strong className="sv-stencil text-zinc-900">
+                      {link.quantity} unidade(s)
+                    </strong>{' '}
+                    deste equipamento
+                  </p>
+                  {link.assets && link.assets.length > 0 ? (
+                    <p className="sv-stencil text-[11px] text-zinc-500">
+                      Códigos: {link.assets.map((asset) => asset.code).join(', ')}
+                    </p>
+                  ) : null}
+                  <span className="text-xs font-semibold text-amber-900">
+                    Abrir Case →
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Linked Case Models section */}
+      {model.linkedCaseModels.length > 0 ? (
         <section className="sv-surface space-y-3.5 rounded-3xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>

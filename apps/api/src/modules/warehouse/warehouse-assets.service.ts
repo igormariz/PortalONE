@@ -28,6 +28,7 @@ import {
   states,
   warehouseAssetHistory,
   warehouseAssets,
+  warehouseCaseModels,
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
@@ -64,12 +65,12 @@ type AssetRow = WarehouseJoinRow & {
   asset: typeof warehouseAssets.$inferSelect;
   itemModelName: string;
   itemModelKind: string;
-  itemModelEquipmentMode: string;
   categoryId: string;
   categoryName: string;
   categoryPrefix: string;
   categoryColor: string;
   caseCode: string | null;
+  caseName: string | null;
   caseNickname: string | null;
   allocationStatus: 'ALOCADO' | 'RETIRADO' | null;
   imagePath: string | null;
@@ -83,14 +84,13 @@ function toAsset(row: AssetRow): WarehouseAsset {
     itemModelId: row.asset.itemModelId,
     itemModelName: row.itemModelName,
     itemModelKind: row.itemModelKind as WarehouseAsset['itemModelKind'],
-    itemModelEquipmentMode:
-      row.itemModelEquipmentMode as WarehouseAsset['itemModelEquipmentMode'],
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
     categoryColor: row.categoryColor,
     caseId: row.asset.caseId,
     caseCode: row.caseCode,
+    caseName: row.caseName,
     caseNickname: row.caseNickname,
     allocationStatus: row.allocationStatus,
     warehouseId: row.asset.warehouseId,
@@ -115,12 +115,12 @@ function baseAssetQuery() {
       asset: warehouseAssets,
       itemModelName: warehouseItemModels.name,
       itemModelKind: warehouseItemModels.itemKind,
-      itemModelEquipmentMode: warehouseItemModels.equipmentMode,
       categoryId: warehouseItemModels.categoryId,
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
       categoryColor: warehouseCategories.color,
       caseCode: warehouseCases.caseCode,
+      caseName: warehouseCaseModels.name,
       caseNickname: warehouseCases.nickname,
       allocationStatus: sql<'ALOCADO' | 'RETIRADO' | null>`case when exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'RETIRADO') then 'RETIRADO' when exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" = 'ALOCADO') then 'ALOCADO' else null end`,
       imagePath: warehouseItemModels.imagePath,
@@ -140,6 +140,10 @@ function baseAssetQuery() {
       eq(warehouseCategories.id, warehouseItemModels.categoryId),
     )
     .leftJoin(warehouseCases, eq(warehouseCases.id, warehouseAssets.caseId))
+    .leftJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+    )
     .leftJoin(warehouses, eq(warehouses.id, warehouseAssets.warehouseId))
     .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
     .leftJoin(states, eq(states.id, warehouses.addressStateId));
@@ -153,9 +157,6 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
     conditions.push(isNull(warehouseAssets.warehouseId));
   } else if (query.warehouseId) {
     conditions.push(eq(warehouseAssets.warehouseId, query.warehouseId));
-  }
-  if (query.equipmentMode !== 'ALL') {
-    conditions.push(eq(warehouseItemModels.equipmentMode, query.equipmentMode));
   }
   if (query.status === 'ALOCADO') {
     conditions.push(ne(warehouseAssets.status, 'BAIXADO'));
@@ -174,6 +175,9 @@ function buildAssetConditions(query: WarehouseAssetListQuery) {
     conditions.push(eq(warehouseAssets.status, 'DISPONIVEL'));
     conditions.push(
       sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO'))`,
+    );
+    conditions.push(
+      sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = "warehouse_assets"."id" and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
     );
   } else if (query.status !== 'ALL') {
     conditions.push(eq(warehouseAssets.status, query.status));
@@ -471,7 +475,7 @@ export async function deleteWarehouseAsset(
     .select({
       asset: warehouseAssets,
       modelName: warehouseItemModels.name,
-      equipmentMode: warehouseItemModels.equipmentMode,
+      itemKind: warehouseItemModels.itemKind,
     })
     .from(warehouseAssets)
     .innerJoin(
@@ -485,7 +489,7 @@ export async function deleteWarehouseAsset(
     throw new HttpError(404, 'WAREHOUSE_ASSET_NOT_FOUND', 'Equipamento não encontrado.');
   }
 
-  const { asset, modelName, equipmentMode } = existing;
+  const { asset, modelName, itemKind } = existing;
 
   if (asset.caseId) {
     throw new HttpError(
@@ -530,7 +534,7 @@ export async function deleteWarehouseAsset(
         );
       }
 
-      if (equipmentMode === 'EM_CASE' && asset.status !== 'BAIXADO') {
+      if (itemKind === 'EQUIPAMENTO' && asset.status !== 'BAIXADO') {
         const snapshots = await loadEquipmentCapacitySnapshots(tx, [asset.itemModelId]);
         const cap = snapshots.get(asset.itemModelId);
         if (cap && cap.totalActiveEquipment - 1 < cap.allocatedSlotsAcrossActiveCases) {

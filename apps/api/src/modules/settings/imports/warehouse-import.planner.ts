@@ -17,6 +17,7 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../../db/schema/index.js';
 import {
   addWarehouseHistory,
@@ -52,6 +53,8 @@ type ParsedBasicRow = {
   entityType: WarehouseImportEntityType;
   type: 'CASE' | 'EQUIPAMENTO' | 'KIT' | null;
   code: string | null;
+  unitName: string | null;
+  warehouseId: string | null;
   name: string;
   categoryName: string;
   categoryProvided: boolean;
@@ -59,6 +62,10 @@ type ParsedBasicRow = {
   modelCode: string | null;
   quantity: number;
   quantityProvided: boolean;
+  stockQuantity: number | null;
+  stockQuantityProvided: boolean;
+  trackByAsset: boolean;
+  trackByAssetProvided: boolean;
   serialNumber: string | null;
   caseRef: string | null;
   notes: string | null;
@@ -88,6 +95,7 @@ type CaseModelPlan = {
   key: string;
   existing: CaseModelRow | null;
   category: ImportCategoryRef;
+  warehouseId: string | null;
   name: string;
   description: string | null;
   tareWeightKg: number | null;
@@ -103,6 +111,7 @@ type CaseTarget = {
   rowIndex: number | null;
   existingId: string | null;
   existingCode: string | null;
+  warehouseId: string | null;
   name: string;
   status: WarehouseStatus;
   caseModelKey: string;
@@ -114,6 +123,7 @@ type CasePlan = {
   action: 'CREATE' | 'UPDATE' | 'SKIP';
   category: ImportCategoryRef;
   name: string;
+  warehouseId: string | null;
   inputCode: string | null;
   finalCode: string | null;
   existingCase: CaseRow | null;
@@ -133,6 +143,7 @@ type ItemModelPlan = {
   key: string;
   existing: ItemModelRow | null;
   category: ImportCategoryRef;
+  warehouseId: string | null;
   name: string;
   brand: string | null;
   modelCode: string | null;
@@ -141,7 +152,9 @@ type ItemModelPlan = {
   heightCm: number | null;
   lengthCm: number | null;
   widthCm: number | null;
-  equipmentMode: 'INDIVIDUAL' | 'EM_CASE';
+  trackByAsset: boolean;
+  stockQuantity: number;
+  stockQuantityProvided: boolean;
   shouldCreate: boolean;
   shouldUpdate: boolean;
 };
@@ -200,7 +213,6 @@ type KitItemTarget =
       kind: 'EQUIPAMENTO';
       existingId: string | null;
       itemModelKey: string | null;
-      equipmentMode: 'INDIVIDUAL' | 'EM_CASE';
       label: string;
     };
 
@@ -263,6 +275,7 @@ export async function buildWarehouseImportPlan(
 
   const [
     categoryRows,
+    warehouseRows,
     itemModelRows,
     caseModelRows,
     caseRows,
@@ -273,6 +286,7 @@ export async function buildWarehouseImportPlan(
     linkedAssetCaseRows,
   ] = await Promise.all([
     executor.select().from(warehouseCategories),
+    executor.select().from(warehouses),
     executor
       .select()
       .from(warehouseItemModels)
@@ -315,6 +329,40 @@ export async function buildWarehouseImportPlan(
       .from(warehouseAssets)
       .where(isNotNull(warehouseAssets.caseId)),
   ]);
+
+  const warehouseById = new Map<string, (typeof warehouseRows)[number]>();
+  const warehouseByNormalizedName = new Map<
+    string,
+    (typeof warehouseRows)[number]
+  >();
+  for (const row of warehouseRows) {
+    warehouseById.set(row.id, row);
+    const key = normalizeImportKey(row.name);
+    if (key && !warehouseByNormalizedName.has(key)) {
+      warehouseByNormalizedName.set(key, row);
+    }
+  }
+  const availableUnitNames = warehouseRows
+    .map((row) => row.name)
+    .sort((left, right) => left.localeCompare(right, 'pt-BR'))
+    .join(', ');
+  for (const basic of basicRows) {
+    if (!basic.unitName || basic.type === 'KIT') continue;
+    const unit = warehouseByNormalizedName.get(
+      normalizeImportKey(basic.unitName),
+    );
+    if (!unit) {
+      basic.errors.push(
+        `A Unidade "${basic.unitName}" não foi encontrada.${
+          availableUnitNames
+            ? ` Unidades disponíveis: ${availableUnitNames}.`
+            : ' Nenhuma unidade de armazém está cadastrada.'
+        }`,
+      );
+      continue;
+    }
+    basic.warehouseId = unit.id;
+  }
 
   const activeCaseAllocationIds = new Set<string>();
   const activeAssetAllocationIds = new Set<string>();
@@ -378,13 +426,41 @@ export async function buildWarehouseImportPlan(
   }
 
   const existingItemModelByLookup = new Map<string, ItemModelRow>();
+  const existingItemModelLegacyByLookup = new Map<string, ItemModelRow>();
+  const existingItemModelByUnitLookup = new Map<string, ItemModelRow>();
   const existingItemModelById = new Map<string, ItemModelRow>();
   for (const row of itemModelRows) {
     existingItemModelById.set(row.id, row);
-    const key = `E:${row.categoryId}|${normalizeImportKey(row.name)}`;
+    const normalizedName = normalizeImportKey(row.name);
+    const key = `E:${row.categoryId}|${normalizedName}`;
     if (!existingItemModelByLookup.has(key)) {
       existingItemModelByLookup.set(key, row);
     }
+    if (!row.warehouseId && !existingItemModelLegacyByLookup.has(key)) {
+      existingItemModelLegacyByLookup.set(key, row);
+    }
+    if (row.warehouseId) {
+      const unitKey = `${row.warehouseId}|${key}`;
+      if (!existingItemModelByUnitLookup.has(unitKey)) {
+        existingItemModelByUnitLookup.set(unitKey, row);
+      }
+    }
+  }
+
+  function findExistingItemModel(
+    category: ImportCategoryRef,
+    warehouseId: string | null,
+    normalizedName: string,
+  ): ItemModelRow | null {
+    const key = `${category.key}|${normalizedName}`;
+    if (warehouseId) {
+      return (
+        existingItemModelByUnitLookup.get(`${warehouseId}|${key}`) ??
+        existingItemModelLegacyByLookup.get(key) ??
+        null
+      );
+    }
+    return existingItemModelByLookup.get(key) ?? null;
   }
 
   const existingBundleByNormalizedName = new Map<string, BundleRow>();
@@ -402,12 +478,39 @@ export async function buildWarehouseImportPlan(
 
   const existingCaseModelById = new Map<string, CaseModelRow>();
   const existingCaseModelByLookup = new Map<string, CaseModelRow>();
+  const existingCaseModelLegacyByLookup = new Map<string, CaseModelRow>();
+  const existingCaseModelByUnitLookup = new Map<string, CaseModelRow>();
   for (const row of caseModelRows) {
     existingCaseModelById.set(row.id, row);
     const key = `E:${row.categoryId}|${normalizeImportKey(row.name)}`;
     if (!existingCaseModelByLookup.has(key)) {
       existingCaseModelByLookup.set(key, row);
     }
+    if (!row.warehouseId && !existingCaseModelLegacyByLookup.has(key)) {
+      existingCaseModelLegacyByLookup.set(key, row);
+    }
+    if (row.warehouseId) {
+      const unitKey = `${row.warehouseId}|${key}`;
+      if (!existingCaseModelByUnitLookup.has(unitKey)) {
+        existingCaseModelByUnitLookup.set(unitKey, row);
+      }
+    }
+  }
+
+  function findExistingCaseModel(
+    category: ImportCategoryRef,
+    warehouseId: string | null,
+    normalizedName: string,
+  ): CaseModelRow | null {
+    const key = `${category.key}|${normalizedName}`;
+    if (warehouseId) {
+      return (
+        existingCaseModelByUnitLookup.get(`${warehouseId}|${key}`) ??
+        existingCaseModelLegacyByLookup.get(key) ??
+        null
+      );
+    }
+    return existingCaseModelByLookup.get(key) ?? null;
   }
 
   const existingCaseByCode = new Map<string, CaseRow>();
@@ -476,6 +579,7 @@ export async function buildWarehouseImportPlan(
       ParsedBasicRow,
       'name' | 'notes' | 'weightKg' | 'heightCm' | 'lengthCm' | 'widthCm'
     >,
+    warehouseId: string | null,
   ): CaseModelPlan {
     const key = existingModel
       ? `CM:E:${existingModel.id}`
@@ -500,6 +604,7 @@ export async function buildWarehouseImportPlan(
               existingCategoryById.get(existingModel.categoryId)?.color ??
               category.color,
           },
+          warehouseId: existingModel.warehouseId ?? warehouseId,
           name: existingModel.name,
           description: existingModel.description,
           tareWeightKg: toNullableNumber(existingModel.tareWeightKg),
@@ -512,6 +617,7 @@ export async function buildWarehouseImportPlan(
           key,
           existing: null,
           category,
+          warehouseId,
           name: basic.name,
           description: basic.notes,
           tareWeightKg: basic.weightKg,
@@ -533,6 +639,7 @@ export async function buildWarehouseImportPlan(
   ): void {
     plan.shouldUpdate = true;
     plan.category = category;
+    if (basic.warehouseId) plan.warehouseId = basic.warehouseId;
     plan.name = basic.name;
     if (basic.notes !== null) plan.description = basic.notes;
     if (basic.weightKg !== null) plan.tareWeightKg = basic.weightKg;
@@ -561,20 +668,26 @@ export async function buildWarehouseImportPlan(
       prefix: categoryRow.prefix,
       color: categoryRow.color,
     };
-    const caseModelPlan = getOrCreateCaseModelPlan(modelRow, categoryRef, {
-      name: modelRow.name,
-      notes: caseRow.notes,
-      weightKg: null,
-      heightCm: null,
-      lengthCm: null,
-      widthCm: null,
-    });
+    const caseModelPlan = getOrCreateCaseModelPlan(
+      modelRow,
+      categoryRef,
+      {
+        name: modelRow.name,
+        notes: caseRow.notes,
+        weightKg: null,
+        heightCm: null,
+        lengthCm: null,
+        widthCm: null,
+      },
+      modelRow.warehouseId ?? caseRow.warehouseId,
+    );
     const target: CaseTarget = {
       key: cacheKey,
       kind: 'existing',
       rowIndex: null,
       existingId: caseRow.id,
       existingCode: caseRow.caseCode,
+      warehouseId: caseRow.warehouseId ?? modelRow.warehouseId,
       name: modelRow.name,
       status: caseRow.status as WarehouseStatus,
       caseModelKey: caseModelPlan.key,
@@ -648,9 +761,23 @@ export async function buildWarehouseImportPlan(
         continue;
       }
     } else {
-      const modelLookup = `${category.key}|${normalizeImportKey(basic.name)}`;
-      const foundModel = existingCaseModelByLookup.get(modelLookup) ?? null;
+      const foundModel = findExistingCaseModel(
+        category,
+        basic.warehouseId,
+        normalizeImportKey(basic.name),
+      );
       existingModel = foundModel;
+      if (
+        foundModel &&
+        basic.warehouseId &&
+        foundModel.warehouseId &&
+        foundModel.warehouseId !== basic.warehouseId
+      ) {
+        basic.errors.push(
+          `O Modelo de Case "${foundModel.name}" pertence a outra unidade de armazém.`,
+        );
+        continue;
+      }
       if (!basic.code && foundModel) {
         const cases = existingCasesByModel.get(foundModel.id) ?? [];
         if (cases.length > 0) {
@@ -703,6 +830,7 @@ export async function buildWarehouseImportPlan(
       existingModel,
       category,
       basic,
+      basic.warehouseId ?? existingModel?.warehouseId ?? null,
     );
     if (
       duplicateStrategy === 'UPDATE' &&
@@ -726,6 +854,7 @@ export async function buildWarehouseImportPlan(
         rowIndex: basic.index,
         existingId: existingCase.id,
         existingCode: existingCase.caseCode,
+        warehouseId: existingCase.warehouseId ?? modelPlan.warehouseId,
         name: basic.name,
         status: targetStatus,
         caseModelKey: modelPlan.key,
@@ -734,6 +863,7 @@ export async function buildWarehouseImportPlan(
       target.name = basic.name;
       target.status = targetStatus;
       target.caseModelKey = modelPlan.key;
+      if (!target.warehouseId) target.warehouseId = modelPlan.warehouseId;
       registerCaseTarget(target);
     } else {
       target = registerCaseTarget({
@@ -742,6 +872,7 @@ export async function buildWarehouseImportPlan(
         rowIndex: basic.index,
         existingId: null,
         existingCode: null,
+        warehouseId: basic.warehouseId ?? modelPlan.warehouseId,
         name: basic.name,
         status: targetStatus,
         caseModelKey: modelPlan.key,
@@ -761,6 +892,7 @@ export async function buildWarehouseImportPlan(
       action,
       category: modelPlan.category,
       name: basic.name,
+      warehouseId: basic.warehouseId ?? modelPlan.warehouseId,
       inputCode: basic.code,
       finalCode: existingCase
         ? existingCase.caseCode
@@ -837,6 +969,27 @@ export async function buildWarehouseImportPlan(
       resolveCategory(basic.categoryName),
     );
 
+    if (!basic.trackByAsset) {
+      if (basic.code || basic.serialNumber) {
+        basic.errors.push(
+          'Modelos controlados por quantidade não usam Código individual nem Número de Série. Remova esses campos ou marque o controle por código individual como SIM.',
+        );
+      }
+      if (basic.caseRef) {
+        basic.errors.push(
+          'Modelos controlados por quantidade não vinculam unidades individuais a Cases pela coluna Código do Case.',
+        );
+      }
+      if (basic.quantityProvided && basic.quantity !== 1) {
+        basic.errors.push(
+          'Para modelos controlados por quantidade, informe o estoque na coluna Quantidade em Estoque e use Quantidade 1.',
+        );
+      }
+      equipmentCaseTargetByRow.set(basic.index, null);
+      if (basic.errors.length > 0) continue;
+      continue;
+    }
+
     if (basic.serialNumber) {
       const lower = basic.serialNumber.toLowerCase();
       const previous = seenEquipmentSerialRows.get(lower);
@@ -857,6 +1010,16 @@ export async function buildWarehouseImportPlan(
         );
         continue;
       }
+      if (
+        basic.warehouseId &&
+        resolved.target.warehouseId &&
+        resolved.target.warehouseId !== basic.warehouseId
+      ) {
+        basic.errors.push(
+          `O Case "${basic.caseRef}" pertence a outra unidade de armazém.`,
+        );
+        continue;
+      }
       equipmentCaseTargetByRow.set(basic.index, resolved.target);
     } else {
       equipmentCaseTargetByRow.set(basic.index, null);
@@ -867,18 +1030,25 @@ export async function buildWarehouseImportPlan(
     key: string;
     existing: ItemModelRow | null;
     category: ImportCategoryRef;
+    warehouseId: string | null;
     normalizedName: string;
+    trackByAsset: boolean;
     rowIndexes: number[];
   };
   const modelGroups = new Map<string, ModelGroup>();
+  const equipmentModelKeyByRow = new Map<number, string>();
 
   for (const basic of equipmentBasicRows) {
     if (basic.errors.length > 0) continue;
     const category = equipmentCategoryByRow.get(basic.index);
     if (!category) continue;
     const normalizedName = normalizeImportKey(basic.name);
-    const lookup = `${category.key}|${normalizedName}`;
-    const existing = existingItemModelByLookup.get(lookup) ?? null;
+    const existing = findExistingItemModel(
+      category,
+      basic.warehouseId,
+      normalizedName,
+    );
+    const lookup = `${basic.warehouseId ?? ''}|${category.key}|${normalizedName}`;
     const key = existing ? `IM:E:${existing.id}` : `IM:N:${lookup}`;
     let group = modelGroups.get(key);
     if (!group) {
@@ -886,38 +1056,52 @@ export async function buildWarehouseImportPlan(
         key,
         existing,
         category,
+        warehouseId: basic.warehouseId ?? existing?.warehouseId ?? null,
         normalizedName,
+        trackByAsset: basic.trackByAsset,
         rowIndexes: [],
       };
       modelGroups.set(key, group);
     }
     group.rowIndexes.push(basic.index);
+    equipmentModelKeyByRow.set(basic.index, group.key);
   }
 
-  // Incompatibilidades de modelo existente que não dependem de unidades.
+  // Incompatibilidades de modelo que não dependem de unidades.
   for (const group of modelGroups.values()) {
-    if (!group.existing) continue;
     const rows = group.rowIndexes
       .map((index) => basicRows[index])
       .filter((row): row is ParsedBasicRow => Boolean(row));
-    if (!group.existing.trackByAsset) {
-      const message = `O modelo "${group.existing.name}" é controlado por quantidade e não permite unidades individuais.`;
-      for (const row of rows) row.errors.push(message);
-      continue;
-    }
-    if (!group.existing.isActive) {
-      const message = `O modelo "${group.existing.name}" está arquivado; reative-o antes de importar.`;
-      for (const row of rows) row.errors.push(message);
-      continue;
-    }
-    if (group.existing.equipmentMode !== 'EM_CASE') {
+    const trackValues = new Set(rows.map((row) => row.trackByAsset));
+    if (trackValues.size > 1) {
+      const message =
+        'As linhas deste modelo informam formas de controle diferentes (código individual x quantidade). Use a mesma forma para o modelo.';
       for (const row of rows) {
-        const target = equipmentCaseTargetByRow.get(row.index);
-        if (target) {
-          row.errors.push(
-            `Para vincular equipamentos a um Case, o modelo "${group.existing.name}" deve ser do tipo Em Case com controle individual.`,
-          );
+        if (row.errors.length === 0) row.errors.push(message);
+      }
+      continue;
+    }
+    if (group.existing) {
+      if (group.existing.trackByAsset !== group.trackByAsset) {
+        const message = group.existing.trackByAsset
+          ? `O modelo "${group.existing.name}" é controlado por código individual e não pode ser importado como quantidade.`
+          : `O modelo "${group.existing.name}" é controlado por quantidade e não permite unidades individuais.`;
+        for (const row of rows) {
+          if (row.errors.length === 0) row.errors.push(message);
         }
+        continue;
+      }
+      if (!group.existing.isActive) {
+        const message = `O modelo "${group.existing.name}" está arquivado; reative-o antes de importar.`;
+        for (const row of rows) {
+          if (row.errors.length === 0) row.errors.push(message);
+        }
+        continue;
+      }
+    }
+    if (group.trackByAsset) {
+      if (group.existing && !group.existing.trackByAsset) {
+        // já tratado acima
       }
     }
   }
@@ -926,11 +1110,13 @@ export async function buildWarehouseImportPlan(
   const explicitCodesLower = new Set<string>();
   const explicitSerialsLower = new Set<string>();
   for (const basic of equipmentBasicRows) {
-    if (basic.errors.length > 0) continue;
+    if (basic.errors.length > 0 || !basic.trackByAsset) continue;
     const category = equipmentCategoryByRow.get(basic.index);
     if (!category) continue;
-    const existing = existingItemModelByLookup.get(
-      `${category.key}|${normalizeImportKey(basic.name)}`,
+    const existing = findExistingItemModel(
+      category,
+      basic.warehouseId,
+      normalizeImportKey(basic.name),
     );
     if (existing) existingModelIdsForAssets.add(existing.id);
     if (basic.code) explicitCodesLower.add(basic.code.toLowerCase());
@@ -1006,6 +1192,16 @@ export async function buildWarehouseImportPlan(
     target: CaseTarget,
     basic: ParsedBasicRow,
   ): boolean {
+    if (
+      basic.warehouseId &&
+      target.warehouseId &&
+      basic.warehouseId !== target.warehouseId
+    ) {
+      basic.errors.push(
+        `O Case "${target.existingCode ?? target.name}" pertence a outra unidade de armazém.`,
+      );
+      return false;
+    }
     if (target.status !== 'DISPONIVEL') {
       basic.errors.push(
         `Somente Cases disponíveis podem receber equipamentos. O Case "${target.existingCode ?? target.name}" está com status ${target.status}.`,
@@ -1026,14 +1222,19 @@ export async function buildWarehouseImportPlan(
   }
 
   for (const basic of equipmentBasicRows) {
-    if (basic.errors.length > 0) continue;
+    if (basic.errors.length > 0 || !basic.trackByAsset) continue;
     const category = equipmentCategoryByRow.get(basic.index);
     if (!category) continue;
-    const lookup = `${category.key}|${normalizeImportKey(basic.name)}`;
-    const existingModel = existingItemModelByLookup.get(lookup) ?? null;
-    const groupKey = existingModel
-      ? `IM:E:${existingModel.id}`
-      : `IM:N:${lookup}`;
+    const existingModel = findExistingItemModel(
+      category,
+      basic.warehouseId,
+      normalizeImportKey(basic.name),
+    );
+    const groupKey =
+      equipmentModelKeyByRow.get(basic.index) ??
+      (existingModel
+        ? `IM:E:${existingModel.id}`
+        : `IM:N:${basic.warehouseId ?? ''}|${category.key}|${normalizeImportKey(basic.name)}`);
     const caseTarget = equipmentCaseTargetByRow.get(basic.index) ?? null;
 
     const newUnits: NewUnitPlan[] = [];
@@ -1334,12 +1535,21 @@ export async function buildWarehouseImportPlan(
   // ---- Finaliza planos de modelos de equipamento ------------------------
   const itemModelPlanByKey = new Map<string, ItemModelPlan>();
   const itemModelPlanList: ItemModelPlan[] = [];
+  const quantityRowOutcomes = new Map<
+    number,
+    {
+      modelKey: string;
+      action: 'CREATE' | 'UPDATE' | 'SKIP';
+      messages: string[];
+    }
+  >();
 
   for (const group of modelGroups.values()) {
-    const validRows = equipmentPlanList.filter(
-      (plan) => plan.modelKey === group.key,
-    );
-    if (validRows.length === 0) continue;
+    const groupRows = group.rowIndexes
+      .map((index) => basicRows[index])
+      .filter((row): row is ParsedBasicRow => Boolean(row));
+    const validBasics = groupRows.filter((row) => row.errors.length === 0);
+    if (validBasics.length === 0) continue;
 
     let brand: string | null = null;
     let modelCode: string | null = null;
@@ -1348,8 +1558,7 @@ export async function buildWarehouseImportPlan(
     let heightCm: number | null = null;
     let lengthCm: number | null = null;
     let widthCm: number | null = null;
-    for (const rowPlan of validRows) {
-      const basic = rowPlan.basic;
+    for (const basic of validBasics) {
       brand ??= basic.brand;
       modelCode ??= basic.modelCode;
       description ??= basic.notes;
@@ -1359,18 +1568,32 @@ export async function buildWarehouseImportPlan(
       widthCm ??= basic.widthCm;
     }
 
-    const linkedModel = validRows.some((row) => row.caseTarget !== null);
-    const equipmentMode: 'INDIVIDUAL' | 'EM_CASE' = group.existing
-      ? (group.existing.equipmentMode as 'INDIVIDUAL' | 'EM_CASE')
-      : linkedModel
-        ? 'EM_CASE'
-        : 'INDIVIDUAL';
+    let stockQuantityProvided = false;
+    let stockQuantity = group.existing?.bulkStockQuantity ?? 0;
+    if (!group.trackByAsset) {
+      const providedValues = new Set(
+        validBasics
+          .filter((basic) => basic.stockQuantityProvided)
+          .map((basic) => basic.stockQuantity ?? 0),
+      );
+      if (providedValues.size > 1) {
+        const message =
+          'As linhas deste modelo informam quantidades em estoque diferentes. Use o mesmo valor para o modelo.';
+        for (const basic of validBasics) basic.errors.push(message);
+        continue;
+      }
+      if (providedValues.size === 1) {
+        stockQuantityProvided = true;
+        stockQuantity = [...providedValues][0] ?? 0;
+      }
+    }
 
     const plan: ItemModelPlan = {
       key: group.key,
       existing: group.existing,
       category: group.category,
-      name: validRows[0]?.basic.name ?? group.normalizedName,
+      warehouseId: group.warehouseId,
+      name: validBasics[0]?.name ?? group.normalizedName,
       brand,
       modelCode,
       description,
@@ -1378,13 +1601,43 @@ export async function buildWarehouseImportPlan(
       heightCm,
       lengthCm,
       widthCm,
-      equipmentMode,
+      trackByAsset: group.trackByAsset,
+      stockQuantity,
+      stockQuantityProvided,
       shouldCreate: group.existing === null,
-      shouldUpdate:
-        group.existing !== null && duplicateStrategy === 'UPDATE',
+      shouldUpdate: group.existing !== null && duplicateStrategy === 'UPDATE',
     };
     itemModelPlanByKey.set(plan.key, plan);
     itemModelPlanList.push(plan);
+
+    if (!group.trackByAsset) {
+      const action: 'CREATE' | 'UPDATE' | 'SKIP' = plan.existing
+        ? duplicateStrategy === 'SKIP'
+          ? 'SKIP'
+          : 'UPDATE'
+        : 'CREATE';
+      const messages: string[] = [];
+      if (action === 'SKIP') {
+        messages.push('Modelo controlado por quantidade existente será ignorado.');
+      } else if (action === 'CREATE') {
+        messages.push(
+          `Modelo controlado por quantidade será criado com ${stockQuantity} unidade(s) em estoque.`,
+        );
+      } else if (stockQuantityProvided) {
+        messages.push(
+          `Estoque do modelo controlado por quantidade será atualizado para ${stockQuantity} unidade(s).`,
+        );
+      } else {
+        messages.push('Modelo controlado por quantidade existente será atualizado.');
+      }
+      for (const basic of groupRows) {
+        quantityRowOutcomes.set(basic.index, {
+          modelKey: plan.key,
+          action,
+          messages,
+        });
+      }
+    }
   }
 
   // ---- Kits de equipamentos --------------------------------------------
@@ -1437,7 +1690,6 @@ export async function buildWarehouseImportPlan(
       kind: 'EQUIPAMENTO',
       existingId: model.id,
       itemModelKey: null,
-      equipmentMode: model.equipmentMode as 'INDIVIDUAL' | 'EM_CASE',
       label: model.name,
     };
     existingItemKitTargetById.set(model.id, target);
@@ -1485,7 +1737,6 @@ export async function buildWarehouseImportPlan(
           kind: 'EQUIPAMENTO',
           existingId: null,
           itemModelKey: plan.key,
-          equipmentMode: plan.equipmentMode,
           label: plan.name,
         };
     itemKitTargetByPlanKey.set(plan.key, target);
@@ -1635,15 +1886,6 @@ export async function buildWarehouseImportPlan(
       }
 
       if (!target) continue;
-      if (
-        target.kind === 'EQUIPAMENTO' &&
-        target.equipmentMode !== 'INDIVIDUAL'
-      ) {
-        basic.errors.push(
-          `Equipamentos do tipo Em Case não podem ser itens do kit "${basic.name}". Utilize o Case correspondente.`,
-        );
-        continue;
-      }
       const identity = kitTargetIdentity(target);
       const previousRow = seenTargets.get(identity);
       if (previousRow !== undefined) {
@@ -1862,6 +2104,15 @@ export async function buildWarehouseImportPlan(
         ...(basic.type === 'KIT'
           ? { itemRef: basic.kitItem, itemType: basic.kitItemType }
           : {}),
+        ...(basic.type === 'EQUIPAMENTO'
+          ? {
+              unitName: basic.unitName,
+              trackByAsset: basic.trackByAsset,
+              stockQuantity: basic.stockQuantity,
+            }
+          : basic.type === 'CASE'
+            ? { unitName: basic.unitName }
+            : {}),
         action: 'ERROR',
         messages: uniqueMessages(basic.errors),
       });
@@ -1896,6 +2147,7 @@ export async function buildWarehouseImportPlan(
         name: basic.name,
         quantity: basic.quantity,
         caseRef: basic.caseRef,
+        unitName: basic.unitName,
         action: plan.action,
         messages: uniqueMessages(plan.infoMessages),
       });
@@ -1903,6 +2155,42 @@ export async function buildWarehouseImportPlan(
     }
 
     if (basic.type === 'EQUIPAMENTO') {
+      if (!basic.trackByAsset) {
+        const outcome = quantityRowOutcomes.get(basic.index);
+        if (!outcome) {
+          errorCount += 1;
+          previewRows.push({
+            rowNumber: basic.rowNumber,
+            ...sheetPart,
+            entityType: 'EQUIPAMENTO',
+            code: basic.code ?? '',
+            name: basic.name,
+            quantity: basic.quantity,
+            caseRef: null,
+            unitName: basic.unitName,
+            trackByAsset: false,
+            stockQuantity: basic.stockQuantity ?? 0,
+            action: 'ERROR',
+            messages: ['Não foi possível planejar esta linha.'],
+          });
+          continue;
+        }
+        previewRows.push({
+          rowNumber: basic.rowNumber,
+          ...sheetPart,
+          entityType: 'EQUIPAMENTO',
+          code: basic.code ?? '',
+          name: basic.name,
+          quantity: basic.quantity,
+          caseRef: null,
+          unitName: basic.unitName,
+          trackByAsset: false,
+          stockQuantity: basic.stockQuantity ?? 0,
+          action: outcome.action,
+          messages: uniqueMessages(outcome.messages),
+        });
+        continue;
+      }
       const plan = equipmentPlansByRow.get(basic.index);
       if (!plan) {
         errorCount += 1;
@@ -1914,6 +2202,9 @@ export async function buildWarehouseImportPlan(
           name: basic.name,
           quantity: basic.quantity,
           caseRef: basic.caseRef,
+          unitName: basic.unitName,
+          trackByAsset: true,
+          stockQuantity: null,
           action: 'ERROR',
           messages: ['Não foi possível planejar esta linha.'],
         });
@@ -1927,6 +2218,9 @@ export async function buildWarehouseImportPlan(
         name: basic.name,
         quantity: basic.quantity,
         caseRef: basic.caseRef,
+        unitName: basic.unitName,
+        trackByAsset: true,
+        stockQuantity: null,
         action: plan.action,
         messages: uniqueMessages(plan.infoMessages),
       });
@@ -2111,6 +2405,7 @@ export async function applyWarehouseImportPlan(
         .update(warehouseCaseModels)
         .set({
           categoryId,
+          warehouseId: caseModel.existing.warehouseId ?? caseModel.warehouseId,
           name: caseModel.name,
           description: caseModel.description ?? caseModel.existing.description,
           tareWeightKg:
@@ -2139,6 +2434,7 @@ export async function applyWarehouseImportPlan(
       .insert(warehouseCaseModels)
       .values({
         categoryId,
+        warehouseId: caseModel.warehouseId,
         name: caseModel.name,
         caseType: 'INDIVIDUAL',
         description: caseModel.description,
@@ -2187,6 +2483,7 @@ export async function applyWarehouseImportPlan(
       await executor
         .update(warehouseCases)
         .set({
+          warehouseId: existing.warehouseId ?? casePlan.warehouseId,
           status: casePlan.status,
           notes: casePlan.notes ?? existing.notes,
           serialNumber: casePlan.serialNumber ?? existing.serialNumber,
@@ -2245,7 +2542,7 @@ export async function applyWarehouseImportPlan(
       .values({
         caseCode,
         caseModelId,
-        warehouseId: null,
+        warehouseId: casePlan.warehouseId,
         status: casePlan.status,
         integrityStatus: 'INCOMPLETO',
         nickname: null,
@@ -2282,6 +2579,14 @@ export async function applyWarehouseImportPlan(
   const itemModelPlanByKey = new Map(
     plan.itemModelPlans.map((itemModel) => [itemModel.key, itemModel]),
   );
+  const newQuantityModelsCount = plan.itemModelPlans.filter(
+    (itemModel) => !itemModel.existing && !itemModel.trackByAsset,
+  ).length;
+  const newQuantityModelCodes =
+    newQuantityModelsCount > 0
+      ? await nextWarehouseCodes(executor, newQuantityModelsCount)
+      : [];
+  let quantityModelCodeCursor = 0;
   for (const itemModel of plan.itemModelPlans) {
     const categoryId = categoryIdFor(itemModel.category);
     if (itemModel.existing) {
@@ -2291,9 +2596,17 @@ export async function applyWarehouseImportPlan(
         .update(warehouseItemModels)
         .set({
           categoryId,
+          warehouseId: itemModel.existing.warehouseId ?? itemModel.warehouseId,
           name: itemModel.name,
           brand: itemModel.brand ?? itemModel.existing.brand,
           modelCode: itemModel.modelCode ?? itemModel.existing.modelCode,
+          ...(itemModel.trackByAsset
+            ? {}
+            : {
+                bulkStockQuantity: itemModel.stockQuantityProvided
+                  ? itemModel.stockQuantity
+                  : itemModel.existing.bulkStockQuantity,
+              }),
           description:
             itemModel.description ?? itemModel.existing.description,
           weightKg:
@@ -2318,17 +2631,28 @@ export async function applyWarehouseImportPlan(
       continue;
     }
 
+    let bulkCode: string | null = null;
+    if (!itemModel.trackByAsset) {
+      bulkCode = newQuantityModelCodes[quantityModelCodeCursor] ?? null;
+      quantityModelCodeCursor += 1;
+      if (!bulkCode) {
+        const [allocated] = await nextWarehouseCodes(executor, 1);
+        if (!allocated) throw new Error('Unable to allocate imported bulk code');
+        bulkCode = allocated;
+      }
+    }
     const [inserted] = await executor
       .insert(warehouseItemModels)
       .values({
         categoryId,
+        warehouseId: itemModel.warehouseId,
         name: itemModel.name,
         brand: itemModel.brand,
         modelCode: itemModel.modelCode,
         itemKind: 'EQUIPAMENTO',
-        equipmentMode: itemModel.equipmentMode,
-        trackByAsset: true,
-        bulkStockQuantity: 0,
+        trackByAsset: itemModel.trackByAsset,
+        bulkCode,
+        bulkStockQuantity: itemModel.trackByAsset ? 0 : itemModel.stockQuantity,
         description: itemModel.description,
         weightKg:
           itemModel.weightKg === null ? null : String(itemModel.weightKg),
@@ -2376,6 +2700,11 @@ export async function applyWarehouseImportPlan(
       await executor
         .update(warehouseAssets)
         .set({
+          warehouseId:
+            existing.warehouseId ??
+            equipmentPlan.basic.warehouseId ??
+            modelPlan.warehouseId ??
+            null,
           assetCode: update.nextAssetCode,
           serialNumber: update.nextSerialNumber,
           status: update.nextStatus,
@@ -2449,7 +2778,8 @@ export async function applyWarehouseImportPlan(
           assetCode,
           itemModelId,
           caseId: null,
-          warehouseId: null,
+          warehouseId:
+            equipmentPlan.basic.warehouseId ?? modelPlan.warehouseId ?? null,
           status: unit.status,
           serialNumber: unit.serialNumber,
           acquiredAt: null,
@@ -2765,6 +3095,13 @@ function parseBasicRow(
     }
   }
 
+  const unitRaw = (cells.unit ?? '').trim();
+  let unitName: string | null = unitRaw || null;
+  if (unitName && unitName.length > 160) {
+    errors.push('A Unidade deve ter no máximo 160 caracteres.');
+    unitName = unitName.slice(0, 160);
+  }
+
   const categoryRaw = (cells.category ?? '').trim();
   const categoryProvided = categoryRaw.length > 0;
   const categoryName = categoryRaw || 'Geral';
@@ -2811,6 +3148,50 @@ function parseBasicRow(
       'Cada linha de CASE representa um Case; utilize Quantidade 1.',
     );
   }
+  const stockQuantityRaw = (cells.stockQuantity ?? '').trim();
+  let stockQuantity: number | null = null;
+  let stockQuantityProvided = false;
+  if (stockQuantityRaw) {
+    stockQuantityProvided = true;
+    if (!/^[+-]?\d+$/.test(stockQuantityRaw)) {
+      errors.push(
+        'Quantidade em Estoque deve ser um número inteiro maior ou igual a 0.',
+      );
+    } else {
+      const parsed = Number(stockQuantityRaw);
+      if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 1_000_000) {
+        errors.push(
+          'Quantidade em Estoque deve ser um número inteiro entre 0 e 1000000.',
+        );
+      } else {
+        stockQuantity = parsed;
+      }
+    }
+  }
+
+  const trackByAssetRaw = (cells.trackByAsset ?? '').trim();
+  let trackByAsset = true;
+  let trackByAssetProvided = false;
+  if (trackByAssetRaw) {
+    trackByAssetProvided = true;
+    const trackKey = normalizeImportKey(trackByAssetRaw);
+    if (
+      ['sim', 's', 'true', '1', 'yes', 'codigo individual', 'individual',
+        'por codigo individual', 'por codigo', 'codigo'].includes(trackKey)
+    ) {
+      trackByAsset = true;
+    } else if (
+      ['nao', 'n', 'false', '0', 'no', 'quantidade', 'por quantidade',
+        'estoque', 'quantidade em estoque'].includes(trackKey)
+    ) {
+      trackByAsset = false;
+    } else {
+      errors.push(
+        'Controle por Código Individual inválido. Use SIM (código individual) ou NÃO (quantidade em estoque).',
+      );
+    }
+  }
+
   if (
     type === 'EQUIPAMENTO' &&
     quantity > 1 &&
@@ -2948,6 +3329,8 @@ function parseBasicRow(
     entityType,
     type,
     code,
+    unitName,
+    warehouseId: null,
     name,
     categoryName,
     categoryProvided,
@@ -2955,6 +3338,10 @@ function parseBasicRow(
     modelCode,
     quantity,
     quantityProvided,
+    stockQuantity,
+    stockQuantityProvided,
+    trackByAsset,
+    trackByAssetProvided,
     serialNumber,
     caseRef,
     notes,

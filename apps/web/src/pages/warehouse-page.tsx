@@ -1457,7 +1457,7 @@ export function WarehousePage() {
             <StudioEmptyState
               icon={<Cpu className="size-5" />}
               title="Nenhum modelo encontrado"
-              description="Cadastre modelos de Equipamentos (Individuais ou Em Case)."
+              description="Cadastre modelos de equipamentos controlados por código individual ou por quantidade."
               action={
                 canManage ? (
                   <Button
@@ -1507,17 +1507,14 @@ export function WarehousePage() {
                               prefix={model.categoryPrefix}
                               color={model.categoryColor}
                             />
-                            <Badge
-                              variant={
-                                model.equipmentMode === 'EM_CASE'
-                                  ? 'warning'
-                                  : 'secondary'
-                              }
-                              className="text-[10px]"
-                            >
-                              {model.equipmentMode === 'EM_CASE'
-                                ? 'Em Case'
-                                : 'Individual'}
+                            <Badge variant="secondary" className="text-[10px]">
+                              {model.trackByAsset
+                                ? 'Código individual'
+                                : `Quantidade${
+                                    model.code ?? model.bulkCode
+                                      ? ` · Cód. ${model.code ?? model.bulkCode}`
+                                      : ''
+                                  }`}
                             </Badge>
                             {!model.isActive ? (
                               <Badge variant="muted">Arquivado</Badge>
@@ -1554,65 +1551,66 @@ export function WarehousePage() {
                       </div>
 
                       <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 text-xs">
-                        {model.equipmentMode === 'EM_CASE' ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-medium text-amber-900">
-                              <Boxes className="size-3.5 text-amber-600" />
-                              Equipamento em Case (código/QR)
-                            </span>
-                            <AvailabilityBadge
-                              available={model.assetCounts.available}
-                              total={model.assetCounts.total}
-                            />
-                          </div>
-                        ) : model.trackByAsset ? (
+                        <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
-                              <QrCode className="size-3.5 text-amber-600" />
-                              Individual (código/QR)
-                            </span>
-                            <AvailabilityBadge
-                              available={model.assetCounts.available}
-                              total={model.assetCounts.total}
-                            />
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                              {model.trackByAsset ? (
                                 <QrCode className="size-3.5 text-amber-600" />
-                                Individual (por quantidade)
-                              </span>
-                              <span className="sv-stencil font-bold text-zinc-900">
-                                {model.bulkStockQuantity} un. estoque
-                              </span>
-                            </div>
-                            {model.code ? (
-                              <div
-                                data-model-quantity-code-card={model.code}
-                                className="flex items-center gap-2 rounded-xl border border-amber-200/70 bg-white/80 p-2"
+                              ) : (
+                                <Boxes className="size-3.5 text-amber-600" />
+                              )}
+                              {model.trackByAsset
+                                ? 'Código individual'
+                                : 'Controle por quantidade'}
+                            </span>
+                            <span className="sv-stencil text-right font-bold text-zinc-900">
+                              {model.availableForReservationCount} disp. p/ reserva
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">
+                            {model.inCasesCount > 0 ? (
+                              <span
+                                data-model-card-in-cases={model.inCasesCount}
+                                className="inline-flex items-center rounded-full border border-amber-200/80 bg-amber-50/70 px-2 py-0.5 font-semibold text-amber-900"
                               >
-                                <WarehouseQrImage
-                                  code={model.code}
-                                  alt={model.name}
-                                  className="size-12 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-0.5"
-                                />
-                                <div className="min-w-0">
-                                  <p className="text-[9px] font-semibold tracking-wide text-zinc-500 uppercase">
-                                    Código único do estoque
-                                  </p>
-                                  <p className="sv-stencil text-xs font-bold text-amber-950">
-                                    {model.code}
-                                  </p>
-                                  <p className="text-[10px] text-zinc-500">
-                                    {model.availableStockQuantity} disponível(is) de{' '}
-                                    {model.bulkStockQuantity}
-                                  </p>
-                                </div>
-                              </div>
+                                {model.inCasesCount} em Cases
+                              </span>
+                            ) : null}
+                            <span className="sv-stencil font-semibold text-zinc-600">
+                              {model.totalCount} un.
+                            </span>
+                            {model.trackByAsset && model.inMaintenanceCount > 0 ? (
+                              <span>{model.inMaintenanceCount} em manutenção</span>
+                            ) : null}
+                            {model.trackByAsset && model.allocatedStandaloneCount > 0 ? (
+                              <span>{model.allocatedStandaloneCount} alocado(s)</span>
                             ) : null}
                           </div>
-                        )}
+                          {!model.trackByAsset && model.code ? (
+                            <div
+                              data-model-quantity-code-card={model.code}
+                              className="flex items-center gap-2 rounded-xl border border-amber-200/70 bg-white/80 p-2"
+                            >
+                              <WarehouseQrImage
+                                code={model.code}
+                                alt={model.name}
+                                className="size-12 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-0.5"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-[9px] font-semibold tracking-wide text-zinc-500 uppercase">
+                                  Código único do estoque
+                                </p>
+                                <p className="sv-stencil text-xs font-bold text-amber-950">
+                                  {model.code}
+                                </p>
+                                <p className="text-[10px] text-zinc-500">
+                                  {model.availableForReservationCount} disp. p/ reserva de{' '}
+                                  {model.totalCount} un.
+                                </p>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
 
                       {model.description ? (
@@ -1638,9 +1636,7 @@ export function WarehousePage() {
                         className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
                       >
                         <Link to={`/armazem/modelos/${model.id}`}>
-                          {model.trackByAsset
-                            ? 'Gerenciar equipamentos'
-                            : 'Abrir modelo'}
+                          Gerenciar equipamentos
                           <ArrowRight className="size-3.5" />
                         </Link>
                       </Button>

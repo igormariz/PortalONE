@@ -98,7 +98,6 @@ export async function loadModelAvailabilityForWindow(
             id: warehouseItemModels.id,
             name: warehouseItemModels.name,
             itemKind: warehouseItemModels.itemKind,
-            equipmentMode: warehouseItemModels.equipmentMode,
             trackByAsset: warehouseItemModels.trackByAsset,
             bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
             warehouseId: warehouseItemModels.warehouseId,
@@ -129,9 +128,7 @@ export async function loadModelAvailabilityForWindow(
   const trackedIndividualItemModelIds = itemModelRows
     .filter(
       (model) =>
-        model.itemKind === 'EQUIPAMENTO' &&
-        model.equipmentMode === 'INDIVIDUAL' &&
-        model.trackByAsset,
+        model.itemKind === 'EQUIPAMENTO' && model.trackByAsset,
     )
     .map((model) => model.id);
 
@@ -150,8 +147,9 @@ export async function loadModelAvailabilityForWindow(
           .where(
             and(
               inArray(warehouseAssets.itemModelId, trackedIndividualItemModelIds),
-              sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
+              eq(warehouseAssets.status, 'DISPONIVEL'),
               sql`${warehouseAssets.caseId} is null`,
+              sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = "warehouse_assets"."id" and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
               sql`${warehouseAssets.warehouseId} is not distinct from ${warehouseItemModels.warehouseId}`,
             ),
           )
@@ -183,9 +181,7 @@ export async function loadModelAvailabilityForWindow(
     itemModelRows
       .filter(
         (model) =>
-          model.itemKind === 'EQUIPAMENTO' &&
-          model.equipmentMode === 'INDIVIDUAL' &&
-          !model.trackByAsset,
+          model.itemKind === 'EQUIPAMENTO' && !model.trackByAsset,
       )
       .map((model) => model.id),
   );
@@ -196,11 +192,10 @@ export async function loadModelAvailabilityForWindow(
 
   const operationalStock = new Map<string, number>();
   for (const model of itemModelRows) {
-    const isIndividual =
-      model.itemKind === 'EQUIPAMENTO' && model.equipmentMode === 'INDIVIDUAL';
+    const isEquipment = model.itemKind === 'EQUIPAMENTO';
     operationalStock.set(
       modelKey('ITEM_MODEL', model.id),
-      !isIndividual
+      !isEquipment
         ? 0
         : model.trackByAsset
           ? Number(
@@ -319,18 +314,16 @@ export async function loadModelAvailabilityForWindow(
       bulkQuantityModelIds.has(model.modelId)
     ) {
       const availability = bulkQuantityAvailability.get(model.modelId);
-      const stock = availability?.stockQuantity ?? 0;
-      const reserved =
-        (availability?.activeMaintenanceQuantity ?? 0) +
-        (availability?.activeAllocatedUnreturnedQuantity ?? 0);
-      const availableForEvent = Math.max(0, stock - reserved);
+      const baseAvailable = availability?.availableForReservationQuantity ?? 0;
+      const reserved = reservedByOtherEvents.get(key) ?? 0;
+      const availableForEvent = Math.max(0, baseAvailable - reserved);
       const availableToAdd = Math.max(0, availableForEvent - alreadyInEvent);
       const totalRequested = params.ignoreCurrentEventDemands
         ? model.requestedQuantity
         : Math.max(model.requestedQuantity, alreadyInEvent);
       result.set(key, {
         modelName,
-        operationalStock: stock,
+        operationalStock: baseAvailable,
         reservedByOtherEvents: reserved,
         availableForEvent,
         availableInWindow: availableForEvent,
@@ -590,7 +583,6 @@ export async function listLogisticsCatalogModels(
         and(
           eq(warehouseItemModels.isActive, true),
           eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
-          eq(warehouseItemModels.equipmentMode, 'INDIVIDUAL'),
           query.unitId
             ? eq(warehouseItemModels.warehouseId, query.unitId)
             : undefined,

@@ -22,6 +22,7 @@ import {
   warehouseCaseModelsResponseSchema,
   warehouseCaseModelUpdateRequestSchema,
   warehouseCaseModelUpdateResponseSchema,
+  warehouseCaseQuantityItemSetRequestSchema,
   warehouseCaseResponseSchema,
   warehouseCasesBatchResponseSchema,
   warehouseCasesResponseSchema,
@@ -103,10 +104,12 @@ import {
 import {
   createWarehouseCasesBatch,
   deleteWarehouseCase,
+  deleteWarehouseCaseQuantityItem,
   getWarehouseCaseDetail,
   linkWarehouseAssetsToCase,
   listWarehouseCaseAvailableAssets,
   listWarehouseCases,
+  setWarehouseCaseQuantityItem,
   unlinkWarehouseAssetFromCase,
   updateWarehouseCase,
 } from '../../../modules/warehouse/warehouse-cases.service.js';
@@ -966,6 +969,69 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'warehouse.case.asset.unlink', 'warehouse_cases', params.id, {
         assetId: params.assetId,
       });
+      return warehouseCaseResponseSchema.parse({ case: caseItem });
+    },
+  );
+
+  const setCaseQuantityItemHandler = async (request: FastifyRequest) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseInWarehouseUnit(id, unitId);
+    const input = parseInput(
+      warehouseCaseQuantityItemSetRequestSchema,
+      request.body,
+    );
+    const actor = actorFrom(request);
+    const caseItem = await setWarehouseCaseQuantityItem(id, input, actor.userId);
+    await audit(
+      request,
+      'warehouse.case.quantity_item.set',
+      'warehouse_cases',
+      id,
+      {
+        equipmentModelId: input.equipmentModelId,
+        quantity: input.quantity,
+      },
+    );
+    return warehouseCaseResponseSchema.parse({ case: caseItem });
+  };
+
+  app.put(
+    '/cases/:id/quantity-items',
+    { preHandler: managePermission },
+    setCaseQuantityItemHandler,
+  );
+  app.post(
+    '/cases/:id/quantity-items',
+    { preHandler: managePermission },
+    setCaseQuantityItemHandler,
+  );
+
+  app.delete(
+    '/cases/:id/quantity-items/:equipmentModelId',
+    { preHandler: managePermission },
+    async (request) => {
+      const params = parseInput(
+        idParamSchema.extend({
+          equipmentModelId: idParamSchema.shape.id,
+        }),
+        request.params,
+      );
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseInWarehouseUnit(params.id, unitId);
+      const actor = actorFrom(request);
+      const caseItem = await deleteWarehouseCaseQuantityItem(
+        params.id,
+        params.equipmentModelId,
+        actor.userId,
+      );
+      await audit(
+        request,
+        'warehouse.case.quantity_item.remove',
+        'warehouse_cases',
+        params.id,
+        { equipmentModelId: params.equipmentModelId },
+      );
       return warehouseCaseResponseSchema.parse({ case: caseItem });
     },
   );

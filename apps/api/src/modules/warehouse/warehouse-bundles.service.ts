@@ -5,7 +5,7 @@ import type {
   WarehouseBundleLimitingItem,
   WarehouseBundleUpdateRequest,
 } from '@portalone/shared';
-import { and, asc, count, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { recordDeleteAuditTx, type DeleteAuditContext } from '../../auth/audit.js';
 import { db } from '../../db/client.js';
@@ -15,7 +15,6 @@ import {
 } from '../../lib/code-search.js';
 import {
   logisticsDemands,
-  warehouseAssets,
   warehouseBundleItems,
   warehouseBundles,
   warehouseCaseModels,
@@ -33,7 +32,7 @@ import {
   nextWarehouseCodes,
   reserveWarehouseCode,
 } from './warehouse-shared.service.js';
-import { loadQuantityAvailability } from './warehouse-quantity.service.js';
+import { loadUnifiedModelAvailability } from './warehouse-availability.service.js';
 
 async function loadBundleItems(bundleIds: string[]) {
   if (bundleIds.length === 0) return new Map<string, WarehouseBundle['items']>();
@@ -48,7 +47,6 @@ async function loadBundleItems(bundleIds: string[]) {
       itemModelId: warehouseBundleItems.itemModelId,
       itemModelName: warehouseItemModels.name,
       itemModelKind: warehouseItemModels.itemKind,
-      itemModelEquipmentMode: warehouseItemModels.equipmentMode,
       itemModelThumbPath: warehouseItemModels.thumbPath,
       itemModelTrackByAsset: warehouseItemModels.trackByAsset,
       itemModelBulkStock: warehouseItemModels.bulkStockQuantity,
@@ -75,15 +73,11 @@ async function loadBundleItems(bundleIds: string[]) {
     .where(inArray(warehouseBundleItems.bundleId, bundleIds))
     .orderBy(asc(warehouseBundleItems.id));
 
-  const trackedItemIds = [
+  const itemModelIds = [
     ...new Set(
       rows
         .filter(
-          (r) =>
-            r.itemModelId &&
-            r.itemModelKind === 'EQUIPAMENTO' &&
-            r.itemModelEquipmentMode === 'INDIVIDUAL' &&
-            r.itemModelTrackByAsset,
+          (r) => r.itemModelId && r.itemModelKind === 'EQUIPAMENTO',
         )
         .map((r) => r.itemModelId!),
     ),
@@ -94,28 +88,8 @@ async function loadBundleItems(bundleIds: string[]) {
     ),
   ];
 
-  const [assetStockRows, caseStockRows] = await Promise.all([
-    trackedItemIds.length > 0
-      ? db
-          .select({
-            itemModelId: warehouseAssets.itemModelId,
-            value: count(),
-          })
-          .from(warehouseAssets)
-          .innerJoin(
-            warehouseItemModels,
-            eq(warehouseItemModels.id, warehouseAssets.itemModelId),
-          )
-          .where(
-            and(
-              inArray(warehouseAssets.itemModelId, trackedItemIds),
-              sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
-              isNull(warehouseAssets.caseId),
-              sql`${warehouseAssets.warehouseId} is not distinct from ${warehouseItemModels.warehouseId}`,
-            ),
-          )
-          .groupBy(warehouseAssets.itemModelId)
-      : Promise.resolve([]),
+  const [itemAvailability, caseStockRows] = await Promise.all([
+    loadUnifiedModelAvailability(db, itemModelIds),
     caseModelIds.length > 0
       ? db
           .select({
@@ -138,27 +112,6 @@ async function loadBundleItems(bundleIds: string[]) {
       : Promise.resolve([]),
   ]);
 
-  const bulkQuantityModelIds = [
-    ...new Set(
-      rows
-        .filter(
-          (row) =>
-            row.itemModelId &&
-            row.itemModelKind === 'EQUIPAMENTO' &&
-            row.itemModelEquipmentMode === 'INDIVIDUAL' &&
-            !row.itemModelTrackByAsset,
-        )
-        .map((row) => row.itemModelId!),
-    ),
-  ];
-  const bulkQuantityAvailability = await loadQuantityAvailability(
-    db,
-    bulkQuantityModelIds,
-  );
-
-  const assetStockByModel = new Map(
-    assetStockRows.map((row) => [row.itemModelId, Number(row.value)]),
-  );
   const caseStockByModel = new Map(
     caseStockRows.map((row) => [row.caseModelId, Number(row.value)]),
   );
@@ -167,18 +120,12 @@ async function loadBundleItems(bundleIds: string[]) {
   for (const row of rows) {
     const list = map.get(row.bundleId) ?? [];
     const isItem = Boolean(row.itemModelId);
-    const isIndividual =
-      row.itemModelKind === 'EQUIPAMENTO' &&
-      row.itemModelEquipmentMode === 'INDIVIDUAL';
+    const isEquipment = row.itemModelKind === 'EQUIPAMENTO';
     const operationalStock = isItem
-      ? !isIndividual
+      ? !isEquipment
         ? 0
-        : row.itemModelTrackByAsset
-          ? (assetStockByModel.get(row.itemModelId!) ?? 0)
-          : (bulkQuantityAvailability.get(row.itemModelId!)
-              ?.availableStockQuantity ??
-            row.itemModelBulkStock ??
-            0)
+        : (itemAvailability.get(row.itemModelId!)
+            ?.availableForReservationCount ?? 0)
       : (caseStockByModel.get(row.caseModelId!) ?? 0);
 
     list.push({
@@ -232,7 +179,6 @@ async function validateBundleItems(
           .select({
             id: warehouseItemModels.id,
             name: warehouseItemModels.name,
-            equipmentMode: warehouseItemModels.equipmentMode,
             warehouseId: warehouseItemModels.warehouseId,
           })
           .from(warehouseItemModels)
@@ -279,17 +225,6 @@ async function validateBundleItems(
     }
   }
 
-  const caseOnlyEquipment = itemRows.find(
-    (row) => row.equipmentMode === 'EM_CASE',
-  );
-  if (caseOnlyEquipment) {
-    throw new HttpError(
-      400,
-      'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
-      `Equipamentos do tipo 'Em Case' não podem compor Kits de equipamentos (${caseOnlyEquipment.name}). Utilize o Case correspondente.`,
-      { itemModelId: caseOnlyEquipment.id },
-    );
-  }
 }
 
 async function assertValidKitUnit(unitId: string) {

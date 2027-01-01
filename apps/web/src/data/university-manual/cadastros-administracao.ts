@@ -11,7 +11,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
   icon: 'settings',
   accent: 'zinc',
   estimatedMinutes: 24,
-  lastUpdated: '2026-12-31',
+  lastUpdated: '2027-01-01',
   whereToFind: [
     'Menu lateral → Administração → Pessoas',
     'Menu lateral → Administração → Locais',
@@ -1096,7 +1096,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
       lead:
         'A aba Import/Export é a Central de Import/Export: importa cadastros em lote com pré-validação completa ou exporta toda a base de Equipamentos, Cases e Kits de equipamentos em planilha (.xlsx) ou arquivo .csv.',
       paragraphs: [
-        'O módulo “Equipamentos, Cases e Kits de equipamentos” oferece o modelo oficial para baixar (.xlsx ou .csv) com as colunas Tipo, Código, Nome, Categoria, Marca, Quantidade, Número de Série, Código do Case, Status, Medidas, Peso, Observações, Item do Kit e Tipo do Item, além dos botões Exportar banco (.xlsx ou .csv) com a contagem atual de Cases, Modelos (unidades) e Kits.',
+        'O módulo “Equipamentos, Cases e Kits de equipamentos” oferece o modelo oficial para baixar (.xlsx ou .csv) com as colunas Tipo, Código, Unidade, Nome, Categoria, Marca, Código do Modelo, Quantidade, Quantidade em Estoque, Controle por Código Individual, Número de Série, Código do Case, Status, Medidas, Peso, Observações, Item do Kit e Tipo do Item, além dos botões Exportar banco (.xlsx ou .csv) com a contagem atual de Cases, Modelos (unidades) e Kits. Na coluna Unidade, informe o nome da unidade de armazém quando o cadastro pertencer a uma unidade específica. Em Controle por Código Individual, use SIM para equipamentos com código por unidade ou NÃO para modelos controlados por quantidade, preenchendo Quantidade em Estoque nesse caso; equipamentos individuais podem ser vinculados a um Case existente pela coluna Código do Case. Colunas legadas não reconhecidas são aceitas e ignoradas, e a exportação também inclui os modelos controlados por quantidade.',
         'A importação acontece em duas etapas. ETAPA 1 · ARQUIVO: selecionar o arquivo .xlsx ou .csv, escolher o que fazer com registros existentes (Ignorar existentes ou Atualizar dados existentes) e clicar em Analisar arquivo. ETAPA 2 · PRÉVIA E VALIDAÇÃO: resumo, tabela de linhas com etiquetas Criar, Atualizar, Ignorar ou Erro, filtros de linhas, opção de baixar um .csv com os erros e caixa de seleção “Ignorar linhas com erro e importar somente as válidas”. O botão Confirmar importação conclui e mostra um resumo.',
         'A Zona de perigo só aparece para quem tem permissão de exclusão permanente e executa a limpeza total do banco de Equipamentos, Cases e Kits mediante a digitação exata de “APAGAR TUDO”. A ação preserva Leads, Eventos, Pessoas, Locais, Usuários e Configurações, mas remove o catálogo do Armazém.',
       ],

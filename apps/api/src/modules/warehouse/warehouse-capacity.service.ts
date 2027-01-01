@@ -6,6 +6,7 @@ import {
   warehouseCases,
   warehouseItemModels,
 } from '../../db/schema/index.js';
+import { loadQuantityAvailability } from './warehouse-quantity.service.js';
 import type { WarehouseDb } from './warehouse-shared.service.js';
 
 export type EquipmentCapacitySnapshot = {
@@ -55,48 +56,72 @@ export async function loadEquipmentCapacitySnapshots(
   }
   if (uniqueIds.length === 0) return map;
 
-  const [assetRows, slotRows] = await Promise.all([
-    executor
-      .select({
-        itemModelId: warehouseAssets.itemModelId,
-        totalActive: sql<number>`count(*)::int`,
-        unlinkedAvailable: sql<number>`count(*) filter (where ${warehouseAssets.caseId} is null and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO')))::int`,
-      })
-      .from(warehouseAssets)
-      .where(
-        and(
-          inArray(warehouseAssets.itemModelId, uniqueIds),
-          ne(warehouseAssets.status, 'BAIXADO'),
-        ),
-      )
-      .groupBy(warehouseAssets.itemModelId),
-    executor
-      .select({
-        itemModelId: warehouseCaseModelItems.itemModelId,
-        allocatedSlots: sql<number>`coalesce(sum(${warehouseCaseModelItems.expectedQuantity}), 0)::int`,
-      })
-      .from(warehouseCases)
-      .innerJoin(
-        warehouseCaseModelItems,
-        eq(warehouseCaseModelItems.caseModelId, warehouseCases.caseModelId),
-      )
-      .where(
-        and(
-          inArray(warehouseCaseModelItems.itemModelId, uniqueIds),
-          ne(warehouseCases.status, 'BAIXADO'),
-          options.excludeCaseModelId
-            ? ne(warehouseCases.caseModelId, options.excludeCaseModelId)
-            : undefined,
-        ),
-      )
-      .groupBy(warehouseCaseModelItems.itemModelId),
-  ]);
+  const [assetRows, slotRows, modelRows, quantityAvailability] =
+    await Promise.all([
+      executor
+        .select({
+          itemModelId: warehouseAssets.itemModelId,
+          totalActive: sql<number>`count(*)::int`,
+          unlinkedAvailable: sql<number>`count(*) filter (where ${warehouseAssets.status} = 'DISPONIVEL' and ${warehouseAssets.caseId} is null and not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = "warehouse_assets"."id" and "la"."status" in ('ALOCADO', 'RETIRADO')) and not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = "warehouse_assets"."id" and "mo"."status" in ('OPEN', 'IN_PROGRESS')))::int`,
+        })
+        .from(warehouseAssets)
+        .where(
+          and(
+            inArray(warehouseAssets.itemModelId, uniqueIds),
+            ne(warehouseAssets.status, 'BAIXADO'),
+          ),
+        )
+        .groupBy(warehouseAssets.itemModelId),
+      executor
+        .select({
+          itemModelId: warehouseCaseModelItems.itemModelId,
+          allocatedSlots: sql<number>`coalesce(sum(${warehouseCaseModelItems.expectedQuantity}), 0)::int`,
+        })
+        .from(warehouseCases)
+        .innerJoin(
+          warehouseCaseModelItems,
+          eq(warehouseCaseModelItems.caseModelId, warehouseCases.caseModelId),
+        )
+        .where(
+          and(
+            inArray(warehouseCaseModelItems.itemModelId, uniqueIds),
+            ne(warehouseCases.status, 'BAIXADO'),
+            options.excludeCaseModelId
+              ? ne(warehouseCases.caseModelId, options.excludeCaseModelId)
+              : undefined,
+          ),
+        )
+        .groupBy(warehouseCaseModelItems.itemModelId),
+      executor
+        .select({
+          id: warehouseItemModels.id,
+          trackByAsset: warehouseItemModels.trackByAsset,
+          bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+        })
+        .from(warehouseItemModels)
+        .where(inArray(warehouseItemModels.id, uniqueIds)),
+      loadQuantityAvailability(executor, uniqueIds),
+    ]);
 
   for (const row of assetRows) {
     const entry = map.get(row.itemModelId);
     if (!entry) continue;
     entry.totalActiveEquipment = Number(row.totalActive);
     entry.unlinkedAvailableAssets = Number(row.unlinkedAvailable);
+  }
+
+  for (const model of modelRows) {
+    if (model.trackByAsset) continue;
+    const entry = map.get(model.id);
+    if (!entry) continue;
+    const availability = quantityAvailability.get(model.id);
+    const stock = Number(
+      availability?.stockQuantity ?? model.bulkStockQuantity ?? 0,
+    );
+    entry.totalActiveEquipment = stock;
+    entry.unlinkedAvailableAssets = Number(
+      availability?.availableForReservationQuantity ?? 0,
+    );
   }
 
   for (const row of slotRows) {

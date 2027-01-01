@@ -25,9 +25,11 @@ import {
   warehouseAssets,
   warehouseCaseModelItems,
   warehouseCaseModels,
+  warehouseCaseQuantityItems,
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouseMaintenanceOrders,
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -51,6 +53,10 @@ import {
   lockEquipmentModelsForCapacity,
 } from './warehouse-capacity.service.js';
 import { loadWarehouseAssetsByIds } from './warehouse-assets.service.js';
+import {
+  loadQuantityAvailability,
+  loadQuantityAvailabilityForModel,
+} from './warehouse-quantity.service.js';
 import {
   assertActiveWarehouse,
   getWarehouseLocation,
@@ -78,6 +84,7 @@ type CaseRow = WarehouseJoinRow & {
 
 type CaseAggregate = {
   linkedAssetCount: number;
+  linkedQuantityCount: number;
   activeItemCount: number;
   expectedItemCount: number;
   expectedEquipmentCount: number;
@@ -110,6 +117,7 @@ function toCase(row: CaseRow, agg: CaseAggregate): WarehouseCase {
     imagePath: row.imagePath,
     thumbPath: row.thumbPath,
     linkedAssetCount: agg.linkedAssetCount,
+    linkedQuantityCount: agg.linkedQuantityCount,
     activeItemCount: agg.activeItemCount,
     expectedItemCount: agg.expectedItemCount,
     expectedEquipmentCount: agg.expectedEquipmentCount,
@@ -160,7 +168,7 @@ async function loadCaseAggregates(
   const caseIds = cases.map((item) => item.id);
   const caseModelIds = [...new Set(cases.map((item) => item.caseModelId))];
 
-  const [assetRows, compositionRows] = await Promise.all([
+  const [assetRows, quantityRows, compositionRows] = await Promise.all([
     db
       .select({
         caseId: warehouseAssets.caseId,
@@ -177,10 +185,25 @@ async function loadCaseAggregates(
       .where(inArray(warehouseAssets.caseId, caseIds)),
     db
       .select({
+        caseId: warehouseCaseQuantityItems.caseId,
+        itemModelId: warehouseCaseQuantityItems.equipmentModelId,
+        itemModelName: warehouseItemModels.name,
+        itemModelKind: warehouseItemModels.itemKind,
+        quantity: warehouseCaseQuantityItems.quantity,
+      })
+      .from(warehouseCaseQuantityItems)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseQuantityItems.equipmentModelId),
+      )
+      .where(inArray(warehouseCaseQuantityItems.caseId, caseIds)),
+    db
+      .select({
         caseModelId: warehouseCaseModelItems.caseModelId,
         itemModelId: warehouseCaseModelItems.itemModelId,
         itemModelName: warehouseItemModels.name,
         itemModelKind: warehouseItemModels.itemKind,
+        trackByAsset: warehouseItemModels.trackByAsset,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
       })
       .from(warehouseCaseModelItems)
@@ -193,7 +216,9 @@ async function loadCaseAggregates(
   ]);
 
   const totalAssetsByCase = new Map<string, number>();
+  const totalQuantitiesByCase = new Map<string, number>();
   const availableAssetsByCaseModel = new Map<string, number>();
+  const quantityByCaseModel = new Map<string, number>();
   const linkedAssetsByCase = new Map<
     string,
     Map<string, { name: string; kind: 'EQUIPAMENTO'; count: number }>
@@ -220,6 +245,25 @@ async function loadCaseAggregates(
     });
     linkedAssetsByCase.set(row.caseId, byModel);
   }
+  for (const row of quantityRows) {
+    totalQuantitiesByCase.set(
+      row.caseId,
+      (totalQuantitiesByCase.get(row.caseId) ?? 0) + row.quantity,
+    );
+    quantityByCaseModel.set(
+      `${row.caseId}:${row.itemModelId}`,
+      (quantityByCaseModel.get(`${row.caseId}:${row.itemModelId}`) ?? 0) +
+        row.quantity,
+    );
+    const byModel = linkedAssetsByCase.get(row.caseId) ?? new Map();
+    const current = byModel.get(row.itemModelId);
+    byModel.set(row.itemModelId, {
+      name: row.itemModelName,
+      kind: row.itemModelKind as 'EQUIPAMENTO',
+      count: (current?.count ?? 0) + row.quantity,
+    });
+    linkedAssetsByCase.set(row.caseId, byModel);
+  }
 
   const compositionByModel = new Map<
     string,
@@ -227,6 +271,7 @@ async function loadCaseAggregates(
       itemModelId: string;
       itemModelName: string;
       itemModelKind: 'EQUIPAMENTO';
+      trackByAsset: boolean;
       expectedQuantity: number;
     }>
   >();
@@ -236,6 +281,7 @@ async function loadCaseAggregates(
       itemModelId: row.itemModelId,
       itemModelName: row.itemModelName,
       itemModelKind: row.itemModelKind as 'EQUIPAMENTO',
+      trackByAsset: row.trackByAsset,
       expectedQuantity: row.expectedQuantity,
     });
     compositionByModel.set(row.caseModelId, list);
@@ -257,7 +303,9 @@ async function loadCaseAggregates(
       expectedEquipmentCount += line.expectedQuantity;
 
       const key = `${caseItem.id}:${line.itemModelId}`;
-      const current = availableAssetsByCaseModel.get(key) ?? 0;
+      const current = line.trackByAsset
+        ? (availableAssetsByCaseModel.get(key) ?? 0)
+        : (quantityByCaseModel.get(key) ?? 0);
 
       activeItemCount += Math.min(current, line.expectedQuantity);
 
@@ -275,13 +323,13 @@ async function loadCaseAggregates(
 
     const linkedAssets = linkedAssetsByCase.get(caseItem.id);
     if (linkedAssets) {
-      for (const [itemModelId, asset] of linkedAssets) {
+      for (const [itemModelId, linked] of linkedAssets) {
         if (compositionIds.has(itemModelId)) continue;
         extraItems.push({
           itemModelId,
-          itemModelName: asset.name,
-          itemModelKind: asset.kind,
-          currentQuantity: asset.count,
+          itemModelName: linked.name,
+          itemModelKind: linked.kind,
+          currentQuantity: linked.count,
           expectedQuantity: 0,
           reason: 'REMOVED_FROM_RECIPE',
         });
@@ -292,6 +340,7 @@ async function loadCaseAggregates(
 
     result.set(caseItem.id, {
       linkedAssetCount: totalAssetsByCase.get(caseItem.id) ?? 0,
+      linkedQuantityCount: totalQuantitiesByCase.get(caseItem.id) ?? 0,
       activeItemCount,
       expectedItemCount,
       expectedEquipmentCount,
@@ -306,6 +355,7 @@ async function loadCaseAggregates(
 function emptyCaseAggregate(): CaseAggregate {
   return {
     linkedAssetCount: 0,
+    linkedQuantityCount: 0,
     activeItemCount: 0,
     expectedItemCount: 0,
     expectedEquipmentCount: 0,
@@ -428,13 +478,14 @@ async function loadCaseRow(caseId: string): Promise<CaseRow> {
 }
 
 async function loadCaseCompositionWithLinked(caseId: string, caseModelId: string) {
-  const [composition, linkedRows] = await Promise.all([
+  const [composition, linkedRows, linkedQuantityRows] = await Promise.all([
     db
       .select({
         id: warehouseCaseModelItems.id,
         itemModelId: warehouseCaseModelItems.itemModelId,
         itemModelName: warehouseItemModels.name,
         itemModelKind: warehouseItemModels.itemKind,
+        trackByAsset: warehouseItemModels.trackByAsset,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
       })
       .from(warehouseCaseModelItems)
@@ -451,6 +502,13 @@ async function loadCaseCompositionWithLinked(caseId: string, caseModelId: string
       })
       .from(warehouseAssets)
       .where(eq(warehouseAssets.caseId, caseId)),
+    db
+      .select({
+        equipmentModelId: warehouseCaseQuantityItems.equipmentModelId,
+        quantity: warehouseCaseQuantityItems.quantity,
+      })
+      .from(warehouseCaseQuantityItems)
+      .where(eq(warehouseCaseQuantityItems.caseId, caseId)),
   ]);
 
   const linkedMap = new Map<string, number>();
@@ -464,20 +522,66 @@ async function loadCaseCompositionWithLinked(caseId: string, caseModelId: string
       );
     }
   }
+  const quantityMap = new Map<string, number>();
+  for (const row of linkedQuantityRows) {
+    quantityMap.set(
+      row.equipmentModelId,
+      (quantityMap.get(row.equipmentModelId) ?? 0) + row.quantity,
+    );
+  }
 
-  return composition.map((line) => ({
-    ...line,
-    itemModelKind: line.itemModelKind as 'EQUIPAMENTO',
-    linkedQuantity: linkedMap.get(line.itemModelId) ?? 0,
-    availableQuantity: availableMap.get(line.itemModelId) ?? 0,
-    notes: null,
-  }));
+  return composition.map((line) => {
+    const isTracked = line.trackByAsset;
+    const linked = isTracked
+      ? (linkedMap.get(line.itemModelId) ?? 0)
+      : (quantityMap.get(line.itemModelId) ?? 0);
+    const available = isTracked
+      ? (availableMap.get(line.itemModelId) ?? 0)
+      : (quantityMap.get(line.itemModelId) ?? 0);
+    return {
+      ...line,
+      itemModelKind: line.itemModelKind as 'EQUIPAMENTO',
+      trackByAsset: isTracked,
+      linkedQuantity: linked,
+      availableQuantity: available,
+      notes: null,
+    };
+  });
 }
 
 export async function getWarehouseCaseDetail(
   caseId: string,
 ): Promise<WarehouseCaseDetail> {
   const row = await loadCaseRow(caseId);
+  const quantityRows = await db
+    .select({
+      id: warehouseCaseQuantityItems.id,
+      equipmentModelId: warehouseCaseQuantityItems.equipmentModelId,
+      quantity: warehouseCaseQuantityItems.quantity,
+      equipmentModelName: warehouseItemModels.name,
+      modelCode: warehouseItemModels.bulkCode,
+      bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+      categoryName: warehouseCategories.name,
+      categoryColor: warehouseCategories.color,
+      thumbPath: warehouseItemModels.thumbPath,
+    })
+    .from(warehouseCaseQuantityItems)
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseCaseQuantityItems.equipmentModelId),
+    )
+    .innerJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseItemModels.categoryId),
+    )
+    .where(eq(warehouseCaseQuantityItems.caseId, caseId))
+    .orderBy(asc(warehouseItemModels.name));
+
+  const quantityAvailability = await loadQuantityAvailability(
+    db,
+    quantityRows.map((item) => item.equipmentModelId),
+  );
+
   const [composition, aggregates, linkedAssets, history] = await Promise.all([
     loadCaseCompositionWithLinked(caseId, row.case.caseModelId),
     loadCaseAggregates([{ id: caseId, caseModelId: row.case.caseModelId }]),
@@ -499,6 +603,22 @@ export async function getWarehouseCaseDetail(
       : null,
     expectedComposition: composition,
     linkedAssets,
+    quantityItems: quantityRows.map((item) => ({
+      id: item.id,
+      equipmentModelId: item.equipmentModelId,
+      equipmentModelName: item.equipmentModelName,
+      modelCode: item.modelCode,
+      categoryName: item.categoryName,
+      categoryColor: item.categoryColor,
+      thumbPath: item.thumbPath,
+      quantity: item.quantity,
+      bulkStockQuantity: item.bulkStockQuantity,
+      availableStandaloneStock: Math.max(
+        0,
+        quantityAvailability.get(item.equipmentModelId)
+          ?.availableForReservationQuantity ?? 0,
+      ),
+    })),
     history,
   };
 }
@@ -509,55 +629,18 @@ export async function listWarehouseCaseAvailableAssets(
   unitId?: string,
 ): Promise<WarehouseAsset[]> {
   const row = await loadCaseRow(caseId);
-  const composition = await db
-    .select({
-      itemModelId: warehouseCaseModelItems.itemModelId,
-      itemModelKind: warehouseItemModels.itemKind,
-      expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-    })
-    .from(warehouseCaseModelItems)
-    .innerJoin(
-      warehouseItemModels,
-      eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
-    )
-    .where(
-      and(
-        eq(warehouseCaseModelItems.caseModelId, row.case.caseModelId),
-        eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
-        unitId ? eq(warehouseItemModels.warehouseId, unitId) : undefined,
-      ),
-    );
-
-  const linkedRows = await db
-    .select({ itemModelId: warehouseAssets.itemModelId, value: count() })
-    .from(warehouseAssets)
-    .where(eq(warehouseAssets.caseId, caseId))
-    .groupBy(warehouseAssets.itemModelId);
-  const linkedByModel = new Map(
-    linkedRows.map((linked) => [linked.itemModelId, linked.value]),
-  );
-
-  const eligibleModelIds = composition
-    .filter(
-      (line) =>
-        line.expectedQuantity - (linkedByModel.get(line.itemModelId) ?? 0) > 0,
-    )
-    .map((line) => line.itemModelId);
-
-  if (eligibleModelIds.length === 0) return [];
-
-  if (query.itemModelId && !eligibleModelIds.includes(query.itemModelId)) {
-    return [];
-  }
+  if (row.case.status === 'BAIXADO') return [];
 
   const conditions = [
     isNull(warehouseAssets.caseId),
-    ne(warehouseAssets.status, 'BAIXADO'),
-    inArray(
-      warehouseAssets.itemModelId,
-      query.itemModelId ? [query.itemModelId] : eligibleModelIds,
-    ),
+    eq(warehouseAssets.status, 'DISPONIVEL'),
+    eq(warehouseItemModels.trackByAsset, true),
+    ...(query.itemModelId
+      ? [eq(warehouseAssets.itemModelId, query.itemModelId)]
+      : []),
     ...(unitId ? [eq(warehouseAssets.warehouseId, unitId)] : []),
+    sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = ${warehouseAssets.id} and "la"."status" in ('ALOCADO', 'RETIRADO'))`,
+    sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = ${warehouseAssets.id} and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
   ];
 
   if (query.q) {
@@ -638,6 +721,7 @@ export async function createWarehouseCasesBatch(
         itemModelId: warehouseCaseModelItems.itemModelId,
         itemModelName: warehouseItemModels.name,
         itemModelKind: warehouseItemModels.itemKind,
+        trackByAsset: warehouseItemModels.trackByAsset,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
         itemModelWarehouseId: warehouseItemModels.warehouseId,
       })
@@ -661,10 +745,13 @@ export async function createWarehouseCasesBatch(
       );
     }
 
-    const equipmentComposition = composition;
-    const equipmentModelIds = equipmentComposition.map(
-      (line) => line.itemModelId,
+    const trackedComposition = composition.filter(
+      (line) => line.trackByAsset,
     );
+    const quantityComposition = composition.filter(
+      (line) => !line.trackByAsset,
+    );
+    const equipmentModelIds = composition.map((line) => line.itemModelId);
 
     if (equipmentModelIds.length > 0) {
       await lockEquipmentModelsForCapacity(tx, equipmentModelIds);
@@ -674,7 +761,7 @@ export async function createWarehouseCasesBatch(
       );
 
       const shortages: CaseCapacityShortage[] = [];
-      for (const line of equipmentComposition) {
+      for (const line of composition) {
         const cap =
           snapshots.get(line.itemModelId) ?? emptyEquipmentCapacitySnapshot();
         const requestedTotal = input.quantity * line.expectedQuantity;
@@ -721,7 +808,7 @@ export async function createWarehouseCasesBatch(
     const explicitAssetIds = [...new Set(input.assetIds ?? [])];
     if (explicitAssetIds.length > 0) {
       const expectedByModel = new Map(
-        equipmentComposition.map((line) => [
+        trackedComposition.map((line) => [
           line.itemModelId,
           line.expectedQuantity * input.quantity,
         ]),
@@ -739,6 +826,24 @@ export async function createWarehouseCasesBatch(
           'Um ou mais equipamentos selecionados não existem.',
         );
       }
+
+      const openMaintenanceRows = await tx
+        .select({ assetId: warehouseMaintenanceOrders.assetId })
+        .from(warehouseMaintenanceOrders)
+        .where(
+          and(
+            inArray(warehouseMaintenanceOrders.assetId, explicitAssetIds),
+            inArray(warehouseMaintenanceOrders.status, [
+              'OPEN',
+              'IN_PROGRESS',
+            ]),
+          ),
+        );
+      const assetsInMaintenance = new Set(
+        openMaintenanceRows
+          .map((row) => row.assetId)
+          .filter((id): id is string => Boolean(id)),
+      );
 
       for (const asset of selectedRows) {
         await assertNotAllocatedInField(tx, 'ASSET', asset.id);
@@ -761,6 +866,20 @@ export async function createWarehouseCasesBatch(
             409,
             'WAREHOUSE_TERMINAL_STATUS',
             `O equipamento ${asset.assetCode} está baixado e não pode ser vinculado.`,
+          );
+        }
+        if (asset.status !== 'DISPONIVEL') {
+          throw new HttpError(
+            409,
+            'WAREHOUSE_ASSET_UNAVAILABLE',
+            `O equipamento ${asset.assetCode} não está disponível para reserva no momento.`,
+          );
+        }
+        if (assetsInMaintenance.has(asset.id)) {
+          throw new HttpError(
+            409,
+            'WAREHOUSE_ASSET_UNAVAILABLE',
+            `O equipamento ${asset.assetCode} possui manutenção em aberto e não pode ser vinculado a um case.`,
           );
         }
         const maxNeeded = expectedByModel.get(asset.itemModelId);
@@ -788,7 +907,7 @@ export async function createWarehouseCasesBatch(
       string,
       Array<typeof warehouseAssets.$inferSelect>
     >();
-    for (const line of equipmentComposition) {
+    for (const line of trackedComposition) {
       const totalNeeded = input.quantity * line.expectedQuantity;
       const chosen = [...(explicitAssetsByModel.get(line.itemModelId) ?? [])];
       const remainingToPick = totalNeeded - chosen.length;
@@ -803,7 +922,7 @@ export async function createWarehouseCasesBatch(
               eq(warehouseAssets.itemModelId, line.itemModelId),
               eq(warehouseAssets.warehouseId, warehouse.id),
               isNull(warehouseAssets.caseId),
-              ne(warehouseAssets.status, 'BAIXADO'),
+              eq(warehouseAssets.status, 'DISPONIVEL'),
               alreadyPickedIds.length > 0
                 ? sql`${warehouseAssets.id} not in (${sql.join(
                     alreadyPickedIds.map((id) => sql`${id}`),
@@ -811,12 +930,10 @@ export async function createWarehouseCasesBatch(
                   )})`
                 : undefined,
               sql`not exists (select 1 from "logistics_allocations" "la" where "la"."asset_id" = ${warehouseAssets.id} and "la"."status" in ('ALOCADO', 'RETIRADO'))`,
+              sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = ${warehouseAssets.id} and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
             ),
           )
-          .orderBy(
-            sql`case when ${warehouseAssets.status} = 'DISPONIVEL' then 0 else 1 end asc`,
-            asc(warehouseAssets.assetCode),
-          )
+          .orderBy(asc(warehouseAssets.assetCode))
           .limit(remainingToPick)
           .for('update');
 
@@ -887,7 +1004,7 @@ export async function createWarehouseCasesBatch(
         actorUserId,
       });
 
-      for (const line of equipmentComposition) {
+      for (const line of trackedComposition) {
         const pool = poolByModel.get(line.itemModelId) ?? [];
         const start = poolCursorByModel.get(line.itemModelId) ?? 0;
         const slice = pool.slice(start, start + line.expectedQuantity);
@@ -916,6 +1033,17 @@ export async function createWarehouseCasesBatch(
             actorUserId,
           });
         }
+      }
+
+      if (quantityComposition.length > 0) {
+        await tx.insert(warehouseCaseQuantityItems).values(
+          quantityComposition.map((line) => ({
+            caseId: caseRow.id,
+            equipmentModelId: line.itemModelId,
+            quantity: line.expectedQuantity,
+            updatedAt: new Date(),
+          })),
+        );
       }
 
       await recalculateCaseIntegrity(tx, caseRow.id);
@@ -1073,17 +1201,6 @@ export async function linkWarehouseAssetsToCase(
       );
     }
 
-    const compositionRows = await tx
-      .select({
-        itemModelId: warehouseCaseModelItems.itemModelId,
-        expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-      })
-      .from(warehouseCaseModelItems)
-      .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId));
-    const expectedByModel = new Map(
-      compositionRows.map((row) => [row.itemModelId, row.expectedQuantity]),
-    );
-
     const uniqueIds = [...new Set(input.assetIds)];
     const assets = await tx
       .select()
@@ -1099,13 +1216,22 @@ export async function linkWarehouseAssetsToCase(
       );
     }
 
-    const linkedRows = await tx
-      .select({ itemModelId: warehouseAssets.itemModelId, value: count() })
-      .from(warehouseAssets)
-      .where(eq(warehouseAssets.caseId, caseId))
-      .groupBy(warehouseAssets.itemModelId);
-    const linkedByModel = new Map(
-      linkedRows.map((row) => [row.itemModelId, row.value]),
+    const openMaintenanceRows = await tx
+      .select({ assetId: warehouseMaintenanceOrders.assetId })
+      .from(warehouseMaintenanceOrders)
+      .where(
+        and(
+          inArray(warehouseMaintenanceOrders.assetId, uniqueIds),
+          inArray(warehouseMaintenanceOrders.status, [
+            'OPEN',
+            'IN_PROGRESS',
+          ]),
+        ),
+      );
+    const assetsInMaintenance = new Set(
+      openMaintenanceRows
+        .map((row) => row.assetId)
+        .filter((id): id is string => Boolean(id)),
     );
 
     for (const asset of assets) {
@@ -1137,25 +1263,21 @@ export async function linkWarehouseAssetsToCase(
         );
       }
 
-      const expected = expectedByModel.get(asset.itemModelId);
-      if (!expected) {
+      if (asset.status !== 'DISPONIVEL') {
         throw new HttpError(
           409,
-          'CASE_COMPOSITION_MISMATCH',
-          `O equipamento ${asset.assetCode} não faz parte da composição deste case.`,
+          'WAREHOUSE_ASSET_UNAVAILABLE',
+          `O equipamento ${asset.assetCode} não está disponível para reserva no momento.`,
         );
       }
 
-      const current = linkedByModel.get(asset.itemModelId) ?? 0;
-      if (current + 1 > expected) {
+      if (assetsInMaintenance.has(asset.id)) {
         throw new HttpError(
           409,
-          'CASE_CAPACITY_EXCEEDED',
-          `A quantidade esperada de ${asset.itemModelId} neste case já foi atingida.`,
+          'WAREHOUSE_ASSET_UNAVAILABLE',
+          `O equipamento ${asset.assetCode} possui manutenção em aberto e não pode ser vinculado a um case.`,
         );
       }
-
-      linkedByModel.set(asset.itemModelId, current + 1);
 
       await tx
         .update(warehouseAssets)
@@ -1257,6 +1379,205 @@ export async function getWarehouseCaseByCode(
   return caseRow ?? null;
 }
 
+export async function setWarehouseCaseQuantityItem(
+  caseId: string,
+  input: { equipmentModelId: string; quantity: number },
+  actorUserId: string,
+): Promise<WarehouseCaseDetail> {
+  await db.transaction(async (tx) => {
+    const [caseRow] = await tx
+      .select()
+      .from(warehouseCases)
+      .where(eq(warehouseCases.id, caseId))
+      .limit(1)
+      .for('update');
+    if (!caseRow) {
+      throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+    }
+    if (caseRow.status === 'BAIXADO') {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_TERMINAL_STATUS',
+        'Este case está baixado e não pode mais ser editado.',
+      );
+    }
+
+    const [model] = await tx
+      .select()
+      .from(warehouseItemModels)
+      .where(eq(warehouseItemModels.id, input.equipmentModelId))
+      .limit(1)
+      .for('update');
+    if (!model) {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_ITEM_MODEL_NOT_FOUND',
+        'Modelo de equipamento não encontrado.',
+      );
+    }
+    if (model.warehouseId !== caseRow.warehouseId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Este modelo de equipamento pertence a outra unidade de armazém e não pode ser vinculado a este case.',
+      );
+    }
+    if (model.itemKind !== 'EQUIPAMENTO') {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_ITEM_MODEL_INVALID',
+        'Somente modelos de equipamento podem ser vinculados ao case.',
+      );
+    }
+    if (model.trackByAsset) {
+      throw new HttpError(
+        409,
+        'MODEL_TRACKING_MODE_INVALID',
+        `O modelo "${model.name}" é controlado por código individual. Vincule as unidades físicas livres em vez de quantidade.`,
+        { equipmentModelId: model.id },
+      );
+    }
+
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
+
+    const [existing] = await tx
+      .select()
+      .from(warehouseCaseQuantityItems)
+      .where(
+        and(
+          eq(warehouseCaseQuantityItems.caseId, caseId),
+          eq(warehouseCaseQuantityItems.equipmentModelId, model.id),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    const currentQuantity = existing?.quantity ?? 0;
+    const delta = input.quantity - currentQuantity;
+
+    if (delta > 0) {
+      if (caseRow.status !== 'DISPONIVEL') {
+        throw new HttpError(
+          409,
+          'CASE_UNAVAILABLE_FOR_LINK',
+          'Somente cases disponíveis podem receber quantidades de equipamentos.',
+        );
+      }
+      const availability = await loadQuantityAvailabilityForModel(tx, model.id);
+      const availableStandaloneStock =
+        availability.availableForReservationQuantity;
+      if (delta > availableStandaloneStock) {
+        throw new HttpError(
+          409,
+          'INSUFFICIENT_STANDALONE_STOCK',
+          `Não há unidades avulsas suficientes de "${model.name}" para colocar neste Case: ${availableStandaloneStock} unidade(s) avulsa(s) livre(s), solicitado aumentar ${delta} un. (quantidade atual neste Case: ${currentQuantity}).`,
+          {
+            availableStandaloneStock,
+            requestedDelta: delta,
+            currentCaseQuantity: currentQuantity,
+            requestedQuantity: input.quantity,
+            inCasesQuantity: availability.inCasesQuantity,
+          },
+        );
+      }
+    }
+
+    const now = new Date();
+    if (existing) {
+      await tx
+        .update(warehouseCaseQuantityItems)
+        .set({ quantity: input.quantity, updatedAt: now })
+        .where(eq(warehouseCaseQuantityItems.id, existing.id));
+    } else {
+      await tx.insert(warehouseCaseQuantityItems).values({
+        caseId,
+        equipmentModelId: model.id,
+        quantity: input.quantity,
+        updatedAt: now,
+      });
+    }
+
+    await addWarehouseHistory(tx, {
+      entityType: 'CASE',
+      caseId,
+      action: 'UPDATED',
+      notes: `Quantidade de "${model.name}" vinculada ao case atualizada para ${input.quantity} un. (${delta >= 0 ? '+' : ''}${delta}).`,
+      actorUserId,
+    });
+    await recalculateCaseIntegrity(tx, caseId);
+  });
+
+  return getWarehouseCaseDetail(caseId);
+}
+
+export async function deleteWarehouseCaseQuantityItem(
+  caseId: string,
+  equipmentModelId: string,
+  actorUserId: string,
+): Promise<WarehouseCaseDetail> {
+  await db.transaction(async (tx) => {
+    const [caseRow] = await tx
+      .select()
+      .from(warehouseCases)
+      .where(eq(warehouseCases.id, caseId))
+      .limit(1)
+      .for('update');
+    if (!caseRow) {
+      throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
+    }
+    if (caseRow.status === 'BAIXADO') {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_TERMINAL_STATUS',
+        'Este case está baixado e não pode mais ser editado.',
+      );
+    }
+    await assertNotAllocatedInField(tx, 'CASE', caseId);
+
+    const [existing] = await tx
+      .select({
+        link: warehouseCaseQuantityItems,
+        modelName: warehouseItemModels.name,
+      })
+      .from(warehouseCaseQuantityItems)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseQuantityItems.equipmentModelId),
+      )
+      .where(
+        and(
+          eq(warehouseCaseQuantityItems.caseId, caseId),
+          eq(
+            warehouseCaseQuantityItems.equipmentModelId,
+            equipmentModelId,
+          ),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    if (!existing) {
+      throw new HttpError(
+        409,
+        'WAREHOUSE_CASE_QUANTITY_ITEM_NOT_LINKED',
+        'Este modelo não está vinculado por quantidade ao case informado.',
+      );
+    }
+
+    await tx
+      .delete(warehouseCaseQuantityItems)
+      .where(eq(warehouseCaseQuantityItems.id, existing.link.id));
+    await addWarehouseHistory(tx, {
+      entityType: 'CASE',
+      caseId,
+      action: 'UPDATED',
+      notes: `Vínculo de quantidade de "${existing.modelName}" removido do case (${existing.link.quantity} un. liberadas).`,
+      actorUserId,
+    });
+    await recalculateCaseIntegrity(tx, caseId);
+  });
+
+  return getWarehouseCaseDetail(caseId);
+}
+
 export async function deleteWarehouseCase(
   caseId: string,
   auditContext: DeleteAuditContext,
@@ -1344,6 +1665,14 @@ export async function deleteWarehouseCase(
           .where(eq(warehouseAssets.caseId, caseId));
       }
 
+      const quantityLinks = await tx
+        .select({
+          equipmentModelId: warehouseCaseQuantityItems.equipmentModelId,
+          quantity: warehouseCaseQuantityItems.quantity,
+        })
+        .from(warehouseCaseQuantityItems)
+        .where(eq(warehouseCaseQuantityItems.caseId, caseId));
+
       await tx
         .update(warehouseAssetHistory)
         .set({ relatedCaseId: null })
@@ -1367,6 +1696,7 @@ export async function deleteWarehouseCase(
           caseModelName,
           status: caseRow.status,
           unlinkedAssetCodes: linkedAssets.map((a) => a.assetCode),
+          releasedQuantityItems: quantityLinks,
         },
       });
     });

@@ -2382,7 +2382,6 @@ export async function listMaintenanceCandidates(query: {
   if (query.targetType !== 'CASE') {
     const conditions: SQL[] = [
       eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
-      eq(warehouseItemModels.equipmentMode, 'INDIVIDUAL'),
       eq(warehouseItemModels.trackByAsset, false),
       eq(warehouseItemModels.isActive, true),
     ];

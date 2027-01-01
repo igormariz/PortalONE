@@ -13,7 +13,6 @@ import {
   logisticsDemands,
   warehouseBundleItems,
   warehouseBundles,
-  warehouseItemModels,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { publishRealtime } from '../realtime/realtime.broker.js';
@@ -71,13 +70,6 @@ export async function createLogisticsDemand(
           409,
           'LOGISTICS_MODEL_INACTIVE',
           'O modelo de item selecionado está arquivado.',
-        );
-      }
-      if (itemModel.equipmentMode === 'EM_CASE') {
-        throw new HttpError(
-          409,
-          'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
-          "Equipamentos do tipo 'Em Case' não podem ser reservados avulsos. Reserve o Case correspondente.",
         );
       }
     } else {
@@ -348,30 +340,6 @@ export async function applyLogisticsKit(
         'LOGISTICS_KIT_EMPTY',
         'O kit não possui itens para aplicar.',
       );
-    }
-
-    const kitItemModelIds = items
-      .map((item) => item.itemModelId)
-      .filter((id): id is string => Boolean(id));
-    if (kitItemModelIds.length > 0) {
-      const itemModels = await tx
-        .select({
-          id: warehouseItemModels.id,
-          name: warehouseItemModels.name,
-          equipmentMode: warehouseItemModels.equipmentMode,
-        })
-        .from(warehouseItemModels)
-        .where(inArray(warehouseItemModels.id, kitItemModelIds));
-      const caseOnlyEquipment = itemModels.find(
-        (row) => row.equipmentMode === 'EM_CASE',
-      );
-      if (caseOnlyEquipment) {
-        throw new HttpError(
-          409,
-          'EQUIPMENT_ONLY_ALLOWED_IN_CASES',
-          `Equipamentos do tipo 'Em Case' não podem ser reservados avulsos (${caseOnlyEquipment.name}). Reserve o Case correspondente.`,
-        );
-      }
     }
 
     await assertLogisticsWindowStock(tx, {

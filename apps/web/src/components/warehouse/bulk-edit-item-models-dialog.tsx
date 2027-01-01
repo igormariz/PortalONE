@@ -5,12 +5,10 @@ import {
   type WarehouseEquipmentModelsBulkConversionPreview,
   type WarehouseEquipmentModelsBulkUpdateRequest,
   type WarehouseEquipmentModelsBulkUpdateResponse,
-  type WarehouseEquipmentMode,
   type WarehouseItemModel,
 } from '@portalone/shared';
 import {
   AlertTriangle,
-  Briefcase,
   Cpu,
   Layers,
   Loader2,
@@ -42,7 +40,6 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
 type FieldKey =
-  | 'equipmentMode'
   | 'categoryId'
   | 'brand'
   | 'modelCode'
@@ -57,7 +54,6 @@ type FieldKey =
 type StockQuantityMode = 'KEEP_REGISTERED_COUNT' | 'SET_FIXED';
 
 const EMPTY_FIELDS: Record<FieldKey, boolean> = {
-  equipmentMode: false,
   categoryId: false,
   brand: false,
   modelCode: false,
@@ -162,8 +158,6 @@ export function BulkEditEquipmentModelsDialog({
   onCompleted: (result: WarehouseEquipmentModelsBulkUpdateResponse) => void;
 }) {
   const [enabled, setEnabled] = useState<Record<FieldKey, boolean>>(EMPTY_FIELDS);
-  const [equipmentMode, setEquipmentMode] =
-    useState<WarehouseEquipmentMode>('INDIVIDUAL');
   const [categoryId, setCategoryId] = useState('');
   const [brand, setBrand] = useState('');
   const [modelCode, setModelCode] = useState('');
@@ -190,7 +184,6 @@ export function BulkEditEquipmentModelsDialog({
       return;
     }
     setEnabled(EMPTY_FIELDS);
-    setEquipmentMode('INDIVIDUAL');
     setCategoryId('');
     setBrand('');
     setModelCode('');
@@ -228,9 +221,6 @@ export function BulkEditEquipmentModelsDialog({
   ): WarehouseEquipmentModelsBulkUpdateRequest['changes'] | string {
     const changes: WarehouseEquipmentModelsBulkUpdateRequest['changes'] = {};
 
-    if (enabled.equipmentMode) {
-      changes.equipmentMode = equipmentMode;
-    }
     if (enabled.categoryId) {
       if (!categoryId) {
         return 'Selecione a categoria que será aplicada aos modelos selecionados.';
@@ -516,11 +506,9 @@ export function BulkEditEquipmentModelsDialog({
                           {model.name}
                         </span>
                         <span className="shrink-0 text-[10px] font-medium text-zinc-500">
-                          {model.equipmentMode === 'EM_CASE'
-                            ? 'Em Case'
-                            : model.trackByAsset
-                              ? 'Código individual'
-                              : 'Por quantidade'}
+                          {model.trackByAsset
+                            ? 'Código individual'
+                            : 'Por quantidade'}
                         </span>
                       </div>
                     ))}
@@ -533,76 +521,6 @@ export function BulkEditEquipmentModelsDialog({
                   </div>
                 )}
               </div>
-
-              <section className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 sm:p-4">
-                <ModeToggleHeader
-                  title="Enquadramento operacional"
-                  description="Escolha o enquadramento que todos os modelos selecionados passarão a ter."
-                  htmlFor="bulk-toggle-equipment-mode"
-                  field="equipmentMode"
-                  enabled={enabled.equipmentMode}
-                  onToggle={(checked) =>
-                    setFieldEnabled('equipmentMode', checked)
-                  }
-                  disabled={submitting}
-                />
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    aria-pressed={equipmentMode === 'INDIVIDUAL'}
-                    data-bulk-equipment-mode="INDIVIDUAL"
-                    disabled={!enabled.equipmentMode || submitting}
-                    onClick={() => setEquipmentMode('INDIVIDUAL')}
-                    className={cn(
-                      'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all disabled:cursor-not-allowed',
-                      equipmentMode === 'INDIVIDUAL'
-                        ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      !enabled.equipmentMode && 'opacity-60',
-                    )}
-                  >
-                    <Cpu className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">
-                        Equipamento Individual
-                      </span>
-                      <span className="block text-[11px] leading-4 text-zinc-500">
-                        Reservável avulso na Logística e em Kits de equipamentos
-                        (por código ou quantidade).
-                      </span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={equipmentMode === 'EM_CASE'}
-                    data-bulk-equipment-mode="EM_CASE"
-                    disabled={!enabled.equipmentMode || submitting}
-                    onClick={() => {
-                      setEquipmentMode('EM_CASE');
-                      setTrackByAssetChoice(true);
-                      setStockQuantityMode('KEEP_REGISTERED_COUNT');
-                    }}
-                    className={cn(
-                      'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all disabled:cursor-not-allowed',
-                      equipmentMode === 'EM_CASE'
-                        ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                      !enabled.equipmentMode && 'opacity-60',
-                    )}
-                  >
-                    <Briefcase className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold">
-                        Equipamento em Case
-                      </span>
-                      <span className="block text-[11px] leading-4 text-zinc-500">
-                        Unidades físicas com código no Armazém vinculadas a
-                        Cases (não sai avulso).
-                      </span>
-                    </span>
-                  </button>
-                </div>
-              </section>
 
               <section className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5 sm:col-span-2">
@@ -928,8 +846,9 @@ export function BulkEditEquipmentModelsDialog({
                 {enabled.trackByAsset && trackByAssetChoice === true ? (
                   <p className="rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 text-[11px] leading-4 text-zinc-600">
                     Modelos controlados por quantidade só podem voltar a ser
-                    controlados por código individual quando não há saída ou
-                    manutenção ativa por quantidade.
+                    controlados por código individual quando não há quantidade
+                    vinculada a Cases, saída ou manutenção ativa por
+                    quantidade.
                   </p>
                 ) : null}
 
@@ -1052,9 +971,11 @@ export function BulkEditEquipmentModelsDialog({
                       <p>
                         Ao confirmar, os equipamentos individuais dos modelos
                         convertidos serão excluídos e cada modelo passará a ter
-                        um único código e QR Code para todo o estoque. Antes de
-                        qualquer alteração, o sistema mostra quantos modelos
-                        serão convertidos e quais possuem impedimentos.
+                        um único código e QR Code para todo o estoque. Unidades
+                        que estiverem em Cases são convertidas automaticamente
+                        para quantidade nos mesmos Cases. Antes de qualquer
+                        alteração, o sistema mostra quantos modelos serão
+                        convertidos e quais possuem impedimentos.
                       </p>
                     </div>
                   </div>
@@ -1193,6 +1114,9 @@ export function BulkEditEquipmentModelsDialog({
                           >
                             {model.registeredUnitsCount} individuais → estoque{' '}
                             {model.suggestedStockQuantity} + 1 código/QR único
+                            {model.inCasesUnitsCount > 0
+                              ? ` · ${model.inCasesUnitsCount} un. em ${model.inCasesCount} Case(s) migradas automaticamente`
+                              : ''}
                           </span>
                         </li>
                       ))}

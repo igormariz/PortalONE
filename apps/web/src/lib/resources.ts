@@ -103,6 +103,7 @@ import {
   warehouseCaseModelResponseSchema,
   warehouseCaseModelsResponseSchema,
   warehouseCaseModelUpdateResponseSchema,
+  warehouseCaseQuantityItemSetRequestSchema,
   warehouseCaseResponseSchema,
   warehouseCasesBatchResponseSchema,
   warehouseCasesResponseSchema,
@@ -325,6 +326,7 @@ import {
   type WarehouseCaseModelCreateRequest,
   type WarehouseCaseModelUpdateRequest,
   type WarehouseCaseModelUpdateResponse,
+  type WarehouseCaseQuantityItemSetRequest,
   type WarehouseCaseUpdateRequest,
   type WarehouseCasesResponse,
   type WarehouseCategory,
@@ -3694,6 +3696,33 @@ export async function unlinkWarehouseCaseAsset(
 ): Promise<WarehouseCaseDetail> {
   const response = await apiRequest(
     `/api/private/warehouse/cases/${id}/assets/${assetId}`,
+    { method: 'DELETE', schema: warehouseCaseResponseSchema },
+  );
+  return response.case;
+}
+
+export async function setWarehouseCaseQuantityItem(
+  id: string,
+  input: WarehouseCaseQuantityItemSetRequest,
+): Promise<WarehouseCaseDetail> {
+  warehouseCaseQuantityItemSetRequestSchema.parse(input);
+  const response = await apiRequest(
+    `/api/private/warehouse/cases/${id}/quantity-items`,
+    {
+      method: 'PUT',
+      body: input,
+      schema: warehouseCaseResponseSchema,
+    },
+  );
+  return response.case;
+}
+
+export async function deleteWarehouseCaseQuantityItem(
+  id: string,
+  equipmentModelId: string,
+): Promise<WarehouseCaseDetail> {
+  const response = await apiRequest(
+    `/api/private/warehouse/cases/${id}/quantity-items/${equipmentModelId}`,
     { method: 'DELETE', schema: warehouseCaseResponseSchema },
   );
   return response.case;

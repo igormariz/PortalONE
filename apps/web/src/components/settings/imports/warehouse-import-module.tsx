@@ -80,10 +80,14 @@ const IMPORT_FILE_SIZE_LIMIT_LABEL = `${Math.round(
 const TEMPLATE_COLUMN_HIGHLIGHTS = [
   'Tipo',
   'Código',
+  'Unidade',
   'Nome',
   'Categoria',
   'Marca',
+  'Código do Modelo',
   'Quantidade',
+  'Quantidade em Estoque',
+  'Controle por Código Individual',
   'Número de Série',
   'Código do Case',
   'Status',
@@ -201,8 +205,11 @@ function buildErrorRowsCsv(preview: WarehouseImportPreviewResponse): string {
     'Aba',
     'Tipo',
     'Código',
+    'Unidade',
     'Nome',
     'Quantidade',
+    'Controle',
+    'Quantidade em Estoque',
     'Código do Case',
     'Item do Kit',
     'Mensagens',
@@ -215,8 +222,17 @@ function buildErrorRowsCsv(preview: WarehouseImportPreviewResponse): string {
         row.sheetName ?? '',
         entityTypeLabel(row.entityType),
         row.code,
+        row.unitName ?? '',
         row.name,
         String(row.quantity),
+        row.trackByAsset === undefined
+          ? ''
+          : row.trackByAsset
+            ? 'Código individual'
+            : 'Quantidade',
+        row.stockQuantity === null || row.stockQuantity === undefined
+          ? ''
+          : String(row.stockQuantity),
         row.caseRef ?? '',
         row.itemRef ?? '',
         row.messages.join(' | '),
@@ -300,8 +316,10 @@ function PreviewTableDesktop({
             <th className="px-3 py-2.5">Linha</th>
             <th className="px-3 py-2.5">Tipo</th>
             <th className="px-3 py-2.5">Código</th>
+            <th className="px-3 py-2.5">Unidade</th>
             <th className="px-3 py-2.5">Nome</th>
             <th className="px-3 py-2.5">Qtd.</th>
+            <th className="px-3 py-2.5">Controle / Estoque</th>
             <th className="px-3 py-2.5">Case / Item do kit</th>
             <th className="px-3 py-2.5">Status</th>
             <th className="px-3 py-2.5">Mensagens</th>
@@ -329,11 +347,21 @@ function PreviewTableDesktop({
               <td className="max-w-44 px-3 py-2.5 align-top break-words text-zinc-700">
                 {row.code || 'Automático (sequência única)'}
               </td>
+              <td className="max-w-36 px-3 py-2.5 align-top break-words text-zinc-600">
+                {row.unitName || '—'}
+              </td>
               <td className="max-w-56 px-3 py-2.5 align-top break-words font-semibold text-zinc-900">
                 {row.name || '—'}
               </td>
               <td className="px-3 py-2.5 align-top sv-stencil text-zinc-700">
                 {row.quantity}
+              </td>
+              <td className="max-w-44 px-3 py-2.5 align-top break-words text-zinc-600">
+                {row.trackByAsset === undefined
+                  ? '—'
+                  : row.trackByAsset
+                    ? 'Código individual'
+                    : `Quantidade · estoque ${row.stockQuantity ?? 0}`}
               </td>
               <td className="max-w-48 px-3 py-2.5 align-top break-words text-zinc-600">
                 {rowReferenceLabel(row)}
@@ -400,6 +428,26 @@ function PreviewCardsMobile({
               </dt>
               <dd className="mt-0.5 break-words text-zinc-700">
                 {row.code || 'Automático (sequência única)'}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                Unidade
+              </dt>
+              <dd className="mt-0.5 break-words text-zinc-700">
+                {row.unitName || '—'}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                Controle / Estoque
+              </dt>
+              <dd className="mt-0.5 break-words text-zinc-700">
+                {row.trackByAsset === undefined
+                  ? '—'
+                  : row.trackByAsset
+                    ? 'Código individual'
+                    : `Quantidade · estoque ${row.stockQuantity ?? 0}`}
               </dd>
             </div>
             <div className="min-w-0">
@@ -1060,7 +1108,7 @@ export function WarehouseImportModule({
             <SummaryCard
               label="Vínculos criados"
               value={result.summary.linksCreated}
-              hint="Equipamentos em Cases"
+              hint="Vínculos de equipamentos a Cases"
             />
             <SummaryCard
               label="Ignorados"
@@ -1120,8 +1168,17 @@ export function WarehouseImportModule({
                   de equipamentos, ou CSV com separador ponto e vírgula ou
                   vírgula. Códigos são somente numéricos (ex.:{' '}
                   <strong>00001</strong> ou <strong>1</strong>); em branco, são
-                  gerados automaticamente pela sequência única do Armazém. Cada
-                  linha KIT adiciona um item ao kit pelo Nome repetido. Tamanho
+                  gerados automaticamente pela sequência única do Armazém. Na
+                  coluna <strong>Unidade</strong>, informe o nome da unidade de
+                  armazém quando o cadastro pertencer a uma unidade específica.
+                  Em <strong>Controle por Código Individual</strong>, use{' '}
+                  <strong>SIM</strong> para unidades com código próprio ou{' '}
+                  <strong>NÃO</strong> para modelos controlados por quantidade,
+                  preenchendo <strong>Quantidade em Estoque</strong> nesse caso.
+                  Equipamentos individuais podem ser vinculados a um Case
+                  existente pela coluna <strong>Código do Case</strong>. Colunas
+                  legadas não reconhecidas são aceitas e ignoradas. Cada linha
+                  KIT adiciona um item ao kit pelo Nome repetido. Tamanho
                   máximo de {IMPORT_FILE_SIZE_LIMIT_LABEL}.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1384,7 +1441,7 @@ export function WarehouseImportModule({
                 <SummaryCard
                   label="Vínculos em cases"
                   value={preview.summary.linksToCreate}
-                  hint="Equipamentos em Cases"
+                  hint="Vínculos de equipamentos a Cases"
                 />
                 <SummaryCard
                   label="Ignorados"

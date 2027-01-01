@@ -129,17 +129,14 @@ export function renderItemModelOption(option: SearchableSelectOption) {
             {model.brand ? ` · ${model.brand}` : ''}
             {model.modelCode ? ` · ${model.modelCode}` : ''}
           </span>
-          <Badge
-            variant={
-              model.equipmentMode === 'EM_CASE' ? 'secondary' : 'outline'
-            }
-            className="text-[9px]"
-          >
-            {model.equipmentMode === 'EM_CASE'
-              ? 'Equipamento (Em Case)'
-              : model.trackByAsset
-                ? 'Individual (Código/QR)'
-                : 'Individual (Qtd)'}
+          <Badge variant="outline" className="text-[9px]">
+            {model.trackByAsset
+              ? 'Código individual'
+              : `Quantidade${
+                  model.code ?? model.bulkCode
+                    ? ` · Cód. ${model.code ?? model.bulkCode}`
+                    : ''
+                }`}
           </Badge>
         </span>
       </span>

@@ -8,11 +8,15 @@ import { HttpError } from '../../../lib/http-error.js';
 export type WarehouseImportField =
   | 'type'
   | 'code'
+  | 'unit'
   | 'name'
   | 'category'
   | 'brand'
   | 'modelCode'
   | 'quantity'
+  | 'stockQuantity'
+  | 'trackByAsset'
+  | 'equipmentMode'
   | 'serialNumber'
   | 'caseRef'
   | 'notes'
@@ -57,6 +61,15 @@ const FIELD_ALIASES: Record<WarehouseImportField, string[]> = {
     'codigo do equipamento',
     'codigo equipamento',
   ],
+  unit: [
+    'unidade',
+    'unidade de armazem',
+    'unidade armazem',
+    'unidade do armazem',
+    'armazem',
+    'unit',
+    'warehouse',
+  ],
   name: [
     'nome',
     'name',
@@ -86,6 +99,32 @@ const FIELD_ALIASES: Record<WarehouseImportField, string[]> = {
     'quantidade unidades',
     'qtd unidades',
     'quantidade de unidades',
+  ],
+  stockQuantity: [
+    'quantidade em estoque',
+    'quantidade estoque',
+    'qtd em estoque',
+    'qtd estoque',
+    'estoque',
+    'estoque quantidade',
+    'quantidade em estoque total',
+    'stock quantity',
+    'stock',
+  ],
+  trackByAsset: [
+    'controle por codigo individual',
+    'controle por codigo',
+    'controle individual',
+    'codigo individual',
+    'controlado por codigo individual',
+    'track by asset',
+    'controle',
+  ],
+  equipmentMode: [
+    'enquadramento',
+    'enquadramento operacional',
+    'modo do equipamento',
+    'equipment mode',
   ],
   serialNumber: [
     'numero de serie',

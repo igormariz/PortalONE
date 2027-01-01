@@ -6,6 +6,7 @@ import {
   logisticsAllocations,
   warehouseAssets,
   warehouseCaseModelItems,
+  warehouseCaseQuantityItems,
   warehouseCases,
   warehouseItemModels,
 } from '../../db/schema/index.js';
@@ -116,20 +117,20 @@ export async function recalculateCaseIntegrity(
     throw new HttpError(404, 'WAREHOUSE_CASE_NOT_FOUND', 'Case não encontrado.');
   }
 
-  const composition = await executor
-    .select({
-      itemModelId: warehouseCaseModelItems.itemModelId,
-      itemModelKind: warehouseItemModels.itemKind,
-      expectedQuantity: warehouseCaseModelItems.expectedQuantity,
-    })
-    .from(warehouseCaseModelItems)
-    .innerJoin(
-      warehouseItemModels,
-      eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
-    )
-    .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId));
-
-  const [linkedAssets] = await Promise.all([
+  const [composition, linkedAssets, linkedQuantityRows] = await Promise.all([
+    executor
+      .select({
+        itemModelId: warehouseCaseModelItems.itemModelId,
+        itemModelKind: warehouseItemModels.itemKind,
+        trackByAsset: warehouseItemModels.trackByAsset,
+        expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+      })
+      .from(warehouseCaseModelItems)
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
+      )
+      .where(eq(warehouseCaseModelItems.caseModelId, caseRow.caseModelId)),
     executor
       .select({
         itemModelId: warehouseAssets.itemModelId,
@@ -137,6 +138,13 @@ export async function recalculateCaseIntegrity(
       })
       .from(warehouseAssets)
       .where(eq(warehouseAssets.caseId, caseId)),
+    executor
+      .select({
+        equipmentModelId: warehouseCaseQuantityItems.equipmentModelId,
+        quantity: warehouseCaseQuantityItems.quantity,
+      })
+      .from(warehouseCaseQuantityItems)
+      .where(eq(warehouseCaseQuantityItems.caseId, caseId)),
   ]);
 
   let integrityStatus: 'COMPLETO' | 'INCOMPLETO' | 'AVARIADO';
@@ -156,6 +164,13 @@ export async function recalculateCaseIntegrity(
         (availableCounts.get(asset.itemModelId) ?? 0) + 1,
       );
     }
+    const quantityCounts = new Map<string, number>();
+    for (const row of linkedQuantityRows) {
+      quantityCounts.set(
+        row.equipmentModelId,
+        (quantityCounts.get(row.equipmentModelId) ?? 0) + row.quantity,
+      );
+    }
 
     const compositionIds = new Set(
       composition.map((line) => line.itemModelId),
@@ -163,15 +178,20 @@ export async function recalculateCaseIntegrity(
     const hasExtraEquipment = linkedAssets.some(
       (asset) => !compositionIds.has(asset.itemModelId),
     );
+    const hasExtraQuantity = [...quantityCounts.keys()].some(
+      (modelId) => !compositionIds.has(modelId),
+    );
 
     integrityStatus =
       composition.length > 0 &&
       !hasExtraEquipment &&
-      composition.every(
-        (line) =>
-          (availableCounts.get(line.itemModelId) ?? 0) ===
-          line.expectedQuantity,
-      )
+      !hasExtraQuantity &&
+      composition.every((line) => {
+        const current = line.trackByAsset
+          ? (availableCounts.get(line.itemModelId) ?? 0)
+          : (quantityCounts.get(line.itemModelId) ?? 0);
+        return current === line.expectedQuantity;
+      })
         ? 'COMPLETO'
         : 'INCOMPLETO';
   }
@@ -237,17 +257,12 @@ export async function changeAssetStatus(
           id: warehouseItemModels.id,
           name: warehouseItemModels.name,
           itemKind: warehouseItemModels.itemKind,
-          equipmentMode: warehouseItemModels.equipmentMode,
         })
         .from(warehouseItemModels)
         .where(eq(warehouseItemModels.id, asset.itemModelId))
         .limit(1);
 
-      if (
-        itemModel &&
-        itemModel.itemKind === 'EQUIPAMENTO' &&
-        itemModel.equipmentMode === 'EM_CASE'
-      ) {
+      if (itemModel && itemModel.itemKind === 'EQUIPAMENTO') {
         const snapshots = await loadEquipmentCapacitySnapshots(tx, [
           itemModel.id,
         ]);
@@ -324,16 +339,25 @@ export async function changeCaseStatus(
     await assertNotAllocatedInField(tx, 'CASE', caseId);
 
     if (input.status === 'BAIXADO') {
-      const [linked] = await tx
-        .select({ value: count() })
-        .from(warehouseAssets)
-        .where(eq(warehouseAssets.caseId, caseId));
+      const [linked, linkedQuantity] = await Promise.all([
+        tx
+          .select({ value: count() })
+          .from(warehouseAssets)
+          .where(eq(warehouseAssets.caseId, caseId)),
+        tx
+          .select({ value: count() })
+          .from(warehouseCaseQuantityItems)
+          .where(eq(warehouseCaseQuantityItems.caseId, caseId)),
+      ]);
 
-      if ((linked?.value ?? 0) > 0) {
+      if (
+        (linked?.[0]?.value ?? 0) > 0 ||
+        (linkedQuantity?.[0]?.value ?? 0) > 0
+      ) {
         throw new HttpError(
           409,
           'CASE_HAS_LINKED_ASSETS',
-          'Desvincule todos os equipamentos antes de dar baixa no case.',
+          'Desvincule todos os equipamentos e quantidades vinculadas antes de dar baixa no case.',
         );
       }
     }

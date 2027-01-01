@@ -10,6 +10,7 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../../db/schema/index.js';
 import {
   WAREHOUSE_IMPORT_COLUMN_WIDTHS,
@@ -34,10 +35,14 @@ export type WarehouseExportFile = {
 type ExportRecord = {
   type: 'CASE' | 'EQUIPAMENTO' | 'KIT';
   code: string;
+  unitName: string;
   name: string;
   category: string;
   brand: string;
+  modelCode: string;
   quantity: string;
+  stockQuantity: string;
+  trackByAsset: string;
   serialNumber: string;
   caseRef: string;
   status: string;
@@ -73,10 +78,14 @@ function recordCells(record: ExportRecord): string[] {
   return [
     record.type,
     record.code,
+    record.unitName,
     record.name,
     record.category,
     record.brand,
+    record.modelCode,
     record.quantity,
+    record.stockQuantity,
+    record.trackByAsset,
     record.serialNumber,
     record.caseRef,
     record.status,
@@ -103,91 +112,105 @@ async function loadExportData(): Promise<{
   kitRecords: ExportRecord[];
   counts: WarehouseExportCounts;
 }> {
-  const [caseRows, assetRows, bundleRows, bundleItemRows] = await Promise.all([
-    db
-      .select({
-        caseCode: warehouseCases.caseCode,
-        caseModelId: warehouseCases.caseModelId,
-        status: warehouseCases.status,
-        serialNumber: warehouseCases.serialNumber,
-        notes: warehouseCases.notes,
-        caseModelName: warehouseCaseModels.name,
-        description: warehouseCaseModels.description,
-        tareWeightKg: warehouseCaseModels.tareWeightKg,
-        heightCm: warehouseCaseModels.heightCm,
-        lengthCm: warehouseCaseModels.lengthCm,
-        widthCm: warehouseCaseModels.widthCm,
-        categoryName: warehouseCategories.name,
-      })
-      .from(warehouseCases)
-      .innerJoin(
-        warehouseCaseModels,
-        eq(warehouseCases.caseModelId, warehouseCaseModels.id),
-      )
-      .innerJoin(
-        warehouseCategories,
-        eq(warehouseCaseModels.categoryId, warehouseCategories.id),
-      ),
-    db
-      .select({
-        assetCode: warehouseAssets.assetCode,
-        itemModelId: warehouseAssets.itemModelId,
-        status: warehouseAssets.status,
-        serialNumber: warehouseAssets.serialNumber,
-        notes: warehouseAssets.notes,
-        caseCode: warehouseCases.caseCode,
-        modelName: warehouseItemModels.name,
-        brand: warehouseItemModels.brand,
-        description: warehouseItemModels.description,
-        weightKg: warehouseItemModels.weightKg,
-        heightCm: warehouseItemModels.heightCm,
-        lengthCm: warehouseItemModels.lengthCm,
-        widthCm: warehouseItemModels.widthCm,
-        categoryName: warehouseCategories.name,
-      })
-      .from(warehouseAssets)
-      .innerJoin(
-        warehouseItemModels,
-        eq(warehouseAssets.itemModelId, warehouseItemModels.id),
-      )
-      .innerJoin(
-        warehouseCategories,
-        eq(warehouseItemModels.categoryId, warehouseCategories.id),
-      )
-      .leftJoin(warehouseCases, eq(warehouseAssets.caseId, warehouseCases.id)),
-    db
-      .select({
-        id: warehouseBundles.id,
-        code: warehouseBundles.code,
-        name: warehouseBundles.name,
-        description: warehouseBundles.description,
-        isActive: warehouseBundles.isActive,
-        categoryName: warehouseCategories.name,
-      })
-      .from(warehouseBundles)
-      .leftJoin(
-        warehouseCategories,
-        eq(warehouseBundles.categoryId, warehouseCategories.id),
-      ),
-    db
-      .select({
-        bundleId: warehouseBundleItems.bundleId,
-        quantity: warehouseBundleItems.quantity,
-        caseModelId: warehouseBundleItems.caseModelId,
-        itemModelId: warehouseBundleItems.itemModelId,
-        caseModelName: warehouseCaseModels.name,
-        itemModelName: warehouseItemModels.name,
-      })
-      .from(warehouseBundleItems)
-      .leftJoin(
-        warehouseCaseModels,
-        eq(warehouseBundleItems.caseModelId, warehouseCaseModels.id),
-      )
-      .leftJoin(
-        warehouseItemModels,
-        eq(warehouseBundleItems.itemModelId, warehouseItemModels.id),
-      ),
-  ]);
+  const [caseRows, modelRows, assetRows, bundleRows, bundleItemRows] =
+    await Promise.all([
+      db
+        .select({
+          caseCode: warehouseCases.caseCode,
+          caseModelId: warehouseCases.caseModelId,
+          status: warehouseCases.status,
+          serialNumber: warehouseCases.serialNumber,
+          notes: warehouseCases.notes,
+          caseModelName: warehouseCaseModels.name,
+          description: warehouseCaseModels.description,
+          tareWeightKg: warehouseCaseModels.tareWeightKg,
+          heightCm: warehouseCaseModels.heightCm,
+          lengthCm: warehouseCaseModels.lengthCm,
+          widthCm: warehouseCaseModels.widthCm,
+          categoryName: warehouseCategories.name,
+          warehouseName: warehouses.name,
+        })
+        .from(warehouseCases)
+        .innerJoin(
+          warehouseCaseModels,
+          eq(warehouseCases.caseModelId, warehouseCaseModels.id),
+        )
+        .innerJoin(
+          warehouseCategories,
+          eq(warehouseCaseModels.categoryId, warehouseCategories.id),
+        )
+        .leftJoin(warehouses, eq(warehouseCases.warehouseId, warehouses.id)),
+      db
+        .select({
+          id: warehouseItemModels.id,
+          name: warehouseItemModels.name,
+          brand: warehouseItemModels.brand,
+          modelCode: warehouseItemModels.modelCode,
+          trackByAsset: warehouseItemModels.trackByAsset,
+          bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+          description: warehouseItemModels.description,
+          weightKg: warehouseItemModels.weightKg,
+          heightCm: warehouseItemModels.heightCm,
+          lengthCm: warehouseItemModels.lengthCm,
+          widthCm: warehouseItemModels.widthCm,
+          categoryName: warehouseCategories.name,
+          warehouseName: warehouses.name,
+        })
+        .from(warehouseItemModels)
+        .innerJoin(
+          warehouseCategories,
+          eq(warehouseItemModels.categoryId, warehouseCategories.id),
+        )
+        .leftJoin(
+          warehouses,
+          eq(warehouseItemModels.warehouseId, warehouses.id),
+        ),
+      db
+        .select({
+          assetCode: warehouseAssets.assetCode,
+          itemModelId: warehouseAssets.itemModelId,
+          status: warehouseAssets.status,
+          serialNumber: warehouseAssets.serialNumber,
+          notes: warehouseAssets.notes,
+          caseCode: warehouseCases.caseCode,
+        })
+        .from(warehouseAssets)
+        .leftJoin(warehouseCases, eq(warehouseAssets.caseId, warehouseCases.id)),
+      db
+        .select({
+          id: warehouseBundles.id,
+          code: warehouseBundles.code,
+          name: warehouseBundles.name,
+          description: warehouseBundles.description,
+          isActive: warehouseBundles.isActive,
+          categoryName: warehouseCategories.name,
+        })
+        .from(warehouseBundles)
+        .leftJoin(
+          warehouseCategories,
+          eq(warehouseBundles.categoryId, warehouseCategories.id),
+        ),
+      db
+        .select({
+          bundleId: warehouseBundleItems.bundleId,
+          quantity: warehouseBundleItems.quantity,
+          caseModelId: warehouseBundleItems.caseModelId,
+          itemModelId: warehouseBundleItems.itemModelId,
+          caseModelName: warehouseCaseModels.name,
+          itemModelName: warehouseItemModels.name,
+        })
+        .from(warehouseBundleItems)
+        .leftJoin(
+          warehouseCaseModels,
+          eq(warehouseBundleItems.caseModelId, warehouseCaseModels.id),
+        )
+        .leftJoin(
+          warehouseItemModels,
+          eq(warehouseBundleItems.itemModelId, warehouseItemModels.id),
+        ),
+    ]);
+
+  const modelById = new Map(modelRows.map((row) => [row.id, row]));
 
   const sortedCases = [...caseRows].sort((left, right) =>
     compareNumericCodes(left.caseCode, right.caseCode),
@@ -215,10 +238,14 @@ async function loadExportData(): Promise<{
   const caseRecords: ExportRecord[] = sortedCases.map((row) => ({
     type: 'CASE',
     code: row.caseCode,
+    unitName: row.warehouseName ?? '',
     name: row.caseModelName,
     category: row.categoryName,
     brand: '',
+    modelCode: '',
     quantity: '1',
+    stockQuantity: '',
+    trackByAsset: '',
     serialNumber: row.serialNumber ?? '',
     caseRef: '',
     status: row.status,
@@ -231,24 +258,59 @@ async function loadExportData(): Promise<{
     kitItemType: '',
   }));
 
-  const equipmentRecords: ExportRecord[] = sortedAssets.map((row) => ({
-    type: 'EQUIPAMENTO',
-    code: row.assetCode,
-    name: row.modelName,
-    category: row.categoryName,
-    brand: row.brand ?? '',
-    quantity: '1',
-    serialNumber: row.serialNumber ?? '',
-    caseRef: row.caseCode ?? '',
-    status: row.status,
-    weight: decimalText(row.weightKg),
-    height: decimalText(row.heightCm),
-    width: decimalText(row.widthCm),
-    length: decimalText(row.lengthCm),
-    notes: row.notes ?? row.description ?? '',
-    kitItem: '',
-    kitItemType: '',
-  }));
+  const equipmentRecords: ExportRecord[] = sortedAssets.map((row) => {
+    const model = modelById.get(row.itemModelId);
+    return {
+      type: 'EQUIPAMENTO',
+      code: row.assetCode,
+      unitName: model?.warehouseName ?? '',
+      name: model?.name ?? '',
+      category: model?.categoryName ?? '',
+      brand: model?.brand ?? '',
+      modelCode: model?.modelCode ?? '',
+      quantity: '1',
+      stockQuantity: '',
+      trackByAsset: 'SIM',
+      serialNumber: row.serialNumber ?? '',
+      caseRef: row.caseCode ?? '',
+      status: row.status,
+      weight: decimalText(model?.weightKg ?? null),
+      height: decimalText(model?.heightCm ?? null),
+      width: decimalText(model?.widthCm ?? null),
+      length: decimalText(model?.lengthCm ?? null),
+      notes: row.notes ?? model?.description ?? '',
+      kitItem: '',
+      kitItemType: '',
+    };
+  });
+
+  for (const model of [...modelRows].sort((left, right) =>
+    left.name.localeCompare(right.name, 'pt-BR'),
+  )) {
+    if (model.trackByAsset) continue;
+    equipmentRecords.push({
+      type: 'EQUIPAMENTO',
+      code: '',
+      unitName: model.warehouseName ?? '',
+      name: model.name,
+      category: model.categoryName,
+      brand: model.brand ?? '',
+      modelCode: model.modelCode ?? '',
+      quantity: '1',
+      stockQuantity: String(model.bulkStockQuantity),
+      trackByAsset: 'NÃO',
+      serialNumber: '',
+      caseRef: '',
+      status: '',
+      weight: decimalText(model.weightKg),
+      height: decimalText(model.heightCm),
+      width: decimalText(model.widthCm),
+      length: decimalText(model.lengthCm),
+      notes: model.description ?? '',
+      kitItem: '',
+      kitItemType: '',
+    });
+  }
 
   const itemsByBundle = new Map<string, typeof bundleItemRows>();
   for (const item of bundleItemRows) {
@@ -270,10 +332,14 @@ async function loadExportData(): Promise<{
     const base: ExportRecord = {
       type: 'KIT',
       code: bundle.code,
+      unitName: '',
       name: bundle.name,
       category: bundle.categoryName ?? '',
       brand: '',
+      modelCode: '',
       quantity: '1',
+      stockQuantity: '',
+      trackByAsset: '',
       serialNumber: '',
       caseRef: '',
       status: bundle.isActive ? 'ATIVO' : 'INATIVO',
@@ -314,15 +380,20 @@ async function loadExportData(): Promise<{
     }
   }
 
+  const quantityModelsCount = modelRows.filter(
+    (model) => !model.trackByAsset,
+  ).length;
+
   return {
     caseRecords,
     equipmentRecords,
     kitRecords,
     counts: {
       casesCount: caseRecords.length,
-      equipmentModelsCount: new Set(sortedAssets.map((row) => row.itemModelId))
-        .size,
-      equipmentUnitsCount: equipmentRecords.length,
+      equipmentModelsCount:
+        new Set(sortedAssets.map((row) => row.itemModelId)).size +
+        quantityModelsCount,
+      equipmentUnitsCount: sortedAssets.length,
       kitsCount: sortedBundles.length,
       kitItemsCount: bundleItemRows.length,
     },

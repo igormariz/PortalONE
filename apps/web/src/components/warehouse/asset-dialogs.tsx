@@ -75,7 +75,6 @@ export type LockedItemModelSummary = Pick<
   | 'categoryName'
   | 'categoryPrefix'
   | 'categoryColor'
-  | 'equipmentMode'
   | 'thumbPath'
 >;
 
@@ -246,17 +245,8 @@ export function WarehouseAssetCreateDialog({
                       prefix={lockedItemModel.categoryPrefix}
                       color={lockedItemModel.categoryColor}
                     />
-                    <Badge
-                      variant={
-                        lockedItemModel.equipmentMode === 'EM_CASE'
-                          ? 'warning'
-                          : 'secondary'
-                      }
-                      className="text-[10px]"
-                    >
-                      {lockedItemModel.equipmentMode === 'EM_CASE'
-                        ? 'Em Case'
-                        : 'Individual'}
+                    <Badge variant="secondary" className="text-[10px]">
+                      Código individual
                     </Badge>
                   </div>
                   <p className="truncate text-sm font-bold text-zinc-900">
@@ -620,17 +610,8 @@ export function WarehouseAssetDetailDialog({
             </span>
             {asset ? <WarehouseStatusBadge status={asset.status} /> : null}
             {asset ? (
-              <Badge
-                variant={
-                  asset.itemModelEquipmentMode === 'EM_CASE'
-                    ? 'warning'
-                    : 'outline'
-                }
-                className="text-[10px]"
-              >
-                {asset.itemModelEquipmentMode === 'EM_CASE'
-                  ? 'Em Case'
-                  : 'Individual'}
+              <Badge variant="outline" className="text-[10px]">
+                Código individual
               </Badge>
             ) : null}
             {asset ? (

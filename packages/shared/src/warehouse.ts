@@ -477,13 +477,19 @@ export const warehouseItemModelSchema = z.object({
   brand: z.string().nullable(),
   modelCode: z.string().nullable(),
   itemKind: warehouseItemKindSchema,
-  equipmentMode: warehouseEquipmentModeSchema,
   trackByAsset: z.boolean(),
   bulkCode: z.string().nullable().default(null),
   code: z.string().nullable().default(null),
   qrPayload: z.string().nullable().default(null),
   bulkStockQuantity: z.number().int().nonnegative(),
+  stockQuantity: z.number().int().nonnegative().default(0),
   availableStockQuantity: z.number().int().nonnegative().default(0),
+  totalCount: z.number().int().nonnegative().default(0),
+  standaloneTotalCount: z.number().int().nonnegative().default(0),
+  availableForReservationCount: z.number().int().nonnegative().default(0),
+  inCasesCount: z.number().int().nonnegative().default(0),
+  inMaintenanceCount: z.number().int().nonnegative().default(0),
+  allocatedStandaloneCount: z.number().int().nonnegative().default(0),
   description: z.string().nullable(),
   weightKg: z.number().nullable(),
   heightCm: z.number().nullable(),
@@ -529,11 +535,28 @@ export const warehouseItemModelSummarySchema = z.object({
   unlinkedActiveAssets: z.number().int().nonnegative(),
 });
 
+export const warehouseItemModelCaseLinkAssetSchema = z.object({
+  id: z.uuid(),
+  code: z.string().min(1),
+  status: warehouseStatusSchema,
+});
+
+export const warehouseItemModelCaseLinkSchema = z.object({
+  caseId: z.uuid(),
+  caseCode: z.string().min(1),
+  caseName: z.string().min(1),
+  caseStatus: warehouseStatusSchema,
+  quantity: z.number().int().positive(),
+  linkId: z.uuid().optional(),
+  assets: z.array(warehouseItemModelCaseLinkAssetSchema).optional(),
+});
+
 export const warehouseItemModelDetailSchema = warehouseItemModelSchema.extend({
   codePrefix: z.string().min(1),
   notes: z.string().nullable(),
   summary: warehouseItemModelSummarySchema,
   linkedCaseModels: z.array(warehouseItemModelLinkedCaseModelSchema),
+  caseLinks: z.array(warehouseItemModelCaseLinkSchema).default([]),
 });
 
 export const warehouseItemModelDetailResponseSchema = z.object({
@@ -550,7 +573,18 @@ export const warehouseItemModelCreateRequestSchema = z
     itemKind: warehouseItemKindSchema.default('EQUIPAMENTO'),
     equipmentMode: warehouseEquipmentModeSchema.optional(),
     trackByAsset: z.boolean().optional(),
-    bulkStockQuantity: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    bulkStockQuantity: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .optional(),
+    stockQuantity: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .optional(),
     description: optionalText(3_000),
     weightKg: nullableWeight,
     heightCm: nullableDimension,
@@ -566,15 +600,13 @@ export const warehouseItemModelCreateRequestSchema = z
       .optional(),
   })
   .transform((value) => {
-    const equipmentMode = value.equipmentMode ?? 'INDIVIDUAL';
-    const trackByAsset =
-      equipmentMode === 'EM_CASE' ? true : (value.trackByAsset ?? true);
-    const bulkStockQuantity =
-      equipmentMode === 'EM_CASE' || trackByAsset ? 0 : value.bulkStockQuantity;
+    const trackByAsset = value.trackByAsset ?? true;
+    const bulkStockQuantity = trackByAsset
+      ? 0
+      : (value.bulkStockQuantity ?? value.stockQuantity ?? 0);
 
     return {
       ...value,
-      equipmentMode,
       trackByAsset,
       bulkStockQuantity,
     };
@@ -681,22 +713,6 @@ export const warehouseEquipmentModelsBulkUpdateChangesSchema = z
           'Modelos controlados por código individual não usam quantidade em estoque.',
       });
     }
-    if (value.stockQuantityMode === 'SET_FIXED' && value.equipmentMode === 'EM_CASE') {
-      context.addIssue({
-        code: 'custom',
-        path: ['stockQuantityMode'],
-        message:
-          'Equipamentos Em Case exigem controle por código individual e não usam quantidade em estoque.',
-      });
-    }
-    if (value.trackByAsset === false && value.equipmentMode === 'EM_CASE') {
-      context.addIssue({
-        code: 'custom',
-        path: ['trackByAsset'],
-        message:
-          'Equipamentos Em Case exigem controle por código individual.',
-      });
-    }
   });
 
 export const warehouseEquipmentModelsBulkUpdateRequestSchema = z
@@ -724,6 +740,8 @@ export const warehouseEquipmentModelsBulkConvertibleModelSchema = z.object({
   name: z.string().min(1),
   registeredUnitsCount: z.number().int().nonnegative(),
   suggestedStockQuantity: z.number().int().nonnegative(),
+  inCasesCount: z.number().int().nonnegative().default(0),
+  inCasesUnitsCount: z.number().int().nonnegative().default(0),
 });
 
 export const warehouseEquipmentModelsBulkGeneratedCodeSchema = z.object({
@@ -759,7 +777,7 @@ export const warehouseCaseModelItemSchema = z.object({
   itemModelId: z.uuid(),
   itemModelName: z.string().min(1),
   itemModelKind: warehouseItemKindSchema,
-  itemModelEquipmentMode: warehouseEquipmentModeSchema.default('EM_CASE'),
+  itemModelTrackByAsset: z.boolean().default(true),
   expectedQuantity: z.number().int().positive(),
   totalActiveEquipment: z.number().int().nonnegative().default(0),
   allocatedSlotsAcrossActiveCases: z.number().int().nonnegative().default(0),
@@ -870,13 +888,13 @@ export const warehouseAssetSchema = z.object({
   itemModelId: z.uuid(),
   itemModelName: z.string().min(1),
   itemModelKind: warehouseItemKindSchema,
-  itemModelEquipmentMode: warehouseEquipmentModeSchema.default('INDIVIDUAL'),
   categoryId: z.uuid(),
   categoryName: z.string().min(1),
   categoryPrefix: z.string().min(1),
   categoryColor: hexColorSchema,
   caseId: z.uuid().nullable(),
   caseCode: z.string().nullable(),
+  caseName: z.string().nullable().default(null),
   caseNickname: z.string().nullable().default(null),
   allocationStatus: z.enum(['ALOCADO', 'RETIRADO']).nullable().default(null),
   warehouseId: z.uuid().nullable(),
@@ -1081,6 +1099,7 @@ export const warehouseCaseSchema = z.object({
   imagePath: z.string().nullable(),
   thumbPath: z.string().nullable(),
   linkedAssetCount: z.number().int().nonnegative(),
+  linkedQuantityCount: z.number().int().nonnegative().default(0),
   activeItemCount: z.number().int().nonnegative().default(0),
   expectedItemCount: z.number().int().nonnegative(),
   expectedEquipmentCount: z.number().int().nonnegative().default(0),
@@ -1095,6 +1114,7 @@ export const warehouseCaseCompositionLineSchema = z.object({
   itemModelId: z.uuid(),
   itemModelName: z.string().min(1),
   itemModelKind: warehouseItemKindSchema,
+  trackByAsset: z.boolean().default(true),
   expectedQuantity: z.number().int().positive(),
   linkedQuantity: z.number().int().nonnegative(),
   availableQuantity: z.number().int().nonnegative().default(0),
@@ -1127,10 +1147,29 @@ export const warehouseCasesResponseSchema = z.object({
   pageSize: z.number().int().positive(),
 });
 
+export const warehouseCaseQuantityItemSchema = z.object({
+  id: z.uuid(),
+  equipmentModelId: z.uuid(),
+  equipmentModelName: z.string().min(1),
+  modelCode: z.string().nullable().default(null),
+  categoryName: z.string().nullable().default(null),
+  categoryColor: z.string().nullable().default(null),
+  thumbPath: z.string().nullable().default(null),
+  quantity: z.number().int().positive(),
+  bulkStockQuantity: z.number().int().nonnegative().default(0),
+  availableStandaloneStock: z.number().int().nonnegative().default(0),
+});
+
+export const warehouseCaseQuantityItemSetRequestSchema = z.object({
+  equipmentModelId: z.uuid(),
+  quantity: z.number().int().min(1).max(1_000_000),
+});
+
 export const warehouseCaseDetailSchema = warehouseCaseSchema.extend({
   warehouse: warehouseLocationSchema.nullable(),
   expectedComposition: z.array(warehouseCaseCompositionLineSchema),
   linkedAssets: z.array(warehouseAssetSchema),
+  quantityItems: z.array(warehouseCaseQuantityItemSchema).default([]),
   history: z.array(warehouseAssetHistorySchema),
 });
 
@@ -1404,6 +1443,12 @@ export type WarehouseItemModel = z.infer<typeof warehouseItemModelSchema>;
 export type WarehouseItemModelLinkedCaseModel = z.infer<
   typeof warehouseItemModelLinkedCaseModelSchema
 >;
+export type WarehouseItemModelCaseLinkAsset = z.infer<
+  typeof warehouseItemModelCaseLinkAssetSchema
+>;
+export type WarehouseItemModelCaseLink = z.infer<
+  typeof warehouseItemModelCaseLinkSchema
+>;
 export type WarehouseItemModelSummary = z.infer<
   typeof warehouseItemModelSummarySchema
 >;
@@ -1426,6 +1471,12 @@ export type WarehouseAssetDetail = z.infer<typeof warehouseAssetDetailSchema>;
 export type WarehouseAssetHistory = z.infer<typeof warehouseAssetHistorySchema>;
 export type WarehouseCase = z.infer<typeof warehouseCaseSchema>;
 export type WarehouseCaseDetail = z.infer<typeof warehouseCaseDetailSchema>;
+export type WarehouseCaseQuantityItem = z.infer<
+  typeof warehouseCaseQuantityItemSchema
+>;
+export type WarehouseCaseQuantityItemSetRequest = z.infer<
+  typeof warehouseCaseQuantityItemSetRequestSchema
+>;
 export type WarehouseCaseCompositionLine = z.infer<
   typeof warehouseCaseCompositionLineSchema
 >;

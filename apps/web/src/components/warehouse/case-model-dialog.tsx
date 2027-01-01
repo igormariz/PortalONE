@@ -586,7 +586,7 @@ export function WarehouseCaseModelDialog({
                           const models = await listWarehouseItemModels({
                             q: search || undefined,
                             isActive: 'true',
-                            equipmentMode: 'EM_CASE',
+                            itemKind: 'EQUIPAMENTO',
                             limit: 50,
                           });
                           const blocked = new Set(
@@ -597,8 +597,7 @@ export function WarehouseCaseModelDialog({
                           );
                           const eligible = models.filter(
                             (item) =>
-                              item.equipmentMode === 'EM_CASE' &&
-                              item.trackByAsset &&
+                              item.itemKind === 'EQUIPAMENTO' &&
                               (item.id === row.itemModelId ||
                                 !blocked.has(item.id)),
                           );
@@ -608,7 +607,7 @@ export function WarehouseCaseModelDialog({
                           };
                         }}
                         renderOption={renderItemModelOption}
-                        emptyMessage="Nenhum equipamento (Em Case) ativo encontrado."
+                        emptyMessage="Nenhum modelo de equipamento ativo encontrado."
                         aria-label={`Item da receita ${index + 1}`}
                         invalid={attempted && !row.itemModelId}
                         required

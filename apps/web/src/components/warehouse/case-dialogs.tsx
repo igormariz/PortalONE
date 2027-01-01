@@ -6,6 +6,7 @@ import type {
 } from '@portalone/shared';
 import {
   AlertTriangle,
+  Boxes,
   CheckCircle2,
   Cpu,
   History,
@@ -36,14 +37,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
 import { formatDateTime, getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   changeWarehouseCaseStatus,
   createWarehouseCasesBatch,
   deleteWarehouseCase,
+  deleteWarehouseCaseQuantityItem,
   getWarehouseCase,
   linkWarehouseCaseAssets,
   listWarehouseCaseAvailableAssets,
   listWarehouseCaseModels,
+  listWarehouseItemModels,
+  setWarehouseCaseQuantityItem,
   unlinkWarehouseCaseAsset,
   updateWarehouseCase,
 } from '@/lib/resources';
@@ -64,8 +69,10 @@ import { WarehouseQrCode } from './warehouse-qr-code';
 import {
   assetOption,
   caseModelOption,
+  itemModelOption,
   renderAssetOption,
   renderCaseModelOption,
+  renderItemModelOption,
 } from './warehouse-search-options';
 import { useWarehouseActiveUnit } from './warehouse-unit-gate';
 
@@ -503,6 +510,12 @@ export function WarehouseCaseDetailDialog({
   const [assetToLink, setAssetToLink] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const [quantityAddModelId, setQuantityAddModelId] = useState('');
+  const [quantityAddValue, setQuantityAddValue] = useState('1');
+  const [quantityBusyId, setQuantityBusyId] = useState<string | null>(null);
 
   function syncDraftsFromDetail(detail: WarehouseCaseDetail) {
     setCaseItem(detail);
@@ -513,6 +526,16 @@ export function WarehouseCaseDetailDialog({
     setNextStatus(detail.status);
     setReason('');
     setAssetToLink('');
+    setQuantityDrafts(
+      Object.fromEntries(
+        detail.quantityItems.map((item) => [
+          item.equipmentModelId,
+          String(item.quantity),
+        ]),
+      ),
+    );
+    setQuantityAddModelId('');
+    setQuantityAddValue('1');
   }
 
   function notifyIntegrityIfNeeded(
@@ -559,6 +582,14 @@ export function WarehouseCaseDetailDialog({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, caseId]);
+
+  useRealtimeSubscription({
+    domains: ['warehouse', 'warehouse_inventory', 'logistics_events', 'events'],
+    debounceMs: 300,
+    onEvent: () => {
+      if (open && caseId) void load();
+    },
+  });
 
   useEffect(() => {
     if (!open || !caseItem || initialFocusSection !== 'qr') return;
@@ -751,7 +782,128 @@ export function WarehouseCaseDetailDialog({
     }
   }
 
+  async function handleSaveQuantity(equipmentModelId: string) {
+    if (!caseItem || !canManage) return;
+    const raw = (quantityDrafts[equipmentModelId] ?? '').trim();
+    const parsed = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(parsed) || parsed < 1) {
+      showValidationAlert({
+        title: 'Quantidade inválida',
+        messages: ['Informe uma quantidade inteira maior ou igual a 1.'],
+        tone: 'warning',
+      });
+      return;
+    }
+    setQuantityBusyId(equipmentModelId);
+    setError(null);
+    try {
+      const updated = await setWarehouseCaseQuantityItem(caseItem.id, {
+        equipmentModelId,
+        quantity: parsed,
+      });
+      syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Quantidade atualizada no case — confira a receita',
+      );
+      onSaved('Quantidade de equipamento atualizada no case.');
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível atualizar a quantidade',
+        messages: [message],
+        tone: 'error',
+      });
+    } finally {
+      setQuantityBusyId(null);
+    }
+  }
+
+  async function handleRemoveQuantity(equipmentModelId: string) {
+    if (!caseItem || !canManage) return;
+    setQuantityBusyId(equipmentModelId);
+    setError(null);
+    try {
+      const updated = await deleteWarehouseCaseQuantityItem(
+        caseItem.id,
+        equipmentModelId,
+      );
+      syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Quantidade removida do case — confira a receita',
+      );
+      onSaved('Equipamento por quantidade removido do case.');
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível remover a quantidade',
+        messages: [message],
+        tone: 'error',
+      });
+    } finally {
+      setQuantityBusyId(null);
+    }
+  }
+
+  async function handleAddQuantity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!caseItem || !canManage) return;
+    if (!quantityAddModelId) {
+      showValidationAlert({
+        title: 'Selecione um modelo',
+        messages: ['Selecione um modelo controlado por quantidade para vincular ao case.'],
+        tone: 'warning',
+      });
+      return;
+    }
+    const raw = quantityAddValue.trim();
+    const parsed = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(parsed) || parsed < 1) {
+      showValidationAlert({
+        title: 'Quantidade inválida',
+        messages: ['Informe uma quantidade inteira maior ou igual a 1.'],
+        tone: 'warning',
+      });
+      return;
+    }
+    const existing = caseItem.quantityItems.find(
+      (item) => item.equipmentModelId === quantityAddModelId,
+    );
+    const nextQuantity = (existing?.quantity ?? 0) + parsed;
+    setQuantityBusyId('add');
+    setError(null);
+    try {
+      const updated = await setWarehouseCaseQuantityItem(caseItem.id, {
+        equipmentModelId: quantityAddModelId,
+        quantity: nextQuantity,
+      });
+      syncDraftsFromDetail(updated);
+      notifyIntegrityIfNeeded(
+        updated,
+        'Quantidade adicionada ao case — confira a receita',
+      );
+      onSaved('Quantidade de equipamento vinculada ao case.');
+    } catch (caught) {
+      const message = getErrorMessage(caught);
+      setError(message);
+      showValidationAlert({
+        title: 'Não foi possível adicionar a quantidade',
+        messages: [message],
+        tone: 'error',
+      });
+    } finally {
+      setQuantityBusyId(null);
+    }
+  }
+
   const equipmentLines = caseItem?.expectedComposition ?? [];
+  const trackedRecipeLines = equipmentLines.filter((line) => line.trackByAsset);
+  const quantityRecipeLines = equipmentLines.filter(
+    (line) => !line.trackByAsset,
+  );
 
   return (
     <>
@@ -874,14 +1026,14 @@ export function WarehouseCaseDetailDialog({
                   </span>
                 </div>
 
-                {equipmentLines.length === 0 ? (
+                {trackedRecipeLines.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
                     Nenhum equipamento individual exigido pela receita deste
                     modelo.
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {equipmentLines.map((line) => (
+                    {trackedRecipeLines.map((line) => (
                       <div
                         key={line.id}
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-[#faf9f6] px-3 py-2 text-xs"
@@ -953,14 +1105,14 @@ export function WarehouseCaseDetailDialog({
                   </div>
                 ) : null}
 
-                {canManage && !terminal && equipmentLines.length > 0 ? (
+                {canManage && !terminal ? (
                   <form
                     onSubmit={handleLink}
                     noValidate
                     className="space-y-2 border-t border-border/60 pt-2.5"
                   >
                     <Label htmlFor="warehouse-case-available-asset">
-                      Vincular equipamento livre compatível
+                      Vincular equipamento individual livre
                     </Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <SearchableSelect
@@ -1002,6 +1154,215 @@ export function WarehouseCaseDetailDialog({
                         Vincular
                       </Button>
                     </div>
+                  </form>
+                ) : null}
+              </section>
+
+              {/* 1b. Equipamentos controlados por quantidade no Case */}
+              <section
+                className="space-y-3 rounded-2xl border border-border/70 p-3.5"
+                data-case-quantity-section="true"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                      <Boxes className="size-4 text-amber-600" />
+                      Equipamentos controlados por quantidade
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Modelos por quantidade vinculados diretamente a este case
+                      físico. O saldo avulso disponível é limitado ao estoque
+                      fora de Cases, manutenção e saídas.
+                    </p>
+                  </div>
+                  <span className="sv-stencil rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
+                    {caseItem.quantityItems.reduce(
+                      (total, item) => total + item.quantity,
+                      0,
+                    )}{' '}
+                    un.
+                  </span>
+                </div>
+
+                {quantityRecipeLines.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {quantityRecipeLines.map((line) => (
+                      <div
+                        key={line.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-[#faf9f6] px-3 py-2 text-xs"
+                      >
+                        <span className="min-w-0 truncate font-medium text-zinc-900">
+                          {line.itemModelName}
+                        </span>
+                        <Badge
+                          variant={
+                            line.availableQuantity === line.expectedQuantity
+                              ? 'success'
+                              : 'warning'
+                          }
+                          className="sv-stencil"
+                        >
+                          {line.linkedQuantity}/{line.expectedQuantity} na receita
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {caseItem.quantityItems.length > 0 ? (
+                  <div className="space-y-2 border-t border-border/60 pt-2.5">
+                    {caseItem.quantityItems.map((item) => (
+                      <div
+                        key={item.equipmentModelId}
+                        data-case-quantity-item={item.equipmentModelId}
+                        className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200/80 bg-white px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-zinc-900">
+                            {item.equipmentModelName}
+                          </p>
+                          <p className="text-[11px] text-zinc-500">
+                            {item.modelCode
+                              ? `Cód. ${item.modelCode} · `
+                              : ''}
+                            Estoque total: {item.bulkStockQuantity} un. · saldo
+                            avulso livre: {item.availableStandaloneStock} un.
+                          </p>
+                        </div>
+                        {canManage && !terminal ? (
+                          <>
+                            <Input
+                              type="number"
+                              min="1"
+                              step="1"
+                              inputMode="numeric"
+                              value={
+                                quantityDrafts[item.equipmentModelId] ??
+                                String(item.quantity)
+                              }
+                              onChange={(event) =>
+                                setQuantityDrafts((current) => ({
+                                  ...current,
+                                  [item.equipmentModelId]: event.target.value,
+                                }))
+                              }
+                              disabled={quantityBusyId === item.equipmentModelId}
+                              aria-label={`Quantidade de ${item.equipmentModelName} no case`}
+                              className="w-20"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="rounded-full"
+                              disabled={quantityBusyId === item.equipmentModelId}
+                              onClick={() =>
+                                void handleSaveQuantity(item.equipmentModelId)
+                              }
+                            >
+                              {quantityBusyId === item.equipmentModelId ? (
+                                <Loader2 className="size-3.5 animate-spin" />
+                              ) : (
+                                <Save className="size-3.5" />
+                              )}
+                              Salvar
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="rounded-full"
+                              disabled={quantityBusyId === item.equipmentModelId}
+                              onClick={() =>
+                                void handleRemoveQuantity(item.equipmentModelId)
+                              }
+                              aria-label={`Remover ${item.equipmentModelName} do case`}
+                            >
+                              <Trash2 className="size-4 text-rose-600" />
+                            </Button>
+                          </>
+                        ) : (
+                          <Badge variant="outline" className="sv-stencil">
+                            {item.quantity} un.
+                          </Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum equipamento por quantidade vinculado a este case.
+                  </p>
+                )}
+
+                {canManage && !terminal ? (
+                  <form
+                    onSubmit={handleAddQuantity}
+                    noValidate
+                    className="space-y-2 border-t border-border/60 pt-2.5"
+                  >
+                    <Label htmlFor="warehouse-case-quantity-model">
+                      Adicionar modelo controlado por quantidade
+                    </Label>
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+                      <SearchableSelect
+                        id="warehouse-case-quantity-model"
+                        value={quantityAddModelId || null}
+                        onChange={(value) =>
+                          setQuantityAddModelId(value ?? '')
+                        }
+                        placeholder="Buscar modelo por nome, código ou categoria..."
+                        searchPlaceholder="Digite nome, marca, código ou categoria..."
+                        loadOptions={async (query) => {
+                          const models = await listWarehouseItemModels({
+                            q: query || undefined,
+                            isActive: 'true',
+                            itemKind: 'EQUIPAMENTO',
+                            trackByAsset: false,
+                            limit: 50,
+                          });
+                          return {
+                            options: models.map(itemModelOption),
+                            hasMore: models.length >= 50,
+                          };
+                        }}
+                        renderOption={renderItemModelOption}
+                        emptyMessage="Nenhum modelo por quantidade ativo encontrado."
+                        aria-label="Modelo controlado por quantidade"
+                        className="min-w-0"
+                        allowClear
+                        clearAriaLabel="Limpar modelo selecionado"
+                      />
+                      <Input
+                        id="warehouse-case-quantity-add"
+                        type="number"
+                        min="1"
+                        step="1"
+                        inputMode="numeric"
+                        value={quantityAddValue}
+                        onChange={(event) =>
+                          setQuantityAddValue(event.target.value)
+                        }
+                        disabled={quantityBusyId === 'add'}
+                        aria-label="Quantidade a adicionar"
+                      />
+                      <Button
+                        type="submit"
+                        variant="outline"
+                        disabled={quantityBusyId === 'add'}
+                      >
+                        {quantityBusyId === 'add' ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Boxes className="size-4" />
+                        )}
+                        Adicionar
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      A quantidade informada é somada ao vínculo atual do modelo
+                      neste case e não pode ultrapassar o saldo avulso livre.
+                    </p>
                   </form>
                 ) : null}
               </section>

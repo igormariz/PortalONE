@@ -540,11 +540,11 @@ export function WarehouseCaseModelDetailPage() {
           <div className="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3.5">
             <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-700">
               <Cpu className="size-4 text-amber-600" />
-              Equipamentos Em Case
+              Equipamentos na composição
             </p>
             {equipmentItems.length === 0 ? (
               <p className="text-xs text-zinc-500">
-                Nenhum equipamento Em Case na receita.
+                Nenhum equipamento na receita deste modelo de case.
               </p>
             ) : (
               equipmentItems.map((item) => (
@@ -553,8 +553,15 @@ export function WarehouseCaseModelDetailPage() {
                   to={`/armazem/modelos/${item.itemModelId}`}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs transition-colors hover:border-amber-300 hover:bg-amber-50/50"
                 >
-                  <span className="min-w-0 truncate font-medium text-zinc-900">
-                    {item.itemModelName}
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="truncate font-medium text-zinc-900">
+                      {item.itemModelName}
+                    </span>
+                    <Badge variant="outline" className="text-[9px]">
+                      {item.itemModelTrackByAsset
+                        ? 'Código individual'
+                        : 'Por quantidade'}
+                    </Badge>
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     <span className="sv-stencil text-zinc-700">

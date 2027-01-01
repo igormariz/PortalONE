@@ -11,7 +11,7 @@ export const moduleLogisticaReservas: ManualModule = {
   icon: 'truck',
   accent: 'sky',
   estimatedMinutes: 22,
-  lastUpdated: '2026-12-31',
+  lastUpdated: '2027-01-01',
   whereToFind: [
     'Menu lateral → Logística',
     'Menu lateral → Logística → aba Lista de equipamentos',
@@ -343,8 +343,8 @@ export const moduleLogisticaReservas: ManualModule = {
         'A aba Kits de equipamentos cadastra receitas reutilizáveis de Cases e Equipamentos para aplicar rapidamente em qualquer evento. Cada kit pertence a uma unidade do Armazém, tem um código numérico único do Armazém, uma categoria opcional e uma composição com quantidades.',
       paragraphs: [
         'A aba mostra indicadores de kits ativos, prontos no estoque e componentes cadastrados, busca por código, nome ou descrição, filtro de unidade (Todas as unidades ou uma unidade específica), filtro de categoria e filtros de exibição (Somente Ativos, Todos os Kits de equipamentos e Arquivados). Cada cartão mostra código, nome, categoria, etiqueta da unidade do Armazém, composição, saldo físico que pode ser montado e as ações Editar Kit de equipamentos e Excluir (para quem tem permissão de exclusão permanente).',
-        'A criação e a edição acontecem em uma tela própria, aberta pelos botões Novo Kit de equipamentos ou Editar Kit de equipamentos. No computador, a tela fica dividida em duas colunas de mesmo tamanho (50% para o catálogo de modelos à esquerda e 50% para a composição do kit à direita). Equipamentos do tipo Em Case não entram avulsos nos Kits de equipamentos: use Cases e Equipamentos Individuais.',
-        'O formulário do kit tem o campo obrigatório Unidade do Armazém, que lista apenas as unidades ativas que operam como Armazém. Quando existe uma única unidade de armazém disponível, ela já vem selecionada. O catálogo de modelos mostra somente Cases e Equipamentos Individuais da unidade escolhida e cada modelo traz a etiqueta da sua unidade. Se a unidade for trocada com itens já adicionados, esses itens são removidos com um aviso, pois um kit só pode conter modelos da própria unidade.',
+        'A criação e a edição acontecem em uma tela própria, aberta pelos botões Novo Kit de equipamentos ou Editar Kit de equipamentos. No computador, a tela fica dividida em duas colunas de mesmo tamanho (50% para o catálogo de modelos à esquerda e 50% para a composição do kit à direita). Qualquer modelo de equipamento da unidade pode compor Kits de equipamentos, tanto os controlados por código individual quanto os controlados por quantidade. Unidades ou quantidades vinculadas a Cases físicos saem da disponibilidade avulsa; para reservar esses itens, use o Case correspondente.',
+        'O formulário do kit tem o campo obrigatório Unidade do Armazém, que lista apenas as unidades ativas que operam como Armazém. Quando existe uma única unidade de armazém disponível, ela já vem selecionada. O catálogo de modelos mostra somente Cases e modelos de equipamento da unidade escolhida, controlados por código individual ou por quantidade, com o saldo disponível para reserva fora de Cases, manutenção e saídas; cada modelo traz a etiqueta da sua unidade. Se a unidade for trocada com itens já adicionados, esses itens são removidos com um aviso, pois um kit só pode conter modelos da própria unidade.',
       ],
       fields: [
         {
@@ -417,7 +417,7 @@ export const moduleLogisticaReservas: ManualModule = {
         },
         {
           question: '“Adicione ao menos um modelo de case ou equipamento ao kit de equipamentos.”',
-          answer: 'Inclua pelo menos um Case ou Equipamento Individual na composição do kit antes de salvar.',
+          answer: 'Inclua pelo menos um Case ou modelo de equipamento na composição do kit antes de salvar.',
         },
         {
           question: '“As quantidades do kit de equipamentos devem ser inteiras entre 1 e 999.”',

@@ -9,6 +9,8 @@ import {
   events,
   logisticsBulkCheckouts,
   logisticsDemands,
+  warehouseCaseQuantityItems,
+  warehouseCases,
   warehouseCategories,
   warehouseItemModels,
   warehouseMaintenanceOrders,
@@ -20,9 +22,12 @@ import type { WarehouseDb } from './warehouse-shared.service.js';
 
 export type QuantityAvailability = {
   stockQuantity: number;
+  inCasesQuantity: number;
+  standaloneStockQuantity: number;
   activeMaintenanceQuantity: number;
   activeAllocatedUnreturnedQuantity: number;
   availableStockQuantity: number;
+  availableForReservationQuantity: number;
 };
 
 export type QuantityModelInfo = {
@@ -85,7 +90,8 @@ export async function loadQuantityAvailability(
   const result = new Map<string, QuantityAvailability>();
   if (uniqueIds.length === 0) return result;
 
-  const [modelRows, maintenanceRows, outstandingRows] = await Promise.all([
+  const [modelRows, inCasesRows, maintenanceRows, outstandingRows] =
+    await Promise.all([
     executor
       .select({
         id: warehouseItemModels.id,
@@ -93,6 +99,23 @@ export async function loadQuantityAvailability(
       })
       .from(warehouseItemModels)
       .where(inArray(warehouseItemModels.id, uniqueIds)),
+    executor
+      .select({
+        modelId: warehouseCaseQuantityItems.equipmentModelId,
+        value: sql<number>`coalesce(sum(${warehouseCaseQuantityItems.quantity}), 0)::int`,
+      })
+      .from(warehouseCaseQuantityItems)
+      .innerJoin(
+        warehouseCases,
+        eq(warehouseCases.id, warehouseCaseQuantityItems.caseId),
+      )
+      .where(
+        and(
+          inArray(warehouseCaseQuantityItems.equipmentModelId, uniqueIds),
+          ne(warehouseCases.status, 'BAIXADO'),
+        ),
+      )
+      .groupBy(warehouseCaseQuantityItems.equipmentModelId),
     executor
       .select({
         modelId: warehouseMaintenanceOrders.equipmentModelId,
@@ -123,6 +146,9 @@ export async function loadQuantityAvailability(
       .groupBy(logisticsBulkCheckouts.itemModelId),
   ]);
 
+  const inCasesByModel = new Map(
+    inCasesRows.map((row) => [row.modelId, Number(row.value ?? 0)]),
+  );
   const maintenanceByModel = new Map(
     maintenanceRows
       .filter((row) => Boolean(row.modelId))
@@ -134,20 +160,26 @@ export async function loadQuantityAvailability(
 
   for (const model of modelRows) {
     const stockQuantity = Number(model.bulkStockQuantity ?? 0);
+    const inCasesQuantity = inCasesByModel.get(model.id) ?? 0;
+    const standaloneStockQuantity = Math.max(0, stockQuantity - inCasesQuantity);
     const activeMaintenanceQuantity = maintenanceByModel.get(model.id) ?? 0;
     const activeAllocatedUnreturnedQuantity =
       outstandingByModel.get(model.id) ?? 0;
-    const availableStockQuantity = Math.max(
+    const availableForReservationQuantity = Math.max(
       0,
       stockQuantity -
+        inCasesQuantity -
         activeMaintenanceQuantity -
         activeAllocatedUnreturnedQuantity,
     );
     result.set(model.id, {
       stockQuantity,
+      inCasesQuantity,
+      standaloneStockQuantity,
       activeMaintenanceQuantity,
       activeAllocatedUnreturnedQuantity,
-      availableStockQuantity,
+      availableStockQuantity: availableForReservationQuantity,
+      availableForReservationQuantity,
     });
   }
 
@@ -162,9 +194,12 @@ export async function loadQuantityAvailabilityForModel(
   return (
     map.get(modelId) ?? {
       stockQuantity: 0,
+      inCasesQuantity: 0,
+      standaloneStockQuantity: 0,
       activeMaintenanceQuantity: 0,
       activeAllocatedUnreturnedQuantity: 0,
       availableStockQuantity: 0,
+      availableForReservationQuantity: 0,
     }
   );
 }

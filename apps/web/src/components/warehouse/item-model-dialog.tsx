@@ -1,14 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   WarehouseCategory,
-  WarehouseEquipmentMode,
   WarehouseItemModel,
   WarehouseItemModelUpdateRequest,
 } from '@portalone/shared';
 import {
   AlertTriangle,
-  Briefcase,
-  Cpu,
   ImagePlus,
   Loader2,
   Save,
@@ -42,7 +39,6 @@ import {
   updateWarehouseItemModel,
   uploadWarehouseItemModelImage,
 } from '@/lib/resources';
-import { cn } from '@/lib/utils';
 import {
   ActiveWarehouseUnitNotice,
   WarehouseModelImage,
@@ -66,7 +62,6 @@ type ItemModelSavePayload = WarehouseItemModelUpdateRequest & {
   categoryId: string;
   name: string;
   itemKind: 'EQUIPAMENTO';
-  equipmentMode: WarehouseEquipmentMode;
   trackByAsset: boolean;
   bulkStockQuantity: number;
 };
@@ -75,6 +70,8 @@ type ConversionPromptState = {
   payload: ItemModelSavePayload;
   registeredUnitsCount: number;
   suggestedStockQuantity: number;
+  inCasesCount: number;
+  inCasesUnitsCount: number;
   stockQuantity: string;
   error: string | null;
 };
@@ -82,18 +79,27 @@ type ConversionPromptState = {
 function readConversionConfirmation(
   error: ApiError,
   itemModel: WarehouseItemModel | null,
-): { registeredUnitsCount: number; suggestedStockQuantity: number } {
+): {
+  registeredUnitsCount: number;
+  suggestedStockQuantity: number;
+  inCasesCount: number;
+  inCasesUnitsCount: number;
+} {
   const root =
     error.payload && typeof error.payload === 'object'
       ? (error.payload as {
           error?: {
             registeredUnitsCount?: unknown;
             suggestedStockQuantity?: unknown;
+            inCasesCount?: unknown;
+            inCasesUnitsCount?: unknown;
           };
         })
       : null;
   const count = root?.error?.registeredUnitsCount;
   const suggested = root?.error?.suggestedStockQuantity;
+  const inCasesCount = root?.error?.inCasesCount;
+  const inCasesUnitsCount = root?.error?.inCasesUnitsCount;
   const fallbackCount = itemModel
     ? itemModel.assetCounts.total + itemModel.assetCounts.retired
     : 0;
@@ -106,6 +112,14 @@ function readConversionConfirmation(
       typeof suggested === 'number' && Number.isFinite(suggested)
         ? Math.max(0, Math.trunc(suggested))
         : (itemModel?.assetCounts.total ?? 0),
+    inCasesCount:
+      typeof inCasesCount === 'number' && Number.isFinite(inCasesCount)
+        ? Math.max(0, Math.trunc(inCasesCount))
+        : (itemModel?.inCasesCount ?? 0),
+    inCasesUnitsCount:
+      typeof inCasesUnitsCount === 'number' && Number.isFinite(inCasesUnitsCount)
+        ? Math.max(0, Math.trunc(inCasesUnitsCount))
+        : 0,
   };
 }
 
@@ -132,8 +146,6 @@ export function WarehouseItemModelDialog({
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
   const [modelCode, setModelCode] = useState('');
-  const [equipmentMode, setEquipmentMode] =
-    useState<WarehouseEquipmentMode>('INDIVIDUAL');
   const [trackByAsset, setTrackByAsset] = useState(true);
   const [bulkStockQuantity, setBulkStockQuantity] = useState('0');
   const [description, setDescription] = useState('');
@@ -158,8 +170,6 @@ export function WarehouseItemModelDialog({
       setConversionSubmitting(false);
       return;
     }
-    const initialMode: WarehouseEquipmentMode =
-      itemModel?.equipmentMode ?? 'INDIVIDUAL';
     setCategoryId(
       itemModel?.categoryId ??
         categories.find((c) => c.isActive)?.id ??
@@ -169,17 +179,8 @@ export function WarehouseItemModelDialog({
     setName(itemModel?.name ?? '');
     setBrand(itemModel?.brand ?? '');
     setModelCode(itemModel?.modelCode ?? '');
-    setEquipmentMode(initialMode);
-    setTrackByAsset(
-      initialMode === 'EM_CASE'
-        ? true
-        : (itemModel?.trackByAsset ?? true),
-    );
-    setBulkStockQuantity(
-      initialMode === 'EM_CASE'
-        ? '0'
-        : String(itemModel?.bulkStockQuantity ?? 0),
-    );
+    setTrackByAsset(itemModel?.trackByAsset ?? true);
+    setBulkStockQuantity(String(itemModel?.bulkStockQuantity ?? 0));
     setDescription(itemModel?.description ?? '');
     setWeightKg(
       itemModel?.weightKg !== null && itemModel?.weightKg !== undefined
@@ -224,13 +225,12 @@ export function WarehouseItemModelDialog({
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
 
-  const isCaseEquipment = equipmentMode === 'EM_CASE';
   const selectedCategory = categories.find((cat) => cat.id === categoryId);
   const registeredUnitsCount = itemModel
     ? itemModel.assetCounts.total + itemModel.assetCounts.retired
     : 0;
   const isConversionToQuantity = Boolean(
-    itemModel && !isCaseEquipment && itemModel.trackByAsset && !trackByAsset,
+    itemModel && itemModel.trackByAsset && !trackByAsset,
   );
 
   function handleTrackByAssetChange(checked: boolean) {
@@ -238,7 +238,6 @@ export function WarehouseItemModelDialog({
       !checked &&
       itemModel &&
       itemModel.trackByAsset &&
-      !isCaseEquipment &&
       registeredUnitsCount > 0
     ) {
       const currentStock = Number(bulkStockQuantity);
@@ -254,6 +253,8 @@ export function WarehouseItemModelDialog({
     conversion?: {
       registeredUnitsCount: number;
       newStockQuantity: number;
+      migratedCasesCount: number;
+      inCasesUnitsCount: number;
     },
   ) {
     let saved = itemModel
@@ -269,7 +270,11 @@ export function WarehouseItemModelDialog({
     const savedCode = saved.code ? ` Código único: ${saved.code}.` : '';
     onSaved(
       conversion
-        ? `Modelo convertido para controle por quantidade. ${conversion.registeredUnitsCount} equipamento(s) individual(is) removido(s) e estoque definido em ${conversion.newStockQuantity}.${savedCode}`
+        ? `Modelo convertido para controle por quantidade. ${conversion.registeredUnitsCount} equipamento(s) individual(is) removido(s) e estoque definido em ${conversion.newStockQuantity}.${
+            conversion.migratedCasesCount > 0
+              ? ` ${conversion.inCasesUnitsCount} unidade(s) em ${conversion.migratedCasesCount} Case(s) foram mantidas automaticamente nos mesmos Cases.`
+              : ''
+          }${savedCode}`
         : itemModel
           ? `Modelo atualizado com sucesso.${savedCode}`
           : `Modelo de equipamento criado.${savedCode}`,
@@ -311,6 +316,8 @@ export function WarehouseItemModelDialog({
         {
           registeredUnitsCount: conversionPrompt.registeredUnitsCount,
           newStockQuantity: parsedStock,
+          migratedCasesCount: conversionPrompt.inCasesCount,
+          inCasesUnitsCount: conversionPrompt.inCasesUnitsCount,
         },
       );
     } catch (caught) {
@@ -400,7 +407,6 @@ export function WarehouseItemModelDialog({
       });
     }
     if (
-      !isCaseEquipment &&
       !trackByAsset &&
       (!Number.isInteger(Number(bulkStockQuantity)) ||
         Number(bulkStockQuantity) < 0)
@@ -422,21 +428,14 @@ export function WarehouseItemModelDialog({
       return;
     }
 
-    const effectiveMode: WarehouseEquipmentMode = equipmentMode;
-    const effectiveTrackByAsset =
-      effectiveMode === 'EM_CASE' ? true : trackByAsset;
     const payload: ItemModelSavePayload = {
       categoryId,
       name: name.trim(),
       brand: brand.trim() || null,
       modelCode: modelCode.trim() || null,
       itemKind: 'EQUIPAMENTO' as const,
-      equipmentMode: effectiveMode,
-      trackByAsset: effectiveTrackByAsset,
-      bulkStockQuantity:
-        effectiveMode === 'EM_CASE' || effectiveTrackByAsset
-          ? 0
-          : Number(bulkStockQuantity),
+      trackByAsset,
+      bulkStockQuantity: trackByAsset ? 0 : Number(bulkStockQuantity),
       description: description.trim() || null,
       weightKg: weightKg ? Number(weightKg) : null,
       heightCm: parsedDimensions[0]?.parsed.value ?? null,
@@ -465,6 +464,8 @@ export function WarehouseItemModelDialog({
           payload,
           registeredUnitsCount: details.registeredUnitsCount,
           suggestedStockQuantity: details.suggestedStockQuantity,
+          inCasesCount: details.inCasesCount,
+          inCasesUnitsCount: details.inCasesUnitsCount,
           stockQuantity: String(initialStock),
           error: null,
         });
@@ -514,9 +515,9 @@ export function WarehouseItemModelDialog({
               {itemModel ? 'Editar modelo do catálogo' : 'Novo modelo do catálogo'}
             </DialogTitle>
             <DialogDescription>
-              Escolha o enquadramento operacional: Equipamento Individual
-              (avulso na Logística/Kits de equipamentos) ou Equipamento em Case
-              (vinculado apenas a Cases).
+              Defina os dados técnicos e se o controle será por código
+              individual ou por quantidade. Unidades vinculadas a Cases saem
+              automaticamente da disponibilidade avulsa.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -527,63 +528,6 @@ export function WarehouseItemModelDialog({
             ) : null}
 
             <ActiveWarehouseUnitNotice hint="O modelo de equipamento pertence à unidade ativa do Armazém." />
-
-            <div className="space-y-1.5">
-              <Label>Enquadramento operacional *</Label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  aria-pressed={equipmentMode === 'INDIVIDUAL'}
-                  onClick={() => {
-                    setEquipmentMode('INDIVIDUAL');
-                  }}
-                  className={cn(
-                    'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all',
-                    equipmentMode === 'INDIVIDUAL'
-                      ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                  )}
-                >
-                  <Cpu className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold">
-                      Equipamento Individual
-                    </span>
-                    <span className="block text-[11px] leading-4 text-zinc-500">
-                      Reservável avulso na Logística e em Kits de equipamentos
-                      (por código ou quantidade).
-                    </span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  aria-pressed={equipmentMode === 'EM_CASE'}
-                  onClick={() => {
-                    setEquipmentMode('EM_CASE');
-                    setTrackByAsset(true);
-                    setBulkStockQuantity('0');
-                  }}
-                  className={cn(
-                    'flex min-h-12 items-start gap-2.5 rounded-2xl border p-3 text-left transition-all',
-                    equipmentMode === 'EM_CASE'
-                      ? 'border-amber-400 bg-amber-50/70 text-zinc-900 ring-1 ring-amber-300/60'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                  )}
-                >
-                  <Briefcase className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold">
-                      Equipamento em Case
-                    </span>
-                    <span className="block text-[11px] leading-4 text-zinc-500">
-                      Unidades físicas com código no Armazém vinculadas a Cases
-                      (não sai avulso).
-                    </span>
-                  </span>
-                </button>
-              </div>
-            </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
@@ -718,46 +662,28 @@ export function WarehouseItemModelDialog({
                 </div>
               </div>
 
-              {isCaseEquipment ? (
-                <div className="sv-warm-amber-glow flex items-start gap-3 rounded-2xl p-3.5 sm:col-span-2">
-                  <Briefcase className="mt-0.5 size-4 shrink-0 text-amber-700" />
-                  <div className="min-w-0 text-xs leading-5 text-amber-950">
-                    <p className="font-semibold">
-                      Equipamento em Case — controle obrigatório por código
-                      individual
-                    </p>
-                    <p className="mt-0.5 text-amber-900/85">
-                      Cadastre as unidades físicas reais na aba{' '}
-                      <strong>Equipamentos</strong> para compor{' '}
-                      <strong>Modelos de Case</strong> e limitar a criação de
-                      Cases físicos. Este modelo não aparece para reserva avulsa
-                      na Logística.
+              <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5 sm:col-span-2">
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    id="warehouse-item-track-by-asset"
+                    checked={trackByAsset}
+                    onCheckedChange={(checked) =>
+                      handleTrackByAssetChange(checked === true)
+                    }
+                    aria-label="Controle por código individual"
+                  />
+                  <div className="min-w-0">
+                    <Label htmlFor="warehouse-item-track-by-asset">
+                      Controle por código individual
+                    </Label>
+                    <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
+                      Marcado: cada unidade recebe código único e QR Code e pode
+                      ser vinculada a Cases físicos. Desmarcado: o modelo é
+                      controlado pela quantidade total em estoque (Nome ×
+                      Quantidade).
                     </p>
                   </div>
                 </div>
-              ) : (
-                <div className="space-y-2 rounded-2xl border border-border/70 bg-[#faf9f6] p-3.5 sm:col-span-2">
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="warehouse-item-track-by-asset"
-                      checked={trackByAsset}
-                      onCheckedChange={(checked) =>
-                        handleTrackByAssetChange(checked === true)
-                      }
-                      aria-label="Checkout controlado por código individual"
-                    />
-                    <div className="min-w-0">
-                      <Label htmlFor="warehouse-item-track-by-asset">
-                        Checkout controlado por código individual
-                      </Label>
-                      <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
-                        Ativo: gera equipamentos com código único/QR Code para
-                        reserva avulsa na Logística e em Kits de equipamentos.
-                        Desmarcado: item individual conferido por Nome ×
-                        Quantidade.
-                      </p>
-                    </div>
-                  </div>
                   {!trackByAsset ? (
                     <div className="space-y-1.5 border-t border-border/60 pt-3">
                       <Label htmlFor="warehouse-item-bulk-stock">
@@ -798,18 +724,21 @@ export function WarehouseItemModelDialog({
                           <span>
                             Este modelo possui{' '}
                             <strong>{registeredUnitsCount}</strong>{' '}
-                            equipamento(s) individual(is) cadastrado(s). Ao
-                            salvar, será pedida confirmação para excluir esses
-                            cadastros individuais, definir o estoque em
+                            equipamento(s) individual(is) cadastrado(s)
+                            {itemModel && itemModel.inCasesCount > 0
+                              ? ` (${itemModel.inCasesCount} Case(s) com unidades vinculadas)`
+                              : ''}
+                            . Ao salvar, será pedida confirmação para excluir
+                            esses cadastros individuais, definir o estoque em
                             quantidade e gerar um único código e QR Code para
-                            todo o estoque.
+                            todo o estoque. Unidades em Cases são convertidas
+                            automaticamente para quantidade nos mesmos Cases.
                           </span>
                         </div>
                       ) : null}
                     </div>
                   ) : null}
-                </div>
-              )}
+              </div>
 
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="warehouse-item-description">Descrição</Label>
@@ -931,6 +860,18 @@ export function WarehouseItemModelDialog({
                     e o modelo passará a ser controlado por quantidade única em
                     estoque (<strong>Nome × Quantidade</strong>), recebendo um
                     único código e QR Code para representar todo o estoque.
+                    {conversionPrompt.inCasesCount > 0 ? (
+                      <>
+                        {' '}
+                        As{' '}
+                        <strong className="font-semibold text-zinc-800">
+                          {conversionPrompt.inCasesUnitsCount} unidade(s) em{' '}
+                          {conversionPrompt.inCasesCount} Case(s) físico(s)
+                        </strong>{' '}
+                        serão convertidas automaticamente para quantidade e
+                        mantidas nos mesmos Cases.
+                      </>
+                    ) : null}
                   </DialogDescription>
                 </div>
               </div>
@@ -958,6 +899,16 @@ export function WarehouseItemModelDialog({
                 {itemModel?.modelCode ? (
                   <p className="mt-0.5 text-xs text-zinc-500">
                     Código comercial: {itemModel.modelCode}
+                  </p>
+                ) : null}
+                {conversionPrompt.inCasesCount > 0 ? (
+                  <p
+                    data-model-conversion-cases-summary="true"
+                    className="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-[11px] leading-4 text-amber-950"
+                  >
+                    Migração automática: {conversionPrompt.inCasesUnitsCount}{' '}
+                    unidade(s) em {conversionPrompt.inCasesCount} Case(s) serão
+                    mantidas nos mesmos Cases como quantidade.
                   </p>
                 ) : null}
               </div>

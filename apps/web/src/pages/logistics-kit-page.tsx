@@ -319,7 +319,6 @@ export function LogisticsKitPage() {
         listLogisticsCatalogItemModels({
           isActive: 'true',
           itemKind: 'EQUIPAMENTO',
-          equipmentMode: 'INDIVIDUAL',
           unitId,
         }),
         listLogisticsCatalogCategories(),
@@ -349,9 +348,7 @@ export function LogisticsKitPage() {
       const itemOptions: KitModelOption[] = itemModels
         .filter(
           (model) =>
-            model.isActive &&
-            model.itemKind === 'EQUIPAMENTO' &&
-            model.equipmentMode === 'INDIVIDUAL',
+            model.isActive && model.itemKind === 'EQUIPAMENTO',
         )
         .map((model) => ({
           id: model.id,

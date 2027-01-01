@@ -309,6 +309,13 @@
       "when": 1798822097093,
       "tag": "0043_quantity_model_single_qr_and_batch_ops",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798840947358,
+      "tag": "0044_unified_models_and_case_quantity_links",
+      "breakpoints": true
     }
   ]
 }
