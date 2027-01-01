@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 export const warehouseReturnCheckModeSchema = z.enum(['EVENT', 'FREE']);
 export const warehouseReturnCheckOutcomeSchema = z.enum(['OK', 'MAINTENANCE']);
-export const warehouseReturnCheckTargetTypeSchema = z.enum(['CASE', 'ASSET']);
+export const warehouseReturnCheckTargetTypeSchema = z.enum([
+  'CASE',
+  'ASSET',
+  'MODEL_QUANTITY',
+]);
 export const warehouseMaintenanceOrderStatusSchema = z.enum([
   'OPEN',
   'IN_PROGRESS',
@@ -67,10 +71,12 @@ export const warehouseReturnCheckItemsQuerySchema = z
   });
 
 export const warehouseReturnCheckItemSchema = z.object({
-  allocationId: z.uuid(),
+  allocationId: z.uuid().nullable(),
   targetType: warehouseReturnCheckTargetTypeSchema,
   caseId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
+  equipmentModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().positive().default(1),
   code: z.string().min(1),
   name: z.string().min(1),
   categoryName: z.string().nullable(),
@@ -106,8 +112,37 @@ export const warehouseReturnCheckLookupQuerySchema = z
     }
   });
 
+export const warehouseReturnCheckPendingEventSchema = z.object({
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  eventDate: z.iso.datetime(),
+  pendingQuantity: z.number().int().nonnegative().default(0),
+});
+export type WarehouseReturnCheckPendingEvent = z.infer<
+  typeof warehouseReturnCheckPendingEventSchema
+>;
+
+export const warehouseReturnCheckQuantityModelSchema = z.object({
+  equipmentModelId: z.uuid(),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  photoUrl: z.string().nullable(),
+  categoryName: z.string().nullable(),
+  categoryColor: z.string().nullable(),
+});
+export type WarehouseReturnCheckQuantityModel = z.infer<
+  typeof warehouseReturnCheckQuantityModelSchema
+>;
+
 export const warehouseReturnCheckLookupResponseSchema = z.object({
-  item: warehouseReturnCheckItemSchema,
+  item: warehouseReturnCheckItemSchema.nullable(),
+  pendingEvents: z
+    .array(warehouseReturnCheckPendingEventSchema)
+    .default([]),
+  modelQuantity: warehouseReturnCheckQuantityModelSchema
+    .nullable()
+    .default(null),
 });
 
 export const warehouseReturnCheckConfirmRequestSchema = z
@@ -115,10 +150,12 @@ export const warehouseReturnCheckConfirmRequestSchema = z
     mode: warehouseReturnCheckModeSchema,
     eventId: z.uuid().nullable().optional(),
     allocationId: z.uuid().nullable().optional(),
+    equipmentModelId: z.uuid().nullable().optional(),
     code: z
       .union([z.string().trim().max(500), z.null()])
       .transform((value) => (value === null || value === '' ? null : value))
       .optional(),
+    quantity: z.coerce.number().int().min(1).max(9_999).optional(),
     outcome: warehouseReturnCheckOutcomeSchema,
     notes: optionalText(2_000),
   })
@@ -130,7 +167,7 @@ export const warehouseReturnCheckConfirmRequestSchema = z
         message: 'Selecione o evento para confirmar o retorno.',
       });
     }
-    if (!value.allocationId && !value.code) {
+    if (!value.allocationId && !value.code && !value.equipmentModelId) {
       context.addIssue({
         code: 'custom',
         path: ['allocationId'],
@@ -142,10 +179,12 @@ export const warehouseReturnCheckConfirmRequestSchema = z
 export const warehouseReturnCheckRecordSchema = z.object({
   id: z.uuid(),
   eventId: z.uuid(),
-  allocationId: z.uuid(),
+  allocationId: z.uuid().nullable(),
   targetType: warehouseReturnCheckTargetTypeSchema,
   caseId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
+  equipmentModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().positive().default(1),
   itemCode: z.string().min(1),
   itemName: z.string().min(1),
   mode: warehouseReturnCheckModeSchema,
@@ -161,6 +200,8 @@ export const warehouseMaintenanceOrderSchema = z.object({
   targetType: warehouseReturnCheckTargetTypeSchema,
   caseId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
+  equipmentModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().positive().default(1),
   itemCode: z.string().min(1),
   itemName: z.string().min(1),
   orderNumber: z.number().int().positive(),

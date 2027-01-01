@@ -3497,7 +3497,7 @@ export async function discardMaintenanceOrder(
 
 export async function listMaintenanceCandidates(query: {
   search?: string;
-  targetType?: 'ALL' | 'CASE' | 'ASSET';
+  targetType?: 'ALL' | 'CASE' | 'ASSET' | 'MODEL_QUANTITY';
   limit?: number;
 } = {}): Promise<MaintenanceCandidate[]> {
   const params = new URLSearchParams();

@@ -47,6 +47,7 @@ import {
 import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
 import { WarehouseReturnCheckPanel } from '@/components/warehouse/warehouse-return-check-panel';
+import { WarehouseQrImage } from '@/components/warehouse/warehouse-qr-code';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -1368,13 +1369,40 @@ export function WarehousePage() {
                             />
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-zinc-700">
-                              Individual (por quantidade)
-                            </span>
-                            <span className="sv-stencil font-bold text-zinc-900">
-                              {model.bulkStockQuantity} un. estoque
-                            </span>
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
+                                <QrCode className="size-3.5 text-amber-600" />
+                                Individual (por quantidade)
+                              </span>
+                              <span className="sv-stencil font-bold text-zinc-900">
+                                {model.bulkStockQuantity} un. estoque
+                              </span>
+                            </div>
+                            {model.code ? (
+                              <div
+                                data-model-quantity-code-card={model.code}
+                                className="flex items-center gap-2 rounded-xl border border-amber-200/70 bg-white/80 p-2"
+                              >
+                                <WarehouseQrImage
+                                  code={model.code}
+                                  alt={model.name}
+                                  className="size-12 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-0.5"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-[9px] font-semibold tracking-wide text-zinc-500 uppercase">
+                                    Código único do estoque
+                                  </p>
+                                  <p className="sv-stencil text-xs font-bold text-amber-950">
+                                    {model.code}
+                                  </p>
+                                  <p className="text-[10px] text-zinc-500">
+                                    {model.availableStockQuantity} disponível(is) de{' '}
+                                    {model.bulkStockQuantity}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : null}
                           </div>
                         )}
                       </div>

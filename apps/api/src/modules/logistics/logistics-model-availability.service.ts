@@ -31,6 +31,7 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
+import { loadQuantityAvailability } from '../warehouse/warehouse-quantity.service.js';
 import type { LogisticsDb } from './logistics-shared.service.js';
 
 type ModelRef = {
@@ -178,6 +179,21 @@ export async function loadModelAvailabilityForWindow(
       : Promise.resolve([]),
   ]);
 
+  const bulkQuantityModelIds = new Set(
+    itemModelRows
+      .filter(
+        (model) =>
+          model.itemKind === 'EQUIPAMENTO' &&
+          model.equipmentMode === 'INDIVIDUAL' &&
+          !model.trackByAsset,
+      )
+      .map((model) => model.id),
+  );
+  const bulkQuantityAvailability = await loadQuantityAvailability(
+    executor,
+    [...bulkQuantityModelIds],
+  );
+
   const operationalStock = new Map<string, number>();
   for (const model of itemModelRows) {
     const isIndividual =
@@ -295,18 +311,47 @@ export async function loadModelAvailabilityForWindow(
 
   for (const model of params.models) {
     const key = modelKey(model.targetType, model.modelId);
+    const modelName = modelNames.get(key) ?? 'Equipamento';
+    const alreadyInEvent = alreadyInThisEvent.get(key) ?? 0;
+
+    if (
+      model.targetType === 'ITEM_MODEL' &&
+      bulkQuantityModelIds.has(model.modelId)
+    ) {
+      const availability = bulkQuantityAvailability.get(model.modelId);
+      const stock = availability?.stockQuantity ?? 0;
+      const reserved =
+        (availability?.activeMaintenanceQuantity ?? 0) +
+        (availability?.activeAllocatedUnreturnedQuantity ?? 0);
+      const availableForEvent = Math.max(0, stock - reserved);
+      const availableToAdd = Math.max(0, availableForEvent - alreadyInEvent);
+      const totalRequested = params.ignoreCurrentEventDemands
+        ? model.requestedQuantity
+        : Math.max(model.requestedQuantity, alreadyInEvent);
+      result.set(key, {
+        modelName,
+        operationalStock: stock,
+        reservedByOtherEvents: reserved,
+        availableForEvent,
+        availableInWindow: availableForEvent,
+        alreadyInEvent,
+        availableToAdd,
+        shortage: Math.max(0, totalRequested - availableForEvent),
+      });
+      continue;
+    }
+
     const stock = operationalStock.get(key) ?? 0;
     const reserved = reservedByOtherEvents.get(key) ?? 0;
     const availableForEvent = stock - reserved;
     const availableInWindow = Math.max(0, availableForEvent);
-    const alreadyInEvent = alreadyInThisEvent.get(key) ?? 0;
     const availableToAdd = Math.max(0, stock - reserved - alreadyInEvent);
     const totalRequested = params.ignoreCurrentEventDemands
       ? model.requestedQuantity
       : Math.max(model.requestedQuantity, alreadyInEvent);
 
     result.set(key, {
-      modelName: modelNames.get(key) ?? 'Equipamento',
+      modelName,
       operationalStock: stock,
       reservedByOtherEvents: reserved,
       availableForEvent,

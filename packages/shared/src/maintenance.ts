@@ -52,7 +52,11 @@ export type MaintenanceCostCategory = z.infer<
   typeof maintenanceCostCategorySchema
 >;
 
-export const maintenanceTargetTypeSchema = z.enum(['CASE', 'ASSET']);
+export const maintenanceTargetTypeSchema = z.enum([
+  'CASE',
+  'ASSET',
+  'MODEL_QUANTITY',
+]);
 export type MaintenanceTargetType = z.infer<typeof maintenanceTargetTypeSchema>;
 
 const optionalQueryText = z
@@ -178,6 +182,8 @@ export const maintenanceOrderListItemSchema = z.object({
   targetType: maintenanceTargetTypeSchema,
   caseId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
+  equipmentModelId: z.uuid().nullable().default(null),
+  quantity: z.number().int().positive().default(1),
   itemCode: z.string().min(1),
   itemName: z.string().min(1),
   photoPath: z.string().nullable(),
@@ -280,6 +286,7 @@ export type MaintenanceOrderResponse = z.infer<
 export const maintenanceOrderCreateRequestSchema = z.object({
   targetType: maintenanceTargetTypeSchema,
   targetId: z.uuid(),
+  quantity: z.coerce.number().int().min(1).max(9_999).optional(),
   maintenanceType: maintenanceTypeSchema.default('INTERNAL'),
   externalProviderPersonId: nullableUuid,
   costCenterUnitId: nullableUuid,
@@ -374,12 +381,15 @@ export const maintenanceCandidateSchema = z.object({
   photoPath: z.string().nullable(),
   unit: maintenanceUnitSummarySchema.nullable(),
   currentStatus: z.string().min(1),
+  availableStockQuantity: z.number().int().nonnegative().nullable().default(null),
 });
 export type MaintenanceCandidate = z.infer<typeof maintenanceCandidateSchema>;
 
 export const maintenanceCandidatesQuerySchema = z.object({
   search: optionalQueryText,
-  targetType: z.enum(['ALL', 'CASE', 'ASSET']).default('ALL'),
+  targetType: z
+    .enum(['ALL', 'CASE', 'ASSET', 'MODEL_QUANTITY'])
+    .default('ALL'),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 

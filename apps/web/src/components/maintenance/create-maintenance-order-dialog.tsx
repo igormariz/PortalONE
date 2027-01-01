@@ -77,12 +77,15 @@ export function CreateMaintenanceOrderDialog({
   options: MaintenanceOptionsResponse | null;
   onCreated: (order: MaintenanceOrderDetail) => void;
 }) {
-  const [targetTypeFilter, setTargetTypeFilter] = useState<'ALL' | 'CASE' | 'ASSET'>('ALL');
+  const [targetTypeFilter, setTargetTypeFilter] = useState<
+    'ALL' | 'CASE' | 'ASSET' | 'MODEL_QUANTITY'
+  >('ALL');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [candidates, setCandidates] = useState<MaintenanceCandidate[]>([]);
   const [candidatesLoading, setCandidatesLoading] = useState(false);
   const [selectedTarget, setSelectedTarget] = useState<MaintenanceCandidate | null>(null);
+  const [quantity, setQuantity] = useState('1');
   const [code, setCode] = useState('');
   const [codeLookupLoading, setCodeLookupLoading] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -101,6 +104,7 @@ export function CreateMaintenanceOrderDialog({
     setSearch('');
     setCandidates([]);
     setSelectedTarget(null);
+    setQuantity('1');
     setCode('');
     setScannerOpen(false);
     setMaintenanceType('INTERNAL');
@@ -147,6 +151,12 @@ export function CreateMaintenanceOrderDialog({
     [provider],
   );
 
+  function selectTarget(item: MaintenanceCandidate) {
+    setSelectedTarget(item);
+    setQuantity('1');
+    setError(null);
+  }
+
   async function lookupCode(rawCode: string) {
     const trimmed = rawCode.trim();
     if (!trimmed) return;
@@ -154,7 +164,7 @@ export function CreateMaintenanceOrderDialog({
     setError(null);
     try {
       const item = await lookupMaintenanceItem(trimmed);
-      setSelectedTarget(item);
+      selectTarget(item);
       setScannerOpen(false);
     } catch (caught) {
       setError(getErrorMessage(caught));
@@ -165,8 +175,25 @@ export function CreateMaintenanceOrderDialog({
 
   async function handleSubmit() {
     if (!selectedTarget) {
-      setError('Selecione um equipamento ou case para abrir a O.S.');
+      setError('Selecione um equipamento, case ou equipamento por quantidade para abrir a O.S.');
       return;
+    }
+    let quantityValue: number | undefined;
+    if (selectedTarget.targetType === 'MODEL_QUANTITY') {
+      const available = selectedTarget.availableStockQuantity ?? 0;
+      const parsed = Number(quantity.trim());
+      if (
+        !/^\d+$/.test(quantity.trim()) ||
+        !Number.isInteger(parsed) ||
+        parsed < 1 ||
+        parsed > available
+      ) {
+        setError(
+          `Informe a quantidade inteira entre 1 e ${available} unidade(s) disponível(is).`,
+        );
+        return;
+      }
+      quantityValue = parsed;
     }
     if (maintenanceType === 'EXTERNAL' && !provider) {
       setError('Selecione a pessoa PF ou PJ responsável pela assistência externa.');
@@ -178,6 +205,7 @@ export function CreateMaintenanceOrderDialog({
       const order = await createMaintenanceOrder({
         targetType: selectedTarget.targetType,
         targetId: selectedTarget.id,
+        quantity: quantityValue,
         maintenanceType,
         externalProviderPersonId:
           maintenanceType === 'EXTERNAL' ? provider?.id ?? null : null,
@@ -216,8 +244,9 @@ export function CreateMaintenanceOrderDialog({
               Nova O.S. manual
             </DialogTitle>
             <DialogDescription>
-              Localize o equipamento ou case por código, QR Code ou pesquisa e
-              registre a abertura da ordem de serviço.
+              Localize o equipamento, case ou equipamento por quantidade por
+              código, QR Code, nome ou pesquisa e registre a abertura da ordem
+              de serviço.
             </DialogDescription>
           </DialogHeader>
 
@@ -261,7 +290,11 @@ export function CreateMaintenanceOrderDialog({
                       <span className="truncate">{selectedTarget.name}</span>
                     </p>
                     <p className="mt-1 text-xs text-zinc-600">
-                      {selectedTarget.targetType === 'CASE' ? 'Case' : 'Equipamento'}
+                      {selectedTarget.targetType === 'CASE'
+                        ? 'Case'
+                        : selectedTarget.targetType === 'MODEL_QUANTITY'
+                          ? 'Equipamento por quantidade'
+                          : 'Equipamento'}
                       {selectedTarget.categoryName
                         ? ` · ${selectedTarget.categoryName}`
                         : ''}
@@ -273,6 +306,17 @@ export function CreateMaintenanceOrderDialog({
                       <Badge variant="outline">
                         {selectedTarget.currentStatus}
                       </Badge>
+                      {selectedTarget.targetType === 'MODEL_QUANTITY' ? (
+                        <Badge
+                          variant="secondary"
+                          data-maintenance-target-available={
+                            selectedTarget.availableStockQuantity ?? 0
+                          }
+                        >
+                          Disponível: {selectedTarget.availableStockQuantity ?? 0}{' '}
+                          un.
+                        </Badge>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -302,13 +346,20 @@ export function CreateMaintenanceOrderDialog({
                       value={targetTypeFilter}
                       onChange={(event) =>
                         setTargetTypeFilter(
-                          event.target.value as 'ALL' | 'CASE' | 'ASSET',
+                          event.target.value as
+                            | 'ALL'
+                            | 'CASE'
+                            | 'ASSET'
+                            | 'MODEL_QUANTITY',
                         )
                       }
                     >
                       <option value="ALL">Equipamentos e Cases</option>
                       <option value="ASSET">Somente equipamentos</option>
                       <option value="CASE">Somente cases</option>
+                      <option value="MODEL_QUANTITY">
+                        Equipamentos por quantidade
+                      </option>
                     </Select>
                   </div>
                   <div className="flex items-end gap-2">
@@ -363,7 +414,7 @@ export function CreateMaintenanceOrderDialog({
                       <button
                         key={`${item.targetType}-${item.id}`}
                         type="button"
-                        onClick={() => setSelectedTarget(item)}
+                        onClick={() => selectTarget(item)}
                         data-maintenance-candidate={item.code}
                         className="flex min-w-0 items-start gap-2.5 rounded-2xl border border-zinc-200/80 bg-white p-3 text-left transition hover:border-amber-300 hover:bg-amber-50/40"
                       >
@@ -379,12 +430,18 @@ export function CreateMaintenanceOrderDialog({
                             {item.name}
                           </span>
                           <span className="mt-0.5 block truncate text-xs text-zinc-500">
-                            {item.targetType === 'CASE' ? 'Case' : 'Equipamento'}
+                            {item.targetType === 'CASE'
+                              ? 'Case'
+                              : item.targetType === 'MODEL_QUANTITY'
+                                ? 'Equipamento por quantidade'
+                                : 'Equipamento'}
                             {item.unit ? ` · ${item.unit.name}` : ''}
                           </span>
                           <span className="mt-1 block text-[11px] text-zinc-500">
                             {item.categoryName ?? 'Sem categoria'} ·{' '}
-                            {item.currentStatus}
+                            {item.targetType === 'MODEL_QUANTITY'
+                              ? `${item.availableStockQuantity ?? 0} un. disponíveis`
+                              : item.currentStatus}
                           </span>
                         </span>
                       </button>
@@ -393,6 +450,40 @@ export function CreateMaintenanceOrderDialog({
                 )}
               </section>
             )}
+
+            {selectedTarget?.targetType === 'MODEL_QUANTITY' ? (
+              <section
+                data-maintenance-quantity-panel="true"
+                className="space-y-1.5 rounded-2xl border border-amber-200/80 bg-amber-50/60 p-3"
+              >
+                <Label htmlFor="maintenance-quantity">
+                  Quantidade para manutenção *
+                </Label>
+                <Input
+                  id="maintenance-quantity"
+                  type="number"
+                  min={1}
+                  max={selectedTarget.availableStockQuantity ?? 0}
+                  step={1}
+                  inputMode="numeric"
+                  value={quantity}
+                  onChange={(event) => {
+                    setQuantity(event.target.value);
+                    setError(null);
+                  }}
+                  data-maintenance-quantity-input="true"
+                  data-maintenance-quantity-max={
+                    selectedTarget.availableStockQuantity ?? 0
+                  }
+                  className="max-w-36 bg-white"
+                />
+                <p className="text-[11px] leading-4 text-amber-900/80">
+                  Mínimo 1 e máximo{' '}
+                  {selectedTarget.availableStockQuantity ?? 0} unidade(s)
+                  disponível(is) no Armazém.
+                </p>
+              </section>
+            ) : null}
 
             <section className="grid min-w-0 gap-4 border-t border-border/70 pt-4 sm:grid-cols-2">
               <div className="min-w-0 space-y-1.5 sm:col-span-2">

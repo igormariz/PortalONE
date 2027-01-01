@@ -33,6 +33,7 @@ import {
   nextWarehouseCodes,
   reserveWarehouseCode,
 } from './warehouse-shared.service.js';
+import { loadQuantityAvailability } from './warehouse-quantity.service.js';
 
 async function loadBundleItems(bundleIds: string[]) {
   if (bundleIds.length === 0) return new Map<string, WarehouseBundle['items']>();
@@ -137,6 +138,24 @@ async function loadBundleItems(bundleIds: string[]) {
       : Promise.resolve([]),
   ]);
 
+  const bulkQuantityModelIds = [
+    ...new Set(
+      rows
+        .filter(
+          (row) =>
+            row.itemModelId &&
+            row.itemModelKind === 'EQUIPAMENTO' &&
+            row.itemModelEquipmentMode === 'INDIVIDUAL' &&
+            !row.itemModelTrackByAsset,
+        )
+        .map((row) => row.itemModelId!),
+    ),
+  ];
+  const bulkQuantityAvailability = await loadQuantityAvailability(
+    db,
+    bulkQuantityModelIds,
+  );
+
   const assetStockByModel = new Map(
     assetStockRows.map((row) => [row.itemModelId, Number(row.value)]),
   );
@@ -156,7 +175,10 @@ async function loadBundleItems(bundleIds: string[]) {
         ? 0
         : row.itemModelTrackByAsset
           ? (assetStockByModel.get(row.itemModelId!) ?? 0)
-          : (row.itemModelBulkStock ?? 0)
+          : (bulkQuantityAvailability.get(row.itemModelId!)
+              ?.availableStockQuantity ??
+            row.itemModelBulkStock ??
+            0)
       : (caseStockByModel.get(row.caseModelId!) ?? 0);
 
     list.push({

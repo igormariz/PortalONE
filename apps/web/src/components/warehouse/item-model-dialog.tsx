@@ -266,12 +266,13 @@ export function WarehouseItemModelDialog({
       saved = await deleteWarehouseItemModelImage(saved.id);
     }
 
+    const savedCode = saved.code ? ` Código único: ${saved.code}.` : '';
     onSaved(
       conversion
-        ? `Modelo convertido para controle por quantidade. ${conversion.registeredUnitsCount} equipamento(s) individual(is) removido(s) e estoque definido em ${conversion.newStockQuantity}.`
+        ? `Modelo convertido para controle por quantidade. ${conversion.registeredUnitsCount} equipamento(s) individual(is) removido(s) e estoque definido em ${conversion.newStockQuantity}.${savedCode}`
         : itemModel
-          ? 'Modelo atualizado com sucesso.'
-          : 'Modelo de equipamento criado.',
+          ? `Modelo atualizado com sucesso.${savedCode}`
+          : `Modelo de equipamento criado.${savedCode}`,
       saved,
       !itemModel,
     );
@@ -776,9 +777,18 @@ export function WarehouseItemModelDialog({
                       />
                       <p className="text-[11px] text-muted-foreground">
                         Saldo operacional usado pela Logística no cálculo de
-                        disponibilidade do período e conferido por quantidade na
-                        expedição.
+                        disponibilidade do período e conferido em lote por
+                        quantidade na separação e no retorno. Todo o estoque
+                        recebe um único código e QR Code.
                       </p>
+                      {itemModel?.code ? (
+                        <p
+                          data-model-existing-code={itemModel.code}
+                          className="text-[11px] font-semibold text-amber-900"
+                        >
+                          Código único do estoque: {itemModel.code}
+                        </p>
+                      ) : null}
                       {isConversionToQuantity && registeredUnitsCount > 0 ? (
                         <div
                           data-conversion-stock-hint="true"
@@ -790,8 +800,9 @@ export function WarehouseItemModelDialog({
                             <strong>{registeredUnitsCount}</strong>{' '}
                             equipamento(s) individual(is) cadastrado(s). Ao
                             salvar, será pedida confirmação para excluir esses
-                            cadastros individuais e definir o estoque em
-                            quantidade.
+                            cadastros individuais, definir o estoque em
+                            quantidade e gerar um único código e QR Code para
+                            todo o estoque.
                           </span>
                         </div>
                       ) : null}
@@ -918,7 +929,8 @@ export function WarehouseItemModelDialog({
                       excluídos
                     </strong>{' '}
                     e o modelo passará a ser controlado por quantidade única em
-                    estoque (<strong>Nome × Quantidade</strong>).
+                    estoque (<strong>Nome × Quantidade</strong>), recebendo um
+                    único código e QR Code para representar todo o estoque.
                   </DialogDescription>
                 </div>
               </div>
@@ -984,8 +996,9 @@ export function WarehouseItemModelDialog({
                 <ShieldAlert className="mt-0.5 size-4 shrink-0 text-rose-600" />
                 <p>
                   Depois da conversão, os equipamentos individuais e seus QR
-                  Codes deixam de existir e o modelo passa a ser conferido
-                  apenas por nome e quantidade. Esta ação não pode ser
+                  Codes deixam de existir. O modelo passa a ter um único código
+                  e QR Code para todo o estoque e a ser conferido em lote por
+                  quantidade na separação e no retorno. Esta ação não pode ser
                   desfeita.
                 </p>
               </div>

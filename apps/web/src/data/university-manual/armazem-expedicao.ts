@@ -213,10 +213,13 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'conferencia-retorno',
       title: 'Conferência de retorno',
       lead:
-        'A subaba Conferência de retorno permite registrar o retorno dos equipamentos e Cases ao Armazém em dois modos: Por evento (itens pendentes daquele evento) ou Conferência livre (qualquer equipamento pendente de retorno de todos os eventos).',
+        'A subaba Conferência de retorno permite registrar o retorno dos equipamentos, Cases e equipamentos controlados por quantidade ao Armazém em dois modos: Por evento (itens pendentes daquele evento) ou Conferência livre (qualquer item pendente de retorno de todos os eventos).',
       paragraphs: [
         'A conferência pode ser feita pela leitura de QR Code, digitando o código ou clicando em um item pendente da lista. Ao localizar o item, a janela Conferência de retorno mostra a foto, os dados do item e do evento e permite confirmar a conformidade ou enviar para manutenção.',
-        'Itens enviados para manutenção mudam o status físico para Manutenção, ficam indisponíveis na Logística e criam uma ordem de manutenção vinculada ao evento de origem. Itens em conformidade voltam a ficar disponíveis para a Logística.',
+        'Os equipamentos controlados por quantidade usam um único código e QR Code para todo o estoque. Ao localizar esse código, a janela mostra a quantidade pendente e permite informar quantas unidades estão voltando, de 1 até o total pendente. É possível devolver parte das unidades em uma conferência e o restante em outra.',
+        'Na Conferência livre, quando o mesmo equipamento controlado por quantidade tem retornos pendentes em mais de um evento, a janela mostra o campo Evento do retorno para escolher qual evento será conferido antes de confirmar.',
+        'Itens enviados para manutenção mudam o status físico para Manutenção, ficam indisponíveis na Logística e criam uma ordem de manutenção vinculada ao evento de origem. Nos equipamentos controlados por quantidade, a ordem de serviço recebe a mesma quantidade informada, por exemplo 10 un., e essas unidades continuam fora da disponibilidade até a conclusão da manutenção. Itens em conformidade voltam a ficar disponíveis para a Logística imediatamente.',
+        'O Histórico de conferências mostra a quantidade devolvida em cada registro, por exemplo 10 un., além do desfecho Em conformidade ou Manutenção, da observação e de quem conferiu.',
       ],
       images: [
         {
@@ -237,11 +240,25 @@ export const moduleArmazemExpedicao: ManualModule = {
             'Opções com o código do evento, o nome e a quantidade de itens pendentes. Sem evento selecionado, as listas e o histórico pedem a escolha do evento.',
         },
         {
-          name: 'Código do equipamento ou Case para conferir o retorno',
+          name: 'Código do equipamento, Case ou modelo por quantidade para conferir o retorno',
           type: 'Campo de texto e botão QR Code',
           required: 'Sim para localizar por código',
           rules:
-            'O texto de exemplo é “Código ou número (ex.: 1 ou 00001)”. Aceita apenas o número ou o código completo. O botão de QR Code abre a câmera para preencher o código automaticamente.',
+            'O texto de exemplo é “Código ou número (ex.: 1 ou 00001)”. Aceita apenas o número ou o código completo, incluindo o código único dos equipamentos controlados por quantidade. O botão de QR Code abre a câmera para preencher o código automaticamente.',
+        },
+        {
+          name: 'Evento do retorno *',
+          type: 'Campo de escolha na janela de retorno',
+          required: 'Sim quando o equipamento por quantidade tem retornos pendentes em mais de um evento na Conferência livre',
+          rules:
+            'Lista os eventos com retorno pendente para o equipamento controlado por quantidade, mostrando código, nome e quantidade pendente, por exemplo E00001 · 10 un. Ao escolher outro evento, a quantidade máxima para devolução passa a ser a pendente daquele evento.',
+        },
+        {
+          name: 'Quantidade devolvida *',
+          type: 'Campo numérico na janela de retorno',
+          required: 'Sim para equipamento controlado por quantidade',
+          rules:
+            'Aceita número inteiro de 1 até a quantidade pendente do evento. Permite devolver parte das unidades. O texto de exemplo não define um valor fixo: o campo já abre com a quantidade total pendente e pode ser reduzido antes de confirmar.',
         },
         {
           name: 'Buscar itens pendentes de retorno',
@@ -293,16 +310,16 @@ export const moduleArmazemExpedicao: ManualModule = {
         },
         {
           label: 'Conferir em conformidade',
-          location: 'Rodapé da janela Conferência de retorno',
+          location: 'Rodapé da janela Conferência de retorno, à direita',
           behavior:
-            'Registra o retorno sem problemas. O item muda para Disponível e o aviso mostra “Item conferido em conformidade e disponível para a Logística.”.',
+            'Registra o retorno sem problemas. O item muda para Disponível e o aviso mostra “Item conferido em conformidade e disponível para a Logística.”. Nos equipamentos controlados por quantidade, dá entrada da quantidade informada e libera imediatamente esse saldo para a Logística e o Armazém.',
           conditions: 'Exige permissão de gerenciamento do Armazém.',
         },
         {
           label: 'Enviar para manutenção',
-          location: 'Rodapé da janela Conferência de retorno',
+          location: 'Rodapé da janela Conferência de retorno, à esquerda',
           behavior:
-            'Abre o campo de observação para manutenção. Ao confirmar com “Confirmar envio”, registra a ordem de manutenção, marca o item como Manutenção e mostra “Item enviado para manutenção.”.',
+            'Abre o campo de observação para manutenção. Ao confirmar com “Confirmar envio”, registra a ordem de manutenção, marca o item como Manutenção e mostra o aviso de envio. Nos equipamentos controlados por quantidade, a ordem de serviço recebe a quantidade devolvida e essas unidades ficam indisponíveis até a conclusão.',
           conditions: 'Exige permissão de gerenciamento do Armazém.',
         },
         {
@@ -327,7 +344,7 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Manutenção',
           kind: 'Resultado do retorno',
           meaning:
-            'Item enviado para manutenção. O status físico fica Manutenção e o item fica indisponível para novos eventos até ser regularizado.',
+            'Item enviado para manutenção. O status físico fica Manutenção e o item fica indisponível para novos eventos até ser regularizado. Nos equipamentos controlados por quantidade, a quantidade enviada fica reservada na ordem de serviço e fora do saldo disponível.',
           tone: 'amber',
         },
         {
@@ -341,7 +358,17 @@ export const moduleArmazemExpedicao: ManualModule = {
         {
           question: '“Digite o código do equipamento / Case ou use a câmera para ler o QR Code.”',
           answer:
-            'Informe o código numérico (por exemplo, 1 ou 00001) ou use o botão de QR Code antes de clicar em Localizar.',
+            'Informe o código numérico (por exemplo, 1 ou 00001, ou o código único do modelo por quantidade) ou use o botão de QR Code antes de clicar em Localizar.',
+        },
+        {
+          question: '“Selecione o evento para confirmar o retorno.”',
+          answer:
+            'Na Conferência livre com retorno pendente em mais de um evento, escolha no campo Evento do retorno qual evento será conferido. Na Conferência por evento, selecione o evento no alto da tela antes de localizar o código.',
+        },
+        {
+          question: '“Informe uma quantidade inteira entre 1 e 10 unidade(s).” (exemplo)',
+          answer:
+            'A quantidade devolvida precisa ser um número inteiro a partir de 1 e não pode passar do total pendente do evento escolhido.',
         },
         {
           question: '“Você pode consultar os itens pendentes, mas não tem permissão para confirmar retornos.”',
@@ -365,6 +392,7 @@ export const moduleArmazemExpedicao: ManualModule = {
       paragraphs: [
         'O botão Iniciar separação aparece nas listas Aguardando início. Enquanto a lista está Aguardando início ou Em edição pela Logística, a conferência dos itens fica bloqueada. A lista em edição exibe a faixa vermelha com o cadeado e o nome de quem abriu a edição na Logística.',
         'Para separar cada item, o Armazém usa a busca por código ou QR Code (número ou código completo) ou clica na quantidade separada para abrir a Seleção Manual de Saída. Cada unidade confirmada vira uma etiqueta de código na linha. O estorno devolve a unidade à lista.',
+        'Nos equipamentos controlados por quantidade, o Armazém lê o código único ou o QR Code do modelo. A janela Separação em lote mostra a foto, o código, o necessário, o já separado, o restante e o saldo disponível em estoque, e pede a quantidade a separar de 1 até o restante da linha. A saída só é confirmada quando há saldo disponível e atualiza a lista e o estoque na hora.',
       ],
       images: [
         {
@@ -398,13 +426,20 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Confirmar',
           location: 'Barra “Digite o código” (QR Code, leitor ou digitação)',
           behavior:
-            'Consulta o código e abre a janela de confirmação do item (Confirmar saída do equipamento ou Confirmar devolução ao estoque).',
+            'Consulta o código e abre a janela de confirmação do item (Confirmar saída do equipamento ou Confirmar devolução ao estoque). Para equipamento controlado por quantidade, abre a janela Separação em lote.',
         },
         {
           label: 'Confirmar saída do equipamento / Confirmar devolução ao estoque',
           location: 'Janela de confirmação do item',
           behavior:
             'Confirma a unidade no item correspondente, mostra “Unidade confirmada na separação.” ou “Unidade devolvida ao estoque.” e atualiza a quantidade processada.',
+        },
+        {
+          label: 'Confirmar saída (exemplo: Confirmar saída (10)) / Confirmar devolução (exemplo: Confirmar devolução (4))',
+          location: 'Janela Separação em lote',
+          behavior:
+            'Confirma a quantidade informada de 1 até o restante da linha para o equipamento controlado por quantidade, valida o saldo disponível e atualiza a quantidade processada e o estoque na hora.',
+          conditions: 'Exige permissão de gerenciamento do Armazém e lista em separação.',
         },
         {
           label: 'Estornar unidade',
@@ -451,6 +486,13 @@ export const moduleArmazemExpedicao: ManualModule = {
           required: 'Não',
           rules:
             'Aceita apenas dígitos (até 4 caracteres). O valor fica limitado entre 0 e a quantidade pedida e é salvo ao sair do campo ou pressionar Enter.',
+        },
+        {
+          name: 'Quantidade para separação / Quantidade para devolução *',
+          type: 'Campo numérico com botões de menos e mais na janela Separação em lote',
+          required: 'Sim no equipamento controlado por quantidade',
+          rules:
+            'Aceita número inteiro de 1 até o restante da linha. Na saída, também respeita o saldo disponível em estoque do equipamento. Mostra o saldo disponível em estoque e o total restante antes de confirmar.',
         },
         {
           name: 'Conferido',
@@ -830,7 +872,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Modelos por unidade: as abas Cases e Equipamentos listam somente os modelos da unidade ativa; os contadores de cada aba também consideram apenas essa unidade.',
         'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria e caixa de seleção de arquivados.',
         'Cartões de Case: categoria, etiquetas de arquivado e disponibilidade (disponíveis em relação ao total), dimensões, Receita do Case com itens, quantidade máxima de novos Cases, quantidade de completos e incompletos e o botão Gerenciar cases.',
-        'Cartões de Equipamento: categoria, modo (Em Case, Individual por código e QR Code ou Individual por quantidade), disponibilidade ou saldo em estoque, marca e código comercial, dimensões e o botão Abrir modelo.',
+        'Cartões de Equipamento: categoria, modo (Em Case, Individual por código e QR Code ou Individual por quantidade), disponibilidade ou saldo em estoque, marca e código comercial, dimensões e o botão Abrir modelo. Nos equipamentos controlados por quantidade, o cartão mostra o código único do estoque, um QR Code reduzido, o saldo em estoque e quanto está disponível.',
         'Ações dos cartões: Editar, Arquivar ou Reativar e Excluir, somente para quem tem a permissão de exclusão permanente. A exclusão pede confirmação e fica registrada na Auditoria.',
         'Avisos de sucesso ao arquivar ou reativar: “Modelo de case arquivado ou reativado.”, “Modelo arquivado ou reativado.” e “Categoria arquivada ou reativada.”.',
       ],
@@ -859,7 +901,7 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Individual (por quantidade)',
           kind: 'Enquadramento do equipamento',
           meaning:
-            'Equipamento sem código individual, controlado por saldo em estoque e conferido por nome e quantidade.',
+            'Equipamento sem código individual por peça, com um único código e QR Code para todo o estoque. É controlado por saldo em estoque e conferido em lote por quantidade na separação e no retorno.',
           tone: 'zinc',
         },
       ],
@@ -898,9 +940,9 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Cada modelo tem uma página de detalhe com indicadores, composição ou receita, filtros de unidades físicas e ações para adicionar lotes, gerenciar cada unidade, gerar QR Code e excluir com a permissão de exclusão permanente. A página e os cadastros respeitam sempre a unidade ativa do Armazém.',
       paragraphs: [
         'No modelo de Case, a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada Case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados da mesma unidade ativa. O sistema nunca cria unidades extras além do estoque real.',
-        'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status ou Case e gerenciar cada unidade. A lista mostra somente os equipamentos da unidade ativa, sem filtro por armazém e sem o botão “Sem armazém”. Quando é controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
+        'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status ou Case e gerenciar cada unidade. A lista mostra somente os equipamentos da unidade ativa, sem filtro por armazém e sem o botão “Sem armazém”. Quando é controlado por quantidade, a página mostra o saldo em estoque, o quanto está disponível, o código único do estoque, o QR Code para baixar em PNG ou imprimir etiqueta e o botão Ajustar quantidade / modelo.',
         'É possível converter um modelo de código individual para controle por quantidade pela janela Editar modelo. Ao desmarcar a opção de controle por código individual, o campo Quantidade total em estoque aparece com a sugestão da quantidade atual de equipamentos cadastrados, que pode ser alterada pelo usuário. Ao clicar em Salvar modelo, o sistema abre a janela de confirmação “Converter para controle por quantidade?” com a quantidade de equipamentos individuais que será excluída, junto com seus códigos e QR Codes, e o campo Quantidade total em estoque após a conversão já preenchido para ajuste antes de confirmar.',
-        'Ao clicar em Excluir individuais e converter, os equipamentos individuais daquele modelo são excluídos, o modelo passa a ser controlado por quantidade única em estoque (Nome × Quantidade) e o saldo informado passa a valer imediatamente na Logística, nos Kits de equipamentos e nas telas abertas. O histórico de conferências e ordens de serviço já concluídas é preservado.',
+        'Ao clicar em Excluir individuais e converter, os equipamentos individuais daquele modelo são excluídos, o modelo passa a ser controlado por quantidade única em estoque (Nome × Quantidade), recebe um único código e QR Code para todo o estoque e o saldo informado passa a valer imediatamente na Logística, nos Kits de equipamentos e nas telas abertas. O aviso de confirmação mostra o código único gerado. O histórico de conferências e ordens de serviço já concluídas é preservado.',
         'A conversão não é permitida quando existe um impedimento em andamento. O sistema mostra um aviso claro em três situações: quando o modelo ou alguma unidade dele faz parte de um Case ou está dentro de um Case físico; quando alguma unidade está alocada, em campo ou em separação em andamento em um evento; e quando alguma unidade possui uma ordem de serviço de manutenção em aberto, informando o código da ordem. Nesses casos, desvincule os Cases, finalize a devolução ou a separação, ou conclua a manutenção antes de tentar novamente.',
         'As janelas de detalhe de Equipamento e de Case mostram a Unidade ativa em um quadro somente para consulta; o registro permanece na unidade ativa e não há escolha de outro armazém. As janelas de cadastro de Equipamento e de Case também exibem a Unidade ativa e só aceitam modelos da mesma unidade.',
       ],
@@ -911,7 +953,8 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Filtros de Cases físicos: busca por código (1 ou 00001), apelido ou localização; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto e Avariado).',
         'Filtros de Equipamentos: busca por código, série, localização ou Case; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres).',
         'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar ou Reativar, Excluir modelo (para quem tem permissão de exclusão permanente) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
-        'Conversão para controle por quantidade: na janela Editar modelo de um Equipamento Individual com equipamentos cadastrados, desmarque a opção de controle por código individual e clique em Salvar modelo. A janela de confirmação mostra quantos equipamentos individuais serão excluídos e permite ajustar o estoque final antes de clicar em Excluir individuais e converter.',
+        'Conversão para controle por quantidade: na janela Editar modelo de um Equipamento Individual com equipamentos cadastrados, desmarque a opção de controle por código individual e clique em Salvar modelo. A janela de confirmação mostra quantos equipamentos individuais serão excluídos, explica que o modelo receberá um único código e QR Code para todo o estoque e permite ajustar o estoque final antes de clicar em Excluir individuais e converter. Depois de convertido, o código único aparece no aviso de confirmação, nos cartões e no detalhe do modelo, junto com o QR Code para baixar ou imprimir.',
+        'Separação e retorno em lote: com o código único ou o QR Code do modelo por quantidade, a equipe do Armazém informa de 1 até a quantidade restante na separação e de 1 até a quantidade pendente na conferência de retorno. Na manutenção, a ordem de serviço mostra a quantidade enviada, por exemplo 3 un.',
         'Ações por unidade: Gerenciar (abre a janela de detalhe), QR Code (gera, baixa ou imprime) e Excluir Case ou Equipamento (para quem tem permissão de exclusão permanente).',
         'Alertas de integridade do Case: “Falta 2x Cabo de força (atual/esperado)”, itens acima da receita ou itens fora da receita.',
       ],
@@ -978,7 +1021,14 @@ export const moduleArmazemExpedicao: ManualModule = {
           type: 'Campo numérico (Individual por quantidade)',
           required: 'Sim quando não é controlado por código',
           rules:
-            'Número inteiro maior ou igual a 0. Define o saldo operacional do item controlado por nome e quantidade. Ao converter um modelo com equipamentos cadastrados, o campo aparece com a sugestão da quantidade atual de equipamentos ativos e pode ser ajustado antes de salvar.',
+            'Número inteiro maior ou igual a 0. Define o saldo em estoque do item controlado por nome e quantidade. O estoque inteiro usa um único código e QR Code, gerados ao criar o modelo e preservados nas edições. Ao converter um modelo com equipamentos cadastrados, o campo aparece com a sugestão da quantidade atual de equipamentos ativos e pode ser ajustado antes de salvar.',
+        },
+        {
+          name: 'Código único do estoque',
+          type: 'Texto e QR Code no cartão e no detalhe do modelo',
+          required: 'Gerado automaticamente',
+          rules:
+            'Código numérico único do Armazém, no mesmo formato dos demais códigos (por exemplo 00412). Representa todo o estoque do equipamento controlado por quantidade. Pode ser lido como número seco (por exemplo 412) ou pelo QR Code na separação em lote, na conferência de retorno e na abertura de manutenção.',
         },
         {
           name: 'Quantidade total em estoque após a conversão *',
@@ -1069,7 +1119,7 @@ export const moduleArmazemExpedicao: ManualModule = {
           label: 'Excluir individuais e converter',
           location: 'Janela Converter para controle por quantidade?',
           behavior:
-            'Confirma a conversão do modelo de código individual para controle por quantidade: exclui os equipamentos individuais cadastrados, mantém o histórico de conferências e ordens de serviço concluídas e grava o saldo informado no campo Quantidade total em estoque após a conversão. O botão Cancelar fecha a confirmação sem excluir nem salvar.',
+            'Confirma a conversão do modelo de código individual para controle por quantidade: exclui os equipamentos individuais cadastrados, mantém o histórico de conferências e ordens de serviço concluídas, gera um único código e QR Code para todo o estoque e grava o saldo informado no campo Quantidade total em estoque após a conversão. O aviso de conclusão mostra o código único gerado. O botão Cancelar fecha a confirmação sem excluir nem salvar.',
           conditions:
             'Aparece ao salvar um modelo Individual com equipamentos cadastrados e sem impedimento em andamento. Exige permissão de gerenciamento do Armazém.',
         },
@@ -1124,9 +1174,9 @@ export const moduleArmazemExpedicao: ManualModule = {
             'Cases e Equipamentos só podem ser vinculados quando pertencem à mesma unidade ativa. Confira o número do equipamento ou troque de unidade.',
         },
         {
-          question: '“Este modelo possui 3 equipamento(s) individual(is) cadastrado(s). Ao confirmar, esses cadastros individuais (e seus códigos/QR Codes) serão excluídos...”',
+          question: '“Este modelo possui 3 equipamento(s) individual(is) cadastrado(s). Ao confirmar, esses cadastros individuais (e seus códigos/QR Codes) serão excluídos e o modelo passará a ser controlado por quantidade única em estoque...”',
           answer:
-            'É o aviso da janela de confirmação da conversão para controle por quantidade. Confira o saldo final sugerido, ajuste se precisar e clique em Excluir individuais e converter. Se não quiser converter, clique em Cancelar.',
+            'É o aviso da janela de confirmação da conversão para controle por quantidade. Confira o saldo final sugerido, ajuste se precisar e clique em Excluir individuais e converter. Depois da conversão, o modelo recebe um único código e QR Code para todo o estoque. Se não quiser converter, clique em Cancelar.',
         },
         {
           question: '“Este modelo não pode ser convertido para controle por quantidade porque possui ordem(ns) de serviço em aberto: OS00001...”',

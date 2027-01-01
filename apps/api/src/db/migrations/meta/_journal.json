@@ -302,6 +302,13 @@
       "when": 1798816669046,
       "tag": "0042_equipment_model_conversion_history",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798822097093,
+      "tag": "0043_quantity_model_single_qr_and_batch_ops",
+      "breakpoints": true
     }
   ]
 }

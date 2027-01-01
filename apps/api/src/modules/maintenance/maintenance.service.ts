@@ -70,6 +70,11 @@ import {
   type WarehouseDb,
 } from '../warehouse/warehouse-shared.service.js';
 import { recalculateCaseIntegrity } from '../warehouse/warehouse-state.service.js';
+import {
+  loadQuantityAvailability,
+  loadQuantityAvailabilityForModel,
+  resolveQuantityModelByName,
+} from '../warehouse/warehouse-quantity.service.js';
 
 type MaintenanceDb = WarehouseDb;
 type MaintenanceActor = { userId: string; name: string };
@@ -204,6 +209,8 @@ function toMaintenanceOrder(
       row.targetType as SharedWarehouseMaintenanceOrder['targetType'],
     caseId: row.caseId,
     assetId: row.assetId,
+    equipmentModelId: row.equipmentModelId,
+    quantity: row.quantity,
     itemCode: row.itemCode,
     itemName: row.itemName,
     orderNumber: row.orderNumber,
@@ -241,7 +248,7 @@ function toMaintenanceOrder(
 // ---------------------------------------------------------------------------
 
 type TargetRow = {
-  targetType: 'CASE' | 'ASSET';
+  targetType: 'CASE' | 'ASSET' | 'MODEL_QUANTITY';
   id: string;
   code: string;
   name: string;
@@ -255,6 +262,8 @@ type TargetRow = {
   unitCity: string | null;
   unitState: string | null;
   parentCaseId: string | null;
+  availableStockQuantity: number | null;
+  stockQuantity: number | null;
 };
 
 function buildCaseName(modelName: string, nickname: string | null): string {
@@ -264,7 +273,7 @@ function buildCaseName(modelName: string, nickname: string | null): string {
 
 async function lockTargetRow(
   executor: MaintenanceDb,
-  targetType: 'CASE' | 'ASSET',
+  targetType: 'CASE' | 'ASSET' | 'MODEL_QUANTITY',
   targetId: string,
 ): Promise<boolean> {
   const [locked] =
@@ -275,24 +284,75 @@ async function lockTargetRow(
           .where(eq(warehouseCases.id, targetId))
           .limit(1)
           .for('update')
-      : await executor
-          .select({ id: warehouseAssets.id })
-          .from(warehouseAssets)
-          .where(eq(warehouseAssets.id, targetId))
-          .limit(1)
-          .for('update');
+      : targetType === 'MODEL_QUANTITY'
+        ? await executor
+            .select({ id: warehouseItemModels.id })
+            .from(warehouseItemModels)
+            .where(eq(warehouseItemModels.id, targetId))
+            .limit(1)
+            .for('update')
+        : await executor
+            .select({ id: warehouseAssets.id })
+            .from(warehouseAssets)
+            .where(eq(warehouseAssets.id, targetId))
+            .limit(1)
+            .for('update');
   return Boolean(locked);
 }
 
 async function loadTargetById(
   executor: MaintenanceDb,
-  targetType: 'CASE' | 'ASSET',
+  targetType: 'CASE' | 'ASSET' | 'MODEL_QUANTITY',
   targetId: string,
   lock = false,
 ): Promise<TargetRow | null> {
   if (lock) {
     const locked = await lockTargetRow(executor, targetType, targetId);
     if (!locked) return null;
+  }
+  if (targetType === 'MODEL_QUANTITY') {
+    const [row] = await executor
+      .select({
+        model: warehouseItemModels,
+        categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
+        unitName: warehouses.name,
+        cityName: cities.name,
+        stateUf: states.uf,
+      })
+      .from(warehouseItemModels)
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      )
+      .leftJoin(warehouses, eq(warehouses.id, warehouseItemModels.warehouseId))
+      .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+      .leftJoin(states, eq(states.id, warehouses.addressStateId))
+      .where(eq(warehouseItemModels.id, targetId))
+      .limit(1);
+    if (!row) return null;
+    const availability = await loadQuantityAvailabilityForModel(
+      executor,
+      row.model.id,
+    );
+    return {
+      targetType: 'MODEL_QUANTITY',
+      id: row.model.id,
+      code: row.model.bulkCode ?? '\u2014',
+      name: row.model.name,
+      modelId: row.model.id,
+      categoryName: row.categoryName ?? null,
+      categoryColor: row.categoryColor ?? null,
+      photoPath: row.model.imagePath ?? row.model.thumbPath ?? null,
+      status: row.model.isActive ? 'DISPONIVEL' : 'ARQUIVADO',
+      warehouseId: row.model.warehouseId,
+      unitName: row.unitName,
+      unitCity: row.cityName,
+      unitState: row.stateUf,
+      parentCaseId: null,
+      availableStockQuantity: availability.availableStockQuantity,
+      stockQuantity: availability.stockQuantity,
+    };
   }
   if (targetType === 'CASE') {
     const [row] = await executor
@@ -335,6 +395,8 @@ async function loadTargetById(
       unitCity: row.cityName,
       unitState: row.stateUf,
       parentCaseId: null,
+      availableStockQuantity: null,
+      stockQuantity: null,
     };
   }
 
@@ -378,6 +440,8 @@ async function loadTargetById(
     unitCity: row.cityName,
     unitState: row.stateUf,
     parentCaseId: row.asset.caseId,
+    availableStockQuantity: null,
+    stockQuantity: null,
   };
 }
 
@@ -432,6 +496,8 @@ async function loadTargetByCode(
       unitCity: caseRow.cityName,
       unitState: caseRow.stateUf,
       parentCaseId: null,
+      availableStockQuantity: null,
+      stockQuantity: null,
     };
   }
 
@@ -459,22 +525,79 @@ async function loadTargetByCode(
     .leftJoin(states, eq(states.id, warehouses.addressStateId))
     .where(eq(warehouseAssets.assetCode, code))
     .limit(1);
-  if (!assetRow) return null;
+  if (assetRow) {
+    return {
+      targetType: 'ASSET',
+      id: assetRow.asset.id,
+      code: assetRow.asset.assetCode,
+      name: assetRow.model.name,
+      modelId: assetRow.asset.itemModelId,
+      categoryName: assetRow.categoryName ?? null,
+      categoryColor: assetRow.categoryColor ?? null,
+      photoPath: assetRow.model.imagePath ?? assetRow.model.thumbPath ?? null,
+      status: assetRow.asset.status,
+      warehouseId: assetRow.asset.warehouseId,
+      unitName: assetRow.unitName,
+      unitCity: assetRow.cityName,
+      unitState: assetRow.stateUf,
+      parentCaseId: assetRow.asset.caseId,
+      availableStockQuantity: null,
+      stockQuantity: null,
+    };
+  }
+
+  const [quantityModel] = await executor
+    .select({
+      id: warehouseItemModels.id,
+      name: warehouseItemModels.name,
+      bulkCode: warehouseItemModels.bulkCode,
+      imagePath: warehouseItemModels.imagePath,
+      thumbPath: warehouseItemModels.thumbPath,
+      warehouseId: warehouseItemModels.warehouseId,
+      isActive: warehouseItemModels.isActive,
+      categoryName: warehouseCategories.name,
+      categoryColor: warehouseCategories.color,
+      unitName: warehouses.name,
+      cityName: cities.name,
+      stateUf: states.uf,
+    })
+    .from(warehouseItemModels)
+    .innerJoin(
+      warehouseCategories,
+      eq(warehouseCategories.id, warehouseItemModels.categoryId),
+    )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseItemModels.warehouseId))
+    .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+    .leftJoin(states, eq(states.id, warehouses.addressStateId))
+    .where(
+      and(
+        eq(warehouseItemModels.bulkCode, code),
+        eq(warehouseItemModels.trackByAsset, false),
+      ),
+    )
+    .limit(1);
+  if (!quantityModel) return null;
+  const availability = await loadQuantityAvailabilityForModel(
+    executor,
+    quantityModel.id,
+  );
   return {
-    targetType: 'ASSET',
-    id: assetRow.asset.id,
-    code: assetRow.asset.assetCode,
-    name: assetRow.model.name,
-    modelId: assetRow.asset.itemModelId,
-    categoryName: assetRow.categoryName ?? null,
-    categoryColor: assetRow.categoryColor ?? null,
-    photoPath: assetRow.model.imagePath ?? assetRow.model.thumbPath ?? null,
-    status: assetRow.asset.status,
-    warehouseId: assetRow.asset.warehouseId,
-    unitName: assetRow.unitName,
-    unitCity: assetRow.cityName,
-    unitState: assetRow.stateUf,
-    parentCaseId: assetRow.asset.caseId,
+    targetType: 'MODEL_QUANTITY',
+    id: quantityModel.id,
+    code: quantityModel.bulkCode ?? '\u2014',
+    name: quantityModel.name,
+    modelId: quantityModel.id,
+    categoryName: quantityModel.categoryName ?? null,
+    categoryColor: quantityModel.categoryColor ?? null,
+    photoPath: quantityModel.imagePath ?? quantityModel.thumbPath ?? null,
+    status: quantityModel.isActive ? 'DISPONIVEL' : 'ARQUIVADO',
+    warehouseId: quantityModel.warehouseId,
+    unitName: quantityModel.unitName,
+    unitCity: quantityModel.cityName,
+    unitState: quantityModel.stateUf,
+    parentCaseId: null,
+    availableStockQuantity: availability.availableStockQuantity,
+    stockQuantity: availability.stockQuantity,
   };
 }
 
@@ -494,6 +617,7 @@ function toCandidate(target: TargetRow): MaintenanceCandidate {
       target.unitState,
     ),
     currentStatus: target.status,
+    availableStockQuantity: target.availableStockQuantity,
   };
 }
 
@@ -511,7 +635,12 @@ async function findActiveMaintenanceOrder(
       and(
         target.targetType === 'CASE'
           ? eq(warehouseMaintenanceOrders.caseId, target.id)
-          : eq(warehouseMaintenanceOrders.assetId, target.id),
+          : target.targetType === 'ASSET'
+            ? eq(warehouseMaintenanceOrders.assetId, target.id)
+            : and(
+                eq(warehouseMaintenanceOrders.targetType, 'MODEL_QUANTITY'),
+                eq(warehouseMaintenanceOrders.equipmentModelId, target.id),
+              ),
         inArray(warehouseMaintenanceOrders.status, ACTIVE_MAINTENANCE_STATUSES),
       ),
     )
@@ -523,6 +652,18 @@ async function assertTargetEligibleForManualOrder(
   executor: MaintenanceDb,
   target: TargetRow,
 ): Promise<void> {
+  if (target.targetType === 'MODEL_QUANTITY') {
+    if ((target.availableStockQuantity ?? 0) <= 0) {
+      throw new HttpError(
+        409,
+        'MAINTENANCE_INSUFFICIENT_STOCK',
+        `O equipamento ${target.code} (${target.name}) não possui saldo disponível para manutenção.`,
+        { availableQuantity: target.availableStockQuantity ?? 0 },
+      );
+    }
+    return;
+  }
+
   const activeOrder = await findActiveMaintenanceOrder(executor, target);
   if (activeOrder) {
     throw new HttpError(
@@ -720,6 +861,7 @@ function publishMaintenanceUpdate(
     'events',
     'equipment_lists',
     'warehouse_inventory',
+    'coordinator',
   ] as const;
   for (const domain of domains) {
     publishRealtime({
@@ -739,9 +881,11 @@ function publishMaintenanceUpdate(
 export async function createReturnCheckMaintenanceOrderTx(
   tx: MaintenanceDb,
   input: {
-    targetType: 'CASE' | 'ASSET';
+    targetType: 'CASE' | 'ASSET' | 'MODEL_QUANTITY';
     caseId: string | null;
     assetId: string | null;
+    equipmentModelId?: string | null;
+    quantity?: number;
     itemCode: string;
     itemName: string;
     sourceEventId: string;
@@ -754,6 +898,7 @@ export async function createReturnCheckMaintenanceOrderTx(
   },
 ): Promise<MaintenanceOrderRow> {
   const now = input.now ?? new Date();
+  const quantity = input.quantity ?? 1;
   const identity = await nextMaintenanceOrderIdentity(tx);
   const [order] = await tx
     .insert(warehouseMaintenanceOrders)
@@ -761,6 +906,8 @@ export async function createReturnCheckMaintenanceOrderTx(
       targetType: input.targetType,
       caseId: input.caseId,
       assetId: input.assetId,
+      equipmentModelId: input.equipmentModelId ?? null,
+      quantity,
       itemCode: input.itemCode,
       itemName: input.itemName,
       orderNumber: identity.orderNumber,
@@ -787,7 +934,9 @@ export async function createReturnCheckMaintenanceOrderTx(
     tx,
     order.id,
     'OPENED',
-    `Ordem de serviço ${order.orderCode} aberta pela Conferência de retorno.`,
+    input.targetType === 'MODEL_QUANTITY'
+      ? `Ordem de serviço ${order.orderCode} aberta pela Conferência de retorno (${quantity} un. de ${input.itemName}).`
+      : `Ordem de serviço ${order.orderCode} aberta pela Conferência de retorno.`,
     input.reportedNotes,
     { userId: input.reportedByUserId, name: input.reportedByName },
     now,
@@ -987,6 +1136,17 @@ async function loadItemMetaMap(
         .map((row) => row.order.assetId!),
     ),
   ];
+  const quantityModelIds = [
+    ...new Set(
+      rows
+        .filter(
+          (row) =>
+            row.order.targetType === 'MODEL_QUANTITY' &&
+            row.order.equipmentModelId,
+        )
+        .map((row) => row.order.equipmentModelId!),
+    ),
+  ];
   if (caseIds.length > 0) {
     const caseRows = await executor
       .select({
@@ -1041,6 +1201,29 @@ async function loadItemMetaMap(
       });
     }
   }
+  if (quantityModelIds.length > 0) {
+    const quantityRows = await executor
+      .select({
+        id: warehouseItemModels.id,
+        imagePath: warehouseItemModels.imagePath,
+        thumbPath: warehouseItemModels.thumbPath,
+        categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
+      })
+      .from(warehouseItemModels)
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      )
+      .where(inArray(warehouseItemModels.id, quantityModelIds));
+    for (const item of quantityRows) {
+      map.set(`MODEL_QUANTITY:${item.id}`, {
+        photoPath: item.imagePath ?? item.thumbPath ?? null,
+        categoryName: item.categoryName,
+        categoryColor: item.categoryColor,
+      });
+    }
+  }
   return map;
 }
 
@@ -1076,6 +1259,8 @@ function mapOrderListItem(
     targetType: order.targetType as MaintenanceOrderListItem['targetType'],
     caseId: order.caseId,
     assetId: order.assetId,
+    equipmentModelId: order.equipmentModelId,
+    quantity: order.quantity,
     itemCode: order.itemCode,
     itemName: order.itemName,
     photoPath: meta?.photoPath ?? null,
@@ -1195,7 +1380,11 @@ export async function listMaintenanceOrders(
   const metaMap = await loadItemMetaMap(db, rows);
   const items = rows.map((row) => {
     const targetId =
-      row.order.targetType === 'CASE' ? row.order.caseId : row.order.assetId;
+      row.order.targetType === 'CASE'
+        ? row.order.caseId
+        : row.order.targetType === 'ASSET'
+          ? row.order.assetId
+          : row.order.equipmentModelId;
     return mapOrderListItem(
       row,
       targetId ? metaMap.get(`${row.order.targetType}:${targetId}`) : undefined,
@@ -1321,7 +1510,11 @@ async function loadOrderDetailWithExecutor(
   }
   const metaMap = await loadItemMetaMap(executor, [row]);
   const targetId =
-    row.order.targetType === 'CASE' ? row.order.caseId : row.order.assetId;
+    row.order.targetType === 'CASE'
+      ? row.order.caseId
+      : row.order.targetType === 'ASSET'
+        ? row.order.assetId
+        : row.order.equipmentModelId;
   const base = mapOrderListItem(
     row,
     targetId ? metaMap.get(`${row.order.targetType}:${targetId}`) : undefined,
@@ -1360,6 +1553,7 @@ async function setTargetPhysicalStatus(
   notes: string,
   now: Date,
 ): Promise<void> {
+  if (target.targetType === 'MODEL_QUANTITY') return;
   const previousStatus = target.status;
   if (target.targetType === 'CASE') {
     await executor
@@ -1467,6 +1661,34 @@ export async function createManualMaintenanceOrder(
     }
     await assertTargetEligibleForManualOrder(tx, target);
 
+    let quantity = 1;
+    if (target.targetType === 'MODEL_QUANTITY') {
+      if (!target.code || target.code === '\u2014') {
+        throw new HttpError(
+          409,
+          'MAINTENANCE_MODEL_CODE_MISSING',
+          'O modelo de equipamento por quantidade não possui código único configurado.',
+        );
+      }
+      if (input.quantity === undefined) {
+        throw new HttpError(
+          400,
+          'MAINTENANCE_QUANTITY_REQUIRED',
+          'Informe a quantidade de unidades para abrir a manutenção deste modelo.',
+        );
+      }
+      quantity = input.quantity;
+      const available = target.availableStockQuantity ?? 0;
+      if (quantity > available) {
+        throw new HttpError(
+          409,
+          'MAINTENANCE_INSUFFICIENT_STOCK',
+          `A quantidade informada (${quantity}) excede o saldo disponível (${available}).`,
+          { availableQuantity: available },
+        );
+      }
+    }
+
     let providerId: string | null = null;
     if (input.maintenanceType === 'EXTERNAL') {
       providerId = (await validateExternalProvider(
@@ -1488,6 +1710,9 @@ export async function createManualMaintenanceOrder(
         targetType: target.targetType,
         caseId: target.targetType === 'CASE' ? target.id : null,
         assetId: target.targetType === 'ASSET' ? target.id : null,
+        equipmentModelId:
+          target.targetType === 'MODEL_QUANTITY' ? target.id : null,
+        quantity,
         itemCode: target.code,
         itemName: target.name,
         orderNumber: identity.orderNumber,
@@ -1514,19 +1739,23 @@ export async function createManualMaintenanceOrder(
       throw new Error('Não foi possível abrir a ordem de serviço.');
     }
 
-    await setTargetPhysicalStatus(
-      tx,
-      target,
-      'MANUTENCAO',
-      actor,
-      `Ordem de serviço ${order.orderCode} aberta manualmente.`,
-      now,
-    );
+    if (target.targetType !== 'MODEL_QUANTITY') {
+      await setTargetPhysicalStatus(
+        tx,
+        target,
+        'MANUTENCAO',
+        actor,
+        `Ordem de serviço ${order.orderCode} aberta manualmente.`,
+        now,
+      );
+    }
     await addMaintenanceLog(
       tx,
       order.id,
       'OPENED',
-      `Ordem de serviço ${order.orderCode} aberta manualmente.`,
+      target.targetType === 'MODEL_QUANTITY'
+        ? `Ordem de serviço ${order.orderCode} aberta manualmente (${quantity} un. de ${target.name}).`
+        : `Ordem de serviço ${order.orderCode} aberta manualmente.`,
       [input.reportedNotes, costCenter ? `Central de custos: ${costCenter.name}` : null]
         .filter(Boolean)
         .join(' | ') || null,
@@ -1855,10 +2084,16 @@ export async function resolveMaintenanceOrder(
   await db.transaction(async (tx) => {
     const order = await lockOrderForUpdate(tx, orderId);
     eventId = order.sourceEventId;
+    const targetId =
+      order.targetType === 'CASE'
+        ? order.caseId!
+        : order.targetType === 'ASSET'
+          ? order.assetId!
+          : order.equipmentModelId!;
     const target = await loadTargetById(
       tx,
-      order.targetType as 'CASE' | 'ASSET',
-      order.targetType === 'CASE' ? order.caseId! : order.assetId!,
+      order.targetType as 'CASE' | 'ASSET' | 'MODEL_QUANTITY',
+      targetId,
       true,
     );
     if (!target) {
@@ -1886,19 +2121,23 @@ export async function resolveMaintenanceOrder(
       })
       .where(eq(warehouseMaintenanceOrders.id, orderId));
 
-    await setTargetPhysicalStatus(
-      tx,
-      target,
-      'DISPONIVEL',
-      actor,
-      `Ordem de serviço ${order.orderCode} concluída: item liberado para uso.`,
-      now,
-    );
+    if (target.targetType !== 'MODEL_QUANTITY') {
+      await setTargetPhysicalStatus(
+        tx,
+        target,
+        'DISPONIVEL',
+        actor,
+        `Ordem de serviço ${order.orderCode} concluída: item liberado para uso.`,
+        now,
+      );
+    }
     await addMaintenanceLog(
       tx,
       orderId,
       'RESOLVED',
-      `Manutenção concluída. ${target.code} voltou a ficar disponível para Logística e Armazém.`,
+      target.targetType === 'MODEL_QUANTITY'
+        ? `Manutenção concluída. ${order.quantity} un. de ${target.name} (${target.code}) voltaram a ficar disponíveis para Logística e Armazém.`
+        : `Manutenção concluída. ${target.code} voltou a ficar disponível para Logística e Armazém.`,
       input.resolutionNotes ?? null,
       actor,
       now,
@@ -1918,10 +2157,16 @@ export async function discardMaintenanceOrder(
   await db.transaction(async (tx) => {
     const order = await lockOrderForUpdate(tx, orderId);
     eventId = order.sourceEventId;
+    const targetId =
+      order.targetType === 'CASE'
+        ? order.caseId!
+        : order.targetType === 'ASSET'
+          ? order.assetId!
+          : order.equipmentModelId!;
     const target = await loadTargetById(
       tx,
-      order.targetType as 'CASE' | 'ASSET',
-      order.targetType === 'CASE' ? order.caseId! : order.assetId!,
+      order.targetType as 'CASE' | 'ASSET' | 'MODEL_QUANTITY',
+      targetId,
       true,
     );
     if (!target) {
@@ -1949,19 +2194,35 @@ export async function discardMaintenanceOrder(
       })
       .where(eq(warehouseMaintenanceOrders.id, orderId));
 
-    await setTargetPhysicalStatus(
-      tx,
-      target,
-      'BAIXADO',
-      actor,
-      `Baixa pela ordem de serviço ${order.orderCode}: ${input.resolutionNotes}`,
-      now,
-    );
+    if (target.targetType === 'MODEL_QUANTITY') {
+      const newStock = Math.max(
+        0,
+        (target.stockQuantity ?? 0) - order.quantity,
+      );
+      await tx
+        .update(warehouseItemModels)
+        .set({
+          bulkStockQuantity: newStock,
+          updatedAt: now,
+        })
+        .where(eq(warehouseItemModels.id, target.id));
+    } else {
+      await setTargetPhysicalStatus(
+        tx,
+        target,
+        'BAIXADO',
+        actor,
+        `Baixa pela ordem de serviço ${order.orderCode}: ${input.resolutionNotes}`,
+        now,
+      );
+    }
     await addMaintenanceLog(
       tx,
       orderId,
       'DISCARDED',
-      `Item baixado/descartado pela ordem de serviço ${order.orderCode}.`,
+      target.targetType === 'MODEL_QUANTITY'
+        ? `Baixa de ${order.quantity} un. de ${target.name} pela ordem de serviço ${order.orderCode}. Estoque reduzido para ${Math.max(0, (target.stockQuantity ?? 0) - order.quantity)} un.`
+        : `Item baixado/descartado pela ordem de serviço ${order.orderCode}.`,
       input.resolutionNotes,
       actor,
       now,
@@ -1978,7 +2239,7 @@ export async function discardMaintenanceOrder(
 
 export async function listMaintenanceCandidates(query: {
   search?: string;
-  targetType: 'ALL' | 'CASE' | 'ASSET';
+  targetType: 'ALL' | 'CASE' | 'ASSET' | 'MODEL_QUANTITY';
   limit: number;
 }): Promise<MaintenanceCandidate[]> {
   const results: MaintenanceCandidate[] = [];
@@ -1986,7 +2247,7 @@ export async function listMaintenanceCandidates(query: {
   const normalized = normalizeTextForSearch(rawSearch);
   const pattern = rawSearch ? `%${rawSearch}%` : null;
 
-  if (query.targetType !== 'ASSET') {
+  if (query.targetType === 'ALL' || query.targetType === 'CASE') {
     const conditions: SQL[] = [
       ne(warehouseCases.status, 'BAIXADO'),
       sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."case_id" = ${warehouseCases.id} and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
@@ -2045,12 +2306,14 @@ export async function listMaintenanceCandidates(query: {
           unitCity: row.cityName,
           unitState: row.stateUf,
           parentCaseId: null,
+          availableStockQuantity: null,
+          stockQuantity: null,
         }),
       );
     }
   }
 
-  if (query.targetType !== 'CASE') {
+  if (query.targetType === 'ALL' || query.targetType === 'ASSET') {
     const conditions: SQL[] = [
       ne(warehouseAssets.status, 'BAIXADO'),
       sql`not exists (select 1 from "warehouse_maintenance_orders" "mo" where "mo"."asset_id" = ${warehouseAssets.id} and "mo"."status" in ('OPEN', 'IN_PROGRESS'))`,
@@ -2109,6 +2372,77 @@ export async function listMaintenanceCandidates(query: {
           unitCity: row.cityName,
           unitState: row.stateUf,
           parentCaseId: row.asset.caseId,
+          availableStockQuantity: null,
+          stockQuantity: null,
+        }),
+      );
+    }
+  }
+
+  if (query.targetType !== 'CASE') {
+    const conditions: SQL[] = [
+      eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
+      eq(warehouseItemModels.equipmentMode, 'INDIVIDUAL'),
+      eq(warehouseItemModels.trackByAsset, false),
+      eq(warehouseItemModels.isActive, true),
+    ];
+    if (rawSearch) {
+      conditions.push(
+        or(
+          ilike(warehouseItemModels.bulkCode, pattern!),
+          warehouseCodeSearchSql(rawSearch, warehouseItemModels.bulkCode),
+          ilike(warehouseItemModels.name, pattern!),
+          sql`strpos(${normalizedColumnSql(warehouseItemModels.name)}, ${normalized}) > 0`,
+          ilike(warehouseItemModels.modelCode, pattern!),
+          ilike(warehouseCategories.name, pattern!),
+        )!,
+      );
+    }
+    const rows = await db
+      .select({
+        model: warehouseItemModels,
+        categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
+        unitName: warehouses.name,
+        cityName: cities.name,
+        stateUf: states.uf,
+      })
+      .from(warehouseItemModels)
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      )
+      .leftJoin(warehouses, eq(warehouses.id, warehouseItemModels.warehouseId))
+      .leftJoin(cities, eq(cities.id, warehouses.addressCityId))
+      .leftJoin(states, eq(states.id, warehouses.addressStateId))
+      .where(and(...conditions))
+      .orderBy(asc(warehouseItemModels.bulkCode))
+      .limit(query.limit);
+    const availability = await loadQuantityAvailability(
+      db,
+      rows.map((row) => row.model.id),
+    );
+    for (const row of rows) {
+      const info = availability.get(row.model.id);
+      if (!info || info.availableStockQuantity <= 0) continue;
+      results.push(
+        toCandidate({
+          targetType: 'MODEL_QUANTITY',
+          id: row.model.id,
+          code: row.model.bulkCode ?? '\u2014',
+          name: row.model.name,
+          modelId: row.model.id,
+          categoryName: row.categoryName ?? null,
+          categoryColor: row.categoryColor ?? null,
+          photoPath: row.model.imagePath ?? row.model.thumbPath ?? null,
+          status: 'DISPONIVEL',
+          warehouseId: row.model.warehouseId,
+          unitName: row.unitName,
+          unitCity: row.cityName,
+          unitState: row.stateUf,
+          parentCaseId: null,
+          availableStockQuantity: info.availableStockQuantity,
+          stockQuantity: info.stockQuantity,
         }),
       );
     }
@@ -2122,7 +2456,18 @@ export async function listMaintenanceCandidates(query: {
 export async function lookupMaintenanceItem(
   code: string,
 ): Promise<MaintenanceCandidate> {
-  const target = await loadTargetByCode(db, code);
+  let target = await loadTargetByCode(db, code);
+  if (!target) {
+    const quantityInfo = await resolveQuantityModelByName(db, code);
+    if (quantityInfo) {
+      target = await loadTargetById(
+        db,
+        'MODEL_QUANTITY',
+        quantityInfo.id,
+        false,
+      );
+    }
+  }
   if (!target) {
     throw new HttpError(
       404,

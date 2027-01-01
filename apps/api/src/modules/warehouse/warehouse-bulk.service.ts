@@ -24,6 +24,7 @@ import {
   applyPhysicalEquipmentListChange,
   assertWarehouseCanSeparateEvent,
 } from '../logistics/event-equipment-lists.service.js';
+import { loadQuantityAvailabilityForModel } from './warehouse-quantity.service.js';
 
 type BulkRow = typeof logisticsBulkCheckouts.$inferSelect;
 
@@ -151,6 +152,23 @@ export async function bulkCheckoutDemand(
         'A quantidade de saída não pode exceder a quantidade planejada na demanda.',
         { quantity: demand.quantity },
       );
+    }
+
+    const stockDelta =
+      input.checkedOutQuantity - (current?.checkedOutQuantity ?? 0);
+    if (stockDelta > 0) {
+      const availability = await loadQuantityAvailabilityForModel(
+        tx,
+        itemModel.id,
+      );
+      if (stockDelta > availability.availableStockQuantity) {
+        throw new HttpError(
+          409,
+          'BULK_STOCK_INSUFFICIENT',
+          `A quantidade solicitada excede o saldo disponível (${availability.availableStockQuantity}).`,
+          { availableQuantity: availability.availableStockQuantity },
+        );
+      }
     }
 
     const now = new Date();

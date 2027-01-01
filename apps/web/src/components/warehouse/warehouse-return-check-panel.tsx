@@ -6,6 +6,8 @@ import type {
   WarehouseReturnCheckHistoryItem,
   WarehouseReturnCheckItem,
   WarehouseReturnCheckMode,
+  WarehouseReturnCheckPendingEvent,
+  WarehouseReturnCheckQuantityModel,
 } from '@portalone/shared';
 import {
   CheckCircle2,
@@ -79,6 +81,11 @@ export function WarehouseReturnCheckPanel({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogItem, setDialogItem] =
     useState<WarehouseReturnCheckItem | null>(null);
+  const [dialogPendingEvents, setDialogPendingEvents] = useState<
+    WarehouseReturnCheckPendingEvent[]
+  >([]);
+  const [dialogModelQuantity, setDialogModelQuantity] =
+    useState<WarehouseReturnCheckQuantityModel | null>(null);
 
   const itemsRequestRef = useRef(0);
   const historyRequestRef = useRef(0);
@@ -181,6 +188,33 @@ export function WarehouseReturnCheckPanel({
 
   function openItem(item: WarehouseReturnCheckItem) {
     setPanelError(null);
+    let pendingEvents: WarehouseReturnCheckPendingEvent[] = [];
+    if (item.targetType === 'MODEL_QUANTITY' && mode === 'FREE') {
+      pendingEvents = items
+        .filter(
+          (entry) =>
+            entry.targetType === 'MODEL_QUANTITY' &&
+            entry.equipmentModelId === item.equipmentModelId,
+        )
+        .map((entry) => ({
+          eventId: entry.eventId,
+          eventCode: entry.eventCode,
+          eventName: entry.eventName,
+          eventDate: entry.eventDate,
+          pendingQuantity: entry.quantity,
+        }));
+      if (!pendingEvents.some((entry) => entry.eventId === item.eventId)) {
+        pendingEvents.push({
+          eventId: item.eventId,
+          eventCode: item.eventCode,
+          eventName: item.eventName,
+          eventDate: item.eventDate,
+          pendingQuantity: item.quantity,
+        });
+      }
+    }
+    setDialogPendingEvents(pendingEvents);
+    setDialogModelQuantity(null);
     setDialogItem(item);
     setDialogOpen(true);
   }
@@ -208,6 +242,8 @@ export function WarehouseReturnCheckPanel({
         code,
       });
       setDialogItem(response.item);
+      setDialogPendingEvents(response.pendingEvents);
+      setDialogModelQuantity(response.modelQuantity);
       setDialogOpen(true);
       setCodeInput('');
     } catch (caught) {
@@ -236,13 +272,19 @@ export function WarehouseReturnCheckPanel({
   ) {
     setDialogOpen(false);
     setDialogItem(null);
+    setDialogPendingEvents([]);
+    setDialogModelQuantity(null);
     setCodeInput('');
     const { check } = response;
+    const checkLabel =
+      check.targetType === 'MODEL_QUANTITY'
+        ? `${check.itemCode} — ${check.itemName} (${check.quantity} un.)`
+        : check.itemCode;
     setPanelError(null);
     setPanelNotice(
       check.outcome === 'MAINTENANCE'
-        ? `${check.itemCode} enviado para manutenção.${check.notes ? ` Observação: ${check.notes}` : ''}`
-        : `${check.itemCode} conferido em conformidade e disponível para a Logística.`,
+        ? `${checkLabel} enviado para manutenção.${check.notes ? ` Observação: ${check.notes}` : ''}`
+        : `${checkLabel} conferido em conformidade e disponível para a Logística.`,
     );
     await refreshAfterMutation();
   }
@@ -526,15 +568,17 @@ export function WarehouseReturnCheckPanel({
             </div>
             {items.map((item) => {
               const isCase = item.targetType === 'CASE';
+              const isQuantity = item.targetType === 'MODEL_QUANTITY';
               return (
                 <div
-                  key={item.allocationId}
+                  key={`${item.targetType}:${item.allocationId ?? item.equipmentModelId ?? item.code}:${item.eventId}`}
                   role="button"
                   tabIndex={0}
                   data-return-item="true"
                   data-return-item-code={item.code}
                   data-return-item-type={item.targetType}
-                  data-return-item-allocation={item.allocationId}
+                  data-return-item-allocation={item.allocationId ?? ''}
+                  data-return-item-quantity={item.quantity}
                   aria-label={`Conferir retorno de ${item.code} ${item.name}`}
                   onClick={() => openItem(item)}
                   onKeyDown={(event) => {
@@ -562,6 +606,14 @@ export function WarehouseReturnCheckPanel({
                           className="inline-flex h-4 shrink-0 items-center rounded-full border border-amber-300/80 bg-amber-50 px-1.5 text-[9px] leading-none font-bold text-amber-900"
                         >
                           Case
+                        </span>
+                      ) : null}
+                      {isQuantity ? (
+                        <span
+                          data-return-item-quantity-badge="true"
+                          className="sv-stencil inline-flex h-4 shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-1.5 text-[9px] leading-none font-bold text-sky-900"
+                        >
+                          {item.quantity} un.
                         </span>
                       ) : null}
                       {item.categoryName ? (
@@ -700,6 +752,15 @@ export function WarehouseReturnCheckPanel({
                       <span className="min-w-0 text-sm font-bold break-words text-zinc-900">
                         {item.itemName}
                       </span>
+                      {item.targetType === 'MODEL_QUANTITY' ||
+                      item.quantity > 1 ? (
+                        <span
+                          data-return-history-quantity={item.quantity}
+                          className="sv-stencil inline-flex shrink-0 items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-900"
+                        >
+                          {item.quantity} un.
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-[11px] leading-4 text-zinc-500">
                       <span className="sv-stencil font-semibold text-zinc-700">
@@ -759,9 +820,15 @@ export function WarehouseReturnCheckPanel({
         open={dialogOpen}
         onOpenChange={(open) => {
           setDialogOpen(open);
-          if (!open) setDialogItem(null);
+          if (!open) {
+            setDialogItem(null);
+            setDialogPendingEvents([]);
+            setDialogModelQuantity(null);
+          }
         }}
         item={dialogItem}
+        modelQuantity={dialogModelQuantity}
+        pendingEvents={dialogPendingEvents}
         mode={mode}
         eventId={selectedEventId}
         canManage={canManage}

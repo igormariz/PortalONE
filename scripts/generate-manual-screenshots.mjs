@@ -932,6 +932,7 @@ async function seedDatabase() {
       item_kind: 'EQUIPAMENTO',
       equipment_mode: 'INDIVIDUAL',
       track_by_asset: false,
+      bulk_code: '00412',
       bulk_stock_quantity: 120,
       description: 'Cabo balanceado XLR macho-fêmea de 10 metros.',
       weight_kg: '0.300',
@@ -2932,6 +2933,7 @@ async function seedDatabase() {
     await insertDemand(events.event2, 'CASE_MODEL', caseModelId.id, 1);
     const demandE2Moving = await insertDemand(events.event2, 'ITEM_MODEL', modelMoving.id, 4);
     await insertDemand(events.event2, 'ITEM_MODEL', modelSub.id, 2);
+    const demandE2Cabo = await insertDemand(events.event2, 'ITEM_MODEL', modelCabo.id, 10);
     const listE2 = await insertList(events.event2, 1, 'COMPLETED', {
       sentAt: '2026-12-09T10:30:00-03:00',
       separationStartedAt: '2026-12-10T08:00:00-03:00',
@@ -2988,6 +2990,31 @@ async function seedDatabase() {
         processedAt: '2026-12-10T14:00:00-03:00',
       });
     }
+    await insertListItem(listE2.id, {
+      targetType: 'ITEM_MODEL',
+      modelId: modelCabo.id,
+      name: modelCabo.name,
+      quantity: 10,
+      processedQuantity: 10,
+      isChecked: true,
+      processedAt: '2026-12-10T15:00:00-03:00',
+    });
+    await insert('logistics_bulk_checkouts', {
+      id: randomUUID(),
+      event_id: events.event2,
+      demand_id: demandE2Cabo.id,
+      item_model_id: modelCabo.id,
+      checked_out_quantity: 10,
+      checked_in_quantity: 10,
+      damaged_or_missing_quantity: 0,
+      checked_out_at: '2026-12-11T10:30:00-03:00',
+      checked_out_by: adminUserId,
+      checked_in_at: '2026-12-13T15:30:00-03:00',
+      checked_in_by: adminUserId,
+      notes: null,
+      created_at: '2026-12-11T10:30:00-03:00',
+      updated_at: '2026-12-13T15:30:00-03:00',
+    });
     // Alocações do Event 2
     const periodE2 = `['2026-12-11T09:00:00-03:00','2026-12-13T16:00:00-03:00')`;
     const allocE2Returned = await insert('logistics_allocations', {
@@ -3062,6 +3089,22 @@ async function seedDatabase() {
       checked_by_name: adminName,
       checked_at: '2026-12-13T15:20:00-03:00',
     });
+    await insert('warehouse_return_checks', {
+      id: randomUUID(),
+      event_id: events.event2,
+      allocation_id: null,
+      target_type: 'MODEL_QUANTITY',
+      equipment_model_id: modelCabo.id,
+      quantity: 10,
+      item_code: '00412',
+      item_name: 'Cabo XLR 10m',
+      mode: 'EVENT',
+      outcome: 'OK',
+      notes: null,
+      checked_by_user_id: adminUserId,
+      checked_by_name: adminName,
+      checked_at: '2026-12-13T15:30:00-03:00',
+    });
     await insert('warehouse_maintenance_orders', {
       id: randomUUID(),
       target_type: 'ASSET',
@@ -3080,6 +3123,40 @@ async function seedDatabase() {
       reported_by_user_id: adminUserId,
       reported_by_name: adminName,
       reported_at: '2026-12-13T15:20:00-03:00',
+    });
+
+    const maintenanceQuantityOrderId = randomUUID();
+    await insert('warehouse_maintenance_orders', {
+      id: maintenanceQuantityOrderId,
+      target_type: 'MODEL_QUANTITY',
+      case_id: null,
+      asset_id: null,
+      equipment_model_id: modelCabo.id,
+      quantity: 3,
+      item_code: '00412',
+      item_name: 'Cabo XLR 10m',
+      order_number: 4,
+      order_code: 'OS00004',
+      origin: 'MANUAL',
+      maintenance_type: 'INTERNAL',
+      unit_id: warehouseId,
+      external_provider_person_id: null,
+      cost_center_unit_id: warehouseId,
+      assigned_technician_name: 'Lucas Martins',
+      sent_to_external_at: null,
+      expected_return_date: null,
+      returned_from_external_at: null,
+      diagnosis_notes: null,
+      total_cost_cents: 0,
+      source_event_id: null,
+      return_check_id: null,
+      status: 'OPEN',
+      reported_notes: 'Revisão de conectores em 3 unidades do lote.',
+      reported_by_user_id: adminUserId,
+      reported_by_name: 'Marina Almeida',
+      reported_at: '2026-12-29T11:30:00-03:00',
+      created_at: '2026-12-29T11:30:00-03:00',
+      updated_at: '2026-12-29T11:30:00-03:00',
     });
 
     // Event 3: Lista 01 em separação (parcial) + alocação em campo

@@ -389,18 +389,26 @@ export async function loadEventLifecycles(
       [uniqueEventIds],
     ),
     pool.query<CountRow>(
-      `SELECT la.event_id, COUNT(*)::int AS value
-       FROM logistics_allocations la
-       WHERE la.event_id = ANY($1::uuid[])
-         AND la.parent_allocation_id IS NULL
-         AND la.status IN ('ALOCADO', 'RETIRADO')
-         AND (la.case_id IS NOT NULL OR la.asset_id IS NOT NULL)
-         AND NOT EXISTS (
-           SELECT 1
-           FROM warehouse_return_checks rc
-           WHERE rc.allocation_id = la.id
-         )
-       GROUP BY la.event_id`,
+      `SELECT pending.event_id, COUNT(*)::int AS value
+       FROM (
+         SELECT la.event_id
+         FROM logistics_allocations la
+         WHERE la.event_id = ANY($1::uuid[])
+           AND la.parent_allocation_id IS NULL
+           AND la.status IN ('ALOCADO', 'RETIRADO')
+           AND (la.case_id IS NOT NULL OR la.asset_id IS NOT NULL)
+           AND NOT EXISTS (
+             SELECT 1
+             FROM warehouse_return_checks rc
+             WHERE rc.allocation_id = la.id
+           )
+         UNION ALL
+         SELECT lbc.event_id
+         FROM logistics_bulk_checkouts lbc
+         WHERE lbc.event_id = ANY($1::uuid[])
+           AND lbc.checked_out_quantity > lbc.checked_in_quantity + lbc.damaged_or_missing_quantity
+       ) pending
+       GROUP BY pending.event_id`,
       [uniqueEventIds],
     ),
   ]);

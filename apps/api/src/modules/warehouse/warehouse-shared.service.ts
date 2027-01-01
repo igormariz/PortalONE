@@ -126,7 +126,10 @@ export function normalizeManualWarehouseCode(raw: string): string {
 export async function isWarehouseCodeInUse(
   executor: WarehouseDb,
   code: string,
-  exclude?: { table: 'case' | 'asset' | 'bundle'; id: string },
+  exclude?: {
+    table: 'case' | 'asset' | 'bundle' | 'item-model';
+    id: string;
+  },
 ): Promise<boolean> {
   const checks: Promise<Array<{ id: string }>>[] = [];
   if (exclude?.table !== 'case') {
@@ -156,6 +159,15 @@ export async function isWarehouseCodeInUse(
         .limit(1),
     );
   }
+  if (exclude?.table !== 'item-model') {
+    checks.push(
+      executor
+        .select({ id: warehouseItemModels.id })
+        .from(warehouseItemModels)
+        .where(eq(warehouseItemModels.bulkCode, code))
+        .limit(1),
+    );
+  }
   const results = await Promise.all(checks);
   return results.some((rows) => rows.length > 0);
 }
@@ -163,7 +175,10 @@ export async function isWarehouseCodeInUse(
 export async function reserveWarehouseCode(
   executor: WarehouseDb,
   raw: string,
-  exclude?: { table: 'case' | 'asset' | 'bundle'; id: string },
+  exclude?: {
+    table: 'case' | 'asset' | 'bundle' | 'item-model';
+    id: string;
+  },
 ): Promise<string> {
   const code = normalizeManualWarehouseCode(raw);
   await lockWarehouseCodeSequence(executor);

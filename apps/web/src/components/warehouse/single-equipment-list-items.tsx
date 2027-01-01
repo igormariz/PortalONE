@@ -39,6 +39,7 @@ import {
 import { cn } from '@/lib/utils';
 import { EquipmentListQrScannerDialog } from './equipment-list-qr-scanner-dialog';
 import { SeparationItemPickerDialog } from './separation-item-picker-dialog';
+import { SeparationQuantityDialog } from './separation-quantity-dialog';
 
 function normalizeSingleListText(value: string): string {
   return value
@@ -715,6 +716,7 @@ export function SingleEquipmentListItems({
   const [lookupResult, setLookupResult] =
     useState<WarehouseEquipmentListLookupResponse | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [quantityDialogOpen, setQuantityDialogOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState<EquipmentListActionType | null>(
     null,
@@ -749,6 +751,8 @@ export function SingleEquipmentListItems({
       setLookupResult(result);
       if (result.status === 'READY') {
         setConfirmOpen(true);
+      } else if (result.status === 'MODEL_QUANTITY') {
+        setQuantityDialogOpen(true);
       } else {
         setAlertOpen(true);
       }
@@ -893,6 +897,27 @@ export function SingleEquipmentListItems({
         onConfirmed={async () => {
           await onRefresh();
           onNotice?.('Saída confirmada na separação.');
+        }}
+      />
+
+      <SeparationQuantityDialog
+        open={quantityDialogOpen && lookupResult?.status === 'MODEL_QUANTITY'}
+        onOpenChange={(open) => {
+          setQuantityDialogOpen(open);
+          if (!open) setLookupResult(null);
+        }}
+        listId={detail.id}
+        lookup={lookupResult}
+        onConfirmed={async (_response, meta) => {
+          setQuantityDialogOpen(false);
+          setLookupResult(null);
+          setCodes((current) => ({ ...current, [meta.mode]: '' }));
+          await onRefresh();
+          onNotice?.(
+            meta.mode === 'ADDED'
+              ? `${meta.quantity} un. de ${meta.name} (${meta.code}) confirmadas na separação.`
+              : `${meta.quantity} un. de ${meta.name} (${meta.code}) devolvidas ao estoque.`,
+          );
         }}
       />
 

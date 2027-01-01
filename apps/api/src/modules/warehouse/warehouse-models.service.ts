@@ -66,9 +66,11 @@ import {
   getCaseModelOrThrow,
   getCategoryOrThrow,
   getItemModelOrThrow,
+  nextWarehouseCodes,
   toNullableNumber,
   type WarehouseDb,
 } from './warehouse-shared.service.js';
+import { loadQuantityAvailability } from './warehouse-quantity.service.js';
 import { recalculateCaseIntegrity } from './warehouse-state.service.js';
 import { loadWarehouseCasesByIds } from './warehouse-cases.service.js';
 
@@ -144,6 +146,7 @@ function toItemModel(
     damaged: number;
     retired: number;
   },
+  availableStockQuantity = 0,
 ): WarehouseItemModel {
   return {
     id: row.itemModel.id,
@@ -161,7 +164,11 @@ function toItemModel(
     itemKind: row.itemModel.itemKind as WarehouseItemModel['itemKind'],
     equipmentMode: row.itemModel.equipmentMode as WarehouseEquipmentMode,
     trackByAsset: row.itemModel.trackByAsset,
+    bulkCode: row.itemModel.bulkCode,
+    code: row.itemModel.bulkCode,
+    qrPayload: row.itemModel.bulkCode,
     bulkStockQuantity: row.itemModel.bulkStockQuantity,
+    availableStockQuantity,
     description: row.itemModel.description,
     weightKg: toNullableNumber(row.itemModel.weightKg),
     heightCm: toNullableNumber(row.itemModel.heightCm),
@@ -213,6 +220,7 @@ async function loadItemModelRows(
         ilike(warehouseItemModels.name, pattern),
         ilike(warehouseItemModels.brand, pattern),
         ilike(warehouseItemModels.modelCode, pattern),
+        ilike(warehouseItemModels.bulkCode, pattern),
         ilike(warehouseCategories.name, pattern),
         ilike(warehouseCategories.prefix, pattern),
       )!,
@@ -253,7 +261,10 @@ export async function listWarehouseItemModels(query: {
 }, unitId?: string): Promise<WarehouseItemModel[]> {
   const rows = await loadItemModelRows(query, undefined, unitId);
   const modelIds = rows.map((row) => row.itemModel.id);
-  const counts = await loadAssetCountsByModel(modelIds);
+  const [counts, availability] = await Promise.all([
+    loadAssetCountsByModel(modelIds),
+    loadQuantityAvailability(db, modelIds),
+  ]);
 
   return rows.map((row) =>
     toItemModel(
@@ -265,6 +276,9 @@ export async function listWarehouseItemModels(query: {
         damaged: 0,
         retired: 0,
       },
+      row.itemModel.trackByAsset
+        ? 0
+        : (availability.get(row.itemModel.id)?.availableStockQuantity ?? 0),
     ),
   );
 }
@@ -281,7 +295,10 @@ export async function getWarehouseItemModel(id: string, unitId?: string): Promis
     );
   }
 
-  const counts = await loadAssetCountsByModel([id]);
+  const [counts, availability] = await Promise.all([
+    loadAssetCountsByModel([id]),
+    loadQuantityAvailability(db, [id]),
+  ]);
   return toItemModel(
     row,
     counts.get(id) ?? {
@@ -291,6 +308,9 @@ export async function getWarehouseItemModel(id: string, unitId?: string): Promis
       damaged: 0,
       retired: 0,
     },
+    row.itemModel.trackByAsset
+      ? 0
+      : (availability.get(id)?.availableStockQuantity ?? 0),
   );
 }
 
@@ -398,46 +418,64 @@ export async function createWarehouseItemModel(
   const bulkStockQuantity =
     equipmentMode === 'EM_CASE' || trackByAsset ? 0 : input.bulkStockQuantity;
 
-  const [created] = await db
-    .insert(warehouseItemModels)
-    .values({
-      categoryId: input.categoryId,
-      warehouseId: unitId,
-      name: input.name,
-      brand: input.brand ?? null,
-      modelCode: input.modelCode ?? null,
-      itemKind: input.itemKind,
-      equipmentMode,
-      trackByAsset,
-      bulkStockQuantity,
-      description: input.description ?? null,
-      weightKg: input.weightKg === null || input.weightKg === undefined
-        ? null
-        : String(input.weightKg),
-      heightCm:
-        input.heightCm === null || input.heightCm === undefined
+  const createdId = await db.transaction(async (tx) => {
+    let bulkCode: string | null = null;
+    if (!trackByAsset) {
+      const [generated] = await nextWarehouseCodes(tx, 1);
+      bulkCode = generated ?? null;
+      if (!bulkCode) {
+        throw new HttpError(
+          500,
+          'WAREHOUSE_CODE_GENERATION_FAILED',
+          'Não foi possível gerar o código único do modelo.',
+        );
+      }
+    }
+    const [created] = await tx
+      .insert(warehouseItemModels)
+      .values({
+        categoryId: input.categoryId,
+        warehouseId: unitId,
+        name: input.name,
+        brand: input.brand ?? null,
+        modelCode: input.modelCode ?? null,
+        itemKind: input.itemKind,
+        equipmentMode,
+        trackByAsset,
+        bulkCode,
+        bulkStockQuantity,
+        description: input.description ?? null,
+        weightKg: input.weightKg === null || input.weightKg === undefined
           ? null
-          : String(input.heightCm),
-      lengthCm:
-        input.lengthCm === null || input.lengthCm === undefined
-          ? null
-          : String(input.lengthCm),
-      widthCm:
-        input.widthCm === null || input.widthCm === undefined
-          ? null
-          : String(input.widthCm),
-      powerWatts: input.powerWatts ?? null,
-      updatedAt: new Date(),
-    })
-    .returning();
+          : String(input.weightKg),
+        heightCm:
+          input.heightCm === null || input.heightCm === undefined
+            ? null
+            : String(input.heightCm),
+        lengthCm:
+          input.lengthCm === null || input.lengthCm === undefined
+            ? null
+            : String(input.lengthCm),
+        widthCm:
+          input.widthCm === null || input.widthCm === undefined
+            ? null
+            : String(input.widthCm),
+        powerWatts: input.powerWatts ?? null,
+        updatedAt: new Date(),
+      })
+      .returning({ id: warehouseItemModels.id });
 
-  if (!created) throw new Error('Unable to create warehouse item model');
-  return getWarehouseItemModel(created.id, unitId);
+    if (!created) throw new Error('Unable to create warehouse item model');
+    return created.id;
+  });
+
+  return getWarehouseItemModel(createdId, unitId);
 }
 
 type ModelConversionResult = {
   deletedIndividualUnitsCount: number;
   newStockQuantity: number;
+  bulkCode: string;
 };
 
 type ModelConversionAuditContext = {
@@ -728,9 +766,23 @@ async function convertItemModelToQuantity(
       .where(inArray(warehouseAssets.id, assetIds));
   }
 
+  let bulkCode = itemModel.bulkCode;
+  if (!bulkCode) {
+    const [generated] = await nextWarehouseCodes(executor, 1);
+    if (!generated) {
+      throw new HttpError(
+        500,
+        'WAREHOUSE_CODE_GENERATION_FAILED',
+        'Não foi possível gerar o código único do modelo.',
+      );
+    }
+    bulkCode = generated;
+  }
+
   return {
     deletedIndividualUnitsCount: registeredUnitsCount,
     newStockQuantity,
+    bulkCode,
   };
 }
 
@@ -865,6 +917,7 @@ export async function updateWarehouseItemModel(
     let nextTrackByAsset = existing.trackByAsset;
     let nextBulkStockQuantity =
       requestedStockQuantity ?? existing.bulkStockQuantity;
+    let nextBulkCode: string | null = existing.bulkCode;
     let conversionResult: ModelConversionResult | null = null;
 
     if (existing.trackByAsset && input.trackByAsset === false) {
@@ -875,6 +928,7 @@ export async function updateWarehouseItemModel(
       });
       nextTrackByAsset = false;
       nextBulkStockQuantity = conversionResult.newStockQuantity;
+      nextBulkCode = conversionResult.bulkCode;
     } else {
       if (nextEquipmentMode !== existingEquipmentMode) {
         await assertEquipmentModeChangeAllowed(tx, existing, nextEquipmentMode);
@@ -904,6 +958,18 @@ export async function updateWarehouseItemModel(
       }
     }
 
+    if (!nextTrackByAsset && !nextBulkCode) {
+      const [generated] = await nextWarehouseCodes(tx, 1);
+      if (!generated) {
+        throw new HttpError(
+          500,
+          'WAREHOUSE_CODE_GENERATION_FAILED',
+          'Não foi possível gerar o código único do modelo.',
+        );
+      }
+      nextBulkCode = generated;
+    }
+
     await tx
       .update(warehouseItemModels)
       .set({
@@ -918,6 +984,7 @@ export async function updateWarehouseItemModel(
         itemKind: nextItemKind,
         equipmentMode: nextEquipmentMode,
         trackByAsset: nextTrackByAsset,
+        bulkCode: nextBulkCode,
         bulkStockQuantity: nextBulkStockQuantity,
         ...(input.description !== undefined
           ? { description: input.description }
@@ -965,6 +1032,7 @@ export async function updateWarehouseItemModel(
           deletedIndividualUnitsCount:
             conversionResult.deletedIndividualUnitsCount,
           newStockQuantity: conversionResult.newStockQuantity,
+          code: conversionResult.bulkCode,
         },
         ipAddress: auditContext?.ipAddress ?? null,
       });

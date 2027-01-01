@@ -7,11 +7,11 @@ export const moduleManutencao: ManualModule = {
   title: 'Manutenção',
   shortTitle: 'Manutenção',
   description:
-    'Ordens de serviço de manutenção abertas pela Conferência de retorno do Armazém ou manualmente, com manutenção interna ou assistência externa, controle de custos por central de custos, histórico e encerramento com conclusão ou baixa.',
+    'Ordens de serviço de manutenção abertas pela Conferência de retorno do Armazém ou manualmente, com manutenção interna ou assistência externa, controle de custos por central de custos, histórico, quantidade para equipamentos controlados por quantidade e encerramento com conclusão ou baixa.',
   icon: 'wrench',
   accent: 'amber',
-  estimatedMinutes: 16,
-  lastUpdated: '2026-12-31',
+  estimatedMinutes: 17,
+  lastUpdated: '2027-01-01',
   whereToFind: [
     'Menu lateral → Operação → Manutenção',
     'Armazém → Expedição → Conferência de retorno (origem automática das ordens)',
@@ -42,6 +42,9 @@ export const moduleManutencao: ManualModule = {
     'frete',
     'diagnóstico',
     'qr code',
+    'por quantidade',
+    'quantidade',
+    'código único',
   ],
   sections: [
     {
@@ -51,8 +54,8 @@ export const moduleManutencao: ManualModule = {
         'A tela Manutenção mostra todas as ordens de serviço de manutenção em um só lugar. Cada ordem tem um código no formato OS00001 e pode ter sido aberta automaticamente pela Conferência de retorno do Armazém ou manualmente nesta tela.',
       paragraphs: [
         'No topo ficam quatro indicadores: Aguardando avaliação, Em manutenção, Em assistência externa (com aviso quando há previsão de retorno vencida) e Custo total das O.S., que mostra o custo das ordens abertas e o total dos últimos 30 dias.',
-        'A lista tem busca por código da O.S. (o número 1 encontra a OS00001), código do equipamento ou case (o número 1 encontra o 00001), nome, assistência externa ou evento de origem. Também tem filtros por situação (Todas, Aguardando avaliação, Em manutenção, Concluídas e Baixadas), tipo de atendimento (Todos os tipos, Manutenção interna e Assistência externa), origem, unidade e central de custos.',
-        'No computador a lista é uma tabela com as colunas O.S., Equipamento, Origem, Atendimento, Custos, Situação e Ação. No celular cada ordem vira um cartão. A origem aparece como “Retorno · E00001” quando veio da Conferência de retorno ou “Manual” quando foi aberta na tela de Manutenção.',
+        'A lista tem busca por código da O.S. (o número 1 encontra a OS00001), código do equipamento, case ou modelo por quantidade (o número 1 encontra o 00001), nome, assistência externa ou evento de origem. Também tem filtros por situação (Todas, Aguardando avaliação, Em manutenção, Concluídas e Baixadas), tipo de atendimento (Todos os tipos, Manutenção interna e Assistência externa), origem, unidade e central de custos.',
+        'No computador a lista é uma tabela com as colunas O.S., Equipamento, Origem, Atendimento, Custos, Situação e Ação. No celular cada ordem vira um cartão. A origem aparece como “Retorno · E00001” quando veio da Conferência de retorno ou “Manual” quando foi aberta na tela de Manutenção. Nas ordens de equipamentos controlados por quantidade, a quantidade aparece ao lado do item, por exemplo 3 un., tanto na lista quanto no detalhe.',
         'As ordens abertas e em andamento aparecem primeiro, seguidas das mais recentes. As telas se atualizam sozinhas quando uma ordem é aberta, alterada, recebe custo ou é encerrada, sem precisar recarregar a página.',
       ],
       images: [
@@ -84,37 +87,43 @@ export const moduleManutencao: ManualModule = {
       id: 'abrir-manual',
       title: 'Abrir uma O.S. manual',
       lead:
-        'Use o botão “Nova O.S. manual” para abrir uma ordem de serviço para um Equipamento ou Case que está no Armazém. O item precisa estar disponível, sem outra ordem em aberto e sem estar em campo em um evento.',
+        'Use o botão “Nova O.S. manual” para abrir uma ordem de serviço para um Equipamento, Case ou Equipamento por quantidade que está no Armazém. O item precisa estar disponível, sem outra ordem em aberto e sem estar em campo em um evento.',
       steps: [
         {
           title: '1. Localize o item',
           description:
-            'Digite o código seco (o número 1 vira 00001) ou leia o QR Code pelo botão “QR Code”. Também é possível pesquisar pelo nome ou código do equipamento ou case e clicar no item desejado.',
+            'Digite o código seco (o número 1 vira 00001) ou leia o QR Code pelo botão “QR Code”. Também é possível pesquisar pelo nome ou código do equipamento, case ou equipamento por quantidade e clicar no item desejado. Nos equipamentos controlados por quantidade, vale o código único e o QR Code de todo o estoque.',
         },
         {
-          title: '2. Escolha o tipo de atendimento',
+          title: '2. Informe a quantidade dos equipamentos por quantidade',
+          description:
+            'Ao escolher um equipamento controlado por quantidade, o campo Quantidade para manutenção aparece com o máximo permitido igual ao saldo disponível. Informe um número inteiro de 1 até esse saldo, por exemplo 3.',
+        },
+        {
+          title: '3. Escolha o tipo de atendimento',
           description:
             'Selecione “Manutenção interna” para reparos feitos pela nossa equipe ou “Assistência externa” para enviar o item a uma pessoa PF ou PJ cadastrada em Pessoas.',
         },
         {
-          title: '3. Preencha os dados da assistência externa',
+          title: '4. Preencha os dados da assistência externa',
           description:
             'Na assistência externa, escolha a pessoa PF ou PJ na busca (nome, CPF ou CNPJ), informe a Data de envio e a Previsão de retorno. Se a assistência ainda não existir, use a opção “Cadastrar em Pessoas”. Na manutenção interna, informe o Responsável técnico se quiser.',
         },
         {
-          title: '4. Defina a Central de Custos e a observação',
+          title: '5. Defina a Central de Custos e a observação',
           description:
             'Escolha opcionalmente uma Central de Custos das unidades marcadas como Central de Custos em Configurações → Unidades, Matriz e Filiais e descreva o defeito ou a observação da abertura.',
         },
         {
-          title: '5. Abra a O.S.',
+          title: '6. Abra a O.S.',
           description:
-            'Clique em “Abrir O.S.”. O sistema gera o próximo código OS0000x, muda o item para Manutenção, bloqueia o item na Logística e na separação do Armazém e registra a abertura no histórico.',
+            'Clique em “Abrir O.S.”. O sistema gera o próximo código OS0000x, muda o item para Manutenção, bloqueia o item na Logística e na separação do Armazém, desconta a quantidade informada da disponibilidade do modelo por quantidade e registra a abertura no histórico.',
         },
       ],
       paragraphs: [
         'Se o item já tiver uma ordem em aberto, a tela avisa com o código da ordem existente. Se o item estiver em campo em um evento, a abertura é bloqueada e a orientação é usar a Conferência de retorno no Armazém. Itens já baixados ou descartados não aceitam nova ordem.',
         'Ao escolher Assistência externa sem selecionar a pessoa PF ou PJ, o sistema impede a gravação e pede a assistência responsável.',
+        'Nos equipamentos controlados por quantidade, a quantidade informada precisa caber no saldo disponível do momento, que já desconta as unidades em campo e em manutenção. A ordem mostra a quantidade, por exemplo 3 un., na lista e no detalhe.',
       ],
       fields: [
         {
@@ -122,14 +131,28 @@ export const moduleManutencao: ManualModule = {
           type: 'Campo de texto e leitura de câmera',
           required: 'Sim para localizar por código',
           rules:
-            'Aceita o número seco (1 vira 00001) ou o código completo (00001) e a leitura do QR Code do item.',
+            'Aceita o número seco (1 vira 00001) ou o código completo (00001) e a leitura do QR Code do item, incluindo o código único dos equipamentos controlados por quantidade. Também aceita o nome do equipamento por quantidade.',
+        },
+        {
+          name: 'Tipo de item',
+          type: 'Lista de escolha',
+          required: 'Não',
+          rules:
+            'Opções Equipamentos e Cases, Somente equipamentos, Somente cases e Equipamentos por quantidade. Ajuda a filtrar a pesquisa de itens disponíveis.',
         },
         {
           name: 'Pesquisar por nome ou código',
           type: 'Campo de busca',
           required: 'Alternativa ao código',
           rules:
-            'Mostra itens disponíveis para abertura manual com foto, código, nome, tipo, unidade e situação.',
+            'Mostra itens disponíveis para abertura manual com foto, código, nome, tipo, unidade e situação. Nos equipamentos por quantidade, mostra o saldo disponível em unidades.',
+        },
+        {
+          name: 'Quantidade para manutenção *',
+          type: 'Campo numérico na janela Nova O.S. manual',
+          required: 'Sim para equipamento controlado por quantidade',
+          rules:
+            'Aceita número inteiro de 1 até o saldo disponível, por exemplo 3. O campo mostra o máximo permitido. Se a quantidade ultrapassar o saldo disponível, o sistema avisa e não grava a ordem.',
         },
         {
           name: 'Tipo de atendimento',
@@ -189,13 +212,13 @@ export const moduleManutencao: ManualModule = {
           label: 'Buscar / QR Code',
           location: 'Janela Nova O.S. manual',
           behavior:
-            'Busca o item pelo código digitado ou abre a leitura de QR Code pela câmera do aparelho.',
+            'Busca o item pelo código digitado, nome ou abre a leitura de QR Code pela câmera do aparelho, incluindo o código único dos equipamentos controlados por quantidade.',
         },
         {
           label: 'Abrir O.S.',
           location: 'Rodapé da janela Nova O.S. manual',
           behavior:
-            'Cria a ordem de serviço, muda o item para Manutenção e bloqueia o item na Logística e na separação do Armazém.',
+            'Cria a ordem de serviço, muda o item para Manutenção e bloqueia o item na Logística e na separação do Armazém. Nos equipamentos controlados por quantidade, grava a quantidade informada na ordem, por exemplo 3 un., e reserva essas unidades fora do saldo disponível.',
           conditions: 'Exige um item selecionado e permissão de gerenciamento.',
         },
       ],
@@ -216,6 +239,16 @@ export const moduleManutencao: ManualModule = {
             'Itens baixados saem de circulação definitivamente e não recebem novas ordens nem voltam a ficar disponíveis na Logística.',
         },
         {
+          question: '“A quantidade informada (5) excede o saldo disponível (3).”',
+          answer:
+            'O saldo disponível do equipamento por quantidade já desconta as unidades em campo e em manutenção. Informe uma quantidade igual ou menor que o saldo mostrado no campo, ou aguarde o retorno das unidades.',
+        },
+        {
+          question: '“Informe a quantidade inteira entre 1 e 3 unidade(s) disponível(is).”',
+          answer:
+            'No equipamento controlado por quantidade, o campo Quantidade para manutenção aceita apenas números inteiros de 1 até o saldo disponível apresentado no momento da abertura.',
+        },
+        {
           question: '“Selecione a pessoa PF ou PJ responsável pela assistência externa.”',
           answer:
             'Escolha uma pessoa cadastrada em Pessoas ou cadastre a assistência pela opção “Cadastrar em Pessoas” antes de salvar.',
@@ -233,9 +266,10 @@ export const moduleManutencao: ManualModule = {
       id: 'detalhe-atendimento',
       title: 'Detalhe da O.S. e dados do atendimento',
       lead:
-        'A tela de detalhe da O.S. mostra o código, a situação, a foto e o nome do equipamento ou case, a unidade de origem e o evento quando a ordem veio da Conferência de retorno.',
+        'A tela de detalhe da O.S. mostra o código, a situação, a foto e o nome do equipamento, case ou equipamento por quantidade, a quantidade quando aplicável, a unidade de origem e o evento quando a ordem veio da Conferência de retorno.',
       paragraphs: [
         'No bloco Dados do atendimento é possível alternar entre Manutenção interna e Assistência externa, trocar ou escolher a pessoa PF ou PJ, definir a Central de custos, preencher Data de envio, Previsão de retorno, Data de retorno e o Diagnóstico / Serviço executado. Clique em “Salvar atendimento” para gravar as mudanças.',
+        'Nos equipamentos controlados por quantidade, o cabeçalho mostra a quantidade da ordem, por exemplo 3 un., ao lado do código e do nome. Essa quantidade é a mesma exibida na lista de Manutenção e no histórico de abertura.',
         'Quando a ordem está Aguardando avaliação, o botão “Iniciar manutenção” muda a situação para Em manutenção. Todas as alterações ficam registradas no histórico com o nome de quem alterou e a data/hora.',
         'Ordens concluídas ou baixadas ficam somente para consulta: os campos não podem mais ser editados e os botões de custo e encerramento somem.',
       ],
@@ -413,8 +447,8 @@ export const moduleManutencao: ManualModule = {
       lead:
         'O encerramento da O.S. tem duas opções no cabeçalho do detalhe: “Concluir manutenção” devolve o item para uso e “Baixar / Descartar” tira o item de circulação definitivamente.',
       paragraphs: [
-        'Ao clicar em “Concluir manutenção”, abre uma janela de confirmação com observação final opcional. Ao confirmar, a ordem fica Concluída, o item volta imediatamente para Disponível na Logística e no Armazém, e as telas abertas são atualizadas sozinhas.',
-        'Ao clicar em “Baixar / Descartar”, abre uma janela de confirmação que exige o motivo da baixa. Ao confirmar, a ordem fica Baixada, o item é marcado como Baixado e não volta a aparecer como disponível na Logística nem na separação do Armazém.',
+        'Ao clicar em “Concluir manutenção”, abre uma janela de confirmação com observação final opcional. Ao confirmar, a ordem fica Concluída, o item volta imediatamente para Disponível na Logística e no Armazém, e as telas abertas são atualizadas sozinhas. Nos equipamentos controlados por quantidade, a quantidade da ordem, por exemplo 3 un., volta imediatamente para o saldo disponível.',
+        'Ao clicar em “Baixar / Descartar”, abre uma janela de confirmação que exige o motivo da baixa. Ao confirmar, a ordem fica Baixada, o item é marcado como Baixado e não volta a aparecer como disponível na Logística nem na separação do Armazém. Nos equipamentos controlados por quantidade, o saldo em estoque é reduzido na mesma quantidade da ordem, sem ficar negativo.',
         'As duas ações gravam o responsável, a data/hora, a observação final e uma linha no histórico da O.S. e na Auditoria. Depois de encerrada, a ordem não pode mais ser editada, nem receber custos.',
       ],
       actions: [
@@ -422,14 +456,14 @@ export const moduleManutencao: ManualModule = {
           label: 'Concluir manutenção',
           location: 'Cabeçalho do detalhe da O.S.',
           behavior:
-            'Abre uma janela de confirmação com observação final opcional. Ao confirmar, marca a ordem como Concluída e devolve o item para Disponível.',
+            'Abre uma janela de confirmação com observação final opcional. Ao confirmar, marca a ordem como Concluída e devolve o item para Disponível. Nos equipamentos controlados por quantidade, a quantidade da ordem volta a ficar disponível na Logística e no Armazém.',
           conditions: 'Exige permissão de gerenciamento e ordem aberta ou em andamento.',
         },
         {
           label: 'Baixar / Descartar',
           location: 'Cabeçalho do detalhe da O.S.',
           behavior:
-            'Abre uma janela de confirmação que exige o motivo da baixa. Ao confirmar, marca a ordem como Baixada e baixa o item definitivamente.',
+            'Abre uma janela de confirmação que exige o motivo da baixa. Ao confirmar, marca a ordem como Baixada e baixa o item definitivamente. Nos equipamentos controlados por quantidade, o saldo em estoque é reduzido na quantidade da ordem.',
           conditions: 'Exige permissão de gerenciamento e ordem aberta ou em andamento.',
         },
         {
@@ -444,7 +478,7 @@ export const moduleManutencao: ManualModule = {
           label: 'Aguardando avaliação',
           kind: 'Situação da O.S.',
           meaning:
-            'Ordem recém-aberta. O item está em Manutenção e indisponível na Logística e na separação do Armazém.',
+            'Ordem recém-aberta. O item está em Manutenção e indisponível na Logística e na separação do Armazém. Nos equipamentos controlados por quantidade, a quantidade informada fica reservada na ordem e fora do saldo disponível.',
           tone: 'amber',
         },
         {
@@ -458,14 +492,14 @@ export const moduleManutencao: ManualModule = {
           label: 'Concluída',
           kind: 'Situação da O.S.',
           meaning:
-            'Manutenção concluída. O item voltou imediatamente para Disponível na Logística e no Armazém e a ordem não pode mais ser editada.',
+            'Manutenção concluída. O item voltou imediatamente para Disponível na Logística e no Armazém e a ordem não pode mais ser editada. Nos equipamentos controlados por quantidade, a quantidade da ordem foi liberada para uso.',
           tone: 'emerald',
         },
         {
           label: 'Baixada',
           kind: 'Situação da O.S.',
           meaning:
-            'Item descartado definitivamente. Não volta a ficar disponível na Logística nem na separação do Armazém.',
+            'Item descartado definitivamente. Não volta a ficar disponível na Logística nem na separação do Armazém. Nos equipamentos controlados por quantidade, o saldo em estoque foi reduzido na quantidade da ordem.',
           tone: 'rose',
         },
       ],
@@ -489,7 +523,8 @@ export const moduleManutencao: ManualModule = {
         'Quando a Conferência de retorno registra um item com desfecho Manutenção, o sistema abre automaticamente uma ordem de serviço com origem Conferência de retorno e código OS0000x.',
       paragraphs: [
         'Na Conferência de retorno do Armazém, escolha o desfecho Manutenção, informe a observação para a manutenção e confirme. O item passa para Manutenção, fica bloqueado na Logística e a nova O.S. aparece na tela Manutenção com o código do evento de origem (por exemplo, Retorno · E00001).',
-        'A partir daí o atendimento segue no módulo Manutenção: a equipe pode iniciar a manutenção, trocar para Assistência externa, lançar custos e concluir ou baixar o item. Ao concluir, o item volta a ficar disponível na Logística e no Armazém sem recarregar a página.',
+        'Nos equipamentos controlados por quantidade, a Conferência de retorno informa a quantidade devolvida e a O.S. é aberta com essa mesma quantidade, por exemplo 10 un. Essas unidades continuam fora da disponibilidade até a conclusão da manutenção ou a baixa.',
+        'A partir daí o atendimento segue no módulo Manutenção: a equipe pode iniciar a manutenção, trocar para Assistência externa, lançar custos e concluir ou baixar o item. Ao concluir, o item volta a ficar disponível na Logística e no Armazém sem recarregar a página; nos equipamentos por quantidade, a quantidade da ordem é liberada.',
       ],
       commonErrors: [
         {

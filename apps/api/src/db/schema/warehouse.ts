@@ -87,6 +87,7 @@ export const warehouseItemModels = pgTable(
     itemKind: text('item_kind').notNull().default('EQUIPAMENTO'),
     equipmentMode: text('equipment_mode').notNull().default('INDIVIDUAL'),
     trackByAsset: boolean('track_by_asset').notNull().default(true),
+    bulkCode: text('bulk_code'),
     bulkStockQuantity: integer('bulk_stock_quantity').notNull().default(0),
     description: text('description'),
     weightKg: numeric('weight_kg', { precision: 10, scale: 3 }),
@@ -121,6 +122,13 @@ export const warehouseItemModels = pgTable(
       'warehouse_item_models_bulk_stock_quantity_check',
       sql`${table.bulkStockQuantity} >= 0`,
     ),
+    check(
+      'warehouse_item_models_bulk_code_format',
+      sql`${table.bulkCode} is null or ${table.bulkCode} ~ '^[0-9]{5,}$'`,
+    ),
+    uniqueIndex('warehouse_item_models_bulk_code_unique')
+      .on(table.bulkCode)
+      .where(sql`${table.bulkCode} is not null`),
     check(
       'warehouse_item_models_height_cm_check',
       sql`${table.heightCm} is null or ${table.heightCm} > 0`,

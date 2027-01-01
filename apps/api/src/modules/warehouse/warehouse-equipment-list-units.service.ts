@@ -50,6 +50,14 @@ import { broadcastEventLifecycleUpdate } from '../events/event-lifecycle-realtim
 import { normalizeScanCode } from './warehouse-scan.service.js';
 import { getWarehouseSeparationListDetail } from './warehouse-separation-queue.service.js';
 import type { WarehouseDb } from './warehouse-shared.service.js';
+import {
+  assertQuantityModelInUnit,
+  consumeEventModelOutstanding,
+  increaseEventModelCheckout,
+  loadQuantityAvailabilityForModel,
+  lockQuantityModelRow,
+  resolveQuantityModelByCode,
+} from './warehouse-quantity.service.js';
 
 type Executor = WarehouseDb;
 type ListRow = typeof eventEquipmentLists.$inferSelect;
@@ -270,6 +278,28 @@ async function resolvePhysicalUnit(
     caseId: assetRow.assetRow.caseId,
     warehouseId: assetRow.assetRow.warehouseId,
   };
+}
+
+async function findListItemsForQuantityModel(
+  executor: Executor,
+  listId: string,
+  mode: EquipmentListActionType,
+  modelId: string,
+  lock = false,
+): Promise<ListItemRow[]> {
+  const query = executor
+    .select()
+    .from(eventEquipmentListItems)
+    .where(
+      and(
+        eq(eventEquipmentListItems.listId, listId),
+        eq(eventEquipmentListItems.actionType, mode),
+        eq(eventEquipmentListItems.targetType, 'ITEM_MODEL'),
+        eq(eventEquipmentListItems.equipmentId, modelId),
+      ),
+    )
+    .orderBy(asc(eventEquipmentListItems.createdAt));
+  return lock ? await query.for('update') : await query;
 }
 
 async function findListItemsForPhysical(
@@ -508,8 +538,18 @@ function buildLookupResponse(input: {
   item?: ListItemRow | null;
   unit?: PhysicalUnit | null;
   alreadySelectedReason?: string | null;
+  quantity?: {
+    modelId: string;
+    name: string;
+    photoUrl: string | null;
+    requestedQuantity: number;
+    separatedQuantity: number;
+    remainingQuantity: number;
+    availableStockQuantity: number;
+  } | null;
 }): WarehouseEquipmentListLookupResponse {
   const item = input.item ?? null;
+  const quantity = input.quantity ?? null;
   return {
     status: input.status,
     code: input.code,
@@ -522,6 +562,12 @@ function buildLookupResponse(input: {
     equipmentName: item?.equipmentName ?? input.unit?.name ?? null,
     neededQuantity: item?.quantity ?? null,
     separatedQuantity: item?.processedQuantity ?? null,
+    modelId: quantity?.modelId ?? null,
+    name: quantity?.name ?? null,
+    photoUrl: quantity?.photoUrl ?? null,
+    requestedQuantity: quantity?.requestedQuantity ?? null,
+    remainingQuantity: quantity?.remainingQuantity ?? null,
+    availableStockQuantity: quantity?.availableStockQuantity ?? null,
     unit: input.unit ? toLookupUnit(input.unit) : null,
     alreadySelectedReason: input.alreadySelectedReason ?? null,
   };
@@ -540,6 +586,74 @@ export async function lookupWarehouseEquipmentListUnit(
   const physical = await resolvePhysicalUnit(db, code);
   if (physical) assertPhysicalUnitInWarehouse(physical, unitId);
   if (!physical) {
+    const quantityModel = await resolveQuantityModelByCode(db, code);
+    if (quantityModel) {
+      await assertQuantityModelInUnit(quantityModel, unitId);
+      const quantityItems = await findListItemsForQuantityModel(
+        db,
+        listId,
+        mode,
+        quantityModel.id,
+      );
+      const quantityItem = quantityItems[0] ?? null;
+      const availability = await loadQuantityAvailabilityForModel(
+        db,
+        quantityModel.id,
+      );
+      const requestedQuantity = quantityItem?.quantity ?? 0;
+      const separatedQuantity = quantityItem?.processedQuantity ?? 0;
+      const remainingQuantity = Math.max(
+        0,
+        requestedQuantity - separatedQuantity,
+      );
+      const quantityInfo = {
+        modelId: quantityModel.id,
+        name: quantityModel.name,
+        photoUrl: quantityModel.photoUrl,
+        requestedQuantity,
+        separatedQuantity,
+        remainingQuantity,
+        availableStockQuantity: availability.availableStockQuantity,
+      };
+      if (!quantityItem) {
+        return buildLookupResponse({
+          status: 'NOT_IN_LIST',
+          ctx,
+          mode,
+          code: quantityModel.code,
+          message:
+            mode === 'ADDED'
+              ? `O equipamento ${quantityModel.code} (${quantityModel.name}) não pertence à ${formatEquipmentListLabel(ctx.list.listNumber)} para separação.`
+              : `O equipamento ${quantityModel.code} (${quantityModel.name}) não pertence à ${formatEquipmentListLabel(ctx.list.listNumber)} para devolução.`,
+          quantity: quantityInfo,
+        });
+      }
+      if (remainingQuantity <= 0) {
+        return buildLookupResponse({
+          status: 'ALREADY_FULFILLED',
+          ctx,
+          mode,
+          code: quantityModel.code,
+          message: `A quantidade necessária de ${quantityModel.name} na ${formatEquipmentListLabel(ctx.list.listNumber)} já foi 100% ${
+            mode === 'ADDED' ? 'separada' : 'devolvida'
+          }.`,
+          item: quantityItem,
+          quantity: quantityInfo,
+        });
+      }
+      return buildLookupResponse({
+        status: 'MODEL_QUANTITY',
+        ctx,
+        mode,
+        code: quantityModel.code,
+        message:
+          mode === 'ADDED'
+            ? `Equipamento ${quantityModel.code} (${quantityModel.name}) controlado por quantidade. Informe de 1 a ${remainingQuantity} unidade(s) para separar.`
+            : `Equipamento ${quantityModel.code} (${quantityModel.name}) controlado por quantidade. Informe de 1 a ${remainingQuantity} unidade(s) para devolver.`,
+        item: quantityItem,
+        quantity: quantityInfo,
+      });
+    }
     return buildLookupResponse({
       status: 'NOT_FOUND',
       ctx,
@@ -714,6 +828,25 @@ function publishUnitMutation(
     eventId,
     actorUserId,
   });
+  publishRealtime({
+    domain: 'warehouse',
+    action: 'inventory.updated',
+    eventId,
+    actorUserId,
+  });
+  publishRealtime({
+    domain: 'logistics_events',
+    action: 'list.item_updated',
+    eventId,
+    actorUserId,
+  });
+  publishRealtime({
+    domain: 'events',
+    action: 'list.item_updated',
+    eventId,
+    entityId: listId,
+    actorUserId,
+  });
   broadcastEventLifecycleUpdate({
     action: 'list.item_updated',
     eventId,
@@ -817,11 +950,110 @@ export async function confirmWarehouseEquipmentListUnit(
       const mode = input.mode;
       const physical = await resolvePhysicalUnit(tx, code, true);
       if (!physical) {
-        throw new HttpError(
-          404,
-          'UNIT_NOT_FOUND',
-          `Código "${code}" não encontrado no cadastro do Armazém.`,
+        const quantityModel = await resolveQuantityModelByCode(
+          tx,
+          input.code,
+          true,
         );
+        if (!quantityModel) {
+          throw new HttpError(
+            404,
+            'UNIT_NOT_FOUND',
+            `Código "${code}" não encontrado no cadastro do Armazém.`,
+          );
+        }
+        await assertQuantityModelInUnit(quantityModel, unitId);
+        if (input.quantity === undefined) {
+          throw new HttpError(
+            400,
+            'SELECTION_QUANTITY_REQUIRED',
+            'Informe a quantidade para confirmar a movimentação deste equipamento controlado por quantidade.',
+          );
+        }
+        const quantity = input.quantity;
+        const quantityItems = await findListItemsForQuantityModel(
+          tx,
+          listId,
+          mode,
+          quantityModel.id,
+          true,
+        );
+        const quantityItem = quantityItems[0];
+        if (!quantityItem) {
+          throw new HttpError(
+            400,
+            'UNIT_NOT_IN_LIST',
+            `O equipamento ${quantityModel.code} (${quantityModel.name}) não pertence à ${formatEquipmentListLabel(ctx.list.listNumber)}.`,
+          );
+        }
+        if (quantityItem.processedQuantity >= quantityItem.quantity) {
+          throw new HttpError(
+            409,
+            'ITEM_ALREADY_FULFILLED',
+            `A quantidade necessária de ${quantityItem.equipmentName} já foi 100% ${
+              mode === 'ADDED' ? 'separada' : 'devolvida'
+            }.`,
+          );
+        }
+        const remaining = Math.max(
+          0,
+          quantityItem.quantity - quantityItem.processedQuantity,
+        );
+        if (quantity > remaining) {
+          throw new HttpError(
+            400,
+            'SELECTION_EXCEEDS_REMAINING',
+            `Informe no máximo ${remaining} unidade(s) para esta linha.`,
+          );
+        }
+        await lockQuantityModelRow(tx, quantityModel.id);
+        const now = new Date();
+        if (mode === 'ADDED') {
+          const availability = await loadQuantityAvailabilityForModel(
+            tx,
+            quantityModel.id,
+          );
+          if (quantity > availability.availableStockQuantity) {
+            throw new HttpError(
+              409,
+              'BULK_STOCK_INSUFFICIENT',
+              `A quantidade solicitada (${quantity}) excede o saldo disponível (${availability.availableStockQuantity}).`,
+              { availableQuantity: availability.availableStockQuantity },
+            );
+          }
+          await increaseEventModelCheckout(tx, {
+            eventId: ctx.eventId,
+            modelId: quantityModel.id,
+            quantity,
+            actorUserId: actor.userId,
+            now,
+            minDemandQuantity: quantityItem.quantity,
+          });
+        } else {
+          await consumeEventModelOutstanding(tx, {
+            eventId: ctx.eventId,
+            modelId: quantityModel.id,
+            quantity,
+            actorUserId: actor.userId,
+            now,
+            errorCode: 'BULK_RETURN_EXCEEDS_OUTSTANDING',
+            errorMessage: `A quantidade informada (${quantity}) excede o saldo em saída neste evento.`,
+          });
+        }
+        const nextProcessed = Math.min(
+          quantityItem.quantity,
+          quantityItem.processedQuantity + quantity,
+        );
+        await applyEquipmentListProgress(tx, {
+          eventId: ctx.eventId,
+          listId,
+          itemId: quantityItem.id,
+          nextProcessed,
+          nextChecked: nextProcessed >= quantityItem.quantity,
+          actorUserId: actor.userId,
+          now,
+        });
+        return { eventId: ctx.eventId, itemId: quantityItem.id };
       }
       assertPhysicalUnitInWarehouse(physical, unitId);
 
@@ -1096,6 +1328,7 @@ type SeparationItemContext = {
   categoryName: string | null;
   trackByAsset: boolean;
   bulkStockQuantity: number;
+  warehouseId: string | null;
 };
 
 async function loadSeparationItemContext(
@@ -1140,7 +1373,10 @@ async function loadSeparationItemContext(
       );
     }
     const [model] = await executor
-      .select({ categoryName: warehouseCategories.name })
+      .select({
+        categoryName: warehouseCategories.name,
+        warehouseId: warehouseCaseModels.warehouseId,
+      })
       .from(warehouseCaseModels)
       .innerJoin(
         warehouseCategories,
@@ -1156,6 +1392,7 @@ async function loadSeparationItemContext(
       categoryName: model?.categoryName ?? null,
       trackByAsset: true,
       bulkStockQuantity: 0,
+      warehouseId: model?.warehouseId ?? null,
     };
   }
 
@@ -1171,6 +1408,7 @@ async function loadSeparationItemContext(
       categoryName: warehouseCategories.name,
       trackByAsset: warehouseItemModels.trackByAsset,
       bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+      warehouseId: warehouseItemModels.warehouseId,
     })
     .from(warehouseItemModels)
     .innerJoin(
@@ -1194,6 +1432,7 @@ async function loadSeparationItemContext(
     categoryName: model.categoryName ?? null,
     trackByAsset: model.trackByAsset,
     bulkStockQuantity: model.bulkStockQuantity,
+    warehouseId: model.warehouseId,
   };
 }
 
@@ -1320,10 +1559,25 @@ export async function listAvailableWarehouseEquipmentListItems(
   } as const;
 
   if (context.targetType === 'ITEM_MODEL' && !context.trackByAsset) {
+    if (
+      unitId &&
+      context.warehouseId &&
+      context.warehouseId !== unitId
+    ) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Este modelo pertence a outra unidade de armazém.',
+      );
+    }
+    const availability = await loadQuantityAvailabilityForModel(
+      db,
+      context.modelId,
+    );
     return {
       ...baseResponse,
       mode: 'BULK',
-      availableQuantity: Math.max(0, context.bulkStockQuantity),
+      availableQuantity: availability.availableStockQuantity,
       items: [],
     };
   }
@@ -1468,6 +1722,17 @@ export async function confirmWarehouseEquipmentListSelection(
             'Informe a quantidade para confirmar a saída deste item controlado por quantidade.',
           );
         }
+        if (
+          unitId &&
+          context.warehouseId &&
+          context.warehouseId !== unitId
+        ) {
+          throw new HttpError(
+            403,
+            'WAREHOUSE_UNIT_FORBIDDEN',
+            'Este modelo pertence a outra unidade de armazém.',
+          );
+        }
         const quantity = input.quantity;
         if (quantity > remainingQty) {
           throw new HttpError(
@@ -1476,14 +1741,28 @@ export async function confirmWarehouseEquipmentListSelection(
             `Você selecionou ${quantity} item(ns), mas esta linha precisa de no máximo ${remainingQty}.`,
           );
         }
-        const availableQuantity = Math.max(0, context.bulkStockQuantity);
+        await lockQuantityModelRow(tx, context.modelId);
+        const availability = await loadQuantityAvailabilityForModel(
+          tx,
+          context.modelId,
+        );
+        const availableQuantity = availability.availableStockQuantity;
         if (quantity > availableQuantity) {
           throw new HttpError(
             409,
             'BULK_STOCK_INSUFFICIENT',
             `A quantidade solicitada (${quantity}) excede o saldo disponível (${availableQuantity}).`,
+            { availableQuantity },
           );
         }
+        await increaseEventModelCheckout(tx, {
+          eventId: ctx.eventId,
+          modelId: context.modelId,
+          quantity,
+          actorUserId: actor.userId,
+          now,
+          minDemandQuantity: item.quantity,
+        });
         const nextProcessed = Math.min(
           item.quantity,
           item.processedQuantity + quantity,

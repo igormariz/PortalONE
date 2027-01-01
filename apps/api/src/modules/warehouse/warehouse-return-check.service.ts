@@ -37,6 +37,7 @@ import { db } from '../../db/client.js';
 import {
   events,
   logisticsAllocations,
+  logisticsBulkCheckouts,
   logisticsDemands,
   people,
   users,
@@ -73,6 +74,17 @@ import {
   type WarehouseDb,
 } from './warehouse-shared.service.js';
 import { recalculateCaseIntegrity } from './warehouse-state.service.js';
+import {
+  assertQuantityModelInUnit,
+  consumeEventModelOutstanding,
+  getEventModelPendingQuantity,
+  loadQuantityPendingEvents,
+  lockQuantityModelRow,
+  quantityModelToShared,
+  resolveQuantityModelByCode,
+  resolveQuantityModelById,
+  type QuantityModelInfo,
+} from './warehouse-quantity.service.js';
 
 type Executor = WarehouseDb;
 type AllocationRow = typeof logisticsAllocations.$inferSelect;
@@ -119,11 +131,10 @@ type ActiveAllocationCandidate = {
 
 const ACTIVE_RETURN_ALLOCATION_STATUSES = ['ALOCADO', 'RETIRADO'] as const;
 
-// Itens controlados por quantidade (BULK/granel) não possuem alocação física,
-// código ou QR Code. Eles continuam sendo conferidos pelo fluxo existente de
-// check-out/check-in por quantidade (logistics_bulk_checkouts), de modo que a
-// conferência de retorno física cobre apenas alocações raiz CASE/ASSET e não
-// deixa itens BULK presos nem os contabiliza como pendência física aqui.
+// Itens controlados por quantidade usam um único código/QR Code do modelo e
+// são conferidos em lote aqui, com a quantidade retornada (OK ou MAINTENANCE)
+// registrada em warehouse_return_checks e o saldo pendente controlado por
+// logistics_bulk_checkouts em paralelo às alocações raiz CASE/ASSET.
 const ACCENT_FROM =
   'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ';
 const ACCENT_TO = 'AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn';
@@ -186,6 +197,8 @@ function toReturnCheckRecord(row: ReturnCheckRow): WarehouseReturnCheckRecord {
     targetType: row.targetType as WarehouseReturnCheckRecord['targetType'],
     caseId: row.caseId,
     assetId: row.assetId,
+    equipmentModelId: row.equipmentModelId,
+    quantity: row.quantity,
     itemCode: row.itemCode,
     itemName: row.itemName,
     mode: row.mode as WarehouseReturnCheckRecord['mode'],
@@ -590,6 +603,8 @@ function buildReturnCheckItem(
     targetType: target.targetType,
     caseId: target.targetType === 'CASE' ? target.id : null,
     assetId: target.targetType === 'ASSET' ? target.id : null,
+    equipmentModelId: null,
+    quantity: 1,
     code: target.code,
     name: target.name,
     categoryName: target.categoryName,
@@ -599,6 +614,35 @@ function buildReturnCheckItem(
     eventCode: formatEventCode(candidate.eventNumber),
     eventName: candidate.eventName,
     eventDate: candidate.eventStartAt.toISOString(),
+  };
+}
+
+function buildQuantityReturnCheckItem(
+  model: QuantityModelInfo,
+  pendingEvent: {
+    eventId: string;
+    eventCode: string;
+    eventName: string;
+    eventDate: string;
+    pendingQuantity: number;
+  },
+): WarehouseReturnCheckItem {
+  return {
+    allocationId: null,
+    targetType: 'MODEL_QUANTITY',
+    caseId: null,
+    assetId: null,
+    equipmentModelId: model.id,
+    quantity: pendingEvent.pendingQuantity,
+    code: model.code,
+    name: model.name,
+    categoryName: model.categoryName,
+    categoryColor: model.categoryColor,
+    photoUrl: model.photoUrl,
+    eventId: pendingEvent.eventId,
+    eventCode: pendingEvent.eventCode,
+    eventName: pendingEvent.eventName,
+    eventDate: pendingEvent.eventDate,
   };
 }
 
@@ -615,9 +659,14 @@ export async function listWarehouseReturnCheckEvents(
     ? sql`and (case when "la"."asset_id" is not null then exists (select 1 from "warehouse_assets" "wa_u" where "wa_u"."id" = "la"."asset_id" and ("wa_u"."warehouse_id" = ${unitId} or "wa_u"."warehouse_id" is null)) else exists (select 1 from "warehouse_cases" "wc_u" where "wc_u"."id" = "la"."case_id" and ("wc_u"."warehouse_id" = ${unitId} or "wc_u"."warehouse_id" is null)) end)`
     : sql``;
   const unitCheckFilter = unitId
-    ? sql`and (("rc"."asset_id" is not null and exists (select 1 from "warehouse_assets" "wa_rc" where "wa_rc"."id" = "rc"."asset_id" and ("wa_rc"."warehouse_id" = ${unitId} or "wa_rc"."warehouse_id" is null))) or ("rc"."case_id" is not null and exists (select 1 from "warehouse_cases" "wc_rc" where "wc_rc"."id" = "rc"."case_id" and ("wc_rc"."warehouse_id" = ${unitId} or "wc_rc"."warehouse_id" is null))))`
+    ? sql`and (("rc"."asset_id" is not null and exists (select 1 from "warehouse_assets" "wa_rc" where "wa_rc"."id" = "rc"."asset_id" and ("wa_rc"."warehouse_id" = ${unitId} or "wa_rc"."warehouse_id" is null))) or ("rc"."case_id" is not null and exists (select 1 from "warehouse_cases" "wc_rc" where "wc_rc"."id" = "rc"."case_id" and ("wc_rc"."warehouse_id" = ${unitId} or "wc_rc"."warehouse_id" is null))) or ("rc"."equipment_model_id" is not null and exists (select 1 from "warehouse_item_models" "wim_rc" where "wim_rc"."id" = "rc"."equipment_model_id" and ("wim_rc"."warehouse_id" = ${unitId} or "wim_rc"."warehouse_id" is null))))`
     : sql``;
-  const pendingCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO') and ("la"."case_id" is not null or "la"."asset_id" is not null) ${unitAllocationFilter} and not exists (select 1 from "warehouse_return_checks" "rc" where "rc"."allocation_id" = "la"."id")), 0)::int`;
+  const unitQuantityFilter = unitId
+    ? sql`and ("wim"."warehouse_id" = ${unitId} or "wim"."warehouse_id" is null)`
+    : sql``;
+  const pendingPhysicalCountSql = sql<number>`coalesce((select count(*) from "logistics_allocations" "la" where "la"."event_id" = "events"."id" and "la"."parent_allocation_id" is null and "la"."status" in ('ALOCADO', 'RETIRADO') and ("la"."case_id" is not null or "la"."asset_id" is not null) ${unitAllocationFilter} and not exists (select 1 from "warehouse_return_checks" "rc" where "rc"."allocation_id" = "la"."id")), 0)::int`;
+  const pendingQuantityCountSql = sql<number>`coalesce((select count(*) from (select "lbc"."item_model_id" from "logistics_bulk_checkouts" "lbc" inner join "warehouse_item_models" "wim" on "wim"."id" = "lbc"."item_model_id" where "lbc"."event_id" = "events"."id" and "lbc"."checked_out_quantity" > "lbc"."checked_in_quantity" + "lbc"."damaged_or_missing_quantity" ${unitQuantityFilter} group by "lbc"."item_model_id") "q"), 0)::int`;
+  const pendingCountSql = sql<number>`(${pendingPhysicalCountSql} + ${pendingQuantityCountSql})`;
   const checkedCountSql = sql<number>`coalesce((select count(*) from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id" ${unitCheckFilter}), 0)::int`;
   const lastActivitySql = sql`coalesce((select max("rc"."checked_at") from "warehouse_return_checks" "rc" where "rc"."event_id" = "events"."id" ${unitCheckFilter}), "events"."event_start_at")`;
 
@@ -735,6 +784,34 @@ export async function listWarehouseReturnCheckEvents(
       ),
     );
 
+  const quantityPendingRows = await db
+    .select({
+      eventId: logisticsBulkCheckouts.eventId,
+      modelId: logisticsBulkCheckouts.itemModelId,
+    })
+    .from(logisticsBulkCheckouts)
+    .innerJoin(events, eq(events.id, logisticsBulkCheckouts.eventId))
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, logisticsBulkCheckouts.itemModelId),
+    )
+    .where(
+      and(
+        ne(events.status, 'CANCELADO'),
+        eventLeadNotLostCondition,
+        sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+        ...(unitId
+          ? [
+              or(
+                eq(warehouseItemModels.warehouseId, unitId),
+                isNull(warehouseItemModels.warehouseId),
+              )!,
+            ]
+          : []),
+      ),
+    )
+    .groupBy(logisticsBulkCheckouts.eventId, logisticsBulkCheckouts.itemModelId);
+
   const items: WarehouseReturnCheckEvent[] = rows.map((row) => {
     const pendingCount = Number(row.pendingCount);
     const checkedCount = Number(row.checkedCount);
@@ -769,7 +846,8 @@ export async function listWarehouseReturnCheckEvents(
 
   return {
     items,
-    pendingTotal: Number(pendingTotalRow?.value ?? 0),
+    pendingTotal:
+      Number(pendingTotalRow?.value ?? 0) + quantityPendingRows.length,
   };
 }
 
@@ -814,9 +892,15 @@ export async function listWarehouseReturnCheckItems(
         ),
     ),
   ];
+  const quantityConditions: SQL[] = [
+    sql`${logisticsBulkCheckouts.checkedOutQuantity} > ${logisticsBulkCheckouts.checkedInQuantity} + ${logisticsBulkCheckouts.damagedOrMissingQuantity}`,
+    ne(events.status, 'CANCELADO'),
+    eventLeadNotLostCondition,
+  ];
   if (query.mode === 'EVENT') {
     assetConditions.push(eq(logisticsAllocations.eventId, query.eventId!));
     caseConditions.push(eq(logisticsAllocations.eventId, query.eventId!));
+    quantityConditions.push(eq(logisticsBulkCheckouts.eventId, query.eventId!));
   }
   if (unitId) {
     const assetUnitCondition = or(
@@ -829,6 +913,12 @@ export async function listWarehouseReturnCheckItems(
     )!;
     assetConditions.push(assetUnitCondition);
     caseConditions.push(caseUnitCondition);
+    quantityConditions.push(
+      or(
+        eq(warehouseItemModels.warehouseId, unitId),
+        isNull(warehouseItemModels.warehouseId),
+      )!,
+    );
   }
   if (search) {
     const assetTextCondition = textSearchCondition(search, [
@@ -857,9 +947,24 @@ export async function listWarehouseReturnCheckItems(
       eventCodeSearchSql(rawSearch, events.eventCode),
     )!;
     caseConditions.push(or(caseTextCondition, caseCodeCondition)!);
+
+    const quantityTextCondition = textSearchCondition(search, [
+      warehouseItemModels.bulkCode,
+      warehouseItemModels.name,
+      warehouseCategories.name,
+      events.name,
+      events.eventCode,
+    ]);
+    const quantityCodeCondition = or(
+      warehouseCodeSearchSql(rawSearch, warehouseItemModels.bulkCode),
+      eventCodeSearchSql(rawSearch, events.eventCode),
+    )!;
+    quantityConditions.push(
+      or(quantityTextCondition, quantityCodeCondition)!,
+    );
   }
 
-  const [assetRows, caseRows] = await Promise.all([
+  const [assetRows, caseRows, quantityRows] = await Promise.all([
     db
       .select({
         allocationId: logisticsAllocations.id,
@@ -921,6 +1026,39 @@ export async function listWarehouseReturnCheckItems(
       .where(and(...caseConditions))
       .orderBy(desc(events.eventStartAt), asc(warehouseCases.caseCode))
       .limit(query.limit),
+    db
+      .select({
+        eventId: events.id,
+        eventNumber: events.eventNumber,
+        eventName: events.name,
+        eventStartAt: events.eventStartAt,
+        model: warehouseItemModels,
+        categoryName: warehouseCategories.name,
+        categoryColor: warehouseCategories.color,
+        pendingQuantity: sql<number>`coalesce(sum(greatest(${logisticsBulkCheckouts.checkedOutQuantity} - ${logisticsBulkCheckouts.checkedInQuantity} - ${logisticsBulkCheckouts.damagedOrMissingQuantity}, 0)), 0)::int`,
+      })
+      .from(logisticsBulkCheckouts)
+      .innerJoin(events, eq(events.id, logisticsBulkCheckouts.eventId))
+      .innerJoin(
+        warehouseItemModels,
+        eq(warehouseItemModels.id, logisticsBulkCheckouts.itemModelId),
+      )
+      .innerJoin(
+        warehouseCategories,
+        eq(warehouseCategories.id, warehouseItemModels.categoryId),
+      )
+      .where(and(...quantityConditions))
+      .groupBy(
+        events.id,
+        events.eventNumber,
+        events.name,
+        events.eventStartAt,
+        warehouseItemModels.id,
+        warehouseCategories.name,
+        warehouseCategories.color,
+      )
+      .orderBy(desc(events.eventStartAt), asc(warehouseItemModels.bulkCode))
+      .limit(query.limit),
   ]);
 
   const items: WarehouseReturnCheckItem[] = [
@@ -945,6 +1083,32 @@ export async function listWarehouseReturnCheckItems(
           categoryColor: row.categoryColor,
         }),
         row,
+      ),
+    ),
+    ...quantityRows.map((row) =>
+      buildQuantityReturnCheckItem(
+        {
+          id: row.model.id,
+          code: row.model.bulkCode ?? '',
+          name: row.model.name,
+          modelCode: row.model.modelCode,
+          categoryId: row.model.categoryId,
+          categoryName: row.categoryName,
+          categoryColor: row.categoryColor,
+          imagePath: row.model.imagePath,
+          thumbPath: row.model.thumbPath,
+          photoUrl: mediaPhotoUrl(row.model.imagePath ?? row.model.thumbPath),
+          stockQuantity: row.model.bulkStockQuantity,
+          warehouseId: row.model.warehouseId,
+          isActive: row.model.isActive,
+        },
+        {
+          eventId: row.eventId,
+          eventCode: formatEventCode(row.eventNumber),
+          eventName: row.eventName,
+          eventDate: row.eventStartAt.toISOString(),
+          pendingQuantity: Number(row.pendingQuantity ?? 0),
+        },
       ),
     ),
   ];
@@ -977,12 +1141,73 @@ export async function lookupWarehouseReturnCheckItem(
 
   const target = await resolvePhysicalTarget(db, normalized);
   if (!target) {
+    const quantityModel = await resolveQuantityModelByCode(db, normalized);
+    if (!quantityModel) {
+      throw new HttpError(
+        404,
+        'WAREHOUSE_CODE_NOT_FOUND',
+        `Código '${normalized}' não encontrado no Armazém.`,
+      );
+    }
+    await assertQuantityModelInUnit(quantityModel, unitId);
+    const pendingEvents = await loadQuantityPendingEvents(db, quantityModel.id);
+    if (pendingEvents.length === 0) {
+      throw new HttpError(
+        400,
+        'RETURN_ITEM_NOT_PENDING',
+        `O equipamento ${quantityModel.code} (${quantityModel.name}) não está pendente de conferência de retorno.`,
+      );
+    }
+
+    if (query.mode === 'EVENT') {
+      const selected = pendingEvents.find(
+        (event) => event.eventId === query.eventId,
+      );
+      if (!selected) {
+        await throwOtherEventError(
+          db,
+          quantityModel.code,
+          pendingEvents[0]!.eventId,
+        );
+      }
+      return {
+        item: buildQuantityReturnCheckItem(quantityModel, selected!),
+        pendingEvents: [],
+        modelQuantity: null,
+      };
+    }
+
+    const filteredEvents = query.eventId
+      ? pendingEvents.filter((event) => event.eventId === query.eventId)
+      : pendingEvents;
+    if (query.eventId && filteredEvents.length === 0) {
+      await throwOtherEventError(
+        db,
+        quantityModel.code,
+        pendingEvents[0]!.eventId,
+      );
+    }
+    if (filteredEvents.length === 1) {
+      return {
+        item: buildQuantityReturnCheckItem(quantityModel, filteredEvents[0]!),
+        pendingEvents: filteredEvents,
+        modelQuantity: quantityModelToShared(quantityModel),
+      };
+    }
+    if (filteredEvents.length > 1) {
+      return {
+        item: null,
+        pendingEvents: filteredEvents,
+        modelQuantity: quantityModelToShared(quantityModel),
+      };
+    }
     throw new HttpError(
-      404,
-      'WAREHOUSE_CODE_NOT_FOUND',
-      `Código '${normalized}' não encontrado no Armazém.`,
+      400,
+      'RETURN_ITEM_NOT_PENDING',
+      `O equipamento ${quantityModel.code} (${quantityModel.name}) não está pendente de conferência de retorno.`,
     );
   }
+
   assertReturnTargetInWarehouseUnit(target, unitId);
   await assertAssetInsideCaseError(target);
 
@@ -1010,7 +1235,11 @@ export async function lookupWarehouseReturnCheckItem(
     );
   }
 
-  return { item: buildReturnCheckItem(target, candidate) };
+  return {
+    item: buildReturnCheckItem(target, candidate),
+    pendingEvents: [],
+    modelQuantity: null,
+  };
 }
 
 async function loadDemandModel(
@@ -1038,6 +1267,188 @@ async function loadDemandModel(
   return { targetType, modelId };
 }
 
+async function confirmQuantityModelReturnInTx(
+  tx: Executor,
+  params: {
+    input: WarehouseReturnCheckConfirmRequest;
+    actor: { userId: string };
+    actorName: string;
+    unitId?: string;
+    model: QuantityModelInfo;
+    now: Date;
+  },
+): Promise<{
+  check: WarehouseReturnCheckRecord;
+  maintenanceOrder: ReturnType<typeof maintenanceOrderToShared> | null;
+  eventId: string;
+}> {
+  const { input, actor, actorName, unitId, model, now } = params;
+  await assertQuantityModelInUnit(model, unitId);
+
+  const pendingEvents = await loadQuantityPendingEvents(tx, model.id);
+  if (pendingEvents.length === 0) {
+    throw new HttpError(
+      409,
+      'RETURN_ITEM_NOT_PENDING',
+      `O equipamento ${model.code} (${model.name}) não está pendente de conferência de retorno.`,
+    );
+  }
+
+  let selectedEventId: string | null = null;
+  const pickedEventId = input.eventId ?? null;
+  if (pickedEventId) {
+    const found = pendingEvents.find((event) => event.eventId === pickedEventId);
+    if (!found) {
+      await throwOtherEventError(tx, model.code, pendingEvents[0]!.eventId);
+    }
+    selectedEventId = found!.eventId;
+  } else if (input.mode === 'EVENT') {
+    throw new HttpError(
+      409,
+      'RETURN_ITEM_NOT_PENDING',
+      `Selecione o evento para conferir o retorno de ${model.code} (${model.name}).`,
+    );
+  } else if (pendingEvents.length === 1) {
+    selectedEventId = pendingEvents[0]!.eventId;
+  } else {
+    throw new HttpError(
+      409,
+      'RETURN_EVENT_REQUIRED',
+      `O equipamento ${model.code} (${model.name}) possui retornos pendentes em mais de um evento. Selecione o evento para confirmar.`,
+      { pendingEvents },
+    );
+  }
+
+  await assertEventExists(tx, selectedEventId);
+  await lockEventForLogistics(tx, selectedEventId, { requireMutable: false });
+  await lockQuantityModelRow(tx, model.id);
+
+  const freshPendingEvents = await loadQuantityPendingEvents(tx, model.id);
+  const selectedPending = freshPendingEvents.find(
+    (event) => event.eventId === selectedEventId,
+  );
+  if (!selectedPending) {
+    if (freshPendingEvents[0]) {
+      await throwOtherEventError(tx, model.code, freshPendingEvents[0].eventId);
+    }
+    throw new HttpError(
+      409,
+      'RETURN_ITEM_NOT_PENDING',
+      `O equipamento ${model.code} (${model.name}) não está pendente de conferência de retorno.`,
+    );
+  }
+
+  if (input.quantity === undefined) {
+    throw new HttpError(
+      400,
+      'RETURN_QUANTITY_REQUIRED',
+      'Informe a quantidade devolvida para este equipamento controlado por quantidade.',
+    );
+  }
+  const quantity = input.quantity;
+  const pendingQuantity = await getEventModelPendingQuantity(
+    tx,
+    selectedEventId,
+    model.id,
+  );
+  if (quantity > pendingQuantity) {
+    throw new HttpError(
+      409,
+      'RETURN_QUANTITY_EXCEEDS_PENDING',
+      `A quantidade informada (${quantity}) excede a quantidade pendente de retorno neste evento (${pendingQuantity} un.).`,
+      { pendingQuantity },
+    );
+  }
+
+  await consumeEventModelOutstanding(tx, {
+    eventId: selectedEventId,
+    modelId: model.id,
+    quantity,
+    actorUserId: actor.userId,
+    now,
+    errorCode: 'RETURN_QUANTITY_EXCEEDS_PENDING',
+    errorMessage: `A quantidade informada (${quantity}) excede a quantidade pendente de retorno neste evento (${pendingQuantity} un.).`,
+  });
+
+  const outcomeNotes = input.notes ?? null;
+
+  await addLogisticsActivity(tx, {
+    eventId: selectedEventId,
+    title:
+      input.outcome === 'OK'
+        ? 'Conferência de retorno em conformidade'
+        : 'Retorno enviado para manutenção',
+    body: `${model.code} (${model.name}) — ${quantity} un. conferida(s) ${
+      input.outcome === 'OK'
+        ? 'em conformidade.'
+        : 'e enviada(s) para manutenção.'
+    }${outcomeNotes ? ` Observação: ${outcomeNotes}` : ''}`,
+    actorUserId: actor.userId,
+  });
+
+  await applyPhysicalEquipmentListChange(tx, {
+    eventId: selectedEventId,
+    targetType: 'ITEM_MODEL',
+    modelId: model.id,
+    operation: 'RETURN',
+    quantity,
+    actorUserId: actor.userId,
+    now,
+  });
+
+  const [checkRow] = await tx
+    .insert(warehouseReturnChecks)
+    .values({
+      eventId: selectedEventId,
+      allocationId: null,
+      targetType: 'MODEL_QUANTITY',
+      caseId: null,
+      assetId: null,
+      equipmentModelId: model.id,
+      quantity,
+      itemCode: model.code,
+      itemName: model.name,
+      mode: input.mode,
+      outcome: input.outcome,
+      notes: outcomeNotes,
+      checkedByUserId: actor.userId,
+      checkedByName: actorName,
+      checkedAt: now,
+    })
+    .returning();
+  if (!checkRow) {
+    throw new Error('Não foi possível registrar a conferência de retorno.');
+  }
+
+  let maintenanceRow: MaintenanceOrderRow | null = null;
+  if (input.outcome === 'MAINTENANCE') {
+    maintenanceRow = await createReturnCheckMaintenanceOrderTx(tx, {
+      targetType: 'MODEL_QUANTITY',
+      caseId: null,
+      assetId: null,
+      equipmentModelId: model.id,
+      quantity,
+      itemCode: model.code,
+      itemName: model.name,
+      sourceEventId: selectedEventId,
+      returnCheckId: checkRow.id,
+      reportedNotes: outcomeNotes,
+      reportedByUserId: actor.userId,
+      reportedByName: actorName,
+      warehouseId: model.warehouseId,
+      now,
+    });
+  }
+
+  return {
+    check: toReturnCheckRecord(checkRow),
+    maintenanceOrder: maintenanceRow
+      ? maintenanceOrderToShared(maintenanceRow)
+      : null,
+    eventId: selectedEventId,
+  };
+}
+
 export async function confirmWarehouseReturnCheck(
   input: WarehouseReturnCheckConfirmRequest,
   actor: { userId: string },
@@ -1050,6 +1461,29 @@ export async function confirmWarehouseReturnCheck(
 
       if (input.mode === 'EVENT') {
         await assertEventExists(tx, input.eventId!);
+      }
+
+      if (!input.allocationId) {
+        let quantityModel: QuantityModelInfo | null = null;
+        if (input.equipmentModelId) {
+          quantityModel = await resolveQuantityModelById(
+            tx,
+            input.equipmentModelId,
+            false,
+          );
+        } else if (input.code) {
+          quantityModel = await resolveQuantityModelByCode(tx, input.code, false);
+        }
+        if (quantityModel) {
+          return await confirmQuantityModelReturnInTx(tx, {
+            input,
+            actor,
+            actorName,
+            unitId,
+            model: quantityModel,
+            now,
+          });
+        }
       }
 
       let allocation: AllocationRow | null = null;

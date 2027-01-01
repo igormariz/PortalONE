@@ -14,7 +14,11 @@ import { users } from './auth.js';
 import { events } from './events.js';
 import { logisticsAllocations } from './logistics.js';
 import { people } from './people.js';
-import { warehouseAssets, warehouseCases } from './warehouse.js';
+import {
+  warehouseAssets,
+  warehouseCases,
+  warehouseItemModels,
+} from './warehouse.js';
 import { warehouses } from './warehouses.js';
 
 export const warehouseReturnChecks = pgTable(
@@ -24,9 +28,10 @@ export const warehouseReturnChecks = pgTable(
     eventId: uuid('event_id')
       .notNull()
       .references(() => events.id, { onDelete: 'restrict' }),
-    allocationId: uuid('allocation_id')
-      .notNull()
-      .references(() => logisticsAllocations.id, { onDelete: 'restrict' }),
+    allocationId: uuid('allocation_id').references(
+      () => logisticsAllocations.id,
+      { onDelete: 'restrict' },
+    ),
     targetType: text('target_type').notNull(),
     caseId: uuid('case_id').references(() => warehouseCases.id, {
       onDelete: 'restrict',
@@ -34,6 +39,11 @@ export const warehouseReturnChecks = pgTable(
     assetId: uuid('asset_id').references(() => warehouseAssets.id, {
       onDelete: 'set null',
     }),
+    equipmentModelId: uuid('equipment_model_id').references(
+      () => warehouseItemModels.id,
+      { onDelete: 'set null' },
+    ),
+    quantity: integer('quantity').notNull().default(1),
     itemCode: text('item_code').notNull(),
     itemName: text('item_name').notNull(),
     mode: text('mode').notNull(),
@@ -53,11 +63,15 @@ export const warehouseReturnChecks = pgTable(
     ),
     check(
       'warehouse_return_checks_target_type_check',
-      sql`${table.targetType} in ('CASE', 'ASSET')`,
+      sql`${table.targetType} in ('CASE', 'ASSET', 'MODEL_QUANTITY')`,
     ),
     check(
       'warehouse_return_checks_polymorphic_check',
-      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null))`,
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null and ${table.equipmentModelId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null and ${table.equipmentModelId} is null) or (${table.targetType} = 'MODEL_QUANTITY' and ${table.caseId} is null and ${table.assetId} is null and ${table.equipmentModelId} is not null))`,
+    ),
+    check(
+      'warehouse_return_checks_quantity_check',
+      sql`${table.quantity} > 0`,
     ),
     check(
       'warehouse_return_checks_mode_check',
@@ -74,6 +88,9 @@ export const warehouseReturnChecks = pgTable(
     index('warehouse_return_checks_checked_idx').on(table.checkedAt.desc()),
     index('warehouse_return_checks_case_idx').on(table.caseId),
     index('warehouse_return_checks_asset_idx').on(table.assetId),
+    index('warehouse_return_checks_equipment_model_idx').on(
+      table.equipmentModelId,
+    ),
   ],
 );
 
@@ -88,6 +105,11 @@ export const warehouseMaintenanceOrders = pgTable(
     assetId: uuid('asset_id').references(() => warehouseAssets.id, {
       onDelete: 'set null',
     }),
+    equipmentModelId: uuid('equipment_model_id').references(
+      () => warehouseItemModels.id,
+      { onDelete: 'set null' },
+    ),
+    quantity: integer('quantity').notNull().default(1),
     itemCode: text('item_code').notNull(),
     itemName: text('item_name').notNull(),
     orderNumber: integer('order_number').notNull(),
@@ -154,11 +176,15 @@ export const warehouseMaintenanceOrders = pgTable(
     ),
     check(
       'warehouse_maintenance_orders_target_type_check',
-      sql`${table.targetType} in ('CASE', 'ASSET')`,
+      sql`${table.targetType} in ('CASE', 'ASSET', 'MODEL_QUANTITY')`,
     ),
     check(
       'warehouse_maintenance_orders_polymorphic_check',
-      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null))`,
+      sql`((${table.targetType} = 'CASE' and ${table.caseId} is not null and ${table.assetId} is null and ${table.equipmentModelId} is null) or (${table.targetType} = 'ASSET' and ${table.caseId} is null and ${table.equipmentModelId} is null) or (${table.targetType} = 'MODEL_QUANTITY' and ${table.caseId} is null and ${table.assetId} is null and ${table.equipmentModelId} is not null))`,
+    ),
+    check(
+      'warehouse_maintenance_orders_quantity_check',
+      sql`${table.quantity} > 0`,
     ),
     check(
       'warehouse_maintenance_orders_status_check',
@@ -201,6 +227,9 @@ export const warehouseMaintenanceOrders = pgTable(
     ),
     index('warehouse_maintenance_orders_case_idx').on(table.caseId),
     index('warehouse_maintenance_orders_asset_idx').on(table.assetId),
+    index('warehouse_maintenance_orders_equipment_model_idx').on(
+      table.equipmentModelId,
+    ),
     index('warehouse_maintenance_orders_source_event_idx').on(
       table.sourceEventId,
     ),

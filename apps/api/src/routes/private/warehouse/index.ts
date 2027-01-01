@@ -1611,6 +1611,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       await audit(request, 'warehouse.return_check.confirmed', 'warehouse_return_checks', response.check.id, {
         eventId: response.check.eventId,
         allocationId: response.check.allocationId,
+        equipmentModelId: response.check.equipmentModelId,
+        quantity: response.check.quantity,
         targetType: response.check.targetType,
         itemCode: response.check.itemCode,
         itemName: response.check.itemName,
@@ -1622,6 +1624,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       if (response.maintenanceOrder) {
         await audit(request, 'warehouse.maintenance.opened', 'warehouse_maintenance_orders', response.maintenanceOrder.id, {
           targetType: response.maintenanceOrder.targetType,
+          equipmentModelId: response.maintenanceOrder.equipmentModelId,
+          quantity: response.maintenanceOrder.quantity,
           itemCode: response.maintenanceOrder.itemCode,
           itemName: response.maintenanceOrder.itemName,
           orderCode: response.maintenanceOrder.orderCode,
@@ -1633,6 +1637,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
           orderCode: response.maintenanceOrder.orderCode,
           origin: response.maintenanceOrder.origin,
           targetType: response.maintenanceOrder.targetType,
+          equipmentModelId: response.maintenanceOrder.equipmentModelId,
+          quantity: response.maintenanceOrder.quantity,
           itemCode: response.maintenanceOrder.itemCode,
           sourceEventId: response.maintenanceOrder.sourceEventId,
           returnCheckId: response.maintenanceOrder.returnCheckId,

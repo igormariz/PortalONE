@@ -302,6 +302,7 @@ export type WarehouseEquipmentListLookupQuery = z.infer<
 
 export const warehouseEquipmentListLookupStatusSchema = z.enum([
   'READY',
+  'MODEL_QUANTITY',
   'ALREADY_SELECTED',
   'NOT_IN_LIST',
   'ALREADY_FULFILLED',
@@ -336,6 +337,12 @@ export const warehouseEquipmentListLookupResponseSchema = z.object({
   equipmentName: z.string().nullable(),
   neededQuantity: z.number().int().nonnegative().nullable(),
   separatedQuantity: z.number().int().nonnegative().nullable(),
+  modelId: z.uuid().nullable().default(null),
+  name: z.string().nullable().default(null),
+  photoUrl: z.string().nullable().default(null),
+  requestedQuantity: z.number().int().nonnegative().nullable().default(null),
+  remainingQuantity: z.number().int().nonnegative().nullable().default(null),
+  availableStockQuantity: z.number().int().nonnegative().nullable().default(null),
   unit: warehouseEquipmentListLookupUnitSchema.nullable(),
   alreadySelectedReason: z.string().nullable(),
 });
@@ -346,6 +353,7 @@ export type WarehouseEquipmentListLookupResponse = z.infer<
 export const warehouseEquipmentListConfirmUnitRequestSchema = z.object({
   code: z.string().trim().min(1).max(300),
   mode: equipmentListActionTypeSchema.default('ADDED'),
+  quantity: z.coerce.number().int().min(1).max(9_999).optional(),
 });
 export type WarehouseEquipmentListConfirmUnitRequest = z.infer<
   typeof warehouseEquipmentListConfirmUnitRequestSchema

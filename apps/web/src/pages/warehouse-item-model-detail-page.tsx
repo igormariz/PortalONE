@@ -47,6 +47,7 @@ import {
 } from '@/components/warehouse/asset-dialogs';
 import { WarehouseCaseDetailDialog } from '@/components/warehouse/case-dialogs';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
+import { WarehouseQrCode } from '@/components/warehouse/warehouse-qr-code';
 import {
   WarehouseModelImage,
   WarehouseStatusBadge,
@@ -580,7 +581,7 @@ export function WarehouseItemModelDetailPage() {
         </section>
       ) : (
         <section className="sv-surface rounded-3xl p-5 sm:p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1.5">
               <p className="sv-eyebrow">CONTROLE POR QUANTIDADE</p>
               <div className="flex flex-wrap items-baseline gap-2">
@@ -591,12 +592,27 @@ export function WarehouseItemModelDetailPage() {
                   unidade(s) em estoque
                 </span>
               </div>
+              {model.code ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-model-quantity-code={model.code}
+                    className="sv-stencil inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950"
+                  >
+                    <QrCode className="size-3.5" />
+                    Código único: {model.code}
+                  </span>
+                  <span className="text-xs font-medium text-zinc-600">
+                    Disponível agora: {model.availableStockQuantity} un.
+                  </span>
+                </div>
+              ) : null}
               <p className="max-w-2xl text-xs leading-5 text-zinc-600">
                 Este modelo é um <strong>Equipamento Individual</strong>{' '}
-                controlado por <strong>Nome × Quantidade</strong> (sem código
-                individual por peça). Na conferência de saída e retorno do
-                Armazém, a equipe informa diretamente as quantidades expedidas e
-                devolvidas.
+                controlado por <strong>Nome × Quantidade</strong>. Todo o
+                estoque é representado por um único código e QR Code. Na
+                separação em lote e na conferência de retorno do Armazém, a
+                equipe lê o código ou QR Code e informa as quantidades
+                expedidas ou devolvidas.
               </p>
             </div>
 
@@ -613,6 +629,11 @@ export function WarehouseItemModelDetailPage() {
               </Button>
             ) : null}
           </div>
+          {model.code ? (
+            <div className="mt-4 min-w-0 max-w-md" data-model-quantity-qr-section="true">
+              <WarehouseQrCode code={model.code} modelName={model.name} />
+            </div>
+          ) : null}
         </section>
       )}
 

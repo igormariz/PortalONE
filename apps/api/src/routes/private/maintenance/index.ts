@@ -109,6 +109,8 @@ export const maintenanceRoutes: FastifyPluginAsync = async (app) => {
       origin: order.origin,
       maintenanceType: order.maintenanceType,
       targetType: order.targetType,
+      equipmentModelId: order.equipmentModelId,
+      quantity: order.quantity,
       itemCode: order.itemCode,
       unitId: order.unit?.id ?? null,
       externalProviderPersonId: order.externalProvider?.id ?? null,

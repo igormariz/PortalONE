@@ -375,9 +375,21 @@ export function MaintenanceDetailPage() {
               </div>
               <p className="text-base font-semibold text-zinc-900">
                 <span className="font-mono">{order.itemCode}</span> · {order.itemName}
+                {order.targetType === 'MODEL_QUANTITY' ? (
+                  <span
+                    data-maintenance-detail-quantity={order.quantity}
+                    className="ml-2 inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 align-middle text-[11px] font-bold text-sky-900"
+                  >
+                    {order.quantity} un.
+                  </span>
+                ) : null}
               </p>
               <p className="text-xs text-zinc-500">
-                {order.targetType === 'CASE' ? 'Case' : 'Equipamento'}
+                {order.targetType === 'CASE'
+                  ? 'Case'
+                  : order.targetType === 'MODEL_QUANTITY'
+                    ? 'Equipamento por quantidade'
+                    : 'Equipamento'}
                 {order.categoryName ? ` · ${order.categoryName}` : ''} ·{' '}
                 {order.unit?.name ?? 'Sem unidade'}
               </p>
@@ -960,8 +972,12 @@ export function MaintenanceDetailPage() {
             </DialogTitle>
             <DialogDescription>
               {closeMode === 'resolve'
-                ? `Ao concluir ${order.orderCode}, ${order.itemCode} volta imediatamente para Disponível na Logística e no Armazém.`
-                : `Ao baixar ${order.orderCode}, ${order.itemCode} sai de circulação definitivamente e não volta a ficar disponível na Logística.`}
+                ? order.targetType === 'MODEL_QUANTITY'
+                  ? `Ao concluir ${order.orderCode}, ${order.quantity} un. de ${order.itemName} voltam imediatamente para Disponível na Logística e no Armazém.`
+                  : `Ao concluir ${order.orderCode}, ${order.itemCode} volta imediatamente para Disponível na Logística e no Armazém.`
+                : order.targetType === 'MODEL_QUANTITY'
+                  ? `Ao baixar ${order.orderCode}, ${order.quantity} un. de ${order.itemName} saem de circulação definitivamente e não voltam a ficar disponíveis na Logística.`
+                  : `Ao baixar ${order.orderCode}, ${order.itemCode} sai de circulação definitivamente e não volta a ficar disponível na Logística.`}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">

@@ -435,9 +435,21 @@ export function MaintenancePage() {
                                 · {order.itemName}
                               </p>
                               <p className="mt-0.5 truncate text-xs text-zinc-500">
-                                {order.targetType === 'CASE' ? 'Case' : 'Equipamento'}
+                                {order.targetType === 'CASE'
+                                  ? 'Case'
+                                  : order.targetType === 'MODEL_QUANTITY'
+                                    ? 'Equipamento por quantidade'
+                                    : 'Equipamento'}
                                 {order.categoryName ? ` · ${order.categoryName}` : ''}
                               </p>
+                              {order.targetType === 'MODEL_QUANTITY' ? (
+                                <span
+                                  data-maintenance-order-quantity={order.quantity}
+                                  className="mt-1 inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-900"
+                                >
+                                  {order.quantity} un.
+                                </span>
+                              ) : null}
                               <p className="mt-0.5 truncate text-xs text-zinc-500">
                                 {order.unit?.name ?? 'Sem unidade'}
                               </p>
@@ -558,8 +570,21 @@ export function MaintenancePage() {
                         <span className="font-mono">{order.itemCode}</span> ·{' '}
                         {order.itemName}
                       </p>
+                      {order.targetType === 'MODEL_QUANTITY' ? (
+                        <span
+                          data-maintenance-order-quantity-mobile={order.quantity}
+                          className="mt-1 inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-900"
+                        >
+                          {order.quantity} un.
+                        </span>
+                      ) : null}
                       <p className="mt-0.5 text-xs text-zinc-500">
-                        {order.unit?.name ?? 'Sem unidade'}
+                        {order.targetType === 'CASE'
+                          ? 'Case'
+                          : order.targetType === 'MODEL_QUANTITY'
+                            ? 'Equipamento por quantidade'
+                            : 'Equipamento'}{' '}
+                        · {order.unit?.name ?? 'Sem unidade'}
                       </p>
                     </div>
                   </div>

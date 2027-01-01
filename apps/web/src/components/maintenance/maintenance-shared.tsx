@@ -5,7 +5,7 @@ import type {
   MaintenancePersonSummary,
   MaintenanceType,
 } from '@portalone/shared';
-import { Box, ImageOff, Wrench } from 'lucide-react';
+import { Box, ImageOff, Layers, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useMaintenanceMediaUrl } from '@/hooks/use-maintenance-media-url';
 import { cn } from '@/lib/utils';
@@ -71,10 +71,11 @@ export function MaintenanceItemImage({
   path: string | null | undefined;
   alt: string;
   className?: string;
-  kind?: 'CASE' | 'ASSET';
+  kind?: 'CASE' | 'ASSET' | 'MODEL_QUANTITY';
 }) {
   const url = useMaintenanceMediaUrl(path);
-  const Icon = kind === 'CASE' ? Box : Wrench;
+  const Icon =
+    kind === 'CASE' ? Box : kind === 'MODEL_QUANTITY' ? Layers : Wrench;
   return (
     <div
       className={cn(
