@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   WarehouseCaseModel,
   WarehouseCategory,
+  WarehouseEquipmentModelsBulkUpdateResponse,
   WarehouseItemModel,
   WarehouseReturnCheckEvent,
   WarehouseSeparationListQueueItem,
@@ -36,6 +37,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
+import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import {
   SearchableSelect,
@@ -45,8 +47,10 @@ import {
   WarehouseCaseModelDialog,
 } from '@/components/warehouse/case-model-dialog';
 import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
+import { BulkEditEquipmentModelsDialog } from '@/components/warehouse/bulk-edit-item-models-dialog';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
 import { WarehouseReturnCheckPanel } from '@/components/warehouse/warehouse-return-check-panel';
+import { useWarehouseActiveUnit } from '@/components/warehouse/warehouse-unit-gate';
 import { WarehouseQrImage } from '@/components/warehouse/warehouse-qr-code';
 import {
   AvailabilityBadge,
@@ -132,6 +136,8 @@ function resolveExpeditionSubTab(raw: string | null): ExpeditionSubTab {
 export function WarehousePage() {
   const canManage = usePermission('equipment:manage');
   const canDeleteRecords = useCanDeleteRecords();
+  const activeUnit = useWarehouseActiveUnit();
+  const { showValidationAlert } = useValidationAlert();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -208,6 +214,11 @@ export function WarehousePage() {
   const [caseModelDialogOpen, setCaseModelDialogOpen] = useState(false);
   const [editingCaseModel, setEditingCaseModel] =
     useState<WarehouseCaseModel | null>(null);
+
+  const [selectedModels, setSelectedModels] = useState<
+    Record<string, WarehouseItemModel>
+  >({});
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
 
   function setTab(next: TabKey) {
     const params = new URLSearchParams(searchParams);
@@ -356,6 +367,33 @@ export function WarehousePage() {
     refreshTick,
   ]);
 
+  useEffect(() => {
+    setSelectedModels({});
+    setBulkEditOpen(false);
+  }, [activeUnit.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'equipamentos') {
+      setSelectedModels({});
+      setBulkEditOpen(false);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    setSelectedModels((current) => {
+      if (Object.keys(current).length === 0) return current;
+      let changed = false;
+      const next = { ...current };
+      for (const model of itemModels) {
+        if (next[model.id] && next[model.id] !== model) {
+          next[model.id] = model;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [itemModels]);
+
   const refreshCatalogSilently = useCallback(async () => {
     try {
       const [summaryData, categoryRows] = await Promise.all([
@@ -475,6 +513,93 @@ export function WarehousePage() {
       setError(getErrorMessage(caught));
     }
   }
+
+  function toggleModelSelected(model: WarehouseItemModel, checked: boolean) {
+    setSelectedModels((current) => {
+      const next = { ...current };
+      if (checked) {
+        next[model.id] = model;
+      } else {
+        delete next[model.id];
+      }
+      return next;
+    });
+  }
+
+  function selectAllVisibleModels() {
+    setSelectedModels((current) => {
+      const next = { ...current };
+      for (const model of itemModels) {
+        next[model.id] = model;
+      }
+      return next;
+    });
+  }
+
+  function unselectAllVisibleModels() {
+    setSelectedModels((current) => {
+      const next = { ...current };
+      for (const model of itemModels) {
+        delete next[model.id];
+      }
+      return next;
+    });
+  }
+
+  function clearModelSelection() {
+    setSelectedModels({});
+    setBulkEditOpen(false);
+  }
+
+  function handleBulkModelsCompleted(
+    result: WarehouseEquipmentModelsBulkUpdateResponse,
+  ) {
+    setSelectedModels({});
+    setBulkEditOpen(false);
+    const summaryParts = [
+      `${result.updatedCount} modelo(s) atualizado(s)`,
+      result.convertedCount > 0
+        ? `${result.convertedCount} convertido(s) para quantidade`
+        : null,
+      result.deletedIndividualUnitsCount > 0
+        ? `${result.deletedIndividualUnitsCount} equipamento(s) individual(is) removido(s)`
+        : null,
+    ].filter((part): part is string => Boolean(part));
+    let summary = `Edição em lote concluída: ${summaryParts.join(', ')}.`;
+    if (result.generatedCodes.length > 0) {
+      const shownCodes = result.generatedCodes
+        .slice(0, 3)
+        .map((item) => `${item.name}: ${item.code}`)
+        .join(' · ');
+      summary +=
+        result.generatedCodes.length <= 3
+          ? ` Código(s) único(s) do estoque: ${shownCodes}.`
+          : ` ${result.generatedCodes.length} código(s) único(s) do estoque foram definidos.`;
+    }
+    if (result.skippedBlockedModels.length > 0) {
+      summary += ` ${result.skippedBlockedModels.length} modelo(s) bloqueado(s) foram ignorados.`;
+    }
+    notifySaved(summary);
+    showValidationAlert({
+      title: 'Edição em lote concluída',
+      messages: [summary],
+      tone: 'success',
+    });
+  }
+
+  const selectedModelList = Object.values(selectedModels);
+  const selectedModelCount = selectedModelList.length;
+  const selectedVisibleCount = itemModels.filter((model) =>
+    Boolean(selectedModels[model.id]),
+  ).length;
+  const hasHiddenSelectedModels = selectedModelCount > selectedVisibleCount;
+  const allVisibleSelected =
+    itemModels.length > 0 &&
+    itemModels.every((model) => Boolean(selectedModels[model.id]));
+  const showBulkModelsBar =
+    canManage &&
+    activeTab === 'equipamentos' &&
+    (itemModels.length > 0 || selectedModelCount > 0);
 
   const visibleCategories = includeArchivedCategories
     ? categories
@@ -1042,6 +1167,67 @@ export function WarehousePage() {
 
           </div>
 
+          {showBulkModelsBar ? (
+            <div
+              data-bulk-models-bar="true"
+              className="sv-glass-bar flex min-w-0 flex-col gap-2 rounded-3xl px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 rounded-full bg-white sm:min-h-9"
+                  data-bulk-models-select-visible="true"
+                  disabled={itemModels.length === 0}
+                  onClick={
+                    allVisibleSelected
+                      ? unselectAllVisibleModels
+                      : selectAllVisibleModels
+                  }
+                >
+                  {allVisibleSelected
+                    ? `Desmarcar visíveis (${itemModels.length})`
+                    : `Selecionar todos visíveis (${itemModels.length})`}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-11 rounded-full sm:min-h-9"
+                  data-bulk-models-clear="true"
+                  disabled={selectedModelCount === 0}
+                  onClick={clearModelSelection}
+                >
+                  Limpar seleção
+                </Button>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+                <span
+                  data-bulk-models-counter="true"
+                  className="text-[11px] font-semibold text-zinc-600 sm:text-xs"
+                >
+                  {selectedModelCount === 0
+                    ? '0 modelo(s) selecionado(s)'
+                    : hasHiddenSelectedModels
+                      ? `${selectedModelCount} selecionado(s) · ${selectedVisibleCount} visíveis`
+                      : `${selectedModelCount} modelo(s) selecionado(s)`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-11 rounded-full sm:min-h-9"
+                  data-bulk-models-edit="true"
+                  disabled={selectedModelCount === 0}
+                  onClick={() => setBulkEditOpen(true)}
+                >
+                  <Pencil className="size-3.5" />
+                  Editar em lote ({selectedModelCount})
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           {modelsLoading ? (
             <div className="sv-surface flex min-h-48 items-center justify-center gap-2 rounded-3xl p-6 text-sm text-zinc-500">
               <Loader2 className="size-4 animate-spin text-amber-600" />
@@ -1293,13 +1479,18 @@ export function WarehousePage() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {itemModels.map((model) => {
                 const dimensions = formatModelDimensions(model);
+                const isSelected = Boolean(selectedModels[model.id]);
                 return (
                   <article
                     key={model.id}
                     onClick={() => navigate(`/armazem/modelos/${model.id}`)}
+                    data-model-card={model.id}
+                    data-model-card-selected={isSelected ? 'true' : 'false'}
                     className={cn(
                       'sv-surface-interactive flex min-w-0 cursor-pointer flex-col justify-between rounded-3xl p-4 sm:p-5',
                       !model.isActive && 'opacity-65',
+                      isSelected &&
+                        'border-amber-400/80 bg-amber-50/30 ring-1 ring-amber-300/60 shadow-[0_10px_28px_-18px_rgba(217,119,6,0.55)]',
                     )}
                   >
                     <div className="space-y-3">
@@ -1343,6 +1534,23 @@ export function WarehousePage() {
                             </p>
                           ) : null}
                         </div>
+                        {canManage ? (
+                          <div
+                            className="flex shrink-0 items-start"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={(checked) =>
+                                toggleModelSelected(model, checked === true)
+                              }
+                              aria-label={`Selecionar modelo ${model.name}`}
+                              title="Selecionar para edição em lote"
+                              data-model-select-checkbox={model.id}
+                              className="size-11 rounded-2xl border-amber-300/80 bg-white/95 shadow-[0_4px_14px_-8px_rgba(217,119,6,0.55)] data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-white data-[state=checked]:shadow-[0_0_0_4px_rgba(245,158,11,0.16)] sm:size-8 sm:rounded-xl [&_[data-slot=checkbox-indicator]_svg]:size-5 sm:[&_[data-slot=checkbox-indicator]_svg]:size-4"
+                            />
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className="rounded-2xl border border-zinc-200/80 bg-[#faf9f6] p-3 text-xs">
@@ -1705,6 +1913,16 @@ export function WarehousePage() {
           notifySaved(message);
         }}
       />
+
+      {canManage ? (
+        <BulkEditEquipmentModelsDialog
+          open={bulkEditOpen}
+          onOpenChange={setBulkEditOpen}
+          selectedModels={selectedModelList}
+          categories={categories}
+          onCompleted={handleBulkModelsCompleted}
+        />
+      ) : null}
 
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}

@@ -621,6 +621,139 @@ export const warehouseItemModelUpdateRequestSchema = z
     message: 'Informe ao menos um campo para atualizar.',
   });
 
+export const warehouseEquipmentModelsBulkStockQuantityModeSchema = z.enum([
+  'KEEP_REGISTERED_COUNT',
+  'SET_FIXED',
+]);
+export type WarehouseEquipmentModelsBulkStockQuantityMode = z.infer<
+  typeof warehouseEquipmentModelsBulkStockQuantityModeSchema
+>;
+
+const bulkPowerWattsInput = z
+  .union([z.number().int().min(0).max(10_000_000), z.string(), z.null()])
+  .transform((value) => {
+    if (value === null || value === '') return null;
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return Number.isInteger(parsed) ? parsed : null;
+  })
+  .optional();
+
+export const warehouseEquipmentModelsBulkUpdateChangesSchema = z
+  .object({
+    categoryId: z.uuid().optional(),
+    equipmentMode: warehouseEquipmentModeSchema.optional(),
+    brand: optionalText(120),
+    modelCode: optionalText(120),
+    description: optionalText(3_000),
+    weightKg: nullableWeight,
+    heightCm: nullableDimension,
+    lengthCm: nullableDimension,
+    widthCm: nullableDimension,
+    powerWatts: bulkPowerWattsInput,
+    trackByAsset: z.boolean().optional(),
+    stockQuantityMode: warehouseEquipmentModelsBulkStockQuantityModeSchema.optional(),
+    fixedStockQuantity: z.number().int().min(0).max(1_000_000).optional(),
+  })
+  .strict()
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: 'Informe ao menos um campo para alterar.',
+  })
+  .superRefine((value, context) => {
+    if (
+      value.stockQuantityMode === 'SET_FIXED' &&
+      value.fixedStockQuantity === undefined
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['fixedStockQuantity'],
+        message: 'Informe a quantidade fixa em estoque.',
+      });
+      return;
+    }
+    if (
+      value.stockQuantityMode === 'SET_FIXED' &&
+      value.trackByAsset === true
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['stockQuantityMode'],
+        message:
+          'Modelos controlados por código individual não usam quantidade em estoque.',
+      });
+    }
+    if (value.stockQuantityMode === 'SET_FIXED' && value.equipmentMode === 'EM_CASE') {
+      context.addIssue({
+        code: 'custom',
+        path: ['stockQuantityMode'],
+        message:
+          'Equipamentos Em Case exigem controle por código individual e não usam quantidade em estoque.',
+      });
+    }
+    if (value.trackByAsset === false && value.equipmentMode === 'EM_CASE') {
+      context.addIssue({
+        code: 'custom',
+        path: ['trackByAsset'],
+        message:
+          'Equipamentos Em Case exigem controle por código individual.',
+      });
+    }
+  });
+
+export const warehouseEquipmentModelsBulkUpdateRequestSchema = z
+  .object({
+    modelIds: z
+      .array(z.uuid())
+      .min(1, 'Selecione ao menos um modelo.')
+      .max(500, 'Selecione no máximo 500 modelos por vez.')
+      .transform((ids) => [...new Set(ids)]),
+    changes: warehouseEquipmentModelsBulkUpdateChangesSchema,
+    confirmConvertToQuantity: z.boolean().default(false),
+    skipBlockedModels: z.boolean().default(false),
+  })
+  .strict();
+
+export const warehouseEquipmentModelsBulkBlockedModelSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  reasonCode: z.string().min(1),
+  reasonMessage: z.string().min(1),
+});
+
+export const warehouseEquipmentModelsBulkConvertibleModelSchema = z.object({
+  id: z.uuid(),
+  name: z.string().min(1),
+  registeredUnitsCount: z.number().int().nonnegative(),
+  suggestedStockQuantity: z.number().int().nonnegative(),
+});
+
+export const warehouseEquipmentModelsBulkGeneratedCodeSchema = z.object({
+  modelId: z.uuid(),
+  name: z.string().min(1),
+  code: z.string().min(1),
+});
+
+export const warehouseEquipmentModelsBulkUpdateResponseSchema = z.object({
+  updatedCount: z.number().int().nonnegative(),
+  convertedCount: z.number().int().nonnegative(),
+  deletedIndividualUnitsCount: z.number().int().nonnegative(),
+  generatedCodes: z.array(warehouseEquipmentModelsBulkGeneratedCodeSchema),
+  skippedBlockedModels: z.array(
+    warehouseEquipmentModelsBulkBlockedModelSchema,
+  ),
+});
+
+export const warehouseEquipmentModelsBulkConversionPreviewSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  convertibleModels: z.array(
+    warehouseEquipmentModelsBulkConvertibleModelSchema,
+  ),
+  alreadyQuantityModelsCount: z.number().int().nonnegative(),
+  totalIndividualUnitsToDelete: z.number().int().nonnegative(),
+  blockedModels: z.array(warehouseEquipmentModelsBulkBlockedModelSchema),
+  updatedCount: z.number().int().nonnegative().optional(),
+});
+
 export const warehouseCaseModelItemSchema = z.object({
   id: z.uuid(),
   itemModelId: z.uuid(),
@@ -1345,6 +1478,24 @@ export type WarehouseItemModelCreateRequest = z.infer<
 >;
 export type WarehouseItemModelUpdateRequest = z.infer<
   typeof warehouseItemModelUpdateRequestSchema
+>;
+export type WarehouseEquipmentModelsBulkBlockedModel = z.infer<
+  typeof warehouseEquipmentModelsBulkBlockedModelSchema
+>;
+export type WarehouseEquipmentModelsBulkConvertibleModel = z.infer<
+  typeof warehouseEquipmentModelsBulkConvertibleModelSchema
+>;
+export type WarehouseEquipmentModelsBulkGeneratedCode = z.infer<
+  typeof warehouseEquipmentModelsBulkGeneratedCodeSchema
+>;
+export type WarehouseEquipmentModelsBulkUpdateRequest = z.infer<
+  typeof warehouseEquipmentModelsBulkUpdateRequestSchema
+>;
+export type WarehouseEquipmentModelsBulkUpdateResponse = z.infer<
+  typeof warehouseEquipmentModelsBulkUpdateResponseSchema
+>;
+export type WarehouseEquipmentModelsBulkConversionPreview = z.infer<
+  typeof warehouseEquipmentModelsBulkConversionPreviewSchema
 >;
 export type WarehouseCaseModelCreateRequest = z.infer<
   typeof warehouseCaseModelCreateRequestSchema

@@ -4,6 +4,10 @@ import {
   warehouseImportSummarySchema,
 } from './imports.js';
 import { personDocumentLookupSchema } from './people.js';
+import {
+  warehouseEquipmentModelsBulkBlockedModelSchema,
+  warehouseEquipmentModelsBulkConvertibleModelSchema,
+} from './warehouse.js';
 
 /**
  * Successful health check response.
@@ -68,6 +72,15 @@ export const apiErrorSchema = z.object({
     existingPerson: personDocumentLookupSchema.optional(),
     registeredUnitsCount: z.number().int().nonnegative().optional(),
     suggestedStockQuantity: z.number().int().nonnegative().optional(),
+    convertibleModels: z
+      .array(warehouseEquipmentModelsBulkConvertibleModelSchema)
+      .optional(),
+    alreadyQuantityModelsCount: z.number().int().nonnegative().optional(),
+    totalIndividualUnitsToDelete: z.number().int().nonnegative().optional(),
+    blockedModels: z
+      .array(warehouseEquipmentModelsBulkBlockedModelSchema)
+      .optional(),
+    updatedCount: z.number().int().nonnegative().optional(),
     shortages: z.array(apiErrorShortageSchema).optional(),
     summary: warehouseImportSummarySchema.optional(),
     errors: z.array(warehouseImportPreviewRowSchema).optional(),

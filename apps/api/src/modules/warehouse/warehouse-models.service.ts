@@ -73,6 +73,14 @@ import {
 import { loadQuantityAvailability } from './warehouse-quantity.service.js';
 import { recalculateCaseIntegrity } from './warehouse-state.service.js';
 import { loadWarehouseCasesByIds } from './warehouse-cases.service.js';
+import {
+  buildAllocationConversionBlock,
+  buildCaseConversionBlock,
+  buildEmCaseTrackingBlock,
+  buildEquipmentModeChangeBlock,
+  buildMaintenanceConversionBlock,
+  buildQuantityToAssetCheckoutBlock,
+} from './warehouse-models-bulk.service.js';
 
 type ItemModelRow = {
   itemModel: typeof warehouseItemModels.$inferSelect;
@@ -499,11 +507,8 @@ async function assertBulkToAssetChangeAllowed(
     .limit(1);
 
   if (activeBulk) {
-    throw new HttpError(
-      409,
-      'MODEL_TRACKING_MODE_LOCKED',
-      'Este modelo possui saídas por quantidade em aberto e não pode passar a ser controlado por código individual.',
-    );
+    const block = buildQuantityToAssetCheckoutBlock();
+    throw new HttpError(409, block.code, block.message, block.details);
   }
 }
 
@@ -564,35 +569,12 @@ async function convertItemModelToQuantity(
           .where(inArray(warehouseCases.id, linkedCaseIds))
       : [];
 
-  if (compositionRows.length > 0 || linkedCaseIds.length > 0) {
-    const reasons: string[] = [];
-    const uniqueComposition = [
-      ...new Map(compositionRows.map((row) => [row.id, row])).values(),
-    ];
-    if (uniqueComposition.length > 0) {
-      const names = uniqueComposition.slice(0, 3).map((row) => row.name);
-      reasons.push(
-        `faz parte da composição de ${uniqueComposition.length} modelo(s) de Case${names.length > 0 ? ` (${names.join(', ')})` : ''}`,
-      );
-    }
-    if (linkedCases.length > 0) {
-      const codes = linkedCases
-        .map((row) => row.caseCode)
-        .sort()
-        .slice(0, 3);
-      reasons.push(
-        `possui ${linkedCases.length} Case(s) físico(s) com unidades vinculadas${codes.length > 0 ? ` (${codes.join(', ')})` : ''}`,
-      );
-    }
-    throw new HttpError(
-      409,
-      'MODEL_CONVERSION_BLOCKED_BY_CASE',
-      `Este modelo não pode ser convertido para controle por quantidade porque ${reasons.join(' e ')}. Desvincule o modelo dos Cases antes de converter.`,
-      {
-        caseModelCount: uniqueComposition.length,
-        physicalCaseCount: linkedCases.length,
-      },
-    );
+  const caseBlock = buildCaseConversionBlock(
+    compositionRows.map((row) => ({ id: row.id, name: row.name })),
+    linkedCases.map((row) => ({ id: row.id, caseCode: row.caseCode })),
+  );
+  if (caseBlock) {
+    throw new HttpError(409, caseBlock.code, caseBlock.message, caseBlock.details);
   }
 
   const assetIds = assets.map((asset) => asset.id);
@@ -649,55 +631,35 @@ async function convertItemModelToQuantity(
     const separationListIds = [
       ...new Set(activeSeparationRows.map((row) => row.listId)),
     ];
-    if (activeAllocations.length > 0 || separationListIds.length > 0) {
-      const reasons: string[] = [];
-      if (activeAllocations.length > 0) {
-        const eventNames = [
-          ...new Set(
-            activeAllocations
-              .map((row) => row.eventName)
-              .filter((name): name is string => Boolean(name)),
-          ),
-        ];
-        reasons.push(
-          `possui ${activeAllocations.length} unidade(s) alocada(s) ou em campo em evento ainda não devolvida(s)${eventNames.length > 0 ? ` (${eventNames.slice(0, 3).join(', ')})` : ''}`,
-        );
-      }
-      if (separationListIds.length > 0) {
-        reasons.push(
-          `está em separação em andamento em ${separationListIds.length} lista(s) de equipamentos`,
-        );
-      }
+    const allocationBlock = buildAllocationConversionBlock(
+      activeAllocations,
+      separationListIds,
+    );
+    if (allocationBlock) {
       throw new HttpError(
         409,
-        'MODEL_CONVERSION_BLOCKED_BY_ALLOCATION',
-        `Este modelo não pode ser convertido para controle por quantidade porque ${reasons.join(' e ')}. Finalize a devolução ou a separação antes de converter.`,
-        {
-          activeAllocationsCount: activeAllocations.length,
-          activeSeparationListCount: separationListIds.length,
-        },
+        allocationBlock.code,
+        allocationBlock.message,
+        allocationBlock.details,
       );
     }
 
-    if (openOrders.length > 0) {
-      const orderCodes = [
-        ...new Set(openOrders.map((row) => row.orderCode)),
-      ].sort();
+    const maintenanceBlock = buildMaintenanceConversionBlock(
+      openOrders.map((row) => row.orderCode),
+    );
+    if (maintenanceBlock) {
       throw new HttpError(
         409,
-        'MODEL_CONVERSION_BLOCKED_BY_MAINTENANCE',
-        `Este modelo não pode ser convertido para controle por quantidade porque possui ordem(ns) de serviço em aberto: ${orderCodes.join(', ')}. Finalize ou cancele a manutenção antes de converter.`,
-        { maintenanceOrderCodes: orderCodes },
+        maintenanceBlock.code,
+        maintenanceBlock.message,
+        maintenanceBlock.details,
       );
     }
   }
 
   if (params.targetEquipmentMode === 'EM_CASE') {
-    throw new HttpError(
-      409,
-      'MODEL_TRACKING_MODE_LOCKED',
-      'Equipamentos do tipo Em Case exigem controle por código individual no Armazém.',
-    );
+    const block = buildEmCaseTrackingBlock();
+    throw new HttpError(409, block.code, block.message, block.details);
   }
 
   const registeredUnitsCount = assets.length;
@@ -793,75 +755,65 @@ async function assertEquipmentModeChangeAllowed(
 ): Promise<void> {
   if (itemModel.equipmentMode === nextEquipmentMode) return;
 
+  const existingEquipmentMode =
+    itemModel.equipmentMode as WarehouseEquipmentMode;
+  let compositionCount = 0;
+  let linkedAssetCount = 0;
+  let bundleCount = 0;
+  let activeDemandCount = 0;
+
   if (nextEquipmentMode === 'INDIVIDUAL') {
-    const [compositionCount] = await executor
+    const [compositionRow] = await executor
       .select({ value: count() })
       .from(warehouseCaseModelItems)
       .where(eq(warehouseCaseModelItems.itemModelId, itemModel.id));
-    if ((compositionCount?.value ?? 0) > 0) {
-      throw new HttpError(
-        409,
-        'MODEL_EQUIPMENT_MODE_LOCKED',
-        'Este equipamento faz parte da receita de um ou mais Modelos de Case e não pode ser alterado para Individual.',
-      );
-    }
+    compositionCount = Number(compositionRow?.value ?? 0);
 
-    const [linkedAssetCount] = await executor
+    if (compositionCount === 0) {
+      const [linkedAssetRow] = await executor
+        .select({ value: count() })
+        .from(warehouseAssets)
+        .where(
+          and(
+            eq(warehouseAssets.itemModelId, itemModel.id),
+            isNotNull(warehouseAssets.caseId),
+          ),
+        );
+      linkedAssetCount = Number(linkedAssetRow?.value ?? 0);
+    }
+  } else if (itemModel.trackByAsset) {
+    const [bundleRow] = await executor
       .select({ value: count() })
-      .from(warehouseAssets)
-      .where(
-        and(
-          eq(warehouseAssets.itemModelId, itemModel.id),
-          isNotNull(warehouseAssets.caseId),
-        ),
-      );
-    if ((linkedAssetCount?.value ?? 0) > 0) {
-      throw new HttpError(
-        409,
-        'MODEL_EQUIPMENT_MODE_LOCKED',
-        'Existem unidades deste equipamento vinculadas a Cases físicos. Desvincule-as antes de alterar para Individual.',
-      );
+      .from(warehouseBundleItems)
+      .where(eq(warehouseBundleItems.itemModelId, itemModel.id));
+    bundleCount = Number(bundleRow?.value ?? 0);
+
+    if (bundleCount === 0) {
+      const [activeDemandRow] = await executor
+        .select({ value: count() })
+        .from(logisticsDemands)
+        .innerJoin(events, eq(events.id, logisticsDemands.eventId))
+        .where(
+          and(
+            eq(logisticsDemands.itemModelId, itemModel.id),
+            sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`,
+          ),
+        );
+      activeDemandCount = Number(activeDemandRow?.value ?? 0);
     }
-    return;
   }
 
-  // Switching INDIVIDUAL -> EM_CASE
-  if (!itemModel.trackByAsset) {
-    throw new HttpError(
-      409,
-      'MODEL_EQUIPMENT_MODE_LOCKED',
-      'Modelos controlados por quantidade não podem ser alterados para Em Case. Equipamentos em case exigem controle por código individual.',
-    );
-  }
-
-  const [bundleCount] = await executor
-    .select({ value: count() })
-    .from(warehouseBundleItems)
-    .where(eq(warehouseBundleItems.itemModelId, itemModel.id));
-  if ((bundleCount?.value ?? 0) > 0) {
-    throw new HttpError(
-      409,
-      'MODEL_EQUIPMENT_MODE_LOCKED',
-      'Este equipamento está presente em um ou mais Kits e não pode ser alterado para Em Case. Remova-o dos Kits primeiro.',
-    );
-  }
-
-  const [activeDemandCount] = await executor
-    .select({ value: count() })
-    .from(logisticsDemands)
-    .innerJoin(events, eq(events.id, logisticsDemands.eventId))
-    .where(
-      and(
-        eq(logisticsDemands.itemModelId, itemModel.id),
-        sql`${events.status} not in ('FINALIZADO', 'CANCELADO')`,
-      ),
-    );
-  if ((activeDemandCount?.value ?? 0) > 0) {
-    throw new HttpError(
-      409,
-      'MODEL_EQUIPMENT_MODE_LOCKED',
-      'Este equipamento possui reservas avulsas em eventos ativos e não pode ser alterado para Em Case.',
-    );
+  const block = buildEquipmentModeChangeBlock({
+    existingEquipmentMode,
+    nextEquipmentMode,
+    existingTrackByAsset: itemModel.trackByAsset,
+    compositionCount,
+    linkedCaseAssetCount: linkedAssetCount,
+    bundleCount,
+    activeDemandCount,
+  });
+  if (block) {
+    throw new HttpError(409, block.code, block.message, block.details);
   }
 }
 

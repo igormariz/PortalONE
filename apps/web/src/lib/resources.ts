@@ -123,6 +123,7 @@ import {
   maintenanceLookupResponseSchema,
   maintenanceProvidersResponseSchema,
   maintenanceOptionsResponseSchema,
+  warehouseEquipmentModelsBulkUpdateResponseSchema,
   warehouseItemModelDetailResponseSchema,
   warehouseItemModelResponseSchema,
   warehouseItemModelsResponseSchema,
@@ -353,6 +354,8 @@ import {
   type WarehouseImportPreviewResponse,
   type WarehouseImportPurgeResponse,
   type WarehouseImportStats,
+  type WarehouseEquipmentModelsBulkUpdateRequest,
+  type WarehouseEquipmentModelsBulkUpdateResponse,
   type WarehouseItemModel,
   type WarehouseItemModelCreateRequest,
   type WarehouseItemModelDetail,
@@ -3026,6 +3029,16 @@ export async function updateWarehouseItemModel(
     schema: warehouseItemModelResponseSchema,
   });
   return response.itemModel;
+}
+
+export async function bulkUpdateWarehouseItemModels(
+  input: WarehouseEquipmentModelsBulkUpdateRequest,
+): Promise<WarehouseEquipmentModelsBulkUpdateResponse> {
+  return apiRequest('/api/private/warehouse/item-models/bulk-update', {
+    method: 'POST',
+    body: input,
+    schema: warehouseEquipmentModelsBulkUpdateResponseSchema,
+  });
 }
 
 export async function setWarehouseItemModelActive(

@@ -45,6 +45,8 @@ import {
   logisticsAvailableUnitsResponseSchema,
   logisticsCheckinRequestSchema,
   logisticsDamageRequestSchema,
+  warehouseEquipmentModelsBulkUpdateRequestSchema,
+  warehouseEquipmentModelsBulkUpdateResponseSchema,
   warehouseDispatchEventDetailResponseSchema,
   warehouseDispatchEventListQuerySchema,
   warehouseDispatchEventListResponseSchema,
@@ -138,6 +140,7 @@ import {
   updateWarehouseCaseModel,
   updateWarehouseItemModel,
 } from '../../../modules/warehouse/warehouse-models.service.js';
+import { bulkUpdateWarehouseItemModels } from '../../../modules/warehouse/warehouse-models-bulk.service.js';
 import {
   changeAssetStatus,
   changeCaseStatus,
@@ -467,6 +470,34 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       .code(201)
       .send(warehouseItemModelResponseSchema.parse({ itemModel }));
   });
+
+  app.post(
+    '/item-models/bulk-update',
+    { preHandler: managePermission },
+    async (request) => {
+      const { unitId } = getWarehouseUnitContext(request);
+      const input = parseInput(
+        warehouseEquipmentModelsBulkUpdateRequestSchema,
+        request.body,
+      );
+      const result = await bulkUpdateWarehouseItemModels(input, unitId);
+      await audit(
+        request,
+        'warehouse.equipment_models.bulk_updated',
+        'warehouse_item_models',
+        unitId,
+        {
+          warehouseId: unitId,
+          updatedCount: result.updatedCount,
+          convertedCount: result.convertedCount,
+          deletedIndividualUnitsCount: result.deletedIndividualUnitsCount,
+          changedFields: Object.keys(input.changes),
+          skippedBlockedCount: result.skippedBlockedModels.length,
+        },
+      );
+      return warehouseEquipmentModelsBulkUpdateResponseSchema.parse(result);
+    },
+  );
 
   app.get('/item-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);

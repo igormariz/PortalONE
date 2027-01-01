@@ -7,7 +7,7 @@ export const moduleArmazemExpedicao: ManualModule = {
   title: 'Armazém & Expedição',
   shortTitle: 'Armazém & Expedição',
   description:
-    'Controle físico do galpão e catálogo por unidade: seleção do Armazém, unidade ativa, fila de separação, conferência de retorno por evento ou livre, expedição com separação de unidades, saída e retorno, conferência por QR Code, leitor ou lista, escolha manual de unidades com “Selecionar X primeiros” e estorno, Cases, Equipamentos, Categorias e QR Codes.',
+    'Controle físico do galpão e catálogo por unidade: seleção do Armazém, unidade ativa, fila de separação, conferência de retorno por evento ou livre, expedição com separação de unidades, saída e retorno, conferência por QR Code, leitor ou lista, escolha manual de unidades com “Selecionar X primeiros” e estorno, edição em lote de modelos de Equipamento, Cases, Equipamentos, Categorias e QR Codes.',
   icon: 'warehouse',
   accent: 'amber',
   estimatedMinutes: 22,
@@ -62,6 +62,10 @@ export const moduleArmazemExpedicao: ManualModule = {
     'romaneio',
     'estorno',
     'selecionar primeiros',
+    'edição em lote',
+    'editar em lote',
+    'selecionar todos visíveis',
+    'seleção em lote',
   ],
   sections: [
     {
@@ -851,19 +855,25 @@ export const moduleArmazemExpedicao: ManualModule = {
       id: 'catalogo',
       title: 'Catálogo: Cases, Equipamentos e Categorias',
       lead:
-        'As abas Cases, Equipamentos e Categorias formam o catálogo do Armazém. Cada modelo pode ser criado, editado, arquivado ou reativado e excluído por quem tem permissão de exclusão permanente. Modelos arquivados continuam visíveis com o filtro “Exibir modelos arquivados” ou “Exibir categorias arquivadas”.',
+        'As abas Cases, Equipamentos e Categorias formam o catálogo do Armazém. Cada modelo pode ser criado, editado, arquivado ou reativado e excluído por quem tem permissão de exclusão permanente, e os modelos de Equipamento podem ser selecionados e editados em lote. Modelos arquivados continuam visíveis com o filtro “Exibir modelos arquivados” ou “Exibir categorias arquivadas”.',
       paragraphs: [
         'As Categorias organizam o catálogo com nome, prefixo visual de 2 a 8 caracteres (A-Z e 0-9), cor e descrição. O prefixo aparece nas etiquetas de categoria; os códigos numéricos do Armazém continuam sendo uma sequência única geral (00001 em diante).',
         'Os Equipamentos podem ser configurados de duas formas: Equipamento Individual (reservável avulso, controlado por código ou QR Code, ou por quantidade) ou Equipamento em Case (unidades físicas com código vinculadas a Cases, que não saem avulsas). Modelos de Case combinam equipamentos Em Case em uma receita esperada, e a integridade do Case físico é calculada em relação a essa receita.',
         'Modelos de Equipamento e modelos de Case pertencem à unidade ativa do Armazém. As abas Cases e Equipamentos mostram apenas os modelos da unidade escolhida, e todo modelo criado é gravado nessa unidade. As janelas de cadastro e edição mostram a Unidade ativa em um quadro somente para consulta, sem seletor de armazém. Na receita de um modelo de Case só entram modelos de Equipamento da mesma unidade ativa.',
+        'Na aba Equipamentos, quem tem permissão de gerenciamento do Armazém pode marcar vários modelos e alterar os dados deles de uma só vez. Cada cartão de Equipamento tem uma caixa de seleção no canto; ao marcar, o cartão recebe um destaque suave e o modelo entra na seleção. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações.',
+        'Acima dos cartões aparece uma barra compacta com o botão “Selecionar todos visíveis”, o botão “Limpar seleção”, o contador de modelos selecionados e o botão “Editar em lote”. “Selecionar todos visíveis” marca somente os modelos que estão aparecendo na tela depois da busca e do filtro de categoria; se todos os visíveis já estiverem marcados, o botão passa a mostrar “Desmarcar visíveis”. Quando a seleção tem modelos escondidos pela busca ou pelo filtro, o contador mostra o total selecionado e quantos estão visíveis, por exemplo “5 selecionado(s) · 3 visíveis”. O botão “Editar em lote (X)” mostra a quantidade de modelos selecionados.',
+        'O botão “Editar em lote (X)” abre a janela “Editar modelos em lote” com a lista compacta dos modelos selecionados. Nenhum campo é alterado sem querer: cada campo tem a chave “Alterar” desmarcada por padrão. Marque apenas os campos que devem mudar: enquadramento operacional (Equipamento Individual ou Equipamento em Case), categoria, marca, código comercial, descrição, peso, potência, altura, comprimento, largura e controle do equipamento (código individual ou por quantidade). Campos não marcados continuam exatamente como estavam. Deixar marca, código comercial, descrição, peso, potência ou dimensão em branco limpa aquele campo nos modelos selecionados. O botão “Aplicar alterações (X)” fica desativado enquanto nenhum campo estiver marcado.',
+        'No controle do equipamento, ao escolher “Por quantidade”, escolha como o estoque será definido: “Manter a quantidade atual de equipamentos ativos de cada modelo” (recomendado), que usa a contagem de equipamentos ativos de cada modelo, ou “Definir quantidade fixa em estoque para todos”, que informa um mesmo saldo para todos os modelos selecionados que ficarem por quantidade. Modelos que já são controlados por quantidade só têm o estoque alterado quando você escolhe a quantidade fixa.',
+        'Antes de converter modelos com equipamentos individuais ou quando algum modelo selecionado tem impedimento, o sistema abre a janela de confirmação e não altera nada ainda. Ela lista os modelos que serão convertidos no formato “3 individuais → estoque 3 + 1 código/QR único” e mostra os modelos bloqueados com o motivo. Sem bloqueios, clique em “Excluir individuais e converter (X)” para excluir os equipamentos individuais, gerar um único código e QR Code para todo o estoque de cada modelo convertido e manter o histórico de conferências e ordens de serviço já concluídas. Com bloqueios, clique em “Ignorar bloqueados e aplicar nos X elegíveis” para atualizar somente os modelos sem impedimento, deixando os bloqueados intactos; se todos estiverem bloqueados, a janela mostra apenas o aviso e o botão “Fechar”. O botão “Cancelar” fecha a confirmação sem alterar nada e mantém a janela de edição aberta para ajuste.',
+        'As mesmas regras da conversão de um único modelo valem para a edição em lote: não é possível converter modelos que fazem parte de um Case ou têm unidades dentro de um Case físico, que têm unidades alocadas, em campo ou em separação em andamento em um evento, ou que possuem ordem de serviço de manutenção em aberto, com o código da ordem aparecendo no motivo. Também ficam bloqueados os modelos por quantidade que têm saída ou manutenção por quantidade em andamento ao tentar voltar para código individual. Depois de aplicar, as listas e os cartões são atualizados, o aviso de conclusão resume quantos modelos foram atualizados, convertidos e quantos equipamentos individuais foram removidos, e as outras telas abertas recebem a atualização automaticamente sem precisar recarregar a página.',
       ],
       images: [
         {
           id: 'armazem-equipamentos',
           file: 'armazem-equipamentos.png',
-          alt: 'Aba Equipamentos do Armazém com cartões de modelos, filtros e ações.',
+          alt: 'Aba Equipamentos do Armazém com caixas de seleção nos cartões, barra de edição em lote, filtros e ações.',
           caption:
-            'Aba Equipamentos: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção “Exibir modelos arquivados” e cartões com categoria, tipo (Individual ou Em Case), disponibilidade e ações Editar, Arquivar ou Reativar e Excluir.',
+            'Aba Equipamentos: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção “Exibir modelos arquivados”, caixas de seleção nos cartões, barra com “Selecionar todos visíveis”, “Limpar seleção”, contador e “Editar em lote”, além dos cartões com categoria, tipo (Individual ou Em Case), disponibilidade e ações Editar, Arquivar ou Reativar e Excluir.',
           viewport: 'computador',
         },
       ],
@@ -873,8 +883,192 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria e caixa de seleção de arquivados.',
         'Cartões de Case: categoria, etiquetas de arquivado e disponibilidade (disponíveis em relação ao total), dimensões, Receita do Case com itens, quantidade máxima de novos Cases, quantidade de completos e incompletos e o botão Gerenciar cases.',
         'Cartões de Equipamento: categoria, modo (Em Case, Individual por código e QR Code ou Individual por quantidade), disponibilidade ou saldo em estoque, marca e código comercial, dimensões e o botão Abrir modelo. Nos equipamentos controlados por quantidade, o cartão mostra o código único do estoque, um QR Code reduzido, o saldo em estoque e quanto está disponível.',
+        'Seleção em lote: caixa de seleção em cada cartão de Equipamento, contador de selecionados, “Selecionar todos visíveis” / “Desmarcar visíveis”, “Limpar seleção” e “Editar em lote (X)”.',
+        'Editar modelos em lote: cada campo tem a chave “Alterar” desmarcada por padrão; só os campos marcados são gravados nos modelos selecionados. Enquadramento, categoria, marca, código comercial, descrição, peso, potência, dimensões e controle do equipamento podem ser alterados juntos.',
+        'Estoque na edição em lote: “Manter a quantidade atual de equipamentos ativos de cada modelo” (recomendado) ou “Definir quantidade fixa em estoque para todos”.',
+        'Confirmação da edição em lote: lista os modelos que serão convertidos com a quantidade de individuais e o estoque sugerido, mostra os bloqueados com o motivo e permite “Excluir individuais e converter (X)”, “Ignorar bloqueados e aplicar nos X elegíveis” ou apenas “Fechar” quando todos estão bloqueados.',
+        'Conversão em lote: cada modelo convertido recebe um único código e QR Code para todo o estoque, os equipamentos individuais são excluídos e o histórico de conferências e ordens de serviço concluídas é preservado.',
         'Ações dos cartões: Editar, Arquivar ou Reativar e Excluir, somente para quem tem a permissão de exclusão permanente. A exclusão pede confirmação e fica registrada na Auditoria.',
         'Avisos de sucesso ao arquivar ou reativar: “Modelo de case arquivado ou reativado.”, “Modelo arquivado ou reativado.” e “Categoria arquivada ou reativada.”.',
+      ],
+      steps: [
+        {
+          title: 'Marque os modelos',
+          description:
+            'Na aba Equipamentos, marque a caixa de seleção dos modelos que deseja alterar. Use a busca e o filtro de categoria e depois clique em “Selecionar todos visíveis” para marcar todos os modelos que estão aparecendo. O contador mostra quantos estão selecionados.',
+        },
+        {
+          title: 'Abra a edição em lote',
+          description:
+            'Clique em “Editar em lote (X)”. A janela Editar modelos em lote mostra a lista compacta dos modelos selecionados.',
+        },
+        {
+          title: 'Marque somente o que deve mudar',
+          description:
+            'Ative a chave “Alterar” de cada campo que precisa mudar e preencha o novo valor. Os campos com a chave desmarcada continuam como estavam. Para limpar um texto, número ou dimensão, deixe o campo em branco.',
+        },
+        {
+          title: 'Escolha como tratar o estoque',
+          description:
+            'Se marcar o controle “Por quantidade”, escolha “Manter a quantidade atual de equipamentos ativos de cada modelo” ou “Definir quantidade fixa em estoque para todos”.',
+        },
+        {
+          title: 'Revise e confirme',
+          description:
+            'Clique em “Aplicar alterações (X)”. Se houver conversão ou impedimentos, a janela de confirmação lista os modelos que serão convertidos e os bloqueados com o motivo. Clique em “Excluir individuais e converter (X)”, em “Ignorar bloqueados e aplicar nos X elegíveis” ou em “Fechar” quando todos estiverem bloqueados.',
+        },
+        {
+          title: 'Confira o resultado',
+          description:
+            'Depois de aplicar, a seleção é limpa, as listas e os cartões são atualizados e o aviso de conclusão resume quantos modelos foram atualizados, convertidos e quantos equipamentos individuais foram removidos.',
+        },
+      ],
+      fields: [
+        {
+          name: 'Caixa de seleção do cartão de Equipamento',
+          type: 'Caixa de seleção',
+          required: 'Não',
+          rules:
+            'Aparece somente para quem tem permissão de gerenciamento do Armazém. Ao marcar, o cartão fica destacado e o modelo entra na edição em lote. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações.',
+        },
+        {
+          name: 'Selecionar todos visíveis / Desmarcar visíveis (X)',
+          type: 'Botão na barra de edição em lote',
+          required: 'Não',
+          rules:
+            'Marca ou desmarca somente os modelos que estão aparecendo na tela depois da busca e do filtro de categoria. O número entre parênteses é a quantidade de modelos visíveis.',
+        },
+        {
+          name: 'Contador de seleção',
+          type: 'Texto na barra de edição em lote',
+          required: 'Sempre exibido',
+          rules:
+            'Mostra “X modelo(s) selecionado(s)”. Quando há modelos selecionados escondidos pela busca ou pelo filtro, mostra “X selecionado(s) · Y visíveis”.',
+        },
+        {
+          name: 'Chave Alterar',
+          type: 'Caixa de seleção em cada campo da janela Editar modelos em lote',
+          required: 'Não',
+          rules:
+            'Começa desmarcada em todos os campos. Só os campos com a chave Alterar marcada são aplicados aos modelos selecionados; os demais continuam como estavam.',
+        },
+        {
+          name: 'Enquadramento operacional (em lote)',
+          type: 'Dois cartões de escolha (Equipamento Individual ou Equipamento em Case)',
+          required: 'Não',
+          rules:
+            'Só é aplicado quando a chave Alterar do enquadramento está marcada. Em Case exige controle por código individual; modelos por quantidade não podem ir para Em Case.',
+        },
+        {
+          name: 'Categoria (em lote)',
+          type: 'Campo de escolha',
+          required: 'Sim quando a chave Alterar da categoria está marcada',
+          rules:
+            'Lista as categorias ativas. Se a chave Alterar estiver marcada e nenhuma categoria for escolhida, o sistema pede para selecionar uma categoria.',
+        },
+        {
+          name: 'Marca, código comercial e descrição (em lote)',
+          type: 'Campos de texto',
+          required: 'Não',
+          rules:
+            'Marca e código comercial aceitam até 120 caracteres; descrição aceita até 3000 caracteres. Deixar em branco limpa o campo nos modelos selecionados. O aviso do código comercial lembra que o campo vazio limpa o código.',
+        },
+        {
+          name: 'Peso, potência e dimensões (em lote)',
+          type: 'Campos numéricos e decimais',
+          required: 'Não',
+          rules:
+            'Peso em kg maior ou igual a zero e até 999999; potência em watts como número inteiro maior ou igual a zero e até 10000000; altura, comprimento e largura positivos em centímetros até 999999,99, aceitando vírgula. Deixar em branco limpa o campo.',
+        },
+        {
+          name: 'Controle do equipamento (em lote)',
+          type: 'Dois cartões de escolha (Código individual ou Por quantidade)',
+          required: 'Não',
+          rules:
+            'Código individual gera código e QR Code por unidade; Por quantidade usa um único código e QR Code para todo o estoque. Só é aplicado quando a chave Alterar do controle está marcada.',
+        },
+        {
+          name: 'Manter a quantidade atual de equipamentos ativos de cada modelo',
+          type: 'Opção de estoque na edição em lote',
+          required: 'Recomendada',
+          rules:
+            'Cada modelo convertido usa a própria quantidade de equipamentos ativos como estoque. Modelos que já são por quantidade mantêm o saldo atual.',
+        },
+        {
+          name: 'Definir quantidade fixa em estoque para todos',
+          type: 'Opção de estoque com campo numérico',
+          required: 'Sim quando escolhida',
+          rules:
+            'Informe um número inteiro maior ou igual a zero e até 1000000. Todos os modelos selecionados que ficarem por quantidade recebem esse mesmo saldo em estoque.',
+        },
+      ],
+      actions: [
+        {
+          label: 'Selecionar todos visíveis (X) / Desmarcar visíveis (X)',
+          location: 'Barra acima dos cartões da aba Equipamentos',
+          behavior:
+            'Marca ou desmarca somente os modelos que estão aparecendo depois da busca e dos filtros. Se todos os visíveis já estiverem marcados, o botão vira Desmarcar visíveis (X).',
+          conditions:
+            'Exige permissão de gerenciamento do Armazém e modelos visíveis na tela.',
+        },
+        {
+          label: 'Limpar seleção',
+          location: 'Barra acima dos cartões da aba Equipamentos',
+          behavior:
+            'Desmarca todos os modelos selecionados, inclusive os que estão escondidos pela busca ou pelo filtro.',
+          conditions:
+            'Exige permissão de gerenciamento do Armazém e ao menos um modelo selecionado.',
+        },
+        {
+          label: 'Editar em lote (X)',
+          location: 'Barra acima dos cartões da aba Equipamentos',
+          behavior:
+            'Abre a janela Editar modelos em lote com a lista compacta dos modelos selecionados. O número entre parênteses é a quantidade de modelos selecionados.',
+          conditions:
+            'Exige permissão de gerenciamento do Armazém e ao menos um modelo selecionado.',
+        },
+        {
+          label: 'Aplicar alterações (X)',
+          location: 'Rodapé da janela Editar modelos em lote',
+          behavior:
+            'Envia somente os campos com a chave Alterar marcada. Quando há conversão de modelos com equipamentos individuais ou algum modelo bloqueado, abre a janela de confirmação antes de alterar qualquer coisa. O botão fica desativado enquanto nenhum campo estiver marcado.',
+          conditions:
+            'Exige permissão de gerenciamento do Armazém, ao menos um campo marcado e os valores preenchidos corretamente.',
+        },
+        {
+          label: 'Excluir individuais e converter (X)',
+          location:
+            'Janela de confirmação da edição em lote, quando não há modelos bloqueados',
+          behavior:
+            'Exclui os equipamentos individuais dos modelos listados, converte cada um para controle por quantidade, gera um único código e QR Code para todo o estoque e preserva o histórico de conferências e ordens de serviço concluídas. O número entre parênteses é a quantidade de modelos que serão convertidos.',
+          conditions:
+            'Aparece quando há modelos para converter com equipamentos individuais e nenhum bloqueio.',
+        },
+        {
+          label: 'Ignorar bloqueados e aplicar nos X elegíveis',
+          location:
+            'Janela de confirmação da edição em lote, quando há modelos bloqueados e outros sem impedimento',
+          behavior:
+            'Aplica as alterações somente nos modelos sem impedimento e deixa os bloqueados exatamente como estavam. O número entre parênteses é a quantidade de modelos que serão atualizados.',
+          conditions:
+            'Aparece quando há pelo menos um modelo bloqueado e pelo menos um modelo sem impedimento.',
+        },
+        {
+          label: 'Fechar',
+          location:
+            'Janela de confirmação da edição em lote, quando todos os modelos estão bloqueados',
+          behavior: 'Fecha o aviso sem alterar nenhum modelo.',
+          conditions:
+            'Aparece somente quando todos os modelos selecionados têm impedimento.',
+        },
+        {
+          label: 'Cancelar',
+          location:
+            'Rodapé da janela Editar modelos em lote e da janela de confirmação',
+          behavior:
+            'Na janela Editar modelos em lote, fecha a janela sem salvar. Na janela de confirmação, fecha somente a confirmação sem alterar nada e mantém a janela de edição aberta para ajuste.',
+          conditions: 'Disponível enquanto nenhuma operação está sendo enviada.',
+        },
       ],
       statuses: [
         {
@@ -911,8 +1105,43 @@ export const moduleArmazemExpedicao: ManualModule = {
           body:
             'Escolha uma cor e um prefixo curtos (por exemplo, LED, AUD, ESTR). A cor ajuda a localizar itens rapidamente nas telas de expedição, separação e conferência.',
         },
+        {
+          title: 'Use a busca antes de Selecionar todos visíveis',
+          body:
+            'A busca e o filtro de categoria definem quais modelos estão visíveis. Por isso, “Selecionar todos visíveis” marca apenas o resultado atual da tela; se mudar a busca depois, os modelos já marcados continuam selecionados e o contador mostra quantos estão escondidos.',
+        },
+        {
+          title: 'Nada muda antes da confirmação',
+          body:
+            'Ao clicar em Aplicar alterações, o sistema primeiro mostra o que será convertido e quais modelos têm impedimento. Só depois de confirmar os equipamentos individuais são excluídos e os modelos são alterados.',
+        },
       ],
       commonErrors: [
+        {
+          question: '“Marque ao menos um campo para alterar.” / botão Aplicar alterações desativado',
+          answer:
+            'Ative a chave Alterar de pelo menos um campo. Sem nenhum campo marcado, o botão Aplicar alterações fica desativado para evitar alterações sem querer.',
+        },
+        {
+          question: '“Selecione a categoria que será aplicada aos modelos selecionados.”',
+          answer:
+            'A chave Alterar da categoria está marcada, mas nenhuma categoria foi escolhida. Escolha uma categoria na lista ou desmarque a chave Alterar da categoria.',
+        },
+        {
+          question: '“Informe a quantidade fixa em estoque como número inteiro maior ou igual a zero.”',
+          answer:
+            'Ao escolher Definir quantidade fixa em estoque para todos, informe um número inteiro maior ou igual a zero. Se preferir manter a quantidade de ativos de cada modelo, escolha Manter a quantidade atual de equipamentos ativos de cada modelo.',
+        },
+        {
+          question: '“Nenhum modelo selecionado pode ser alterado nesta operação porque todos possuem impedimentos.”',
+          answer:
+            'Todos os modelos marcados têm algum impedimento, como Case, evento ou manutenção em aberto, ou saída/manutenção por quantidade. Clique em Fechar, ajuste a seleção ou resolva os impedimentos antes de tentar novamente.',
+        },
+        {
+          question: '“Um ou mais modelos de equipamento não existem ou não pertencem à unidade ativa do Armazém.”',
+          answer:
+            'A seleção contém um modelo que foi excluído ou é de outra unidade. Clique em Limpar seleção, confira o selo Unidade ativa no alto da tela e marque novamente os modelos.',
+        },
         {
           question: '“Use de 2 a 8 caracteres alfanuméricos no prefixo (A-Z e 0-9).”',
           answer: 'O prefixo da categoria aceita apenas letras maiúsculas e números, sem espaços.',
@@ -954,6 +1183,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Filtros de Equipamentos: busca por código, série, localização ou Case; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres).',
         'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar ou Reativar, Excluir modelo (para quem tem permissão de exclusão permanente) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
         'Conversão para controle por quantidade: na janela Editar modelo de um Equipamento Individual com equipamentos cadastrados, desmarque a opção de controle por código individual e clique em Salvar modelo. A janela de confirmação mostra quantos equipamentos individuais serão excluídos, explica que o modelo receberá um único código e QR Code para todo o estoque e permite ajustar o estoque final antes de clicar em Excluir individuais e converter. Depois de convertido, o código único aparece no aviso de confirmação, nos cartões e no detalhe do modelo, junto com o QR Code para baixar ou imprimir.',
+        'A edição em lote da aba Equipamentos usa as mesmas regras de conversão e de bloqueio descritas aqui para cada modelo selecionado, inclusive o código da ordem de serviço em aberto.',
         'Separação e retorno em lote: com o código único ou o QR Code do modelo por quantidade, a equipe do Armazém informa de 1 até a quantidade restante na separação e de 1 até a quantidade pendente na conferência de retorno. Na manutenção, a ordem de serviço mostra a quantidade enviada, por exemplo 3 un.',
         'Ações por unidade: Gerenciar (abre a janela de detalhe), QR Code (gera, baixa ou imprime) e Excluir Case ou Equipamento (para quem tem permissão de exclusão permanente).',
         'Alertas de integridade do Case: “Falta 2x Cabo de força (atual/esperado)”, itens acima da receita ou itens fora da receita.',
