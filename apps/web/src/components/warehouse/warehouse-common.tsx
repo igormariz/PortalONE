@@ -1,12 +1,49 @@
-import type {
-  WarehouseCase,
-  WarehouseIntegrityStatus,
-  WarehouseStatus,
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type WarehouseCase,
+  type WarehouseIntegrityStatus,
+  type WarehouseStatus,
 } from '@portalone/shared';
-import { Box, Boxes, ImageOff } from 'lucide-react';
+import { Box, Boxes, Building2, ImageOff } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useWarehouseMediaUrl } from '@/hooks/use-warehouse-media-url';
 import { cn } from '@/lib/utils';
+import { useWarehouseActiveUnit } from './warehouse-unit-gate';
+
+export function ActiveWarehouseUnitNotice({
+  className,
+  hint,
+}: {
+  className?: string;
+  hint?: string;
+}) {
+  const unit = useWarehouseActiveUnit();
+  return (
+    <div
+      data-active-warehouse-notice="true"
+      className={cn(
+        'flex min-w-0 items-center gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5',
+        className,
+      )}
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-white text-amber-600">
+        <Building2 className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[10px] font-semibold tracking-wide text-amber-800 uppercase">
+          Unidade ativa
+        </p>
+        <p className="truncate text-sm font-bold text-zinc-900">{unit.name}</p>
+        {hint ? (
+          <p className="text-[11px] leading-snug text-zinc-600">{hint}</p>
+        ) : null}
+      </div>
+      <Badge variant="outline" className="shrink-0 bg-white">
+        {COMPANY_UNIT_TYPE_LABELS[unit.unitType]}
+      </Badge>
+    </div>
+  );
+}
 
 export const STATUS_LABELS: Record<WarehouseStatus, string> = {
   DISPONIVEL: 'Disponível',

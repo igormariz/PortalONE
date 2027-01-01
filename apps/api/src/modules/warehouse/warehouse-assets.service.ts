@@ -289,10 +289,29 @@ export async function createWarehouseAssetsBatch(
   actorUserId: string,
 ): Promise<WarehouseAsset[]> {
   const createdIds = await db.transaction(async (tx) => {
+    if (!input.warehouseId) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_UNIT_REQUIRED',
+        'Selecione a unidade ativa do Armazém para cadastrar equipamentos.',
+      );
+    }
     const itemModel = await getItemModelOrThrow(tx, input.itemModelId);
-    const warehouse = input.warehouseId
-      ? await assertActiveWarehouse(tx, input.warehouseId)
-      : null;
+    const warehouse = await assertActiveWarehouse(tx, input.warehouseId);
+    if (!warehouse.hasWarehouse) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_UNIT_INVALID',
+        'A unidade selecionada não opera como Armazém.',
+      );
+    }
+    if (itemModel.warehouseId !== warehouse.id) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_ITEM_MODEL_UNIT_MISMATCH',
+        'O modelo de equipamento selecionado pertence a outra unidade de armazém.',
+      );
+    }
 
     if (!itemModel.isActive) {
       throw new HttpError(
@@ -322,7 +341,7 @@ export async function createWarehouseAssetsBatch(
         codes.map((assetCode) => ({
           assetCode,
           itemModelId: itemModel.id,
-          warehouseId: warehouse?.id ?? null,
+          warehouseId: warehouse.id,
           status: 'DISPONIVEL' as const,
           serialNumber,
           acquiredAt: input.acquiredAt ?? null,

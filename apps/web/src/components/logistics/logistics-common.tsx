@@ -1,15 +1,19 @@
-import type {
-  EventStatus,
-  LogisticsAllocationStatus,
-  LogisticsAvailableUnit,
-  LogisticsCatalogModel,
-  LogisticsEventCounts,
-  LogisticsKit,
-  LogisticsListStatus,
-  WarehouseDispatchStatus,
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type CompanyUnitType,
+  type EventStatus,
+  type LogisticsAllocationStatus,
+  type LogisticsAvailableUnit,
+  type LogisticsCatalogModel,
+  type LogisticsEventCounts,
+  type LogisticsKit,
+  type LogisticsListStatus,
+  type WarehouseDispatchStatus,
 } from '@portalone/shared';
+import { Building2 } from 'lucide-react';
 import type { SearchableSelectOption } from '@/components/ui/searchable-select';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -19,6 +23,36 @@ import {
   WarehouseIntegrityBadge,
   WarehouseModelImage,
 } from '@/components/warehouse/warehouse-common';
+
+export function LogisticsUnitBadge({
+  unitName,
+  unitType,
+  className,
+}: {
+  unitName: string | null | undefined;
+  unitType: CompanyUnitType | null | undefined;
+  className?: string;
+}) {
+  if (!unitName) return null;
+  return (
+    <span
+      data-logistics-unit-badge="true"
+      title={unitName}
+      className={cn(
+        'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-amber-200/80 bg-amber-50 px-2 py-0.5 text-[10px] leading-3 font-semibold text-amber-900',
+        className,
+      )}
+    >
+      <Building2 className="size-3 shrink-0 text-amber-600" />
+      <span className="truncate">{unitName}</span>
+      {unitType ? (
+        <span className="shrink-0 font-medium text-amber-700/80">
+          · {COMPANY_UNIT_TYPE_LABELS[unitType]}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 export const LOGISTICS_EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   PLANEJAMENTO: 'Planejamento',
@@ -252,6 +286,10 @@ export function renderLogisticsCatalogModel(option: SearchableSelectOption) {
               Por quantidade
             </Badge>
           ) : null}
+          <LogisticsUnitBadge
+            unitName={model.unitName}
+            unitType={model.unitType}
+          />
         </span>
         <span className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
           {model.categoryName ? (
@@ -325,6 +363,7 @@ export function renderKitOption(option: SearchableSelectOption) {
             className="py-0 text-[10px]"
           />
         ) : null}
+        <LogisticsUnitBadge unitName={kit.unitName} unitType={kit.unitType} />
         <span className="truncate">
           {kit.items.length} componente(s) ·{' '}
           {kit.items

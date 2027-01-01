@@ -34,10 +34,6 @@ import { ConfirmDeleteDialog } from '@/components/ui/confirm-delete-dialog';
 import { useValidationAlert } from '@/components/ui/floating-alert';
 import { Input } from '@/components/ui/input';
 import {
-  SearchableSelect,
-  type SearchableSelectOption,
-} from '@/components/ui/searchable-select';
-import {
   CategoryPill,
   PhysicalWarehouseChip,
   StudioEmptyState,
@@ -54,19 +50,15 @@ import {
   WarehouseStatusBadge,
   formatModelDimensions,
 } from '@/components/warehouse/warehouse-common';
-import {
-  renderWarehouseLocationOption,
-  warehouseLocationOption,
-} from '@/components/warehouse/warehouse-search-options';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getErrorMessage } from '@/lib/format';
+import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   deleteWarehouseCase,
   deleteWarehouseCaseModel,
   getWarehouseCaseModel,
   listWarehouseCases,
   listWarehouseCategories,
-  listWarehouses,
   setWarehouseCaseModelActive,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
@@ -158,10 +150,6 @@ export function WarehouseCaseModelDetailPage() {
     useState<'ALL' | WarehouseStatus>('ALL');
   const [integrityFilter, setIntegrityFilter] =
     useState<'ALL' | WarehouseIntegrityStatus>('ALL');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [warehouseOption, setWarehouseOption] =
-    useState<SearchableSelectOption | null>(null);
-  const [withoutWarehouse, setWithoutWarehouse] = useState(false);
   const [page, setPage] = useState(1);
 
   const [cases, setCases] = useState<WarehouseCase[]>([]);
@@ -220,7 +208,6 @@ export function WarehouseCaseModelDetailPage() {
       q: debouncedSearch || undefined,
       status: statusFilter,
       integrityStatus: integrityFilter,
-      warehouseId: withoutWarehouse ? 'NONE' : warehouseId || undefined,
       page,
       pageSize: 24,
     })
@@ -244,11 +231,22 @@ export function WarehouseCaseModelDetailPage() {
     debouncedSearch,
     statusFilter,
     integrityFilter,
-    warehouseId,
-    withoutWarehouse,
     page,
     refreshTick,
   ]);
+
+  useRealtimeSubscription({
+    domains: [
+      'warehouse',
+      'warehouse_inventory',
+      'logistics_events',
+      'settings',
+    ],
+    debounceMs: 250,
+    onEvent: () => {
+      setRefreshTick((current) => current + 1);
+    },
+  });
 
   function handleSaved(message: string) {
     setNotice(message);
@@ -600,47 +598,17 @@ export function WarehouseCaseModelDetailPage() {
         </div>
 
         <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
-          <div className="grid gap-3 md:grid-cols-[1fr_280px]">
-            <div className="relative min-w-0">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-              <Input
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Buscar por código (ex.: 1 ou 00001), apelido ou localização..."
-                aria-label="Buscar cases deste modelo"
-                className="pl-9"
-              />
-            </div>
-
-            <SearchableSelect
-              value={warehouseId || null}
-              selectedOption={warehouseOption}
-              onChange={(val, opt) => {
-                setWarehouseId(val ?? '');
-                setWarehouseOption(opt);
-                setWithoutWarehouse(false);
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+            <Input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
                 setPage(1);
               }}
-              loadOptions={async (query) => {
-                const items = await listWarehouses({
-                  q: query || undefined,
-                  isActive: 'all',
-                  limit: 30,
-                });
-                return {
-                  options: items.map(warehouseLocationOption),
-                  hasMore: items.length >= 30,
-                };
-              }}
-              renderOption={renderWarehouseLocationOption}
-              placeholder="Todos os armazéns"
-              searchPlaceholder="Buscar armazém físico..."
-              allowClear
-              disabled={withoutWarehouse}
-              aria-label="Filtrar cases do modelo por armazém"
+              placeholder="Buscar por código (ex.: 1 ou 00001), apelido ou localização..."
+              aria-label="Buscar cases deste modelo"
+              className="pl-9"
             />
           </div>
 
@@ -711,23 +679,6 @@ export function WarehouseCaseModelDetailPage() {
                   </button>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => {
-                  setWithoutWarehouse((current) => !current);
-                  setWarehouseId('');
-                  setWarehouseOption(null);
-                  setPage(1);
-                }}
-                className={cn(
-                  'min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                  withoutWarehouse
-                    ? 'border-amber-400 bg-amber-50 text-amber-950'
-                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-                )}
-              >
-                Sem armazém
-              </button>
             </div>
           </div>
         </div>
@@ -749,11 +700,7 @@ export function WarehouseCaseModelDetailPage() {
             icon={<Boxes className="size-5" />}
             title="Nenhum case físico encontrado"
             description={
-              search ||
-              statusFilter !== 'ALL' ||
-              integrityFilter !== 'ALL' ||
-              warehouseId ||
-              withoutWarehouse
+              search || statusFilter !== 'ALL' || integrityFilter !== 'ALL'
                 ? 'Ajuste os filtros acima ou limpe a busca para visualizar todos os cases deste modelo.'
                 : 'Adicione o primeiro case físico deste modelo para começar a conferir a receita.'
             }

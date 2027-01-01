@@ -524,6 +524,7 @@ export async function listWarehouseCaseAvailableAssets(
       and(
         eq(warehouseCaseModelItems.caseModelId, row.case.caseModelId),
         eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
+        unitId ? eq(warehouseItemModels.warehouseId, unitId) : undefined,
       ),
     );
 
@@ -600,10 +601,29 @@ export async function createWarehouseCasesBatch(
   actorUserId: string,
 ): Promise<WarehouseCase[]> {
   const createdIds = await db.transaction(async (tx) => {
+    if (!input.warehouseId) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_UNIT_REQUIRED',
+        'Selecione a unidade ativa do Armazém para cadastrar cases.',
+      );
+    }
     const caseModel = await getCaseModelOrThrow(tx, input.caseModelId);
-    const warehouse = input.warehouseId
-      ? await assertActiveWarehouse(tx, input.warehouseId)
-      : null;
+    const warehouse = await assertActiveWarehouse(tx, input.warehouseId);
+    if (!warehouse.hasWarehouse) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_UNIT_INVALID',
+        'A unidade selecionada não opera como Armazém.',
+      );
+    }
+    if (caseModel.warehouseId !== warehouse.id) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_CASE_MODEL_UNIT_MISMATCH',
+        'O modelo de case selecionado pertence a outra unidade de armazém.',
+      );
+    }
 
     if (!caseModel.isActive) {
       throw new HttpError(
@@ -619,6 +639,7 @@ export async function createWarehouseCasesBatch(
         itemModelName: warehouseItemModels.name,
         itemModelKind: warehouseItemModels.itemKind,
         expectedQuantity: warehouseCaseModelItems.expectedQuantity,
+        itemModelWarehouseId: warehouseItemModels.warehouseId,
       })
       .from(warehouseCaseModelItems)
       .innerJoin(
@@ -627,6 +648,18 @@ export async function createWarehouseCasesBatch(
       )
       .where(eq(warehouseCaseModelItems.caseModelId, caseModel.id))
       .orderBy(asc(warehouseItemModels.name));
+
+    if (
+      composition.some(
+        (line) => line.itemModelWarehouseId !== warehouse.id,
+      )
+    ) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_CASE_ITEM_UNIT_MISMATCH',
+        'A receita deste modelo de case contém equipamentos de outra unidade de armazém.',
+      );
+    }
 
     const equipmentComposition = composition;
     const equipmentModelIds = equipmentComposition.map(
@@ -709,6 +742,13 @@ export async function createWarehouseCasesBatch(
 
       for (const asset of selectedRows) {
         await assertNotAllocatedInField(tx, 'ASSET', asset.id);
+        if (asset.warehouseId !== warehouse.id) {
+          throw new HttpError(
+            400,
+            'WAREHOUSE_ASSET_UNIT_MISMATCH',
+            `O equipamento ${asset.assetCode} pertence a outra unidade de armazém e não pode entrar neste case.`,
+          );
+        }
         if (asset.caseId) {
           throw new HttpError(
             409,
@@ -761,6 +801,7 @@ export async function createWarehouseCasesBatch(
           .where(
             and(
               eq(warehouseAssets.itemModelId, line.itemModelId),
+              eq(warehouseAssets.warehouseId, warehouse.id),
               isNull(warehouseAssets.caseId),
               ne(warehouseAssets.status, 'BAIXADO'),
               alreadyPickedIds.length > 0
@@ -773,11 +814,6 @@ export async function createWarehouseCasesBatch(
             ),
           )
           .orderBy(
-            ...(warehouse
-              ? [
-                  sql`case when ${warehouseAssets.warehouseId} = ${warehouse.id} then 0 when ${warehouseAssets.warehouseId} is null then 1 else 2 end asc`,
-                ]
-              : []),
             sql`case when ${warehouseAssets.status} = 'DISPONIVEL' then 0 else 1 end asc`,
             asc(warehouseAssets.assetCode),
           )
@@ -822,7 +858,7 @@ export async function createWarehouseCasesBatch(
         codes.map((caseCode, index) => ({
           caseCode,
           caseModelId: caseModel.id,
-          warehouseId: warehouse?.id ?? null,
+          warehouseId: warehouse.id,
           nickname:
             input.nickname
               ? input.quantity > 1
@@ -865,9 +901,7 @@ export async function createWarehouseCasesBatch(
             .update(warehouseAssets)
             .set({
               caseId: caseRow.id,
-              ...(warehouse && asset.warehouseId !== warehouse.id
-                ? { warehouseId: warehouse.id }
-                : {}),
+              warehouseId: warehouse.id,
               updatedAt: new Date(),
             })
             .where(eq(warehouseAssets.id, asset.id));
@@ -1078,6 +1112,14 @@ export async function linkWarehouseAssetsToCase(
       if (asset.caseId === caseId) continue;
 
       await assertNotAllocatedInField(tx, 'ASSET', asset.id);
+
+      if (asset.warehouseId !== caseRow.warehouseId) {
+        throw new HttpError(
+          400,
+          'WAREHOUSE_ASSET_UNIT_MISMATCH',
+          `O equipamento ${asset.assetCode} pertence a outra unidade de armazém e não pode ser vinculado a este case.`,
+        );
+      }
 
       if (asset.caseId) {
         throw new HttpError(

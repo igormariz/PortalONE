@@ -25,6 +25,7 @@ import {
   ilike,
   inArray,
   isNotNull,
+  isNull,
   ne,
   or,
   sql,
@@ -43,6 +44,7 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
@@ -68,6 +70,8 @@ type ItemModelRow = {
   categoryName: string;
   categoryPrefix: string;
   categoryColor: string;
+  unitName: string | null;
+  unitType: string | null;
 };
 
 async function loadAssetCountsByModel(itemModelIds: string[]) {
@@ -86,7 +90,16 @@ async function loadAssetCountsByModel(itemModelIds: string[]) {
       value: count(),
     })
     .from(warehouseAssets)
-    .where(inArray(warehouseAssets.itemModelId, uniqueIds))
+    .innerJoin(
+      warehouseItemModels,
+      eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+    )
+    .where(
+      and(
+        inArray(warehouseAssets.itemModelId, uniqueIds),
+        sql`${warehouseAssets.warehouseId} is not distinct from ${warehouseItemModels.warehouseId}`,
+      ),
+    )
     .groupBy(warehouseAssets.itemModelId, warehouseAssets.status);
 
   for (const id of uniqueIds) {
@@ -131,6 +144,10 @@ function toItemModel(
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
     categoryColor: row.categoryColor,
+    warehouseId: row.itemModel.warehouseId,
+    unitId: row.itemModel.warehouseId,
+    unitName: row.unitName,
+    unitType: row.unitType as WarehouseItemModel['unitType'],
     name: row.itemModel.name,
     brand: row.itemModel.brand,
     modelCode: row.itemModel.modelCode,
@@ -165,9 +182,11 @@ async function loadItemModelRows(
     pageSize?: number;
   },
   ids?: string[],
+  unitId?: string,
 ): Promise<ItemModelRow[]> {
   const conditions = [];
   if (ids) conditions.push(inArray(warehouseItemModels.id, ids));
+  if (unitId) conditions.push(eq(warehouseItemModels.warehouseId, unitId));
   if (query.categoryId) conditions.push(eq(warehouseItemModels.categoryId, query.categoryId));
   if (query.isActive === 'true') conditions.push(eq(warehouseItemModels.isActive, true));
   if (query.isActive === 'false') conditions.push(eq(warehouseItemModels.isActive, false));
@@ -199,12 +218,15 @@ async function loadItemModelRows(
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
       categoryColor: warehouseCategories.color,
+      unitName: warehouses.name,
+      unitType: warehouses.unitType,
     })
     .from(warehouseItemModels)
     .innerJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseItemModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseItemModels.warehouseId))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(warehouseCategories.name), asc(warehouseItemModels.name));
 
@@ -221,8 +243,8 @@ export async function listWarehouseItemModels(query: {
   trackByAsset?: boolean;
   limit?: number;
   pageSize?: number;
-}): Promise<WarehouseItemModel[]> {
-  const rows = await loadItemModelRows(query);
+}, unitId?: string): Promise<WarehouseItemModel[]> {
+  const rows = await loadItemModelRows(query, undefined, unitId);
   const modelIds = rows.map((row) => row.itemModel.id);
   const counts = await loadAssetCountsByModel(modelIds);
 
@@ -240,8 +262,8 @@ export async function listWarehouseItemModels(query: {
   );
 }
 
-export async function getWarehouseItemModel(id: string): Promise<WarehouseItemModel> {
-  const rows = await loadItemModelRows({ isActive: 'all' }, [id]);
+export async function getWarehouseItemModel(id: string, unitId?: string): Promise<WarehouseItemModel> {
+  const rows = await loadItemModelRows({ isActive: 'all' }, [id], unitId);
   const row = rows[0];
 
   if (!row) {
@@ -267,8 +289,15 @@ export async function getWarehouseItemModel(id: string): Promise<WarehouseItemMo
 
 export async function getWarehouseItemModelDetail(
   id: string,
+  unitId?: string,
 ): Promise<WarehouseItemModelDetail> {
-  const base = await getWarehouseItemModel(id);
+  const base = await getWarehouseItemModel(id, unitId);
+  const assetUnitCondition = base.warehouseId
+    ? eq(warehouseAssets.warehouseId, base.warehouseId)
+    : isNull(warehouseAssets.warehouseId);
+  const linkedCaseUnitCondition = base.warehouseId
+    ? eq(warehouseCaseModels.warehouseId, base.warehouseId)
+    : isNull(warehouseCaseModels.warehouseId);
 
   const [summaryRows, linkedCaseRows] = await Promise.all([
     db
@@ -284,7 +313,7 @@ export async function getWarehouseItemModelDetail(
         unlinkedActiveAssets: sql<number>`count(*) filter (where ${warehouseAssets.status} <> 'BAIXADO' and ${warehouseAssets.caseId} is null)::int`,
       })
       .from(warehouseAssets)
-      .where(eq(warehouseAssets.itemModelId, id)),
+      .where(and(eq(warehouseAssets.itemModelId, id), assetUnitCondition)),
     db
       .select({
         id: warehouseCaseModels.id,
@@ -305,7 +334,12 @@ export async function getWarehouseItemModelDetail(
         warehouseCategories,
         eq(warehouseCategories.id, warehouseCaseModels.categoryId),
       )
-      .where(eq(warehouseCaseModelItems.itemModelId, id))
+      .where(
+        and(
+          eq(warehouseCaseModelItems.itemModelId, id),
+          linkedCaseUnitCondition,
+        ),
+      )
       .orderBy(desc(warehouseCaseModels.isActive), asc(warehouseCaseModels.name)),
   ]);
 
@@ -341,7 +375,15 @@ export async function getWarehouseItemModelDetail(
 
 export async function createWarehouseItemModel(
   input: WarehouseItemModelCreateRequest,
+  unitId: string,
 ): Promise<WarehouseItemModel> {
+  if (input.warehouseId && input.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Não é possível criar um modelo de equipamento em outra unidade.',
+    );
+  }
   await getCategoryOrThrow(db, input.categoryId);
   const equipmentMode: WarehouseEquipmentMode = input.equipmentMode ?? 'INDIVIDUAL';
   const trackByAsset =
@@ -353,6 +395,7 @@ export async function createWarehouseItemModel(
     .insert(warehouseItemModels)
     .values({
       categoryId: input.categoryId,
+      warehouseId: unitId,
       name: input.name,
       brand: input.brand ?? null,
       modelCode: input.modelCode ?? null,
@@ -382,7 +425,7 @@ export async function createWarehouseItemModel(
     .returning();
 
   if (!created) throw new Error('Unable to create warehouse item model');
-  return getWarehouseItemModel(created.id);
+  return getWarehouseItemModel(created.id, unitId);
 }
 
 async function assertTrackingModeChangeAllowed(
@@ -526,6 +569,7 @@ async function assertEquipmentModeChangeAllowed(
 export async function updateWarehouseItemModel(
   id: string,
   input: WarehouseItemModelUpdateRequest,
+  unitId?: string,
 ): Promise<WarehouseItemModel> {
   await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -540,6 +584,21 @@ export async function updateWarehouseItemModel(
         404,
         'WAREHOUSE_ITEM_MODEL_NOT_FOUND',
         'Modelo de item não encontrado.',
+      );
+    }
+
+    if (unitId !== undefined && existing.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Este modelo de equipamento pertence a outra unidade de armazém.',
+      );
+    }
+    if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível mover um modelo de equipamento para outra unidade.',
       );
     }
 
@@ -631,7 +690,7 @@ export async function updateWarehouseItemModel(
       .where(eq(warehouseItemModels.id, id));
   });
 
-  return getWarehouseItemModel(id);
+  return getWarehouseItemModel(id, unitId);
 }
 
 export async function setWarehouseItemModelActive(
@@ -664,6 +723,8 @@ type CaseModelRow = {
   categoryName: string;
   categoryPrefix: string;
   categoryColor: string;
+  unitName: string | null;
+  unitType: string | null;
 };
 
 async function loadCaseModelRows(
@@ -675,9 +736,11 @@ async function loadCaseModelRows(
     pageSize?: number;
   },
   ids?: string[],
+  unitId?: string,
 ): Promise<CaseModelRow[]> {
   const conditions = [];
   if (ids) conditions.push(inArray(warehouseCaseModels.id, ids));
+  if (unitId) conditions.push(eq(warehouseCaseModels.warehouseId, unitId));
   if (query.categoryId) conditions.push(eq(warehouseCaseModels.categoryId, query.categoryId));
   if (query.isActive === 'true') conditions.push(eq(warehouseCaseModels.isActive, true));
   if (query.isActive === 'false') conditions.push(eq(warehouseCaseModels.isActive, false));
@@ -698,12 +761,15 @@ async function loadCaseModelRows(
       categoryName: warehouseCategories.name,
       categoryPrefix: warehouseCategories.prefix,
       categoryColor: warehouseCategories.color,
+      unitName: warehouses.name,
+      unitType: warehouses.unitType,
     })
     .from(warehouseCaseModels)
     .innerJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCaseModels.warehouseId))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(warehouseCategories.name), asc(warehouseCaseModels.name));
 
@@ -732,7 +798,16 @@ async function loadCaseComposition(caseModelIds: string[]) {
       warehouseItemModels,
       eq(warehouseItemModels.id, warehouseCaseModelItems.itemModelId),
     )
-    .where(inArray(warehouseCaseModelItems.caseModelId, uniqueIds))
+    .innerJoin(
+      warehouseCaseModels,
+      eq(warehouseCaseModels.id, warehouseCaseModelItems.caseModelId),
+    )
+    .where(
+      and(
+        inArray(warehouseCaseModelItems.caseModelId, uniqueIds),
+        sql`${warehouseItemModels.warehouseId} is not distinct from ${warehouseCaseModels.warehouseId}`,
+      ),
+    )
     .orderBy(asc(warehouseItemModels.name));
 
   const equipmentModelIds = rows.map((row) => row.itemModelId);
@@ -790,7 +865,16 @@ async function loadCaseCountsByModel(caseModelIds: string[]) {
         integrityStatus: warehouseCases.integrityStatus,
       })
       .from(warehouseCases)
-      .where(inArray(warehouseCases.caseModelId, uniqueIds)),
+      .innerJoin(
+        warehouseCaseModels,
+        eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+      )
+      .where(
+        and(
+          inArray(warehouseCases.caseModelId, uniqueIds),
+          sql`${warehouseCases.warehouseId} is not distinct from ${warehouseCaseModels.warehouseId}`,
+        ),
+      ),
     db
       .select({
         caseId: logisticsAllocations.caseId,
@@ -898,6 +982,10 @@ function toCaseModel(
     categoryName: row.categoryName,
     categoryPrefix: row.categoryPrefix,
     categoryColor: row.categoryColor,
+    warehouseId: row.caseModel.warehouseId,
+    unitId: row.caseModel.warehouseId,
+    unitName: row.unitName,
+    unitType: row.unitType as WarehouseCaseModel['unitType'],
     codePrefix: row.categoryPrefix,
     name: row.caseModel.name,
     caseType: row.caseModel.caseType as WarehouseCaseType,
@@ -943,8 +1031,8 @@ export async function listWarehouseCaseModels(query: {
   isActive?: 'all' | 'true' | 'false';
   limit?: number;
   pageSize?: number;
-}): Promise<WarehouseCaseModel[]> {
-  const rows = await loadCaseModelRows(query);
+}, unitId?: string): Promise<WarehouseCaseModel[]> {
+  const rows = await loadCaseModelRows(query, undefined, unitId);
   const ids = rows.map((row) => row.caseModel.id);
   const [composition, counts] = await Promise.all([
     loadCaseComposition(ids),
@@ -960,8 +1048,8 @@ export async function listWarehouseCaseModels(query: {
   );
 }
 
-export async function getWarehouseCaseModel(id: string): Promise<WarehouseCaseModel> {
-  const rows = await loadCaseModelRows({ isActive: 'all' }, [id]);
+export async function getWarehouseCaseModel(id: string, unitId?: string): Promise<WarehouseCaseModel> {
+  const rows = await loadCaseModelRows({ isActive: 'all' }, [id], unitId);
   const row = rows[0];
 
   if (!row) {
@@ -987,6 +1075,7 @@ export async function getWarehouseCaseModel(id: string): Promise<WarehouseCaseMo
 async function validateComposition(
   executor: WarehouseDb,
   items: Array<{ itemModelId: string; expectedQuantity: number }>,
+  unitId?: string,
 ): Promise<
   Array<{
     itemModelId: string;
@@ -1020,6 +1109,7 @@ async function validateComposition(
         itemKind: warehouseItemModels.itemKind,
         equipmentMode: warehouseItemModels.equipmentMode,
         trackByAsset: warehouseItemModels.trackByAsset,
+        warehouseId: warehouseItemModels.warehouseId,
       })
       .from(warehouseItemModels)
       .where(inArray(warehouseItemModels.id, [...unique.keys()]));
@@ -1029,6 +1119,17 @@ async function validateComposition(
         400,
         'WAREHOUSE_CASE_MODEL_INVALID_ITEM',
         'Um ou mais modelos de item da composição não existem.',
+      );
+    }
+
+    if (
+      unitId !== undefined &&
+      existing.some((item) => item.warehouseId !== unitId)
+    ) {
+      throw new HttpError(
+        400,
+        'WAREHOUSE_CASE_MODEL_ITEM_UNIT_MISMATCH',
+        'A composição do modelo de case contém equipamentos de outra unidade. Selecione apenas modelos da unidade ativa.',
       );
     }
 
@@ -1075,15 +1176,24 @@ async function validateComposition(
 
 export async function createWarehouseCaseModel(
   input: WarehouseCaseModelCreateRequest,
+  unitId: string,
 ): Promise<WarehouseCaseModel> {
+  if (input.warehouseId && input.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Não é possível criar um modelo de case em outra unidade.',
+    );
+  }
   await getCategoryOrThrow(db, input.categoryId);
-  const composition = await validateComposition(db, input.items);
+  const composition = await validateComposition(db, input.items, unitId);
 
   const createdId = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(warehouseCaseModels)
       .values({
         categoryId: input.categoryId,
+        warehouseId: unitId,
         name: input.name,
         description: input.description ?? null,
         tareWeightKg:
@@ -1121,19 +1231,36 @@ export async function createWarehouseCaseModel(
     return created.id;
   });
 
-  return getWarehouseCaseModel(createdId);
+  return getWarehouseCaseModel(createdId, unitId);
 }
 
 export async function updateWarehouseCaseModel(
   id: string,
   input: WarehouseCaseModelUpdateRequest,
+  unitId?: string,
 ): Promise<WarehouseCaseModelUpdateResponse> {
   const existing = await getCaseModelOrThrow(db, id);
+  if (unitId !== undefined && existing.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este modelo de case pertence a outra unidade de armazém.',
+    );
+  }
+  if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Não é possível mover um modelo de case para outra unidade.',
+    );
+  }
   if (input.categoryId && input.categoryId !== existing.categoryId) {
     await getCategoryOrThrow(db, input.categoryId);
   }
   const composition =
-    input.items !== undefined ? await validateComposition(db, input.items) : null;
+    input.items !== undefined
+      ? await validateComposition(db, input.items, unitId)
+      : null;
   const previousComposition =
     composition !== null
       ? await db
@@ -1306,7 +1433,7 @@ export async function updateWarehouseCaseModel(
     }
   });
 
-  const caseModel = await getWarehouseCaseModel(id);
+  const caseModel = await getWarehouseCaseModel(id, unitId);
 
   if (affectedCaseIds.length === 0) {
     return {

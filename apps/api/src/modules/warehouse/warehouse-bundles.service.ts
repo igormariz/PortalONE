@@ -22,10 +22,12 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
 import { loadModelAvailability } from '../logistics/logistics-model-availability.service.js';
+import { assertActiveWarehouse } from '../warehouses/warehouses.service.js';
 import {
   getCategoryOrThrow,
   nextWarehouseCodes,
@@ -99,11 +101,16 @@ async function loadBundleItems(bundleIds: string[]) {
             value: count(),
           })
           .from(warehouseAssets)
+          .innerJoin(
+            warehouseItemModels,
+            eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+          )
           .where(
             and(
               inArray(warehouseAssets.itemModelId, trackedItemIds),
               sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
               isNull(warehouseAssets.caseId),
+              sql`${warehouseAssets.warehouseId} is not distinct from ${warehouseItemModels.warehouseId}`,
             ),
           )
           .groupBy(warehouseAssets.itemModelId)
@@ -115,10 +122,15 @@ async function loadBundleItems(bundleIds: string[]) {
             value: count(),
           })
           .from(warehouseCases)
+          .innerJoin(
+            warehouseCaseModels,
+            eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+          )
           .where(
             and(
               inArray(warehouseCases.caseModelId, caseModelIds),
               sql`${warehouseCases.status} not in ('MANUTENCAO', 'BAIXADO')`,
+              sql`${warehouseCases.warehouseId} is not distinct from ${warehouseCaseModels.warehouseId}`,
             ),
           )
           .groupBy(warehouseCases.caseModelId)
@@ -183,6 +195,7 @@ async function validateBundleItems(
     caseModelId: string | null;
     quantity: number;
   }>,
+  unitId?: string,
 ) {
   const itemIds = items
     .map((item) => item.itemModelId)
@@ -198,13 +211,18 @@ async function validateBundleItems(
             id: warehouseItemModels.id,
             name: warehouseItemModels.name,
             equipmentMode: warehouseItemModels.equipmentMode,
+            warehouseId: warehouseItemModels.warehouseId,
           })
           .from(warehouseItemModels)
           .where(inArray(warehouseItemModels.id, itemIds))
       : Promise.resolve([]),
     caseIds.length > 0
       ? db
-          .select({ id: warehouseCaseModels.id })
+          .select({
+            id: warehouseCaseModels.id,
+            name: warehouseCaseModels.name,
+            warehouseId: warehouseCaseModels.warehouseId,
+          })
           .from(warehouseCaseModels)
           .where(inArray(warehouseCaseModels.id, caseIds))
       : Promise.resolve([]),
@@ -218,6 +236,27 @@ async function validateBundleItems(
     );
   }
 
+  if (caseRows.length !== new Set(caseIds).size) {
+    throw new HttpError(
+      400,
+      'WAREHOUSE_BUNDLE_INVALID_CASE_MODEL',
+      'Um ou mais modelos de case do kit não existem.',
+    );
+  }
+
+  if (unitId !== undefined) {
+    const mismatched =
+      itemRows.find((row) => row.warehouseId !== unitId) ??
+      caseRows.find((row) => row.warehouseId !== unitId);
+    if (mismatched) {
+      throw new HttpError(
+        400,
+        'KIT_ITEM_UNIT_MISMATCH',
+        `O item "${mismatched.name}" pertence a outra unidade de armazém. Um Kit de equipamentos só pode conter modelos da própria unidade.`,
+      );
+    }
+  }
+
   const caseOnlyEquipment = itemRows.find(
     (row) => row.equipmentMode === 'EM_CASE',
   );
@@ -229,14 +268,18 @@ async function validateBundleItems(
       { itemModelId: caseOnlyEquipment.id },
     );
   }
+}
 
-  if (caseRows.length !== new Set(caseIds).size) {
+async function assertValidKitUnit(unitId: string) {
+  const warehouse = await assertActiveWarehouse(db, unitId);
+  if (!warehouse.hasWarehouse) {
     throw new HttpError(
       400,
-      'WAREHOUSE_BUNDLE_INVALID_CASE_MODEL',
-      'Um ou mais modelos de case do kit não existem.',
+      'WAREHOUSE_UNIT_INVALID',
+      'A unidade selecionada não opera como Armazém.',
     );
   }
+  return warehouse;
 }
 
 function mapBundleError(error: unknown): never {
@@ -264,6 +307,7 @@ function mapBundleError(error: unknown): never {
 export async function listWarehouseBundles(query: {
   q?: string;
   categoryId?: string;
+  unitId?: string;
   eventId?: string;
   includeArchived?: boolean;
   isActive?: 'all' | 'true' | 'false';
@@ -280,15 +324,21 @@ export async function listWarehouseBundles(query: {
       bundle: warehouseBundles,
       categoryName: warehouseCategories.name,
       categoryColor: warehouseCategories.color,
+      unitName: warehouses.name,
+      unitType: warehouses.unitType,
     })
     .from(warehouseBundles)
     .leftJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseBundles.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseBundles.warehouseId))
     .where(
       and(
         activeCondition,
+        query.unitId
+          ? eq(warehouseBundles.warehouseId, query.unitId)
+          : undefined,
         query.categoryId
           ? eq(warehouseBundles.categoryId, query.categoryId)
           : undefined,
@@ -386,6 +436,10 @@ export async function listWarehouseBundles(query: {
     return {
       id: row.bundle.id,
       code: row.bundle.code,
+      warehouseId: row.bundle.warehouseId,
+      unitId: row.bundle.warehouseId,
+      unitName: row.unitName ?? null,
+      unitType: row.unitType as WarehouseBundle['unitType'],
       categoryId: row.bundle.categoryId,
       categoryName: row.categoryName ?? null,
       categoryColor: row.categoryColor ?? null,
@@ -413,12 +467,15 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
       bundle: warehouseBundles,
       categoryName: warehouseCategories.name,
       categoryColor: warehouseCategories.color,
+      unitName: warehouses.name,
+      unitType: warehouses.unitType,
     })
     .from(warehouseBundles)
     .leftJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseBundles.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseBundles.warehouseId))
     .where(eq(warehouseBundles.id, id))
     .limit(1);
 
@@ -436,6 +493,10 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
   return {
     id: row.bundle.id,
     code: row.bundle.code,
+    warehouseId: row.bundle.warehouseId,
+    unitId: row.bundle.warehouseId,
+    unitName: row.unitName ?? null,
+    unitType: row.unitType as WarehouseBundle['unitType'],
     categoryId: row.bundle.categoryId,
     categoryName: row.categoryName ?? null,
     categoryColor: row.categoryColor ?? null,
@@ -453,10 +514,11 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
 export async function createWarehouseBundle(
   input: WarehouseBundleCreateRequest,
 ): Promise<WarehouseBundle> {
+  await assertValidKitUnit(input.unitId);
   if (input.categoryId) {
     await getCategoryOrThrow(db, input.categoryId);
   }
-  await validateBundleItems(input.items);
+  await validateBundleItems(input.items, input.unitId);
 
   try {
     const bundleId = await db.transaction(async (tx) => {
@@ -468,6 +530,7 @@ export async function createWarehouseBundle(
         .insert(warehouseBundles)
         .values({
           code,
+          warehouseId: input.unitId,
           categoryId: input.categoryId ?? null,
           name: input.name,
           description: input.description ?? null,
@@ -501,12 +564,30 @@ export async function updateWarehouseBundle(
   id: string,
   input: WarehouseBundleUpdateRequest,
 ): Promise<WarehouseBundle> {
-  await getWarehouseBundle(id);
+  const existing = await getWarehouseBundle(id);
+  const targetUnitId = input.unitId ?? existing.unitId;
+  if (!targetUnitId) {
+    throw new HttpError(
+      400,
+      'KIT_UNIT_REQUIRED',
+      'Selecione a unidade do Kit de equipamentos.',
+    );
+  }
+  await assertValidKitUnit(targetUnitId);
   if (input.categoryId) {
     await getCategoryOrThrow(db, input.categoryId);
   }
   if (input.items !== undefined) {
-    await validateBundleItems(input.items);
+    await validateBundleItems(input.items, targetUnitId);
+  } else if (targetUnitId !== existing.unitId) {
+    await validateBundleItems(
+      existing.items.map((item) => ({
+        itemModelId: item.itemModelId,
+        caseModelId: item.caseModelId,
+        quantity: item.quantity,
+      })),
+      targetUnitId,
+    );
   }
 
   try {
@@ -522,6 +603,7 @@ export async function updateWarehouseBundle(
         .update(warehouseBundles)
         .set({
           ...(nextCode !== undefined ? { code: nextCode } : {}),
+          warehouseId: targetUnitId,
           ...(input.categoryId !== undefined
             ? { categoryId: input.categoryId }
             : {}),

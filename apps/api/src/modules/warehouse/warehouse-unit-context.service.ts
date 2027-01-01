@@ -7,7 +7,9 @@ import {
   logisticsAllocations,
   userCompanyUnitPermissions,
   warehouseAssets,
+  warehouseCaseModels,
   warehouseCases,
+  warehouseItemModels,
   warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
@@ -261,6 +263,56 @@ export async function assertAllocationInWarehouseUnit(
       403,
       'WAREHOUSE_UNIT_FORBIDDEN',
       'Este item pertence a outra unidade de armazém.',
+    );
+  }
+}
+
+export async function assertItemModelInWarehouseUnit(
+  itemModelId: string,
+  unitId: string,
+): Promise<void> {
+  const [row] = await db
+    .select({ warehouseId: warehouseItemModels.warehouseId })
+    .from(warehouseItemModels)
+    .where(eq(warehouseItemModels.id, itemModelId))
+    .limit(1);
+  if (!row) {
+    throw new HttpError(
+      404,
+      'WAREHOUSE_ITEM_MODEL_NOT_FOUND',
+      'Modelo de equipamento não encontrado.',
+    );
+  }
+  if (row.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este modelo de equipamento pertence a outra unidade de armazém.',
+    );
+  }
+}
+
+export async function assertCaseModelInWarehouseUnit(
+  caseModelId: string,
+  unitId: string,
+): Promise<void> {
+  const [row] = await db
+    .select({ warehouseId: warehouseCaseModels.warehouseId })
+    .from(warehouseCaseModels)
+    .where(eq(warehouseCaseModels.id, caseModelId))
+    .limit(1);
+  if (!row) {
+    throw new HttpError(
+      404,
+      'WAREHOUSE_CASE_MODEL_NOT_FOUND',
+      'Modelo de case não encontrado.',
+    );
+  }
+  if (row.warehouseId !== unitId) {
+    throw new HttpError(
+      403,
+      'WAREHOUSE_UNIT_FORBIDDEN',
+      'Este modelo de case pertence a outra unidade de armazém.',
     );
   }
 }

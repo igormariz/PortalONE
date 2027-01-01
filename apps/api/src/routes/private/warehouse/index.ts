@@ -147,6 +147,8 @@ import {
   assertAllocationInWarehouseUnit,
   assertAssetInWarehouseUnit,
   assertCaseInWarehouseUnit,
+  assertCaseModelInWarehouseUnit,
+  assertItemModelInWarehouseUnit,
   assertPhysicalEntityInWarehouseUnit,
   getWarehouseUnitContext,
   resolveWarehouseUnitContextFromRequest,
@@ -282,11 +284,18 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
       } catch {
         actorUserId = null;
       }
-      publishRealtime({
-        domain: 'warehouse_inventory',
-        action: 'inventory.updated',
-        actorUserId,
-      });
+      for (const domain of [
+        'warehouse_inventory',
+        'warehouse',
+        'logistics_events',
+        'settings',
+      ] as const) {
+        publishRealtime({
+          domain,
+          action: 'inventory.updated',
+          actorUserId,
+        });
+      }
     }
     done();
   });
@@ -379,6 +388,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/item-models/:id', { preHandler: deletePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertItemModelInWarehouseUnit(id, unitId);
     const metadata = getRequestMetadata(request);
     await deleteWarehouseItemModel(id, {
       actorUserId: auth.user.id,
@@ -390,6 +401,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/case-models/:id', { preHandler: deletePermission }, async (request) => {
     const auth = getAuthContext(request);
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseModelInWarehouseUnit(id, unitId);
     const metadata = getRequestMetadata(request);
     await deleteWarehouseCaseModel(id, {
       actorUserId: auth.user.id,
@@ -426,18 +439,28 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   // Modelos de item
   app.get('/item-models', { preHandler: catalogReadPermission }, async (request) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseItemModelsResponseSchema.parse({
-      items: await listWarehouseItemModels(query),
+      items: await listWarehouseItemModels(query, unitId),
     });
   });
 
   app.post('/item-models', { preHandler: managePermission }, async (request, reply) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const input = parseInput(warehouseItemModelCreateRequestSchema, request.body);
-    const itemModel = await createWarehouseItemModel(input);
+    if (input.warehouseId && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível criar um modelo de equipamento em outra unidade.',
+      );
+    }
+    const itemModel = await createWarehouseItemModel(input, unitId);
     await audit(request, 'warehouse.item_model.create', 'warehouse_item_models', itemModel.id, {
       name: itemModel.name,
       categoryId: itemModel.categoryId,
+      warehouseId: unitId,
     });
     return reply
       .code(201)
@@ -446,17 +469,29 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/item-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertItemModelInWarehouseUnit(id, unitId);
     return warehouseItemModelDetailResponseSchema.parse({
-      itemModel: await getWarehouseItemModelDetail(id),
+      itemModel: await getWarehouseItemModelDetail(id, unitId),
     });
   });
 
   app.patch('/item-models/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertItemModelInWarehouseUnit(id, unitId);
     const input = parseInput(warehouseItemModelUpdateRequestSchema, request.body);
-    const itemModel = await updateWarehouseItemModel(id, input);
+    if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível mover um modelo de equipamento para outra unidade.',
+      );
+    }
+    const itemModel = await updateWarehouseItemModel(id, input, unitId);
     await audit(request, 'warehouse.item_model.update', 'warehouse_item_models', id, {
       fields: Object.keys(input),
+      warehouseId: unitId,
     });
     return warehouseItemModelResponseSchema.parse({ itemModel });
   });
@@ -466,6 +501,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertItemModelInWarehouseUnit(id, unitId);
       const input = parseInput(warehouseArchiveRequestSchema, request.body);
       const itemModel = await setWarehouseItemModelActive(id, input.isActive);
       await audit(
@@ -475,7 +512,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
           : 'warehouse.item_model.archive',
         'warehouse_item_models',
         id,
-        { isActive: input.isActive },
+        { isActive: input.isActive, warehouseId: unitId },
       );
       return warehouseItemModelResponseSchema.parse({ itemModel });
     },
@@ -486,7 +523,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      const existing = await getWarehouseItemModel(id);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertItemModelInWarehouseUnit(id, unitId);
+      const existing = await getWarehouseItemModel(id, unitId);
       const upload = await readWarehouseImage(request);
       const image = await saveWarehouseImage(upload);
 
@@ -500,6 +539,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         await removeWarehouseImage(existing.thumbPath);
         await audit(request, 'warehouse.item_model.image.update', 'warehouse_item_models', id, {
           imagePath: image.imagePath,
+          warehouseId: unitId,
         });
         return warehouseItemModelResponseSchema.parse({ itemModel });
       } catch (error) {
@@ -515,30 +555,42 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      const existing = await getWarehouseItemModel(id);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertItemModelInWarehouseUnit(id, unitId);
+      const existing = await getWarehouseItemModel(id, unitId);
       const itemModel = await setWarehouseItemModelImage(id, null, null);
       await removeWarehouseImage(existing.imagePath);
       await removeWarehouseImage(existing.thumbPath);
-      await audit(request, 'warehouse.item_model.image.delete', 'warehouse_item_models', id, {});
+      await audit(request, 'warehouse.item_model.image.delete', 'warehouse_item_models', id, { warehouseId: unitId });
       return warehouseItemModelResponseSchema.parse({ itemModel });
     },
   );
 
   // Modelos de case
   app.get('/case-models', { preHandler: catalogReadPermission }, async (request) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseCaseModelsResponseSchema.parse({
-      items: await listWarehouseCaseModels(query),
+      items: await listWarehouseCaseModels(query, unitId),
     });
   });
 
   app.post('/case-models', { preHandler: managePermission }, async (request, reply) => {
+    const { unitId } = getWarehouseUnitContext(request);
     const input = parseInput(warehouseCaseModelCreateRequestSchema, request.body);
-    const caseModel = await createWarehouseCaseModel(input);
+    if (input.warehouseId && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível criar um modelo de case em outra unidade.',
+      );
+    }
+    const caseModel = await createWarehouseCaseModel(input, unitId);
     await audit(request, 'warehouse.case_model.create', 'warehouse_case_models', caseModel.id, {
       name: caseModel.name,
       categoryId: caseModel.categoryId,
       itemCount: caseModel.items.length,
+      warehouseId: unitId,
     });
     return reply
       .code(201)
@@ -547,18 +599,30 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/case-models/:id', { preHandler: catalogReadPermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseModelInWarehouseUnit(id, unitId);
     return warehouseCaseModelResponseSchema.parse({
-      caseModel: await getWarehouseCaseModel(id),
+      caseModel: await getWarehouseCaseModel(id, unitId),
     });
   });
 
   app.patch('/case-models/:id', { preHandler: managePermission }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
+    const { unitId } = getWarehouseUnitContext(request);
+    await assertCaseModelInWarehouseUnit(id, unitId);
     const input = parseInput(warehouseCaseModelUpdateRequestSchema, request.body);
-    const result = await updateWarehouseCaseModel(id, input);
+    if (input.warehouseId !== undefined && input.warehouseId !== unitId) {
+      throw new HttpError(
+        403,
+        'WAREHOUSE_UNIT_FORBIDDEN',
+        'Não é possível mover um modelo de case para outra unidade.',
+      );
+    }
+    const result = await updateWarehouseCaseModel(id, input, unitId);
     await audit(request, 'warehouse.case_model.update', 'warehouse_case_models', id, {
       fields: Object.keys(input),
       affectedCasesCount: result.affectedCasesCount,
+      warehouseId: unitId,
     });
     return warehouseCaseModelUpdateResponseSchema.parse(result);
   });
@@ -568,6 +632,8 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseModelInWarehouseUnit(id, unitId);
       const input = parseInput(warehouseArchiveRequestSchema, request.body);
       const caseModel = await setWarehouseCaseModelActive(id, input.isActive);
       await audit(
@@ -577,7 +643,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
           : 'warehouse.case_model.archive',
         'warehouse_case_models',
         id,
-        { isActive: input.isActive },
+        { isActive: input.isActive, warehouseId: unitId },
       );
       return warehouseCaseModelResponseSchema.parse({ caseModel });
     },
@@ -588,7 +654,9 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      const existing = await getWarehouseCaseModel(id);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseModelInWarehouseUnit(id, unitId);
+      const existing = await getWarehouseCaseModel(id, unitId);
       const upload = await readWarehouseImage(request);
       const image = await saveWarehouseImage(upload);
 
@@ -602,6 +670,7 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
         await removeWarehouseImage(existing.thumbPath);
         await audit(request, 'warehouse.case_model.image.update', 'warehouse_case_models', id, {
           imagePath: image.imagePath,
+          warehouseId: unitId,
         });
         return warehouseCaseModelResponseSchema.parse({ caseModel });
       } catch (error) {
@@ -617,11 +686,13 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     { preHandler: managePermission },
     async (request) => {
       const { id } = parseInput(idParamSchema, request.params);
-      const existing = await getWarehouseCaseModel(id);
+      const { unitId } = getWarehouseUnitContext(request);
+      await assertCaseModelInWarehouseUnit(id, unitId);
+      const existing = await getWarehouseCaseModel(id, unitId);
       const caseModel = await setWarehouseCaseModelImage(id, null, null);
       await removeWarehouseImage(existing.imagePath);
       await removeWarehouseImage(existing.thumbPath);
-      await audit(request, 'warehouse.case_model.image.delete', 'warehouse_case_models', id, {});
+      await audit(request, 'warehouse.case_model.image.delete', 'warehouse_case_models', id, { warehouseId: unitId });
       return warehouseCaseModelResponseSchema.parse({ caseModel });
     },
   );
@@ -641,6 +712,13 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const { unitId } = getWarehouseUnitContext(request);
       const input = parseInput(warehouseAssetBatchCreateRequestSchema, request.body);
+      if (input.warehouseId && input.warehouseId !== unitId) {
+        throw new HttpError(
+          403,
+          'WAREHOUSE_UNIT_FORBIDDEN',
+          'Não é possível criar equipamentos em outra unidade de armazém.',
+        );
+      }
       const actor = actorFrom(request);
       const assets = await createWarehouseAssetsBatch(
         { ...input, warehouseId: unitId },
@@ -723,6 +801,13 @@ export const warehouseRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const { unitId } = getWarehouseUnitContext(request);
       const input = parseInput(warehouseCaseBatchCreateRequestSchema, request.body);
+      if (input.warehouseId && input.warehouseId !== unitId) {
+        throw new HttpError(
+          403,
+          'WAREHOUSE_UNIT_FORBIDDEN',
+          'Não é possível criar cases em outra unidade de armazém.',
+        );
+      }
       const actor = actorFrom(request);
       const cases = await createWarehouseCasesBatch(
         { ...input, warehouseId: unitId },

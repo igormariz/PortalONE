@@ -849,6 +849,7 @@ async function seedDatabase() {
     const modelPainel = await insert('warehouse_item_models', {
       id: randomUUID(),
       category_id: catLed.id,
+      warehouse_id: warehouseId,
       name: 'Painel LED P2.6 Indoor',
       brand: 'Absen',
       model_code: 'PL-P26',
@@ -867,6 +868,7 @@ async function seedDatabase() {
     const modelProcessador = await insert('warehouse_item_models', {
       id: randomUUID(),
       category_id: catLed.id,
+      warehouse_id: warehouseId,
       name: 'Processador NovaStar VX4S',
       brand: 'NovaStar',
       model_code: 'VX4S',
@@ -885,6 +887,7 @@ async function seedDatabase() {
     const modelMoving = await insert('warehouse_item_models', {
       id: randomUUID(),
       category_id: catIlum.id,
+      warehouse_id: warehouseId,
       name: 'Moving Beam 380W',
       brand: 'Moving Beam',
       model_code: 'MB-380',
@@ -903,6 +906,7 @@ async function seedDatabase() {
     const modelSub = await insert('warehouse_item_models', {
       id: randomUUID(),
       category_id: catAudio.id,
+      warehouse_id: warehouseId,
       name: 'Subwoofer Line Array 18"',
       brand: 'Line Array',
       model_code: 'SUB-18',
@@ -921,6 +925,7 @@ async function seedDatabase() {
     const modelCabo = await insert('warehouse_item_models', {
       id: randomUUID(),
       category_id: catAudio.id,
+      warehouse_id: warehouseId,
       name: 'Cabo XLR 10m',
       brand: 'Santo Ângelo',
       model_code: 'XLR-10',
@@ -936,6 +941,7 @@ async function seedDatabase() {
     const caseModelId = await insert('warehouse_case_models', {
       id: randomUUID(),
       category_id: catLed.id,
+      warehouse_id: warehouseId,
       name: 'Case 6x Painel LED P2.6 + Processador',
       case_type: 'INDIVIDUAL',
       description: 'Case completo para 6 painéis LED P2.6 e 1 processador NovaStar VX4S.',
@@ -1061,6 +1067,7 @@ async function seedDatabase() {
     const bundle1 = await insert('warehouse_bundles', {
       id: randomUUID(),
       code: '00026',
+      warehouse_id: warehouseId,
       category_id: catAudio.id,
       name: 'Kit PA Line Array Médio',
       description: '1 case de LED + 4 moving beams + 2 subwoofers para palcos de médio porte.',
@@ -1087,6 +1094,7 @@ async function seedDatabase() {
     const bundle2 = await insert('warehouse_bundles', {
       id: randomUUID(),
       code: '00027',
+      warehouse_id: warehouseId,
       category_id: catIlum.id,
       name: 'Kit Palco Compacto',
       description: 'Iluminação e reforço para eventos sociais e corporativos de pequeno porte.',
@@ -3925,6 +3933,11 @@ async function captureScreenshots(ids) {
     await shot(desktop, 'logistica-equipes.png');
     await gotoAndWait(desktop, `/logistica/eventos/${ids.events.event4}`, '[data-demands-panel]');
     await desktop.waitForTimeout(1200);
+    const eventCatalog = desktop.locator('[data-logistics-catalog="true"]');
+    if ((await eventCatalog.count()) > 0) {
+      await eventCatalog.first().scrollIntoViewIfNeeded();
+      await desktop.waitForTimeout(600);
+    }
     await shot(desktop, 'logistica-evento.png');
 
     // Coordenador

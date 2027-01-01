@@ -111,6 +111,7 @@ export const logisticsAvailableUnitsQuerySchema = z.object({
 export const logisticsCatalogModelsQuerySchema = z.object({
   targetType: logisticsTargetTypeSchema,
   categoryId: z.uuid().optional(),
+  unitId: z.uuid().optional(),
   q: optionalQueryText,
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
@@ -460,6 +461,9 @@ export const logisticsCatalogModelSchema =
   logisticsAvailabilityFieldsSchema.extend({
     targetType: logisticsTargetTypeSchema,
     id: z.uuid(),
+    unitId: z.uuid().nullable().default(null),
+    unitName: z.string().nullable().default(null),
+    unitType: z.enum(['MATRIZ', 'FILIAL', 'UNIDADE']).nullable().default(null),
     name: z.string().min(1),
     caseType: warehouseCaseTypeSchema.nullable().default(null),
     categoryId: z.uuid().nullable().default(null),
@@ -493,6 +497,7 @@ export const logisticsKitResponseSchema = z.object({
 export const logisticsKitsQuerySchema = z.object({
   q: optionalQueryText,
   categoryId: z.uuid().optional(),
+  unitId: z.uuid().optional(),
   eventId: z.uuid().optional(),
   isActive: z.enum(['all', 'true', 'false']).default('true'),
   limit: z.coerce.number().int().min(1).max(100).optional(),

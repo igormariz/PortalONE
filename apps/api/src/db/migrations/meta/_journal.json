@@ -288,6 +288,13 @@
       "when": 1798755814146,
       "tag": "0040_maintenance_module",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798762092256,
+      "tag": "0041_unit_scoping_models_cases_kits",
+      "breakpoints": true
     }
   ]
 }

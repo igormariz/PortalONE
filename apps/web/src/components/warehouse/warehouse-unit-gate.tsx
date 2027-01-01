@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   COMPANY_UNIT_TYPE_LABELS,
   type WarehouseUserUnit,
@@ -21,6 +29,18 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import { listWarehouseMyUnits } from '@/lib/resources';
 
 const STORAGE_KEY = 'portalone.warehouse.unitId';
+
+const WarehouseActiveUnitContext = createContext<WarehouseUserUnit | null>(null);
+
+export function useWarehouseActiveUnit(): WarehouseUserUnit {
+  const unit = useContext(WarehouseActiveUnitContext);
+  if (!unit) {
+    throw new Error(
+      'useWarehouseActiveUnit deve ser usado dentro de WarehouseUnitGate.',
+    );
+  }
+  return unit;
+}
 
 function readStoredUnitId(): string | null {
   try {
@@ -263,30 +283,35 @@ export function WarehouseUnitGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge variant="outline" className="bg-white">
-            <Warehouse className="mr-1 size-3.5 text-amber-600" />
-            Unidade ativa: {activeUnit.name}
-          </Badge>
-          <Badge variant="muted">
-            {COMPANY_UNIT_TYPE_LABELS[activeUnit.unitType]}
-          </Badge>
+    <WarehouseActiveUnitContext.Provider value={activeUnit}>
+      <div
+        className="min-w-0 space-y-4"
+        data-warehouse-active-unit={activeUnit.id}
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Badge variant="outline" className="bg-white">
+              <Warehouse className="mr-1 size-3.5 text-amber-600" />
+              Unidade ativa: {activeUnit.name}
+            </Badge>
+            <Badge variant="muted">
+              {COMPANY_UNIT_TYPE_LABELS[activeUnit.unitType]}
+            </Badge>
+          </div>
+          {units.length > 1 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full bg-white"
+              onClick={() => navigate('/armazem')}
+            >
+              Trocar unidade
+            </Button>
+          ) : null}
         </div>
-        {units.length > 1 ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="rounded-full bg-white"
-            onClick={() => navigate('/armazem')}
-          >
-            Trocar unidade
-          </Button>
-        ) : null}
+        <Fragment key={activeUnit.id}>{children}</Fragment>
       </div>
-      {children}
-    </div>
+    </WarehouseActiveUnitContext.Provider>
   );
 }

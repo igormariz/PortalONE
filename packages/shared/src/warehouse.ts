@@ -179,6 +179,7 @@ export const warehouseCategoriesResponseSchema = z.object({
 
 export const warehouseModelsQuerySchema = z.object({
   categoryId: z.uuid().optional(),
+  unitId: z.uuid().optional(),
   q: z.string().trim().max(200).optional(),
   isActive: z.enum(['all', 'true', 'false']).default('true'),
   itemKind: warehouseItemKindSchema.optional(),
@@ -468,6 +469,10 @@ export const warehouseItemModelSchema = z.object({
   categoryName: z.string().min(1),
   categoryPrefix: z.string().min(1),
   categoryColor: hexColorSchema,
+  warehouseId: z.uuid().nullable(),
+  unitId: z.uuid().nullable(),
+  unitName: z.string().nullable(),
+  unitType: companyUnitTypeSchema.nullable(),
   name: z.string().min(1),
   brand: z.string().nullable(),
   modelCode: z.string().nullable(),
@@ -534,6 +539,7 @@ export const warehouseItemModelDetailResponseSchema = z.object({
 export const warehouseItemModelCreateRequestSchema = z
   .object({
     categoryId: z.uuid(),
+    warehouseId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2, 'Informe o nome do modelo.').max(160),
     brand: optionalText(120),
     modelCode: optionalText(120),
@@ -573,6 +579,7 @@ export const warehouseItemModelCreateRequestSchema = z
 export const warehouseItemModelUpdateRequestSchema = z
   .object({
     categoryId: z.uuid().optional(),
+    warehouseId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2).max(160).optional(),
     brand: optionalText(120),
     modelCode: optionalText(120),
@@ -644,6 +651,10 @@ export const warehouseCaseModelSchema = z.object({
   categoryName: z.string().min(1),
   categoryPrefix: z.string().min(1),
   categoryColor: hexColorSchema,
+  warehouseId: z.uuid().nullable(),
+  unitId: z.uuid().nullable(),
+  unitName: z.string().nullable(),
+  unitType: companyUnitTypeSchema.nullable(),
   codePrefix: z.string().min(1),
   name: z.string().min(1),
   caseType: warehouseCaseTypeSchema,
@@ -681,6 +692,7 @@ const compositionInputSchema = z.array(
 
 export const warehouseCaseModelCreateRequestSchema = z.object({
   categoryId: z.uuid(),
+  warehouseId: z.uuid().nullable().optional(),
   name: z.string().trim().min(2, 'Informe o nome do modelo de case.').max(160),
   caseType: warehouseCaseTypeSchema.optional(),
   description: optionalText(3_000),
@@ -694,6 +706,7 @@ export const warehouseCaseModelCreateRequestSchema = z.object({
 export const warehouseCaseModelUpdateRequestSchema = z
   .object({
     categoryId: z.uuid().optional(),
+    warehouseId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2).max(160).optional(),
     caseType: warehouseCaseTypeSchema.optional(),
     description: optionalText(3_000),
@@ -1060,6 +1073,10 @@ export const warehouseBundleLimitingItemSchema = z.object({
 export const warehouseBundleSchema = z.object({
   id: z.uuid(),
   code: warehouseCodeSchema,
+  warehouseId: z.uuid().nullable().default(null),
+  unitId: z.uuid().nullable().default(null),
+  unitName: z.string().nullable().default(null),
+  unitType: companyUnitTypeSchema.nullable().default(null),
   categoryId: z.uuid().nullable().default(null),
   categoryName: z.string().nullable().default(null),
   categoryColor: z.string().nullable().default(null),
@@ -1132,6 +1149,7 @@ const bundleItemsInputSchema = z
 export const warehouseBundleCreateRequestSchema = z
   .object({
     code: warehouseManualCodeInputSchema.optional(),
+    unitId: z.uuid(),
     categoryId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2, 'Informe o nome do kit.').max(160),
     description: optionalText(3_000),
@@ -1142,6 +1160,7 @@ export const warehouseBundleCreateRequestSchema = z
 export const warehouseBundleUpdateRequestSchema = z
   .object({
     code: warehouseManualCodeInputSchema.optional(),
+    unitId: z.uuid().optional(),
     categoryId: z.uuid().nullable().optional(),
     name: z.string().trim().min(2).max(160).optional(),
     description: optionalText(3_000),

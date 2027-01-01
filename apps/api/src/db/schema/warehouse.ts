@@ -78,6 +78,9 @@ export const warehouseItemModels = pgTable(
     categoryId: uuid('category_id')
       .notNull()
       .references(() => warehouseCategories.id, { onDelete: 'restrict' }),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     brand: text('brand'),
     modelCode: text('model_code'),
@@ -140,6 +143,7 @@ export const warehouseItemModels = pgTable(
       table.isActive,
     ),
     index('warehouse_item_models_name_idx').on(table.name),
+    index('warehouse_item_models_warehouse_id_idx').on(table.warehouseId),
   ],
 );
 
@@ -150,6 +154,9 @@ export const warehouseCaseModels = pgTable(
     categoryId: uuid('category_id')
       .notNull()
       .references(() => warehouseCategories.id, { onDelete: 'restrict' }),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     caseType: text('case_type').notNull().default('INDIVIDUAL'),
     description: text('description'),
@@ -189,6 +196,7 @@ export const warehouseCaseModels = pgTable(
       table.isActive,
     ),
     index('warehouse_case_models_name_idx').on(table.name),
+    index('warehouse_case_models_warehouse_id_idx').on(table.warehouseId),
   ],
 );
 
@@ -316,6 +324,9 @@ export const warehouseBundles = pgTable(
     categoryId: uuid('category_id').references(() => warehouseCategories.id, {
       onDelete: 'restrict',
     }),
+    warehouseId: uuid('warehouse_id').references(() => warehouses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     description: text('description'),
     isActive: boolean('is_active').notNull().default(true),
@@ -331,9 +342,13 @@ export const warehouseBundles = pgTable(
       'warehouse_bundles_code_format',
       sql`${table.code} ~ '^[0-9]{5,}$'`,
     ),
-    uniqueIndex('warehouse_bundles_name_unique').on(sql`lower(${table.name})`),
+    uniqueIndex('warehouse_bundles_warehouse_name_unique').on(
+      table.warehouseId,
+      sql`lower(${table.name})`,
+    ),
     index('warehouse_bundles_active_idx').on(table.isActive),
     index('warehouse_bundles_category_id_idx').on(table.categoryId),
+    index('warehouse_bundles_warehouse_id_idx').on(table.warehouseId),
   ],
 );
 

@@ -73,13 +73,15 @@ export const moduleArmazemExpedicao: ManualModule = {
         'Quando o usuário não está vinculado a nenhuma unidade que opera como Armazém, a tela mostra o aviso “Seu usuário não está vinculado a nenhuma unidade de armazém.”. Se o seu perfil tiver acesso às Configurações, também aparece o botão “Ir para Unidades, Matriz e Filiais”; caso contrário, peça ao administrador para vincular o seu usuário a uma unidade.',
         'Quando existe apenas uma unidade liberada para o usuário, o Armazém abre direto nessa unidade e mostra no alto o selo “Unidade ativa: nome da unidade”. Quando existem duas ou mais unidades, o menu Armazém abre a tela “Selecione o Armazém”, com cartões contendo nome, tipo (Matriz, Filial ou Unidade), cidade, endereço, quantidade de equipamentos e quantidade de Cases. Escolha o cartão desejado e clique em “Acessar armazém”.',
         'Depois de escolher, o selo “Unidade ativa: nome da unidade” aparece no alto das telas do Armazém e o botão “Trocar unidade” permite voltar à tela de seleção. A unidade escolhida é mantida ao trocar de aba, de subaba e ao abrir telas internas, como o detalhe de uma lista de separação, um modelo de Case ou um modelo de Equipamento.',
-        'As Categorias do catálogo são compartilhadas entre as unidades, mas continuam exigindo uma unidade ativa válida para serem abertas. Equipamentos e Cases criados no Armazém ficam vinculados automaticamente à unidade ativa. Na Expedição e na Conferência, as listas e os eventos continuam visíveis para todas as unidades, mas os itens físicos disponíveis para separação, retirada, retorno e conferência respeitam a unidade ativa; itens antigos sem unidade definida continuam operáveis, e itens de outra unidade não podem ser operados.',
+        'As Categorias do catálogo são compartilhadas entre as unidades, mas continuam exigindo uma unidade ativa válida para serem abertas. Modelos de Equipamento, modelos de Case, Equipamentos, Cases e Kits de equipamentos ficam vinculados a uma unidade: ao criar um novo modelo, Equipamento ou Case, o registro entra automaticamente na unidade ativa, e nas janelas de cadastro e edição a unidade aparece apenas para consulta, sem escolha para trocar de unidade. Ao trocar de unidade, todas as listas, buscas, filtros, contadores e formulários são limpos e recarregados com os dados da nova unidade, sem sobrar nenhum registro da unidade anterior. Modelos de Equipamento e modelos de Case de outra unidade não aparecem e não podem ser editados, arquivados, excluídos nem usados para montar Case, Equipamento ou Kit. Na Expedição e na Conferência, as listas e os eventos continuam visíveis para todas as unidades, mas os itens físicos disponíveis para separação, retirada, retorno e conferência respeitam a unidade ativa; itens de outra unidade não podem ser operados.',
       ],
       bullets: [
         'Nenhuma unidade vinculada: aparece o aviso e o módulo não abre equipamentos, Cases ou expedições.',
         'Uma unidade vinculada: o Armazém abre direto com o selo “Unidade ativa: nome da unidade”.',
         'Duas ou mais unidades: o menu Armazém abre a tela “Selecione o Armazém” com os cartões de cada unidade.',
         'Dentro do Armazém: o botão “Trocar unidade” exibe novamente a tela de escolha.',
+        'Modelos de Equipamento, modelos de Case, Equipamentos e Cases pertencem a uma única unidade; cada aba mostra apenas os registros e contadores da unidade ativa.',
+        'Ao trocar de unidade, listas, buscas, filtros, contadores e formulários são limpos e recarregados com os dados da nova unidade.',
         'Ao mudar unidades ou permissões em Configurações, as telas abertas se atualizam sozinhas, sem recarregar a página.',
       ],
       images: [
@@ -95,7 +97,7 @@ export const moduleArmazemExpedicao: ManualModule = {
       callout: {
         title: 'O que acontece ao acessar outra unidade',
         body:
-          'Ao escolher outra unidade, todas as abas passam a listar apenas os equipamentos, Cases, categorias vinculadas e permissões daquela unidade. O catálogo de Categorias continua igual para todas as unidades.',
+          'Ao escolher outra unidade, todas as abas passam a listar apenas os modelos de Equipamento, modelos de Case, Equipamentos e Cases daquela unidade, com contadores próprios. Listas, buscas, filtros e formulários em andamento são limpos e recarregados para evitar sobras da unidade anterior. O catálogo de Categorias continua igual para todas as unidades.',
         tone: 'amber',
       },
     },
@@ -811,6 +813,7 @@ export const moduleArmazemExpedicao: ManualModule = {
       paragraphs: [
         'As Categorias organizam o catálogo com nome, prefixo visual de 2 a 8 caracteres (A-Z e 0-9), cor e descrição. O prefixo aparece nas etiquetas de categoria; os códigos numéricos do Armazém continuam sendo uma sequência única geral (00001 em diante).',
         'Os Equipamentos podem ser configurados de duas formas: Equipamento Individual (reservável avulso, controlado por código ou QR Code, ou por quantidade) ou Equipamento em Case (unidades físicas com código vinculadas a Cases, que não saem avulsas). Modelos de Case combinam equipamentos Em Case em uma receita esperada, e a integridade do Case físico é calculada em relação a essa receita.',
+        'Modelos de Equipamento e modelos de Case pertencem à unidade ativa do Armazém. As abas Cases e Equipamentos mostram apenas os modelos da unidade escolhida, e todo modelo criado é gravado nessa unidade. As janelas de cadastro e edição mostram a Unidade ativa em um quadro somente para consulta, sem seletor de armazém. Na receita de um modelo de Case só entram modelos de Equipamento da mesma unidade ativa.',
       ],
       images: [
         {
@@ -824,6 +827,7 @@ export const moduleArmazemExpedicao: ManualModule = {
       ],
       bullets: [
         'Abas: Expedição (fila e conferência de retorno), Cases (modelos de Case), Equipamentos (modelos de item) e Categorias.',
+        'Modelos por unidade: as abas Cases e Equipamentos listam somente os modelos da unidade ativa; os contadores de cada aba também consideram apenas essa unidade.',
         'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria e caixa de seleção de arquivados.',
         'Cartões de Case: categoria, etiquetas de arquivado e disponibilidade (disponíveis em relação ao total), dimensões, Receita do Case com itens, quantidade máxima de novos Cases, quantidade de completos e incompletos e o botão Gerenciar cases.',
         'Cartões de Equipamento: categoria, modo (Em Case, Individual por código e QR Code ou Individual por quantidade), disponibilidade ou saldo em estoque, marca e código comercial, dimensões e o botão Abrir modelo.',
@@ -875,27 +879,46 @@ export const moduleArmazemExpedicao: ManualModule = {
           question: '“Informe uma cor hexadecimal válida (#RRGGBB).”',
           answer: 'Use o seletor de cor ou digite uma cor no formato #RRGGBB.',
         },
+        {
+          question: '“Não é possível criar um modelo de equipamento em outra unidade.” / “Não é possível mover um modelo de equipamento para outra unidade.”',
+          answer:
+            'Modelos pertencem à unidade ativa. Confira o selo “Unidade ativa” no alto da tela e troque de unidade antes de cadastrar ou editar o modelo.',
+        },
+        {
+          question: '“A composição do modelo de case contém equipamentos de outra unidade. Selecione apenas modelos da unidade ativa.”',
+          answer:
+            'Na receita do modelo de Case, escolha somente modelos de Equipamento que aparecem na lista da unidade ativa. Modelos de outra unidade não podem ser combinados.',
+        },
       ],
     },
     {
       id: 'modelos-detalhe',
       title: 'Detalhe do modelo: Cases e Equipamentos físicos',
       lead:
-        'Cada modelo tem uma página de detalhe com indicadores, composição ou receita, filtros de unidades físicas e ações para adicionar lotes, gerenciar cada unidade, gerar QR Code e excluir com a permissão de exclusão permanente.',
+        'Cada modelo tem uma página de detalhe com indicadores, composição ou receita, filtros de unidades físicas e ações para adicionar lotes, gerenciar cada unidade, gerar QR Code e excluir com a permissão de exclusão permanente. A página e os cadastros respeitam sempre a unidade ativa do Armazém.',
       paragraphs: [
-        'No modelo de Case, a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada Case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados. O sistema nunca cria unidades extras além do estoque real.',
-        'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status, armazém ou Case e gerenciar cada unidade. Quando é controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
+        'No modelo de Case, a seção Composição do modelo de case exibe a receita de equipamentos Em Case e a capacidade “Máx. novos cases agora”. Cada Case físico pode ser criado em lote (até 50 por operação) e vinculado apenas a equipamentos livres já cadastrados da mesma unidade ativa. O sistema nunca cria unidades extras além do estoque real.',
+        'No modelo de Equipamento, quando o item é controlado por unidade, a seção Equipamentos cadastrados permite criar lotes de até 200 unidades, filtrar por status ou Case e gerenciar cada unidade. A lista mostra somente os equipamentos da unidade ativa, sem filtro por armazém e sem o botão “Sem armazém”. Quando é controlado por quantidade, mostra o saldo e o botão Ajustar quantidade / modelo.',
+        'As janelas de detalhe de Equipamento e de Case mostram a Unidade ativa em um quadro somente para consulta; o registro permanece na unidade ativa e não há escolha de outro armazém. As janelas de cadastro de Equipamento e de Case também exibem a Unidade ativa e só aceitam modelos da mesma unidade.',
       ],
       bullets: [
         'Indicadores de Case: Total de Cases, Disponíveis, Alocados ou Em campo, Incompletos ou Avariados e Em manutenção, além de avisos de modelo arquivado.',
         'Indicadores de Equipamento: Total Ativos, Disponíveis, Alocados ou Em campo, Em manutenção (com a contagem de avariados) e, para Em Case, Em Cases e Livres.',
-        'Filtros de Cases físicos: busca por código (1 ou 00001), apelido ou localização; armazém; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto e Avariado) e “Sem armazém”.',
-        'Filtros de Equipamentos: busca por código, série, localização ou Case; armazém; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres) e “Sem armazém”.',
+        'Contadores por unidade: os indicadores do modelo e as listas de Cases e Equipamentos consideram somente os registros da unidade ativa.',
+        'Filtros de Cases físicos: busca por código (1 ou 00001), apelido ou localização; status (Todos, Disponível, Manutenção, Avariado e Baixados); integridade (Todos, Completo, Incompleto e Avariado).',
+        'Filtros de Equipamentos: busca por código, série, localização ou Case; status (Todos, Disponível, Alocado, Em campo, Manutenção, Avariado e Baixados); para Em Case, vínculo (Todos, Em Case e Livres).',
         'Ações do cabeçalho: Atualizar, Editar modelo, Arquivar ou Reativar, Excluir modelo (para quem tem permissão de exclusão permanente) e Adicionar Case / Lote ou Adicionar Equipamento / Lote.',
         'Ações por unidade: Gerenciar (abre a janela de detalhe), QR Code (gera, baixa ou imprime) e Excluir Case ou Equipamento (para quem tem permissão de exclusão permanente).',
         'Alertas de integridade do Case: “Falta 2x Cabo de força (atual/esperado)”, itens acima da receita ou itens fora da receita.',
       ],
       fields: [
+        {
+          name: 'Unidade ativa',
+          type: 'Quadro somente para consulta',
+          required: 'Sempre exibido',
+          rules:
+            'Mostra a unidade ativa do Armazém nas janelas de cadastro e edição de modelo de Equipamento, modelo de Case, Equipamento e Case. O registro é gravado nessa unidade; não há seletor para escolher outra unidade.',
+        },
         {
           name: 'Nome do modelo de Case *',
           type: 'Texto',
@@ -971,14 +994,14 @@ export const moduleArmazemExpedicao: ManualModule = {
           type: 'Linhas de item com escolha de modelo e quantidade',
           required: 'Sim para o Case nascer completo',
           rules:
-            'Aceita apenas modelos de equipamento ativos do tipo Em Case. Exige ao menos um item com quantidade inteira maior que zero e sem repetição. Alterar a receita avisa quantos Cases físicos ficaram com pendência.',
+            'Aceita apenas modelos de equipamento ativos do tipo Em Case da mesma unidade ativa do Armazém. Exige ao menos um item com quantidade inteira maior que zero e sem repetição. Alterar a receita avisa quantos Cases físicos ficaram com pendência.',
         },
         {
           name: 'Quantidade / Apelido operacional / Localização interna / Observações',
           type: 'Campos do lote físico',
           required: 'Quantidade obrigatória',
           rules:
-            'Case: quantidade de 1 a 50; Equipamento: quantidade de 1 a 200. Apelido até 160; localização até 200; observações até 3000. Código manual opcional só quando a quantidade é 1 (somente números; em branco gera automático).',
+            'Case: quantidade de 1 a 50; Equipamento: quantidade de 1 a 200. Apelido até 160; localização até 200; observações até 3000. Código manual opcional só quando a quantidade é 1 (somente números; em branco gera automático). O lote é gravado na unidade ativa exibida no quadro “Unidade ativa”.',
         },
       ],
       actions: [
@@ -1018,11 +1041,6 @@ export const moduleArmazemExpedicao: ManualModule = {
           location: 'Detalhe do Case físico',
           behavior:
             'Vincula um equipamento livre compatível com a receita do Case ou desvincula um item. O Case exibe pendências de integridade quando a receita não confere.',
-        },
-        {
-          label: 'Sincronizar o armazém dos equipamentos vinculados',
-          location: 'Dados cadastrais do Case físico',
-          behavior: 'Aplica o armazém do Case a todos os equipamentos vinculados ao salvar os dados.',
         },
         {
           label: 'Aplicar status',
@@ -1075,6 +1093,16 @@ export const moduleArmazemExpedicao: ManualModule = {
           question: 'Não consigo criar novos Cases ou unidades no modelo arquivado',
           answer:
             'Reative o modelo no botão Reativar antes de criar novas unidades físicas ou usá-lo em novas reservas.',
+        },
+        {
+          question: '“O modelo de equipamento selecionado pertence a outra unidade de armazém.” / “O modelo de case selecionado pertence a outra unidade de armazém.”',
+          answer:
+            'O modelo escolhido foi cadastrado em outra unidade. Troque para a unidade correta no alto da tela ou selecione um modelo que apareça na unidade ativa.',
+        },
+        {
+          question: '“O equipamento 00001 pertence a outra unidade de armazém e não pode entrar neste case.”',
+          answer:
+            'Cases e Equipamentos só podem ser vinculados quando pertencem à mesma unidade ativa. Confira o número do equipamento ou troque de unidade.',
         },
       ],
     },

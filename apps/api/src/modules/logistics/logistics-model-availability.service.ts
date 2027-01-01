@@ -28,6 +28,7 @@ import {
   warehouseCases,
   warehouseCategories,
   warehouseItemModels,
+  warehouses,
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import type { LogisticsDb } from './logistics-shared.service.js';
@@ -99,6 +100,7 @@ export async function loadModelAvailabilityForWindow(
             equipmentMode: warehouseItemModels.equipmentMode,
             trackByAsset: warehouseItemModels.trackByAsset,
             bulkStockQuantity: warehouseItemModels.bulkStockQuantity,
+            warehouseId: warehouseItemModels.warehouseId,
           })
           .from(warehouseItemModels)
           .where(inArray(warehouseItemModels.id, itemModelIds))
@@ -108,6 +110,7 @@ export async function loadModelAvailabilityForWindow(
           .select({
             id: warehouseCaseModels.id,
             name: warehouseCaseModels.name,
+            warehouseId: warehouseCaseModels.warehouseId,
           })
           .from(warehouseCaseModels)
           .where(inArray(warehouseCaseModels.id, caseModelIds))
@@ -139,11 +142,16 @@ export async function loadModelAvailabilityForWindow(
             value: count(),
           })
           .from(warehouseAssets)
+          .innerJoin(
+            warehouseItemModels,
+            eq(warehouseItemModels.id, warehouseAssets.itemModelId),
+          )
           .where(
             and(
               inArray(warehouseAssets.itemModelId, trackedIndividualItemModelIds),
               sql`${warehouseAssets.status} not in ('MANUTENCAO', 'BAIXADO')`,
               sql`${warehouseAssets.caseId} is null`,
+              sql`${warehouseAssets.warehouseId} is not distinct from ${warehouseItemModels.warehouseId}`,
             ),
           )
           .groupBy(warehouseAssets.itemModelId)
@@ -155,10 +163,15 @@ export async function loadModelAvailabilityForWindow(
             value: count(),
           })
           .from(warehouseCases)
+          .innerJoin(
+            warehouseCaseModels,
+            eq(warehouseCaseModels.id, warehouseCases.caseModelId),
+          )
           .where(
             and(
               inArray(warehouseCases.caseModelId, caseModelIds),
               sql`${warehouseCases.status} not in ('MANUTENCAO', 'BAIXADO')`,
+              sql`${warehouseCases.warehouseId} is not distinct from ${warehouseCaseModels.warehouseId}`,
             ),
           )
           .groupBy(warehouseCases.caseModelId)
@@ -518,17 +531,24 @@ export async function listLogisticsCatalogModels(
         categoryColor: warehouseCategories.color,
         thumbPath: warehouseItemModels.thumbPath,
         trackByAsset: warehouseItemModels.trackByAsset,
+        warehouseId: warehouseItemModels.warehouseId,
+        unitName: warehouses.name,
+        unitType: warehouses.unitType,
       })
       .from(warehouseItemModels)
       .innerJoin(
         warehouseCategories,
         eq(warehouseCategories.id, warehouseItemModels.categoryId),
       )
+      .leftJoin(warehouses, eq(warehouses.id, warehouseItemModels.warehouseId))
       .where(
         and(
           eq(warehouseItemModels.isActive, true),
           eq(warehouseItemModels.itemKind, 'EQUIPAMENTO'),
           eq(warehouseItemModels.equipmentMode, 'INDIVIDUAL'),
+          query.unitId
+            ? eq(warehouseItemModels.warehouseId, query.unitId)
+            : undefined,
           query.categoryId
             ? eq(warehouseItemModels.categoryId, query.categoryId)
             : undefined,
@@ -558,6 +578,9 @@ export async function listLogisticsCatalogModels(
       return {
         targetType: 'ITEM_MODEL' as const,
         id: row.id,
+        unitId: row.warehouseId,
+        unitName: row.unitName ?? null,
+        unitType: row.unitType as LogisticsCatalogModel['unitType'],
         name: row.name,
         caseType: null,
         categoryId: row.categoryId,
@@ -585,15 +608,22 @@ export async function listLogisticsCatalogModels(
       categoryName: warehouseCategories.name,
       categoryColor: warehouseCategories.color,
       thumbPath: warehouseCaseModels.thumbPath,
+      warehouseId: warehouseCaseModels.warehouseId,
+      unitName: warehouses.name,
+      unitType: warehouses.unitType,
     })
     .from(warehouseCaseModels)
     .innerJoin(
       warehouseCategories,
       eq(warehouseCategories.id, warehouseCaseModels.categoryId),
     )
+    .leftJoin(warehouses, eq(warehouses.id, warehouseCaseModels.warehouseId))
     .where(
       and(
         eq(warehouseCaseModels.isActive, true),
+        query.unitId
+          ? eq(warehouseCaseModels.warehouseId, query.unitId)
+          : undefined,
         query.categoryId
           ? eq(warehouseCaseModels.categoryId, query.categoryId)
           : undefined,
@@ -622,6 +652,9 @@ export async function listLogisticsCatalogModels(
     return {
       targetType: 'CASE_MODEL' as const,
       id: row.id,
+      unitId: row.warehouseId,
+      unitName: row.unitName ?? null,
+      unitType: row.unitType as LogisticsCatalogModel['unitType'],
       name: row.name,
       caseType: row.caseType as WarehouseCaseType,
       categoryId: row.categoryId,
@@ -654,12 +687,14 @@ export async function listEventModelAvailability(
       itemModelName: warehouseItemModels.name,
       itemModelThumbPath: warehouseItemModels.thumbPath,
       itemModelTrackByAsset: warehouseItemModels.trackByAsset,
+      itemModelWarehouseId: warehouseItemModels.warehouseId,
       itemCategoryId: warehouseItemModels.categoryId,
       itemCategoryName: itemCategory.name,
       itemCategoryColor: itemCategory.color,
       caseModelName: warehouseCaseModels.name,
       caseModelType: warehouseCaseModels.caseType,
       caseModelThumbPath: warehouseCaseModels.thumbPath,
+      caseModelWarehouseId: warehouseCaseModels.warehouseId,
       caseCategoryId: warehouseCaseModels.categoryId,
       caseCategoryName: caseCategory.name,
       caseCategoryColor: caseCategory.color,
@@ -689,16 +724,42 @@ export async function listEventModelAvailability(
       warehouseItemModels.name,
       warehouseItemModels.thumbPath,
       warehouseItemModels.trackByAsset,
+      warehouseItemModels.warehouseId,
       warehouseItemModels.categoryId,
       itemCategory.name,
       itemCategory.color,
       warehouseCaseModels.name,
       warehouseCaseModels.caseType,
       warehouseCaseModels.thumbPath,
+      warehouseCaseModels.warehouseId,
       warehouseCaseModels.categoryId,
       caseCategory.name,
       caseCategory.color,
     );
+
+  const unitIds = [
+    ...new Set(
+      demandRows
+        .map((row) =>
+          row.targetType === 'ITEM_MODEL'
+            ? row.itemModelWarehouseId
+            : row.caseModelWarehouseId,
+        )
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const unitRows =
+    unitIds.length > 0
+      ? await db
+          .select({
+            id: warehouses.id,
+            name: warehouses.name,
+            unitType: warehouses.unitType,
+          })
+          .from(warehouses)
+          .where(inArray(warehouses.id, unitIds))
+      : [];
+  const unitById = new Map(unitRows.map((row) => [row.id, row]));
 
   const models: ModelRef[] = demandRows
     .map((row) => {
@@ -722,9 +783,17 @@ export async function listEventModelAvailability(
       if (!modelId) return null;
       const key = modelKey(targetType, modelId);
       const avail = availability.get(key);
+      const unitId =
+        targetType === 'ITEM_MODEL'
+          ? (row.itemModelWarehouseId ?? null)
+          : (row.caseModelWarehouseId ?? null);
+      const unitRow = unitId ? unitById.get(unitId) : null;
       return {
         targetType,
         id: modelId,
+        unitId,
+        unitName: unitRow?.name ?? null,
+        unitType: (unitRow?.unitType ?? null) as LogisticsCatalogModel['unitType'],
         name:
           targetType === 'ITEM_MODEL'
             ? (row.itemModelName ?? 'Modelo')

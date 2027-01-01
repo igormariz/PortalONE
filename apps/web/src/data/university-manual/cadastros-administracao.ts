@@ -924,6 +924,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
         'Cada unidade mostra etiquetas de tipo (Matriz, Filial ou Unidade), “Opera como Armazém” ou “Sem armazém”, “Central de Custos” com o código quando marcada, CNPJ quando informado e o status Ativo ou Inativo. Também mostra a quantidade de equipamentos, de Cases e de usuários vinculados, além dos contatos responsáveis.',
         'Toda unidade tem o botão “Usuários e permissões”, que abre a janela de mesmo nome. Nela, cada usuário aparece com as opções “Acessa o Armazém” e “Gerencia o Armazém”. Para quem só consulta, marque apenas Acessa o Armazém; para quem inicia separação, registra saída ou retorno e edita o catálogo, marque também Gerencia o Armazém.',
         'As mudanças de unidade e de vínculo de usuários são registradas na Auditoria e aparecem sozinhas nas telas abertas do Armazém, sem precisar recarregar a página. Se uma unidade for inativada ou deixar de operar como Armazém, ela deixa de aparecer na escolha de unidade do Armazém.',
+        'Modelos de Equipamento, modelos de Case, Equipamentos, Cases e Kits de equipamentos ficam vinculados a uma unidade. Por isso, uma unidade que já possui esses registros não pode ser excluída permanentemente; para retirá-la da operação, inative a unidade ou desmarque “Opera como Armazém”. Os contadores de Equipamentos e Cases mostrados na unidade consideram apenas os registros vinculados a ela.',
         'As unidades ativas marcadas como Central de Custos aparecem como opção de Central de custos nas ordens de serviço do módulo Manutenção e nos lançamentos de custo. Pessoas PF e PJ cadastradas em Pessoas podem ser escolhidas como assistência externa ou fornecedor/prestador nas ordens de serviço.',
       ],
       images: [
@@ -965,7 +966,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
           name: 'Opera como Armazém',
           type: 'Caixa de marcação',
           required: 'Não (padrão marcado)',
-          rules: 'Quando marcado, a unidade pode ser escolhida no módulo Armazém e recebe equipamentos, Cases e vínculos de usuários.',
+          rules: 'Quando marcado, a unidade pode ser escolhida no módulo Armazém e recebe modelos de Equipamento, modelos de Case, Equipamentos, Cases, Kits de equipamentos e vínculos de usuários.',
         },
         {
           name: 'Central de Custos',
@@ -1025,7 +1026,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
         {
           label: 'Excluir unidade',
           location: 'Ação de lixeira no cartão ou na linha da unidade',
-          behavior: 'Pede confirmação, guarda uma cópia na Auditoria e remove a unidade. Unidades com vínculos ou registros que impedem a exclusão são protegidas.',
+          behavior: 'Pede confirmação, guarda uma cópia na Auditoria e remove a unidade. Unidades com vínculos de usuários, modelos de Equipamento, modelos de Case, Equipamentos, Cases ou Kits de equipamentos vinculados são protegidas e não podem ser excluídas.',
           conditions: 'Exige permissão de exclusão permanente.',
         },
       ],
@@ -1039,7 +1040,7 @@ export const moduleCadastrosAdministracao: ManualModule = {
         {
           label: 'Inativo',
           kind: 'Situação da unidade',
-          meaning: 'A unidade fica fora da escolha do Armazém e não recebe novos vínculos operacionais.',
+          meaning: 'A unidade fica fora da escolha do Armazém e não recebe novos vínculos operacionais, mas os modelos, Equipamentos, Cases e Kits já vinculados continuam preservados.',
           tone: 'zinc',
         },
         {
@@ -1069,6 +1070,16 @@ export const moduleCadastrosAdministracao: ManualModule = {
           question: 'A unidade não aparece na tela Selecione o Armazém',
           answer:
             'Confira se a unidade está Ativa, se Opera como Armazém está marcado e se o usuário tem Acessa o Armazém marcado nessa unidade.',
+        },
+        {
+          question: 'Não consigo excluir uma unidade',
+          answer:
+            'A unidade possui vínculos ou registros que impedem a exclusão, como usuários vinculados, modelos de Equipamento, modelos de Case, Equipamentos, Cases ou Kits de equipamentos. Inative a unidade ou desmarque “Opera como Armazém” em vez de excluir.',
+        },
+        {
+          question: 'Uma unidade inativada continua guardando modelos, Equipamentos, Cases e Kits?',
+          answer:
+            'Sim. Inativar ou desmarcar “Opera como Armazém” tira a unidade da escolha do Armazém e dos novos cadastros, mas preserva todos os registros já vinculados a ela.',
         },
       ],
       tips: [

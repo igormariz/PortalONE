@@ -6,8 +6,10 @@ import type {
   LogisticsEventSummary,
   LogisticsKit,
   LogisticsKpiSummary,
+  WarehouseLocation,
 } from '@portalone/shared';
 import {
+  COMPANY_UNIT_TYPE_LABELS,
   EQUIPMENT_STATUS_LABELS,
   EQUIPMENT_STATUSES,
 } from '@portalone/shared';
@@ -41,7 +43,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCanDeleteRecords, usePermission } from '@/auth/use-permission';
 import { TeamsKanbanBoard } from '@/components/logistics/teams-kanban-board';
 import { TechnicalProjectDialog } from '@/components/logistics/technical-project-dialog';
-import { LogisticsProgress } from '@/components/logistics/logistics-common';
+import {
+  LogisticsProgress,
+  LogisticsUnitBadge,
+} from '@/components/logistics/logistics-common';
 import {
   EventLifecycleBadge,
   EventOperationalTags,
@@ -55,6 +60,7 @@ import {
   SearchableSelect,
   type SearchableSelectOption,
 } from '@/components/ui/searchable-select';
+import { Select } from '@/components/ui/select';
 import {
   AvailabilityBadge,
   CategoryPill,
@@ -75,6 +81,7 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   deleteLogisticsKit,
   getLogisticsKpiSummary,
+  listCompanyUnits,
   listLogisticsEvents,
   listLogisticsKits,
   listLogisticsCatalogCategories,
@@ -1096,6 +1103,7 @@ function LogisticsKitsTab({
   onNotice: (message: string) => void;
 }) {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canDeleteRecords = useCanDeleteRecords();
   const [kits, setKits] = useState<LogisticsKit[]>([]);
   const [deleteKitTarget, setDeleteKitTarget] = useState<LogisticsKit | null>(
@@ -1108,7 +1116,57 @@ function LogisticsKitsTab({
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] =
     useState<SearchableSelectOption | null>(null);
+  const [unitFilter, setUnitFilter] = useState(
+    () => searchParams.get('unitId') ?? '',
+  );
+  const [units, setUnits] = useState<WarehouseLocation[]>([]);
   const [isActive, setIsActive] = useState<'all' | 'true' | 'false'>('true');
+
+  useEffect(() => {
+    let active = true;
+    listCompanyUnits({ isActive: 'true', hasWarehouse: true })
+      .then((rows) => {
+        if (!active) return;
+        setUnits(
+          [...rows].sort((left, right) => {
+            if (left.unitType !== right.unitType) {
+              if (left.unitType === 'MATRIZ') return -1;
+              if (right.unitType === 'MATRIZ') return 1;
+            }
+            return left.name.localeCompare(right.name, 'pt-BR', {
+              sensitivity: 'base',
+            });
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setUnits([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function changeUnitFilter(value: string) {
+    setUnitFilter(value);
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('unitId', value);
+    else next.delete('unitId');
+    next.set('tab', 'equipment-kits');
+    setSearchParams(next, { replace: true });
+  }
+
+  function openKitForm(kitId?: string) {
+    if (kitId) {
+      navigate(`/logistica/kits/${kitId}`);
+      return;
+    }
+    navigate(
+      unitFilter
+        ? `/logistica/kits/novo?unitId=${encodeURIComponent(unitFilter)}`
+        : '/logistica/kits/novo',
+    );
+  }
 
   const load = useCallback(async (silent = false) => {
     if (!silent) {
@@ -1120,6 +1178,7 @@ function LogisticsKitsTab({
         await listLogisticsKits({
           q: debouncedSearch.trim() || undefined,
           categoryId: categoryId ?? undefined,
+          unitId: unitFilter || undefined,
           isActive,
         }),
       );
@@ -1128,7 +1187,7 @@ function LogisticsKitsTab({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [debouncedSearch, categoryId, isActive]);
+  }, [debouncedSearch, categoryId, unitFilter, isActive]);
 
   useEffect(() => {
     void load();
@@ -1140,6 +1199,7 @@ function LogisticsKitsTab({
       'warehouse_inventory',
       'logistics_team',
       'warehouse',
+      'settings',
     ],
     onEvent: () => {
       void load(true);
@@ -1221,7 +1281,7 @@ function LogisticsKitsTab({
       </section>
 
       <section className="sv-glass-bar min-w-0 space-y-3 rounded-3xl p-4">
-        <div className="grid min-w-0 gap-2.5 xl:grid-cols-[minmax(0,1fr)_280px_auto]">
+        <div className="grid min-w-0 gap-2.5 xl:grid-cols-[minmax(0,1fr)_220px_240px_auto]">
           <div className="relative min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-400" />
             <Input
@@ -1232,6 +1292,21 @@ function LogisticsKitsTab({
               aria-label="Buscar kits de equipamentos"
             />
           </div>
+
+          <Select
+            id="logistics-kits-unit-filter"
+            value={unitFilter}
+            onChange={(event) => changeUnitFilter(event.target.value)}
+            aria-label="Filtrar kits de equipamentos por unidade"
+            className="rounded-xl bg-white"
+          >
+            <option value="">Todas as unidades</option>
+            {units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.name} · {COMPANY_UNIT_TYPE_LABELS[unit.unitType]}
+              </option>
+            ))}
+          </Select>
 
           <SearchableSelect
             value={categoryId}
@@ -1281,7 +1356,7 @@ function LogisticsKitsTab({
                 type="button"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => navigate('/logistica/kits/novo')}
+                onClick={() => openKitForm()}
                 data-kit-new-button="true"
               >
                 <Plus className="size-4" />
@@ -1334,7 +1409,7 @@ function LogisticsKitsTab({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => navigate('/logistica/kits/novo')}
+                onClick={() => openKitForm()}
                 data-kit-create-first-button="true"
               >
                 <Plus className="size-4" />
@@ -1353,6 +1428,7 @@ function LogisticsKitsTab({
             return (
               <article
                 key={kit.id}
+                data-kit-card-unit={kit.unitId ?? ''}
                 className="sv-surface sv-surface-interactive flex min-w-0 flex-col justify-between rounded-3xl p-4 sm:p-5"
               >
                 <div className="space-y-3.5">
@@ -1374,6 +1450,10 @@ function LogisticsKitsTab({
                         <Badge variant={kit.isActive ? 'success' : 'muted'}>
                           {kit.isActive ? 'Ativo' : 'Arquivado'}
                         </Badge>
+                        <LogisticsUnitBadge
+                          unitName={kit.unitName}
+                          unitType={kit.unitType}
+                        />
                       </div>
                       <h3
                         title={kit.name}
@@ -1476,7 +1556,7 @@ function LogisticsKitsTab({
                           variant="outline"
                           size="sm"
                           className="rounded-xl"
-                          onClick={() => navigate(`/logistica/kits/${kit.id}`)}
+                          onClick={() => openKitForm(kit.id)}
                         >
                           <Edit3 className="size-3.5" />
                           Editar Kit de equipamentos

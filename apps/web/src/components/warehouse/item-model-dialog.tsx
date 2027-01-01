@@ -39,7 +39,10 @@ import {
   uploadWarehouseItemModelImage,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
-import { WarehouseModelImage } from './warehouse-common';
+import {
+  ActiveWarehouseUnitNotice,
+  WarehouseModelImage,
+} from './warehouse-common';
 import { categoryOption, renderCategoryOption } from './warehouse-search-options';
 
 function parseDimensionInput(value: string): {
@@ -335,6 +338,8 @@ export function WarehouseItemModelDialog({
                 {error}
               </div>
             ) : null}
+
+            <ActiveWarehouseUnitNotice hint="O modelo de equipamento pertence à unidade ativa do Armazém." />
 
             <div className="space-y-1.5">
               <Label>Enquadramento operacional *</Label>

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   WarehouseAssetDetail,
   WarehouseItemModel,
-  WarehouseLocation,
   WarehouseStatus,
 } from '@portalone/shared';
 import {
@@ -32,10 +31,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  SearchableSelect,
-  type SearchableSelectOption,
-} from '@/components/ui/searchable-select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormValidation } from '@/hooks/use-form-validation';
 import { collectFormIssues } from '@/lib/form-validation';
@@ -46,12 +42,12 @@ import {
   deleteWarehouseAsset,
   getWarehouseAsset,
   listWarehouseItemModels,
-  listWarehouses,
   updateWarehouseAsset,
 } from '@/lib/resources';
 import { cn } from '@/lib/utils';
 import { CategoryPill, PhysicalWarehouseChip } from './studio-primitives';
 import {
+  ActiveWarehouseUnitNotice,
   STATUS_LABELS,
   WarehouseModelImage,
   WarehouseStatusBadge,
@@ -60,9 +56,8 @@ import { WarehouseQrCode } from './warehouse-qr-code';
 import {
   itemModelOption,
   renderItemModelOption,
-  renderWarehouseLocationOption,
-  warehouseLocationOption,
 } from './warehouse-search-options';
+import { useWarehouseActiveUnit } from './warehouse-unit-gate';
 
 const STATUS_OPTIONS: WarehouseStatus[] = [
   'DISPONIVEL',
@@ -92,16 +87,13 @@ export function WarehouseAssetCreateDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  warehouses?: WarehouseLocation[];
   lockedItemModel?: LockedItemModelSummary | null;
   onSaved: (message: string) => void;
 }) {
+  const activeUnit = useWarehouseActiveUnit();
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const [itemModelId, setItemModelId] = useState(lockedItemModel?.id ?? '');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [selectedWarehouseOption, setSelectedWarehouseOption] =
-    useState<SearchableSelectOption | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [manualCode, setManualCode] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -115,8 +107,6 @@ export function WarehouseAssetCreateDialog({
   useEffect(() => {
     if (!open) return;
     setItemModelId(lockedItemModel?.id ?? '');
-    setWarehouseId('');
-    setSelectedWarehouseOption(null);
     setQuantity('1');
     setManualCode('');
     setSerialNumber('');
@@ -180,7 +170,7 @@ export function WarehouseAssetCreateDialog({
         itemModelId: effectiveItemModelId,
         quantity: numericQuantity,
         ...(numericQuantity === 1 && trimmedCode ? { code: trimmedCode } : {}),
-        warehouseId: warehouseId || null,
+        warehouseId: activeUnit.id,
         acquiredAt: acquiredAt || null,
         serialNumbers:
           numericQuantity === 1 && serialNumber.trim()
@@ -312,36 +302,8 @@ export function WarehouseAssetCreateDialog({
             )}
 
             <div className="space-y-1.5">
-              <Label htmlFor="warehouse-asset-warehouse-select">
-                Armazém físico
-              </Label>
-              <SearchableSelect
-                id="warehouse-asset-warehouse-select"
-                value={warehouseId || null}
-                selectedOption={selectedWarehouseOption}
-                onChange={(value, option) => {
-                  setWarehouseId(value ?? '');
-                  setSelectedWarehouseOption(option);
-                }}
-                loadOptions={async (query) => {
-                  const items = await listWarehouses({
-                    q: query || undefined,
-                    isActive: 'true',
-                    limit: 30,
-                  });
-                  return {
-                    options: items.map(warehouseLocationOption),
-                    hasMore: items.length >= 30,
-                  };
-                }}
-                renderOption={renderWarehouseLocationOption}
-                placeholder="Sem armazém definido"
-                searchPlaceholder="Buscar armazém por nome ou cidade..."
-                allowClear
-                clearAriaLabel="Limpar armazém selecionado"
-                emptyMessage="Nenhum armazém ativo cadastrado."
-                aria-label="Armazém do equipamento"
-              />
+              <Label>Unidade do equipamento</Label>
+              <ActiveWarehouseUnitNotice hint="O equipamento será cadastrado nesta unidade ativa do Armazém." />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -470,7 +432,6 @@ export function WarehouseAssetDetailDialog({
   assetId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  warehouses?: WarehouseLocation[];
   canManage: boolean;
   onSaved: (message: string) => void;
   onDeleted?: (message: string) => void;
@@ -478,6 +439,7 @@ export function WarehouseAssetDetailDialog({
   initialFocusSection?: 'qr' | null;
   hideOpenModelLink?: boolean;
 }) {
+  const activeUnit = useWarehouseActiveUnit();
   const canDeleteRecords = useCanDeleteRecords();
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
@@ -486,9 +448,6 @@ export function WarehouseAssetDetailDialog({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [warehouseId, setWarehouseId] = useState('');
-  const [selectedWarehouseOption, setSelectedWarehouseOption] =
-    useState<SearchableSelectOption | null>(null);
   const [code, setCode] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [acquiredAt, setAcquiredAt] = useState('');
@@ -506,18 +465,6 @@ export function WarehouseAssetDetailDialog({
     try {
       const detail = await getWarehouseAsset(assetId);
       setAsset(detail);
-      setWarehouseId(detail.warehouseId ?? '');
-      setSelectedWarehouseOption(
-        detail.warehouse
-          ? {
-              value: detail.warehouse.id,
-              label: detail.warehouse.isActive
-                ? detail.warehouse.name
-                : `${detail.warehouse.name} (arquivado)`,
-              meta: detail.warehouse,
-            }
-          : null,
-      );
       setCode(detail.assetCode);
       setSerialNumber(detail.serialNumber ?? '');
       setAcquiredAt(detail.acquiredAt ?? '');
@@ -575,7 +522,7 @@ export function WarehouseAssetDetailDialog({
     try {
       const updated = await updateWarehouseAsset(asset.id, {
         code: code.trim(),
-        warehouseId: warehouseId || null,
+        warehouseId: activeUnit.id,
         serialNumber: serialNumber.trim() || null,
         acquiredAt: acquiredAt || null,
         locationLabel: locationLabel.trim() || null,
@@ -817,48 +764,8 @@ export function WarehouseAssetDetailDialog({
                     </p>
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
-                    <Label htmlFor="warehouse-asset-warehouse-edit">
-                      Armazém físico
-                    </Label>
-                    <SearchableSelect
-                      id="warehouse-asset-warehouse-edit"
-                      value={warehouseId || null}
-                      selectedOption={selectedWarehouseOption}
-                      onChange={(value, option) => {
-                        setWarehouseId(value ?? '');
-                        setSelectedWarehouseOption(option);
-                      }}
-                      loadOptions={async (query) => {
-                        const items = await listWarehouses({
-                          q: query || undefined,
-                          isActive: 'true',
-                          limit: 30,
-                        });
-                        const options = items.map(warehouseLocationOption);
-                        if (
-                          asset.warehouse &&
-                          !asset.warehouse.isActive &&
-                          !options.some((o) => o.value === asset.warehouse!.id)
-                        ) {
-                          options.unshift({
-                            ...warehouseLocationOption(asset.warehouse),
-                            label: `${asset.warehouse.name} (arquivado)`,
-                          });
-                        }
-                        return {
-                          options,
-                          hasMore: items.length >= 30,
-                        };
-                      }}
-                      renderOption={renderWarehouseLocationOption}
-                      placeholder="Sem armazém definido"
-                      searchPlaceholder="Buscar armazém por nome ou cidade..."
-                      allowClear
-                      clearAriaLabel="Limpar armazém selecionado"
-                      emptyMessage="Nenhum armazém ativo cadastrado."
-                      aria-label="Armazém do equipamento"
-                      disabled={!canManage || terminal}
-                    />
+                    <Label>Unidade do equipamento</Label>
+                    <ActiveWarehouseUnitNotice hint="O equipamento permanece vinculado à unidade ativa do Armazém." />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="warehouse-asset-serial-edit">

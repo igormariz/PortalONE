@@ -43,7 +43,10 @@ import {
   updateWarehouseCaseModel,
   uploadWarehouseCaseModelImage,
 } from '@/lib/resources';
-import { WarehouseModelImage } from './warehouse-common';
+import {
+  ActiveWarehouseUnitNotice,
+  WarehouseModelImage,
+} from './warehouse-common';
 import {
   categoryOption,
   itemModelOption,
@@ -403,6 +406,8 @@ export function WarehouseCaseModelDialog({
                 {error}
               </div>
             ) : null}
+
+            <ActiveWarehouseUnitNotice hint="O modelo de case e seus equipamentos pertencem à unidade ativa do Armazém." />
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">

@@ -2673,6 +2673,7 @@ export async function listLogisticsKits(
   const params = new URLSearchParams();
   if (query.q) params.set('q', query.q);
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.eventId) params.set('eventId', query.eventId);
   if (query.isActive) params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));
@@ -2736,6 +2737,7 @@ export async function listLogisticsCatalogModels(
   const params = new URLSearchParams();
   params.set('targetType', query.targetType);
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
   params.set('limit', String(query.limit ?? 30));
   const response = await apiRequest(
@@ -2890,6 +2892,7 @@ export async function listLogisticsCatalogItemModels(
 ): Promise<WarehouseItemModel[]> {
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
   if (query.itemKind) params.set('itemKind', query.itemKind);
@@ -2912,6 +2915,7 @@ export async function listLogisticsCatalogCaseModels(
 ): Promise<WarehouseCaseModel[]> {
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));
@@ -2974,6 +2978,7 @@ export async function listWarehouseItemModels(
 ): Promise<WarehouseItemModel[]> {
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
   if (query.itemKind) params.set('itemKind', query.itemKind);
@@ -3067,6 +3072,7 @@ export async function listWarehouseCaseModels(
 ): Promise<WarehouseCaseModel[]> {
   const params = new URLSearchParams();
   if (query.categoryId) params.set('categoryId', query.categoryId);
+  if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
   if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));

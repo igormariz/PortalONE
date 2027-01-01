@@ -429,6 +429,7 @@ export function WarehousePage() {
       'events',
       'warehouse',
       'warehouse_inventory',
+      'settings',
     ],
     onEvent: () => {
       void refreshQueueSilently();

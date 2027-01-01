@@ -16,8 +16,12 @@ import type {
   LogisticsEventDetailResponse,
   LogisticsEventSummary,
   LogisticsKit,
+  WarehouseLocation,
 } from '@portalone/shared';
-import { formatEquipmentListLabel } from '@portalone/shared';
+import {
+  COMPANY_UNIT_TYPE_LABELS,
+  formatEquipmentListLabel,
+} from '@portalone/shared';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -43,7 +47,10 @@ import {
 } from 'lucide-react';
 
 import { Link, useParams } from 'react-router-dom';
-import { LogisticsAllocationStatusBadge } from '@/components/logistics/logistics-common';
+import {
+  LogisticsAllocationStatusBadge,
+  LogisticsUnitBadge,
+} from '@/components/logistics/logistics-common';
 import { EquipmentListsPanel } from '@/components/logistics/equipment-lists-panel';
 import {
   EventLifecycleBadge,
@@ -93,6 +100,7 @@ import {
   deleteLogisticsKitGroup,
   getEventEquipmentLists,
   getLogisticsEvent,
+  listCompanyUnits,
   listLogisticsCatalogModels,
   listLogisticsKits,
   listLogisticsCatalogCaseModels,
@@ -610,6 +618,8 @@ function LogisticsCatalogBuilder({
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] =
     useState<SearchableSelectOption | null>(null);
+  const [unitId, setUnitId] = useState('');
+  const [units, setUnits] = useState<WarehouseLocation[]>([]);
 
   const [kits, setKits] = useState<LogisticsKit[]>([]);
   const [models, setModels] = useState<LogisticsCatalogModel[]>([]);
@@ -618,6 +628,31 @@ function LogisticsCatalogBuilder({
   const [draftQuantities, setDraftQuantities] = useState<
     Record<string, number>
   >({});
+
+  useEffect(() => {
+    let active = true;
+    listCompanyUnits({ isActive: 'true', hasWarehouse: true })
+      .then((rows) => {
+        if (!active) return;
+        setUnits(
+          [...rows].sort((left, right) => {
+            if (left.unitType !== right.unitType) {
+              if (left.unitType === 'MATRIZ') return -1;
+              if (right.unitType === 'MATRIZ') return 1;
+            }
+            return left.name.localeCompare(right.name, 'pt-BR', {
+              sensitivity: 'base',
+            });
+          }),
+        );
+      })
+      .catch(() => {
+        if (active) setUnits([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadCatalog = useCallback(async (silent = false) => {
     if (!silent) {
@@ -630,6 +665,7 @@ function LogisticsCatalogBuilder({
           eventId,
           q: debouncedSearch.trim() || undefined,
           categoryId: categoryId ?? undefined,
+          unitId: unitId || undefined,
           isActive: 'true',
           limit: 40,
         });
@@ -638,6 +674,7 @@ function LogisticsCatalogBuilder({
         const sharedFilters = {
           q: debouncedSearch.trim() || undefined,
           categoryId: categoryId ?? undefined,
+          unitId: unitId || undefined,
           limit: 40,
         };
         const [itemModels, caseModels] = await Promise.all([
@@ -657,7 +694,7 @@ function LogisticsCatalogBuilder({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [eventId, subTab, debouncedSearch, categoryId]);
+  }, [eventId, subTab, debouncedSearch, categoryId, unitId]);
 
   useEffect(() => {
     void loadCatalog();
@@ -811,7 +848,7 @@ function LogisticsCatalogBuilder({
       ) : null}
 
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="relative min-w-0">
+        <div className="relative min-w-0 sm:col-span-2">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
           <Input
             value={search}
@@ -854,6 +891,21 @@ function LogisticsCatalogBuilder({
           renderOption={renderCategoryOption}
           aria-label="Filtrar catálogo por categoria"
         />
+
+        <Select
+          id="logistics-catalog-unit-filter"
+          value={unitId}
+          onChange={(event) => setUnitId(event.target.value)}
+          aria-label="Filtrar catálogo do período por unidade"
+          className="rounded-xl bg-white"
+        >
+          <option value="">Todas as unidades</option>
+          {units.map((unit) => (
+            <option key={unit.id} value={unit.id}>
+              {unit.name} · {COMPANY_UNIT_TYPE_LABELS[unit.unitType]}
+            </option>
+          ))}
+        </Select>
       </div>
 
       {error ? (
@@ -886,6 +938,7 @@ function LogisticsCatalogBuilder({
                 <div
                   key={kit.id}
                   data-catalog-kit-row={kit.id}
+                  data-catalog-kit-unit={kit.unitId ?? ''}
                   data-catalog-available={available}
                   className={cn(
                     'min-w-0 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300',
@@ -913,6 +966,10 @@ function LogisticsCatalogBuilder({
                             color={kit.categoryColor}
                           />
                         ) : null}
+                        <LogisticsUnitBadge
+                          unitName={kit.unitName}
+                          unitType={kit.unitType}
+                        />
                       </div>
                       <p className="text-[11px] break-words text-zinc-500">
                         {kit.items.length} componente(s):{' '}
@@ -1068,6 +1125,7 @@ function LogisticsCatalogBuilder({
                 key={`${model.targetType}:${model.id}`}
                 data-catalog-model-row={model.id}
                 data-catalog-model-type={model.targetType}
+                data-catalog-model-unit={model.unitId ?? ''}
                 data-catalog-available={available}
                 className={cn(
                   'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
@@ -1111,6 +1169,10 @@ function LogisticsCatalogBuilder({
                           color={model.categoryColor}
                         />
                       ) : null}
+                      <LogisticsUnitBadge
+                        unitName={model.unitName}
+                        unitType={model.unitType}
+                      />
                       <AvailabilityBadge
                         available={available}
                         total={model.operationalStock}
@@ -1363,6 +1425,7 @@ export function LogisticsEventPage() {
       'events',
       'contracts',
       'warehouse',
+      'settings',
     ],
     onEvent: () => {
       void load(true);

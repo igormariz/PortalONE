@@ -36,14 +36,14 @@ export const logisticsCatalogRoutes: FastifyPluginAsync = async (app) => {
   app.get('/item-models', { preHandler: readPermission }, async (request) => {
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseItemModelsResponseSchema.parse({
-      items: await listWarehouseItemModels(query),
+      items: await listWarehouseItemModels(query, query.unitId),
     });
   });
 
   app.get('/case-models', { preHandler: readPermission }, async (request) => {
     const query = parseInput(warehouseModelsQuerySchema, request.query);
     return warehouseCaseModelsResponseSchema.parse({
-      items: await listWarehouseCaseModels(query),
+      items: await listWarehouseCaseModels(query, query.unitId),
     });
   });
 };

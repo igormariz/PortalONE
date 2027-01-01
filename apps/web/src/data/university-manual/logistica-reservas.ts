@@ -11,7 +11,7 @@ export const moduleLogisticaReservas: ManualModule = {
   icon: 'truck',
   accent: 'sky',
   estimatedMinutes: 22,
-  lastUpdated: '2026-12-29',
+  lastUpdated: '2026-12-31',
   whereToFind: [
     'Menu lateral → Logística',
     'Menu lateral → Logística → aba Lista de equipamentos',
@@ -156,16 +156,16 @@ export const moduleLogisticaReservas: ManualModule = {
         'O detalhe logístico abre com o cabeçalho do evento (código, nome, cliente, local, janela logística, status do ciclo de vida, avisos paralelos e Viagem) e o botão Editar janela logística ou Definir janela logística. Abaixo ficam o painel de listas com versões e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
       paragraphs: [
         'O painel “Envio e histórico ao Armazém” mostra cada Lista enviada, o histórico de status, o resumo das alterações (Equipamentos retirados e adicionados) e as ações Enviar Lista 01 ao armazém, Reenviar a lista ao armazém, Editar lista e Imprimir lista.',
-        'A aba 1. Planejamento & Lista tem o catálogo disponível no período (à esquerda) e as Demandas Planejadas (à direita). O catálogo alterna entre as subabas Kits de equipamentos e Equipamentos e Cases, calcula o que está disponível na janela do evento e bloqueia itens indisponíveis.',
+        'A aba 1. Planejamento & Lista tem o catálogo disponível no período (à esquerda) e as Demandas Planejadas (à direita). O catálogo alterna entre as subabas Kits de equipamentos e Equipamentos e Cases, calcula o que está disponível na janela do evento e bloqueia itens indisponíveis. Cada kit e cada modelo mostra uma etiqueta com a unidade do Armazém à qual pertencem, e um filtro opcional permite mostrar todas as unidades ou apenas uma unidade escolhida. A disponibilidade física de cada modelo considera somente os itens da unidade do próprio modelo.',
         'A aba 2. Acompanhamento Armazém é somente para consulta: mostra o andamento das alocações, saídas, retornos e avarias conforme o Armazém trabalha. A aba 3. Romaneio gera o Romaneio de Expedição e Conferência para imprimir.',
       ],
       images: [
         {
           id: 'logistica-evento',
           file: 'logistica-evento.png',
-          alt: 'Detalhe logístico do evento com as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
+          alt: 'Detalhe logístico do evento com o catálogo disponível no período, filtro de unidade e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
           caption:
-            'Detalhe logístico do evento: cabeçalho com janela logística, painel de listas com versões e abas 1. Planejamento & Lista (catálogo e Demandas Planejadas nas visões Por Kits e Avulsos ou Lista Completa), 2. Acompanhamento Armazém e 3. Romaneio.',
+            'Detalhe logístico do evento: catálogo disponível no período com busca, filtro de unidade, filtro de categoria e etiquetas de unidade nos kits e modelos; abaixo e ao lado ficam as Demandas Planejadas e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
           viewport: 'computador',
         },
         {
@@ -173,7 +173,7 @@ export const moduleLogisticaReservas: ManualModule = {
           file: 'logistica-kits.png',
           alt: 'Aba Kits de equipamentos da Logística com indicadores e cartões de kits.',
           caption:
-            'Aba Kits de equipamentos: indicadores de Kits de equipamentos ativos, prontos no estoque e componentes cadastrados; filtros de busca, categoria e status; cartões com composição, saldo físico que pode ser montado e ações Editar e Excluir.',
+            'Aba Kits de equipamentos: indicadores de Kits de equipamentos ativos, prontos no estoque e componentes cadastrados; filtros de busca, unidade, categoria e status; cartões com etiqueta de unidade, composição, saldo físico que pode ser montado e ações Editar e Excluir.',
           viewport: 'computador',
         },
       ],
@@ -197,6 +197,13 @@ export const moduleLogisticaReservas: ManualModule = {
           type: 'Campo de escolha de categoria com busca',
           required: 'Não',
           rules: 'O texto de exemplo é “Todas as categorias” e a busca mostra “Filtrar categoria...”.',
+        },
+        {
+          name: 'Filtrar catálogo do período por unidade',
+          type: 'Lista de escolha',
+          required: 'Não',
+          rules:
+            'Começa em “Todas as unidades” e lista as unidades ativas que operam como Armazém. Ao escolher uma unidade, o catálogo mostra apenas os kits e modelos daquela unidade e recalcula a disponibilidade na janela do evento.',
         },
         {
           name: 'Multiplicador do kit / Quantidade do modelo',
@@ -333,12 +340,20 @@ export const moduleLogisticaReservas: ManualModule = {
       id: 'kits-equipamentos',
       title: 'Aba Kits de equipamentos',
       lead:
-        'A aba Kits de equipamentos cadastra receitas reutilizáveis de Cases e Equipamentos para aplicar rapidamente em qualquer evento. Cada kit tem um código numérico único do Armazém, uma categoria opcional e uma composição com quantidades.',
+        'A aba Kits de equipamentos cadastra receitas reutilizáveis de Cases e Equipamentos para aplicar rapidamente em qualquer evento. Cada kit pertence a uma unidade do Armazém, tem um código numérico único do Armazém, uma categoria opcional e uma composição com quantidades.',
       paragraphs: [
-        'A aba mostra indicadores de kits ativos, prontos no estoque e componentes cadastrados, busca por código, nome ou descrição, filtro de categoria e filtros de exibição (Somente Ativos, Todos os Kits de equipamentos e Arquivados). Cada cartão mostra código, nome, categoria, composição, saldo físico que pode ser montado e as ações Editar Kit de equipamentos e Excluir (para quem tem permissão de exclusão permanente).',
+        'A aba mostra indicadores de kits ativos, prontos no estoque e componentes cadastrados, busca por código, nome ou descrição, filtro de unidade (Todas as unidades ou uma unidade específica), filtro de categoria e filtros de exibição (Somente Ativos, Todos os Kits de equipamentos e Arquivados). Cada cartão mostra código, nome, categoria, etiqueta da unidade do Armazém, composição, saldo físico que pode ser montado e as ações Editar Kit de equipamentos e Excluir (para quem tem permissão de exclusão permanente).',
         'A criação e a edição acontecem em uma tela própria, aberta pelos botões Novo Kit de equipamentos ou Editar Kit de equipamentos. No computador, a tela fica dividida em duas colunas de mesmo tamanho (50% para o catálogo de modelos à esquerda e 50% para a composição do kit à direita). Equipamentos do tipo Em Case não entram avulsos nos Kits de equipamentos: use Cases e Equipamentos Individuais.',
+        'O formulário do kit tem o campo obrigatório Unidade do Armazém, que lista apenas as unidades ativas que operam como Armazém. Quando existe uma única unidade de armazém disponível, ela já vem selecionada. O catálogo de modelos mostra somente Cases e Equipamentos Individuais da unidade escolhida e cada modelo traz a etiqueta da sua unidade. Se a unidade for trocada com itens já adicionados, esses itens são removidos com um aviso, pois um kit só pode conter modelos da própria unidade.',
       ],
       fields: [
+        {
+          name: 'Unidade do Armazém *',
+          type: 'Lista de escolha',
+          required: 'Sim',
+          rules:
+            'Lista as unidades ativas que operam como Armazém. Se existir apenas uma unidade, ela já vem selecionada. Ao trocar de unidade com itens no kit, os itens de outra unidade são removidos e aparece o aviso de itens incompatíveis removidos. O kit e todos os seus itens ficam vinculados à unidade escolhida.',
+        },
         {
           name: 'Nome do kit de equipamentos *',
           type: 'Texto',
@@ -381,7 +396,7 @@ export const moduleLogisticaReservas: ManualModule = {
           label: 'Salvar Kit de equipamentos',
           location: 'Tela do kit',
           behavior:
-            'Confere nome, código e composição e grava o kit. Validações: nome obrigatório, código só com números, pelo menos um modelo e quantidades inteiras de 1 a 999.',
+            'Confere unidade, nome, código e composição e grava o kit. Validações: unidade obrigatória, nome obrigatório, código só com números, pelo menos um modelo, todos os modelos da mesma unidade e quantidades inteiras de 1 a 999.',
         },
         {
           label: 'Editar Kit de equipamentos',
@@ -396,12 +411,22 @@ export const moduleLogisticaReservas: ManualModule = {
       ],
       commonErrors: [
         {
+          question: '“Selecione a unidade do Armazém para o Kit de equipamentos.”',
+          answer:
+            'Escolha uma unidade ativa que opera como Armazém no campo Unidade do Armazém antes de salvar o kit.',
+        },
+        {
           question: '“Adicione ao menos um modelo de case ou equipamento ao kit de equipamentos.”',
           answer: 'Inclua pelo menos um Case ou Equipamento Individual na composição do kit antes de salvar.',
         },
         {
           question: '“As quantidades do kit de equipamentos devem ser inteiras entre 1 e 999.”',
           answer: 'Ajuste a quantidade de cada linha para um número inteiro entre 1 e 999.',
+        },
+        {
+          question: '“O item citado pertence a outra unidade de armazém. Um Kit de equipamentos só pode conter modelos da própria unidade.”',
+          answer:
+            'Remova os itens de outra unidade e adicione novamente os modelos que aparecem no catálogo da unidade escolhida no kit.',
         },
       ],
     },

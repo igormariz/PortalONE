@@ -74,6 +74,21 @@ import type { LogisticsActor } from '../../../modules/logistics/logistics-shared
 import { updateLogisticsWindowForLogistics } from '../../../modules/events/events.service.js';
 import { eventTeamRoutes } from './team.js';
 
+function publishKitChanged(
+  action: string,
+  kitId: string,
+  actorUserId: string,
+): void {
+  for (const domain of [
+    'warehouse',
+    'logistics_events',
+    'settings',
+    'warehouse_inventory',
+  ] as const) {
+    publishRealtime({ domain, action, entityId: kitId, actorUserId });
+  }
+}
+
 const readPermission = requireAnyPermission(['logistics:read', 'logistics:manage']);
 const managePermission = requirePermission('logistics:manage');
 const kitReadPermission = requireAnyPermission([
@@ -331,14 +346,14 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
     const kit = await createLogisticsKit(input);
     await audit(request, 'logistics.kit.create', kit.id, {
       name: kit.name,
+      unitId: kit.unitId,
       itemCount: kit.items.length,
     });
-    publishRealtime({
-      domain: 'logistics_events',
-      action: 'kits.updated',
-      entityId: kit.id,
-      actorUserId: getAuthContext(request).user.id,
-    });
+    publishKitChanged(
+      'kits.updated',
+      kit.id,
+      getAuthContext(request).user.id,
+    );
     return reply
       .code(201)
       .send(logisticsKitResponseSchema.parse({ kit }));
@@ -350,13 +365,9 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
     const kit = await updateLogisticsKit(id, input);
     await audit(request, 'logistics.kit.update', id, {
       fields: Object.keys(input),
+      unitId: kit.unitId,
     });
-    publishRealtime({
-      domain: 'logistics_events',
-      action: 'kits.updated',
-      entityId: id,
-      actorUserId: getAuthContext(request).user.id,
-    });
+    publishKitChanged('kits.updated', id, getAuthContext(request).user.id);
     return logisticsKitResponseSchema.parse({ kit });
   });
 
@@ -373,14 +384,9 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
           ? 'logistics.kit.unarchive'
           : 'logistics.kit.archive',
         id,
-        { isActive: input.isActive },
+        { isActive: input.isActive, unitId: kit.unitId },
       );
-      publishRealtime({
-        domain: 'logistics_events',
-        action: 'kits.updated',
-        entityId: id,
-        actorUserId: getAuthContext(request).user.id,
-      });
+      publishKitChanged('kits.updated', id, getAuthContext(request).user.id);
       return logisticsKitResponseSchema.parse({ kit });
     },
   );
@@ -396,12 +402,7 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
         actorUserId: auth.user.id,
         ipAddress: metadata.ipAddress,
       });
-      publishRealtime({
-        domain: 'logistics_events',
-        action: 'kits.updated',
-        entityId: id,
-        actorUserId: auth.user.id,
-      });
+      publishKitChanged('kits.updated', id, auth.user.id);
       return successResponseSchema.parse({ success: true });
     },
   );

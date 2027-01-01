@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  COMPANY_UNIT_TYPE_LABELS,
+  type CompanyUnitType,
+  type WarehouseLocation,
+} from '@portalone/shared';
+import {
   AlertTriangle,
   ArrowLeft,
   Briefcase,
@@ -15,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePermission } from '@/auth/use-permission';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { LogisticsUnitBadge } from '@/components/logistics/logistics-common';
 import { CategoryPill } from '@/components/warehouse/studio-primitives';
 import { WarehouseModelImage } from '@/components/warehouse/warehouse-common';
 import { useFormValidation } from '@/hooks/use-form-validation';
@@ -34,6 +40,7 @@ import { useRealtimeSubscription } from '@/lib/realtime';
 import {
   createLogisticsKit,
   getLogisticsKit,
+  listCompanyUnits,
   listLogisticsCatalogCaseModels,
   listLogisticsCatalogCategories,
   listLogisticsCatalogItemModels,
@@ -55,6 +62,9 @@ type KitModelOption = {
   modelCode: string | null;
   thumbPath: string | null;
   stock: number;
+  unitId: string | null;
+  unitName: string | null;
+  unitType: CompanyUnitType | null;
 };
 
 type KitRow = KitModelOption & {
@@ -208,16 +218,25 @@ function BackToKitsButton({
 
 export function LogisticsKitPage() {
   const { kitId } = useParams<{ kitId?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const canManage = usePermission('logistics:manage');
   const validation = useFormValidation();
   const { showValidationAlert } = useValidationAlert();
   const isEdit = Boolean(kitId);
+  const requestedUnitId = searchParams.get('unitId') ?? '';
 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [description, setDescription] = useState('');
+  const [unitId, setUnitId] = useState(requestedUnitId);
+  const [units, setUnits] = useState<WarehouseLocation[]>([]);
+  const [unitsLoading, setUnitsLoading] = useState(true);
+  const [unitsError, setUnitsError] = useState<string | null>(null);
+  const [unitSwitchNotice, setUnitSwitchNotice] = useState<string | null>(
+    null,
+  );
   const [rows, setRows] = useState<KitRow[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -238,17 +257,70 @@ export function LogisticsKitPage() {
   >({});
   const catalogRequestRef = useRef(0);
 
+  const selectedUnit = units.find((unit) => unit.id === unitId) ?? null;
+
+  useEffect(() => {
+    let active = true;
+    setUnitsLoading(true);
+    setUnitsError(null);
+    listCompanyUnits({ isActive: 'true', hasWarehouse: true })
+      .then((rows) => {
+        if (!active) return;
+        const sorted = [...rows].sort((left, right) => {
+          if (left.unitType !== right.unitType) {
+            if (left.unitType === 'MATRIZ') return -1;
+            if (right.unitType === 'MATRIZ') return 1;
+          }
+          return left.name.localeCompare(right.name, 'pt-BR', {
+            sensitivity: 'base',
+          });
+        });
+        setUnits(sorted);
+        if (!kitId) {
+          if (
+            requestedUnitId &&
+            sorted.some((unit) => unit.id === requestedUnitId)
+          ) {
+            setUnitId(requestedUnitId);
+          } else if (sorted.length === 1) {
+            setUnitId(sorted[0]!.id);
+          } else if (requestedUnitId) {
+            setUnitId('');
+          }
+        }
+      })
+      .catch((caught) => {
+        if (active) {
+          setUnits([]);
+          setUnitsError(getErrorMessage(caught));
+        }
+      })
+      .finally(() => {
+        if (active) setUnitsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kitId, requestedUnitId]);
+
   async function loadCatalog(silent = false) {
     const requestId = ++catalogRequestRef.current;
+    if (!unitId) {
+      setCatalogOptions([]);
+      setCatalogLoading(false);
+      setCatalogError(null);
+      return;
+    }
     if (!silent) setCatalogLoading(true);
     setCatalogError(null);
     try {
       const [caseModels, itemModels, categoryList] = await Promise.all([
-        listLogisticsCatalogCaseModels({ isActive: 'true' }),
+        listLogisticsCatalogCaseModels({ isActive: 'true', unitId }),
         listLogisticsCatalogItemModels({
           isActive: 'true',
           itemKind: 'EQUIPAMENTO',
           equipmentMode: 'INDIVIDUAL',
+          unitId,
         }),
         listLogisticsCatalogCategories(),
       ]);
@@ -270,6 +342,9 @@ export function LogisticsKitPage() {
             0,
             model.caseCounts.total - model.caseCounts.maintenance,
           ),
+          unitId: model.unitId,
+          unitName: model.unitName,
+          unitType: model.unitType,
         }));
       const itemOptions: KitModelOption[] = itemModels
         .filter(
@@ -295,6 +370,9 @@ export function LogisticsKitPage() {
                 model.assetCounts.total - model.assetCounts.maintenance,
               )
             : model.bulkStockQuantity,
+          unitId: model.unitId,
+          unitName: model.unitName,
+          unitType: model.unitType,
         }));
       setCatalogOptions([...caseOptions, ...itemOptions]);
       setCategories(
@@ -329,10 +407,16 @@ export function LogisticsKitPage() {
     return () => {
       catalogRequestRef.current += 1;
     };
-  }, [canManage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManage, unitId]);
 
   useRealtimeSubscription({
-    domains: ['warehouse_inventory'],
+    domains: [
+      'warehouse_inventory',
+      'warehouse',
+      'logistics_events',
+      'settings',
+    ],
     debounceMs: 250,
     onEvent: () => {
       if (!canManage) return;
@@ -340,11 +424,35 @@ export function LogisticsKitPage() {
     },
   });
 
+  function handleUnitChange(nextUnitId: string) {
+    if (nextUnitId === unitId) return;
+    const nextUnit = units.find((unit) => unit.id === nextUnitId) ?? null;
+    const hadItems = rows.length > 0;
+    setUnitId(nextUnitId);
+    setCatalogQuantities({});
+    setCatalogSearch('');
+    setCatalogCategory('ALL');
+    setUnitSwitchNotice(null);
+    if (hadItems) {
+      setRows([]);
+      const message = nextUnit
+        ? `Unidade alterada para ${nextUnit.name}. Os itens de outra unidade foram removidos do Kit de equipamentos; adicione novamente os modelos desta unidade.`
+        : 'Unidade removida. Os itens do Kit de equipamentos foram limpos; selecione a unidade e adicione os modelos novamente.';
+      setUnitSwitchNotice(message);
+      showValidationAlert({
+        title: 'Itens incompatíveis removidos',
+        messages: [message],
+        tone: 'warning',
+      });
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setError(null);
     setKitError(null);
     setKitNotFound(false);
+    setUnitSwitchNotice(null);
     setCatalogSearch('');
     setCatalogCategory('ALL');
     setCatalogQuantities({});
@@ -367,6 +475,7 @@ export function LogisticsKitPage() {
         setCode(kit.code);
         setCategoryId(kit.categoryId ?? '');
         setDescription(kit.description ?? '');
+        setUnitId(kit.unitId ?? '');
         setRows(
           kit.items.map((item) => ({
             id: item.itemModelId ?? item.caseModelId ?? '',
@@ -382,6 +491,9 @@ export function LogisticsKitPage() {
             thumbPath: item.thumbPath ?? null,
             stock: item.operationalStock ?? 0,
             quantity: String(item.quantity),
+            unitId: kit.unitId ?? null,
+            unitName: kit.unitName ?? null,
+            unitType: kit.unitType ?? null,
           })),
         );
       })
@@ -487,11 +599,18 @@ export function LogisticsKitPage() {
     const form = event.currentTarget;
     const issues = collectFormIssues(form, {
       fieldLabels: {
+        'logistics-kit-unit': 'Unidade do Armazém',
         'logistics-kit-name': 'Nome do kit de equipamentos',
         'logistics-kit-code': 'Código',
       },
     });
 
+    if (!unitId) {
+      issues.push({
+        fieldId: 'logistics-kit-unit',
+        message: 'Selecione a unidade do Armazém para o Kit de equipamentos.',
+      });
+    }
     const trimmedName = name.trim();
     if (!trimmedName) {
       issues.push({
@@ -515,6 +634,12 @@ export function LogisticsKitPage() {
       issues.push({
         message:
           'Adicione ao menos um modelo de case ou equipamento ao kit de equipamentos.',
+      });
+    }
+    if (rows.some((row) => row.unitId && row.unitId !== unitId)) {
+      issues.push({
+        message:
+          'Remova os itens de outra unidade antes de salvar o Kit de equipamentos.',
       });
     }
     if (
@@ -549,6 +674,7 @@ export function LogisticsKitPage() {
     try {
       const payload = {
         ...(trimmedCode ? { code: trimmedCode } : {}),
+        unitId,
         categoryId: categoryId || null,
         name: trimmedName,
         description: description.trim() || null,
@@ -563,7 +689,11 @@ export function LogisticsKitPage() {
       } else {
         await createLogisticsKit(payload);
       }
-      navigate('/logistica?tab=equipment-kits');
+      navigate(
+        unitId
+          ? `/logistica?tab=equipment-kits&unitId=${encodeURIComponent(unitId)}`
+          : '/logistica?tab=equipment-kits',
+      );
     } catch (caught) {
       const shown = validation.showApiValidationError(caught, {
         form,
@@ -682,6 +812,7 @@ export function LogisticsKitPage() {
       noValidate
       data-logistics-kit-page="true"
       data-kit-page-mode={isEdit ? 'edit' : 'create'}
+      data-kit-unit={unitId}
       className="min-w-0 space-y-4"
     >
       <section
@@ -704,6 +835,12 @@ export function LogisticsKitPage() {
                 ? 'Editar Kit de equipamentos'
                 : 'Novo Kit de equipamentos'}
             </h1>
+            {selectedUnit ? (
+              <LogisticsUnitBadge
+                unitName={selectedUnit.name}
+                unitType={selectedUnit.unitType}
+              />
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -711,7 +848,13 @@ export function LogisticsKitPage() {
               variant="outline"
               size="sm"
               className="min-h-11 rounded-xl"
-              onClick={() => navigate('/logistica?tab=equipment-kits')}
+              onClick={() =>
+                navigate(
+                  unitId
+                    ? `/logistica?tab=equipment-kits&unitId=${encodeURIComponent(unitId)}`
+                    : '/logistica?tab=equipment-kits',
+                )
+              }
               disabled={submitting}
             >
               Cancelar
@@ -744,7 +887,53 @@ export function LogisticsKitPage() {
           </div>
         ) : null}
 
-        <div className="grid min-w-0 gap-3 border-t border-zinc-200/70 pt-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.75fr)_minmax(0,0.9fr)_minmax(0,1.15fr)]">
+        {unitSwitchNotice ? (
+          <div
+            role="status"
+            data-kit-unit-switch-notice="true"
+            className="flex items-start gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 p-3 text-xs leading-5 text-amber-950"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+            <span className="min-w-0 break-words">{unitSwitchNotice}</span>
+          </div>
+        ) : null}
+
+        <div className="grid min-w-0 gap-3 border-t border-zinc-200/70 pt-3 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="logistics-kit-unit">Unidade do Armazém *</Label>
+            <Select
+              id="logistics-kit-unit"
+              value={unitId}
+              onChange={(event) => handleUnitChange(event.target.value)}
+              aria-label="Unidade do Kit de equipamentos"
+              className="rounded-xl bg-white"
+              disabled={submitting}
+              data-kit-unit-select="true"
+            >
+              <option value="">
+                {unitsLoading ? 'Carregando unidades...' : 'Selecione a unidade'}
+              </option>
+              {units.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name} · {COMPANY_UNIT_TYPE_LABELS[unit.unitType]}
+                </option>
+              ))}
+            </Select>
+            <p className="text-[10px] leading-4 text-muted-foreground">
+              {unitsLoading
+                ? 'Carregando unidades ativas com Armazém...'
+                : unitsError
+                  ? unitsError
+                  : units.length === 0
+                    ? 'Nenhuma unidade ativa com Armazém encontrada.'
+                    : !unitId
+                      ? 'Campo obrigatório: o Kit de equipamentos e seus itens pertencem à unidade escolhida.'
+                      : 'O Kit de equipamentos e todos os seus itens pertencerão a esta unidade do Armazém.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.75fr)_minmax(0,0.9fr)_minmax(0,1.15fr)]">
           <div className="min-w-0 space-y-1.5">
             <Label htmlFor="logistics-kit-name">
               Nome do kit de equipamentos *
@@ -832,11 +1021,20 @@ export function LogisticsKitPage() {
           data-kit-catalog="true"
           className="sv-surface flex min-w-0 flex-col space-y-3.5 rounded-3xl p-4 sm:p-5 min-[1360px]:col-span-6"
         >
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <p className="sv-eyebrow">CATÁLOGO DE MODELOS</p>
             <h2 className="mt-0.5 text-base font-bold break-words text-zinc-900 sm:text-lg">
               Adicionar ao Kit de equipamentos
             </h2>
+            {selectedUnit ? (
+              <p className="text-[11px] text-zinc-500">
+                Exibindo apenas modelos da unidade{' '}
+                <strong className="font-semibold text-zinc-700">
+                  {selectedUnit.name}
+                </strong>
+                .
+              </p>
+            ) : null}
           </div>
 
           <div className="grid min-w-0 gap-2.5 sm:grid-cols-[minmax(0,1fr)_220px]">
@@ -892,7 +1090,15 @@ export function LogisticsKitPage() {
             </div>
           ) : null}
 
-          {catalogLoading && catalogOptions.length === 0 ? (
+          {!unitId ? (
+            <div
+              data-kit-catalog-unit-missing="true"
+              className="rounded-2xl border border-dashed border-amber-300/80 bg-amber-50/50 p-6 text-center text-xs leading-5 text-amber-950"
+            >
+              Selecione a unidade do Armazém para carregar os modelos
+              disponíveis para o Kit de equipamentos.
+            </div>
+          ) : catalogLoading && catalogOptions.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-500">
               <Loader2 className="size-4 animate-spin text-amber-600" />
               Carregando modelos...
@@ -919,6 +1125,7 @@ export function LogisticsKitPage() {
                     data-kit-catalog-row={key}
                     data-kit-catalog-kind={option.kind}
                     data-kit-catalog-name={option.name}
+                    data-kit-catalog-unit={option.unitId ?? ''}
                     data-kit-catalog-added={isAdded ? 'true' : 'false'}
                     className={cn(
                       'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
@@ -964,6 +1171,10 @@ export function LogisticsKitPage() {
                           >
                             {stockLabel(option.kind, option.stock)}
                           </span>
+                          <LogisticsUnitBadge
+                            unitName={option.unitName}
+                            unitType={option.unitType}
+                          />
                           {isAdded && addedRow ? (
                             <span
                               data-kit-in-kit={quantityOf(addedRow)}

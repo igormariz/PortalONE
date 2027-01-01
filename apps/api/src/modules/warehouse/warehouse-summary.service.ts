@@ -21,6 +21,15 @@ export async function getWarehouseSummary(
     ? eq(warehouseAssets.warehouseId, unitId)
     : undefined;
   const caseUnit = unitId ? eq(warehouseCases.warehouseId, unitId) : undefined;
+  const itemModelUnit = unitId
+    ? eq(warehouseItemModels.warehouseId, unitId)
+    : undefined;
+  const caseModelUnit = unitId
+    ? eq(warehouseCaseModels.warehouseId, unitId)
+    : undefined;
+  const bundleUnit = unitId
+    ? eq(warehouseBundles.warehouseId, unitId)
+    : undefined;
   const countAssets = (condition?: SQL) =>
     db
       .select({ value: count() })
@@ -60,16 +69,22 @@ export async function getWarehouseSummary(
       .select({ value: count() })
       .from(warehouseCategories)
       .where(eq(warehouseCategories.isActive, true)),
-    db.select({ value: count() }).from(warehouseItemModels),
     db
       .select({ value: count() })
       .from(warehouseItemModels)
-      .where(eq(warehouseItemModels.isActive, true)),
-    db.select({ value: count() }).from(warehouseCaseModels),
+      .where(itemModelUnit),
+    db
+      .select({ value: count() })
+      .from(warehouseItemModels)
+      .where(withUnit(itemModelUnit, eq(warehouseItemModels.isActive, true))),
     db
       .select({ value: count() })
       .from(warehouseCaseModels)
-      .where(eq(warehouseCaseModels.isActive, true)),
+      .where(caseModelUnit),
+    db
+      .select({ value: count() })
+      .from(warehouseCaseModels)
+      .where(withUnit(caseModelUnit, eq(warehouseCaseModels.isActive, true))),
     countAssets(),
     countAssets(eq(warehouseAssets.status, 'DISPONIVEL')),
     countAssets(eq(warehouseAssets.status, 'MANUTENCAO')),
@@ -83,11 +98,14 @@ export async function getWarehouseSummary(
     countCases(eq(warehouseCases.integrityStatus, 'COMPLETO')),
     countCases(eq(warehouseCases.integrityStatus, 'INCOMPLETO')),
     countCases(eq(warehouseCases.integrityStatus, 'AVARIADO')),
-    db.select({ value: count() }).from(warehouseBundles),
     db
       .select({ value: count() })
       .from(warehouseBundles)
-      .where(eq(warehouseBundles.isActive, true)),
+      .where(bundleUnit),
+    db
+      .select({ value: count() })
+      .from(warehouseBundles)
+      .where(withUnit(bundleUnit, eq(warehouseBundles.isActive, true))),
   ]);
 
   const value = (rows: Array<{ value: number }>) => rows[0]?.value ?? 0;
