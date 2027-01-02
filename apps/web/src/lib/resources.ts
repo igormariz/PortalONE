@@ -2899,7 +2899,7 @@ export async function listLogisticsCatalogItemModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
-  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.isActive) params.set('isActive', query.isActive);
   if (query.itemKind) params.set('itemKind', query.itemKind);
   if (query.equipmentMode) params.set('equipmentMode', query.equipmentMode);
   if (query.trackByAsset !== undefined) {
@@ -2922,7 +2922,7 @@ export async function listLogisticsCatalogCaseModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
-  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.isActive) params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));
   if (query.pageSize) params.set('pageSize', String(query.pageSize));
   const suffix = params.toString();
@@ -2985,7 +2985,7 @@ export async function listWarehouseItemModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
-  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.isActive) params.set('isActive', query.isActive);
   if (query.itemKind) params.set('itemKind', query.itemKind);
   if (query.equipmentMode) params.set('equipmentMode', query.equipmentMode);
   if (query.trackByAsset !== undefined) {
@@ -3089,7 +3089,7 @@ export async function listWarehouseCaseModels(
   if (query.categoryId) params.set('categoryId', query.categoryId);
   if (query.unitId) params.set('unitId', query.unitId);
   if (query.q) params.set('q', query.q);
-  if (query.isActive && query.isActive !== 'all') params.set('isActive', query.isActive);
+  if (query.isActive) params.set('isActive', query.isActive);
   if (query.limit) params.set('limit', String(query.limit));
   if (query.pageSize) params.set('pageSize', String(query.pageSize));
   const suffix = params.toString();

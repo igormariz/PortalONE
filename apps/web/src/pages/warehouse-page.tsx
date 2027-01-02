@@ -49,6 +49,14 @@ import {
 import { WarehouseCategoryDialog } from '@/components/warehouse/category-dialog';
 import { BulkEditEquipmentModelsDialog } from '@/components/warehouse/bulk-edit-item-models-dialog';
 import { WarehouseItemModelDialog } from '@/components/warehouse/item-model-dialog';
+import {
+  WarehouseCatalogViewToggle,
+  useWarehouseCatalogView,
+} from '@/components/warehouse/warehouse-catalog-view';
+import {
+  WarehouseCaseModelsTable,
+  WarehouseItemModelsTable,
+} from '@/components/warehouse/warehouse-catalog-tables';
 import { WarehouseReturnCheckPanel } from '@/components/warehouse/warehouse-return-check-panel';
 import { useWarehouseActiveUnit } from '@/components/warehouse/warehouse-unit-gate';
 import { WarehouseQrImage } from '@/components/warehouse/warehouse-qr-code';
@@ -219,6 +227,12 @@ export function WarehousePage() {
     Record<string, WarehouseItemModel>
   >({});
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [itemModelsView, setItemModelsView] = useWarehouseCatalogView(
+    'portalone:warehouse:equipamentos-view',
+  );
+  const [caseModelsView, setCaseModelsView] = useWarehouseCatalogView(
+    'portalone:warehouse:cases-view',
+  );
 
   function setTab(next: TabKey) {
     const params = new URLSearchParams(searchParams);
@@ -1115,7 +1129,7 @@ export function WarehousePage() {
       {activeTab === 'cases' || activeTab === 'equipamentos' ? (
         <section className="space-y-4">
           <div className="sv-glass-bar space-y-3 rounded-3xl p-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
                 <Checkbox
                   checked={includeArchivedModels}
@@ -1125,6 +1139,12 @@ export function WarehousePage() {
                 />
                 Exibir modelos arquivados
               </label>
+              <WarehouseCatalogViewToggle
+                value={activeTab === 'cases' ? caseModelsView : itemModelsView}
+                onChange={
+                  activeTab === 'cases' ? setCaseModelsView : setItemModelsView
+                }
+              />
             </div>
 
             <div className="grid gap-3 md:grid-cols-[1fr_280px]">
@@ -1238,7 +1258,7 @@ export function WarehousePage() {
               <StudioEmptyState
                 icon={<Boxes className="size-5" />}
                 title="Nenhum modelo de case cadastrado"
-                description="Defina modelos de case com sua receita de equipamentos (Em Case)."
+                description="Defina modelos de case com sua receita de equipamentos controlados por código individual ou por quantidade."
                 action={
                   canManage ? (
                     <Button
@@ -1256,6 +1276,21 @@ export function WarehousePage() {
                   ) : undefined
                 }
               />
+            ) : caseModelsView === 'table' ? (
+              <WarehouseCaseModelsTable
+                models={caseModels}
+                canManage={canManage}
+                canDeleteRecords={canDeleteRecords}
+                unitId={activeUnit.id}
+                onEdit={(model) => {
+                  setEditingCaseModel(model);
+                  setCaseModelDialogOpen(true);
+                }}
+                onToggleArchive={(model) => void toggleCaseModelArchive(model)}
+                onDelete={(model) =>
+                  setDeleteTarget({ kind: 'case-model', item: model })
+                }
+              />
             ) : (
               <div className="grid gap-4 lg:grid-cols-2">
                 {caseModels.map((model) => {
@@ -1264,8 +1299,11 @@ export function WarehousePage() {
                   return (
                     <article
                       key={model.id}
+                      data-case-model-card={model.id}
                       onClick={() =>
-                        navigate(`/armazem/cases/${model.id}`)
+                        navigate(
+                          `/armazem/cases/${model.id}?unitId=${encodeURIComponent(activeUnit.id)}`,
+                        )
                       }
                       className={cn(
                         'sv-surface-interactive flex min-w-0 cursor-pointer flex-col justify-between rounded-3xl p-5',
@@ -1375,7 +1413,7 @@ export function WarehousePage() {
                           className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
                         >
                           <Link
-                            to={`/armazem/cases/${model.id}`}
+                            to={`/armazem/cases/${model.id}?unitId=${encodeURIComponent(activeUnit.id)}`}
                             onClick={(event) => event.stopPropagation()}
                           >
                             <Boxes className="size-3.5" />
@@ -1475,6 +1513,25 @@ export function WarehousePage() {
                 ) : undefined
               }
             />
+          ) : itemModelsView === 'table' ? (
+            <WarehouseItemModelsTable
+              models={itemModels}
+              selectedModels={selectedModels}
+              canManage={canManage}
+              canDeleteRecords={canDeleteRecords}
+              unitId={activeUnit.id}
+              onToggleSelected={toggleModelSelected}
+              onSelectAllVisible={selectAllVisibleModels}
+              onUnselectAllVisible={unselectAllVisibleModels}
+              onEdit={(model) => {
+                setEditingItemModel(model);
+                setItemModelDialogOpen(true);
+              }}
+              onToggleArchive={(model) => void toggleItemModelArchive(model)}
+              onDelete={(model) =>
+                setDeleteTarget({ kind: 'item-model', item: model })
+              }
+            />
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {itemModels.map((model) => {
@@ -1483,7 +1540,11 @@ export function WarehousePage() {
                 return (
                   <article
                     key={model.id}
-                    onClick={() => navigate(`/armazem/modelos/${model.id}`)}
+                    onClick={() =>
+                      navigate(
+                        `/armazem/modelos/${model.id}?unitId=${encodeURIComponent(activeUnit.id)}`,
+                      )
+                    }
                     data-model-card={model.id}
                     data-model-card-selected={isSelected ? 'true' : 'false'}
                     className={cn(
@@ -1635,7 +1696,9 @@ export function WarehousePage() {
                         size="sm"
                         className="rounded-full border-amber-300/80 bg-amber-50/50 text-amber-950 hover:bg-amber-50"
                       >
-                        <Link to={`/armazem/modelos/${model.id}`}>
+                        <Link
+                          to={`/armazem/modelos/${model.id}?unitId=${encodeURIComponent(activeUnit.id)}`}
+                        >
                           Gerenciar equipamentos
                           <ArrowRight className="size-3.5" />
                         </Link>
@@ -1885,9 +1948,12 @@ export function WarehousePage() {
         itemModel={editingItemModel}
         onSaved={(message, savedModel, isNew) => {
           if (isNew) {
-            navigate(`/armazem/modelos/${savedModel.id}`, {
-              state: { notice: message },
-            });
+            navigate(
+              `/armazem/modelos/${savedModel.id}?unitId=${encodeURIComponent(activeUnit.id)}`,
+              {
+                state: { notice: message },
+              },
+            );
             return;
           }
           notifySaved(message);
@@ -1901,9 +1967,12 @@ export function WarehousePage() {
         caseModel={editingCaseModel}
         onSaved={(message, savedModel, options) => {
           if (options.isNew) {
-            navigate(`/armazem/cases/${savedModel.id}`, {
-              state: { notice: message },
-            });
+            navigate(
+              `/armazem/cases/${savedModel.id}?unitId=${encodeURIComponent(activeUnit.id)}`,
+              {
+                state: { notice: message },
+              },
+            );
             return;
           }
           notifySaved(message);

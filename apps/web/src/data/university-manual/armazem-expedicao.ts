@@ -860,8 +860,11 @@ export const moduleArmazemExpedicao: ManualModule = {
         'As Categorias organizam o catálogo com nome, prefixo visual de 2 a 8 caracteres (A-Z e 0-9), cor e descrição. O prefixo aparece nas etiquetas de categoria; os códigos numéricos do Armazém continuam sendo uma sequência única geral (00001 em diante).',
         'Os Equipamentos são controlados de duas formas: por código individual (cada unidade tem código único e QR Code e pode ficar avulsa ou vinculada a um Case físico) ou por quantidade (o estoque é controlado por Nome × Quantidade, com um único código e QR Code, e pode ser vinculado a Cases físicos por quantidade). Unidades ou quantidades vinculadas a Cases saem automaticamente da disponibilidade avulsa. Modelos de Case combinam equipamentos dos dois tipos em uma receita esperada, e a integridade do Case físico é calculada em relação a essa receita.',
         'Modelos de Equipamento e modelos de Case pertencem à unidade ativa do Armazém. As abas Cases e Equipamentos mostram apenas os modelos da unidade escolhida, e todo modelo criado é gravado nessa unidade. As janelas de cadastro e edição mostram a Unidade ativa em um quadro somente para consulta, sem seletor de armazém. Na receita de um modelo de Case só entram modelos de Equipamento da mesma unidade ativa.',
-        'Na aba Equipamentos, quem tem permissão de gerenciamento do Armazém pode marcar vários modelos e alterar os dados deles de uma só vez. Cada cartão de Equipamento tem uma caixa de seleção no canto; ao marcar, o cartão recebe um destaque suave e o modelo entra na seleção. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações.',
-        'Acima dos cartões aparece uma barra compacta com o botão “Selecionar todos visíveis”, o botão “Limpar seleção”, o contador de modelos selecionados e o botão “Editar em lote”. “Selecionar todos visíveis” marca somente os modelos que estão aparecendo na tela depois da busca e do filtro de categoria; se todos os visíveis já estiverem marcados, o botão passa a mostrar “Desmarcar visíveis”. Quando a seleção tem modelos escondidos pela busca ou pelo filtro, o contador mostra o total selecionado e quantos estão visíveis, por exemplo “5 selecionado(s) · 3 visíveis”. O botão “Editar em lote (X)” mostra a quantidade de modelos selecionados.',
+        'Nas abas Cases e Equipamentos, os botões “Cartões” e “Tabela” aparecem na barra de filtros e alternam a forma de exibir os modelos. A visualização em Cartões é a inicial e mantém a ficha com foto e resumo. A visualização em Tabela ajuda a consultar muitos itens rapidamente e a fazer edições em lote, mostrando os modelos em linhas organizadas. A escolha fica salva automaticamente no aparelho e continua valendo ao abrir um modelo e voltar, ao trocar de unidade ou ao abrir a página novamente. Ao alternar entre Cartões e Tabela, a busca digitada, o filtro de categoria e os modelos já selecionados para edição em lote continuam intactos.',
+        'Na visualização em Tabela da aba Equipamentos, cada linha mostra a caixa de seleção para edição em lote, a miniatura da foto, o nome do modelo, a marca e o código comercial, o selo Arquivado quando for o caso, a categoria, a indicação de controle por código individual ou por quantidade com o código e o botão QR Code, o saldo disponível para reserva, o total de unidades, as unidades em Cases, a manutenção quando houver e as ações Gerenciar, Editar, Arquivar ou Reativar e Excluir. No cabeçalho da primeira coluna, a caixa de seleção seleciona todos os modelos visíveis e desmarca todos de uma vez, acompanhando o botão “Selecionar todos visíveis” e “Desmarcar visíveis”. As linhas marcadas recebem um destaque suave.',
+        'Na visualização em Tabela da aba Cases, cada linha mostra a miniatura da foto, o nome do modelo de Case com o selo Arquivado quando for o caso, a categoria, o resumo de disponibilidade com total de Cases físicos, disponíveis para reserva, em campo e em manutenção, a quantidade de completos e incompletos, a quantidade máxima de novos Cases, os itens da receita com suas quantidades e as ações Gerenciar cases, Editar, Arquivar ou Reativar e Excluir. No celular, a visualização em Tabela se adapta em linhas compactas, mantendo as informações e ações principais sem alargar a tela para os lados.',
+        'Na aba Equipamentos, quem tem permissão de gerenciamento do Armazém pode marcar vários modelos e alterar os dados deles de uma só vez. Cada cartão de Equipamento tem uma caixa de seleção no canto e, na visualização em Tabela, cada linha tem a caixa de seleção na primeira coluna; ao marcar, o cartão ou a linha recebe um destaque suave e o modelo entra na seleção. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações, mas não ao alternar entre Cartões e Tabela.',
+        'Acima dos cartões ou da tabela aparece uma barra compacta com o botão “Selecionar todos visíveis”, o botão “Limpar seleção”, o contador de modelos selecionados e o botão “Editar em lote”. “Selecionar todos visíveis” marca somente os modelos que estão aparecendo na tela depois da busca e do filtro de categoria; se todos os visíveis já estiverem marcados, o botão passa a mostrar “Desmarcar visíveis”. Quando a seleção tem modelos escondidos pela busca ou pelo filtro, o contador mostra o total selecionado e quantos estão visíveis, por exemplo “5 selecionado(s) · 3 visíveis”. O botão “Editar em lote (X)” mostra a quantidade de modelos selecionados.',
         'O botão “Editar em lote (X)” abre a janela “Editar modelos em lote” com a lista compacta dos modelos selecionados. Nenhum campo é alterado sem querer: cada campo tem a chave “Alterar” desmarcada por padrão. Marque apenas os campos que devem mudar: categoria, marca, código comercial, descrição, peso, potência, altura, comprimento, largura e controle do equipamento (código individual ou por quantidade). Campos não marcados continuam exatamente como estavam. Deixar marca, código comercial, descrição, peso, potência ou dimensão em branco limpa aquele campo nos modelos selecionados. O botão “Aplicar alterações (X)” fica desativado enquanto nenhum campo estiver marcado.',
         'No controle do equipamento, ao escolher “Por quantidade”, escolha como o estoque será definido: “Manter a quantidade atual de equipamentos ativos de cada modelo” (recomendado), que usa a contagem de equipamentos ativos de cada modelo, ou “Definir quantidade fixa em estoque para todos”, que informa um mesmo saldo para todos os modelos selecionados que ficarem por quantidade. Modelos que já são controlados por quantidade só têm o estoque alterado quando você escolhe a quantidade fixa.',
         'Antes de converter modelos com equipamentos individuais ou quando algum modelo selecionado tem impedimento, o sistema abre a janela de confirmação e não altera nada ainda. Ela lista os modelos que serão convertidos no formato “3 individuais → estoque 3 + 1 código/QR único”, informa quando há unidades em Cases que serão convertidas automaticamente para quantidade nos mesmos Cases e mostra os modelos bloqueados com o motivo. Sem bloqueios, clique em “Excluir individuais e converter (X)” para excluir os equipamentos individuais, gerar um único código e QR Code para todo o estoque de cada modelo convertido e manter o histórico de conferências e ordens de serviço já concluídas. Com bloqueios, clique em “Ignorar bloqueados e aplicar nos X elegíveis” para atualizar somente os modelos sem impedimento, deixando os bloqueados intactos; se todos estiverem bloqueados, a janela mostra apenas o aviso e o botão “Fechar”. O botão “Cancelar” fecha a confirmação sem alterar nada e mantém a janela de edição aberta para ajuste.',
@@ -871,24 +874,27 @@ export const moduleArmazemExpedicao: ManualModule = {
         {
           id: 'armazem-equipamentos',
           file: 'armazem-equipamentos.png',
-          alt: 'Aba Equipamentos do Armazém com caixas de seleção nos cartões, barra de edição em lote, filtros e ações.',
+          alt: 'Aba Equipamentos do Armazém com botões Cartões e Tabela, caixas de seleção nos cartões, barra de edição em lote, filtros e ações.',
           caption:
-            'Aba Equipamentos: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção “Exibir modelos arquivados”, caixas de seleção nos cartões, barra com “Selecionar todos visíveis”, “Limpar seleção”, contador e “Editar em lote”, além dos cartões com categoria, tipo (Código individual ou Quantidade · Cód. 00412), saldo disponível para reserva, selo de unidades em Cases, total de unidades e ações Editar, Arquivar ou Reativar e Excluir.',
+            'Aba Equipamentos: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção “Exibir modelos arquivados”, botões “Cartões” e “Tabela”, caixas de seleção nos cartões, barra com “Selecionar todos visíveis”, “Limpar seleção”, contador e “Editar em lote”, além dos cartões com categoria, tipo (Código individual ou Quantidade · Cód. 00412), saldo disponível para reserva, selo de unidades em Cases, total de unidades e ações Editar, Arquivar ou Reativar e Excluir.',
           viewport: 'computador',
         },
       ],
       bullets: [
         'Abas: Expedição (fila e conferência de retorno), Cases (modelos de Case), Equipamentos (modelos de item) e Categorias.',
         'Modelos por unidade: as abas Cases e Equipamentos listam somente os modelos da unidade ativa; os contadores de cada aba também consideram apenas essa unidade.',
-        'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria e caixa de seleção de arquivados.',
+        'Filtros das abas de catálogo: busca por nome, marca, código ou categoria, filtro de categoria, caixa de seleção de arquivados e botões “Cartões” e “Tabela”.',
+        'Alternância de visualização: os botões “Cartões” e “Tabela” ficam na barra de filtros das abas Cases e Equipamentos. A escolha fica salva no aparelho e é mantida ao abrir um modelo, voltar, trocar de unidade ou reabrir a página; a busca, o filtro de categoria e a seleção em lote continuam iguais ao alternar.',
+        'Tabela de Equipamentos: seleção em lote na primeira coluna com caixa de seleção no cabeçalho para selecionar ou desmarcar todos os visíveis, foto, nome, marca e código comercial, selo Arquivado, categoria, controle por código individual ou por quantidade com código único e botão QR Code, saldo disponível para reserva, total de unidades, unidades em Cases, manutenção e ações Gerenciar, Editar, Arquivar ou Reativar e Excluir.',
+        'Tabela de Cases: foto, nome e selo Arquivado, categoria, disponibilidade com total de Cases físicos, disponíveis, em campo e em manutenção, completos e incompletos, quantidade máxima de novos Cases, itens da receita e ações Gerenciar cases, Editar, Arquivar ou Reativar e Excluir.',
         'Cartões de Case: categoria, etiquetas de arquivado e disponibilidade (disponíveis em relação ao total), dimensões, Receita do Case com itens, quantidade máxima de novos Cases, quantidade de completos e incompletos e o botão Gerenciar cases.',
         'Cartões de Equipamento: categoria, tipo (Código individual ou Quantidade · Cód. 00412), saldo no formato “4 disp. p/ reserva”, selo discreto “2 em Cases” quando houver unidades ou quantidades em Cases, total “6 un.”, marca, código comercial, dimensões e o botão Gerenciar equipamentos. Nos modelos por quantidade, o cartão também mostra o código único do estoque e um QR Code reduzido.',
-        'Seleção em lote: caixa de seleção em cada cartão de Equipamento, contador de selecionados, “Selecionar todos visíveis” / “Desmarcar visíveis”, “Limpar seleção” e “Editar em lote (X)”.',
+        'Seleção em lote: caixa de seleção em cada cartão de Equipamento e em cada linha da tabela de Equipamentos, contador de selecionados, “Selecionar todos visíveis” / “Desmarcar visíveis”, “Limpar seleção” e “Editar em lote (X)”. A seleção permanece ao alternar entre Cartões e Tabela.',
         'Editar modelos em lote: cada campo tem a chave “Alterar” desmarcada por padrão; só os campos marcados são gravados nos modelos selecionados. Categoria, marca, código comercial, descrição, peso, potência, dimensões e controle do equipamento podem ser alterados juntos.',
         'Estoque na edição em lote: “Manter a quantidade atual de equipamentos ativos de cada modelo” (recomendado) ou “Definir quantidade fixa em estoque para todos”.',
         'Confirmação da edição em lote: lista os modelos que serão convertidos com a quantidade de individuais e o estoque sugerido, mostra os bloqueados com o motivo e permite “Excluir individuais e converter (X)”, “Ignorar bloqueados e aplicar nos X elegíveis” ou apenas “Fechar” quando todos estão bloqueados.',
         'Conversão em lote: cada modelo convertido recebe um único código e QR Code para todo o estoque, os equipamentos individuais são excluídos e o histórico de conferências e ordens de serviço concluídas é preservado.',
-        'Ações dos cartões: Editar, Arquivar ou Reativar e Excluir, somente para quem tem a permissão de exclusão permanente. A exclusão pede confirmação e fica registrada na Auditoria.',
+        'Ações nos cartões e na tabela: Gerenciar ou Gerenciar cases, Editar, Arquivar ou Reativar e Excluir. Editar e Arquivar ou Reativar aparecem para quem tem permissão de gerenciamento do Armazém; Excluir aparece somente para quem tem a permissão de exclusão permanente. A exclusão pede confirmação e fica registrada na Auditoria.',
         'Avisos de sucesso ao arquivar ou reativar: “Modelo de case arquivado ou reativado.”, “Modelo arquivado ou reativado.” e “Categoria arquivada ou reativada.”.',
       ],
       steps: [
@@ -925,11 +931,18 @@ export const moduleArmazemExpedicao: ManualModule = {
       ],
       fields: [
         {
-          name: 'Caixa de seleção do cartão de Equipamento',
+          name: 'Botões Cartões / Tabela',
+          type: 'Botões de escolha de visualização',
+          required: 'Não',
+          rules:
+            'Ficam na barra de filtros das abas Cases e Equipamentos. Cartões é a visualização inicial, com ficha e foto; Tabela organiza os modelos em linhas para consulta rápida e edição em lote. A escolha fica salva automaticamente no aparelho e é mantida ao abrir um modelo, voltar, trocar de unidade ou reabrir a página. Alternar entre Cartões e Tabela não apaga a busca, o filtro de categoria nem a seleção em lote.',
+        },
+        {
+          name: 'Caixa de seleção do modelo de Equipamento (cartões e tabela)',
           type: 'Caixa de seleção',
           required: 'Não',
           rules:
-            'Aparece somente para quem tem permissão de gerenciamento do Armazém. Ao marcar, o cartão fica destacado e o modelo entra na edição em lote. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações.',
+            'Aparece somente para quem tem permissão de gerenciamento do Armazém. No cartão fica no canto e na tabela fica na primeira coluna. Ao marcar, o cartão ou a linha fica destacado e o modelo entra na edição em lote. A caixa de seleção do cabeçalho da tabela seleciona ou desmarca todos os modelos visíveis. A seleção é limpa ao trocar de unidade, ao sair da aba Equipamentos e depois de aplicar as alterações, mas permanece ao alternar entre Cartões e Tabela.',
         },
         {
           name: 'Selecionar todos visíveis / Desmarcar visíveis (X)',
@@ -997,8 +1010,15 @@ export const moduleArmazemExpedicao: ManualModule = {
       ],
       actions: [
         {
+          label: 'Cartões / Tabela',
+          location: 'Barra de filtros das abas Cases e Equipamentos',
+          behavior:
+            'Alterna entre a lista de cartões com foto e resumo e a tabela em linhas. Na aba Equipamentos, a tabela mostra a seleção em lote, a foto, o nome, a categoria, o controle e código com o botão QR Code dos modelos por quantidade, o estoque e as ações. Na aba Cases, a tabela mostra a foto, o nome, a categoria, a composição, a disponibilidade e as ações. A busca, o filtro de categoria, a seleção em lote e todas as ações continuam iguais nas duas formas, e a preferência fica salva no aparelho.',
+          conditions: 'Disponível para qualquer usuário com acesso ao Armazém.',
+        },
+        {
           label: 'Selecionar todos visíveis (X) / Desmarcar visíveis (X)',
-          location: 'Barra acima dos cartões da aba Equipamentos',
+          location: 'Barra acima dos cartões ou da tabela da aba Equipamentos',
           behavior:
             'Marca ou desmarca somente os modelos que estão aparecendo depois da busca e dos filtros. Se todos os visíveis já estiverem marcados, o botão vira Desmarcar visíveis (X).',
           conditions:
@@ -1006,7 +1026,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         },
         {
           label: 'Limpar seleção',
-          location: 'Barra acima dos cartões da aba Equipamentos',
+          location: 'Barra acima dos cartões ou da tabela da aba Equipamentos',
           behavior:
             'Desmarca todos os modelos selecionados, inclusive os que estão escondidos pela busca ou pelo filtro.',
           conditions:
@@ -1014,7 +1034,7 @@ export const moduleArmazemExpedicao: ManualModule = {
         },
         {
           label: 'Editar em lote (X)',
-          location: 'Barra acima dos cartões da aba Equipamentos',
+          location: 'Barra acima dos cartões ou da tabela da aba Equipamentos',
           behavior:
             'Abre a janela Editar modelos em lote com a lista compacta dos modelos selecionados. O número entre parênteses é a quantidade de modelos selecionados.',
           conditions:
