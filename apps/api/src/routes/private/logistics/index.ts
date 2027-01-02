@@ -6,6 +6,8 @@ import {
   eventTravelUpdateResponseSchema,
   idParamSchema,
   logisticsActionResponseSchema,
+  logisticsAvailabilityBreakdownQuerySchema,
+  logisticsAvailabilityBreakdownResponseSchema,
   logisticsCatalogModelsQuerySchema,
   logisticsCatalogModelsResponseSchema,
   logisticsDemandCreateRequestSchema,
@@ -70,6 +72,7 @@ import {
   listEventModelAvailability,
   listLogisticsCatalogModels,
 } from '../../../modules/logistics/logistics-model-availability.service.js';
+import { getLogisticsAvailabilityBreakdown } from '../../../modules/logistics/logistics-availability-breakdown.service.js';
 import type { LogisticsActor } from '../../../modules/logistics/logistics-shared.service.js';
 import { updateLogisticsWindowForLogistics } from '../../../modules/events/events.service.js';
 import { eventTeamRoutes } from './team.js';
@@ -161,6 +164,24 @@ export const logisticsRoutes: FastifyPluginAsync = async (app) => {
       return logisticsModelAvailabilityResponseSchema.parse({
         items: await listEventModelAvailability(eventId),
       });
+    },
+  );
+
+  app.get(
+    '/events/:eventId/availability-breakdown',
+    { preHandler: readPermission },
+    async (request) => {
+      const { eventId } = parseInput(
+        z.object({ eventId: idParamSchema.shape.id }),
+        request.params,
+      );
+      const query = parseInput(
+        logisticsAvailabilityBreakdownQuerySchema,
+        request.query,
+      );
+      return logisticsAvailabilityBreakdownResponseSchema.parse(
+        await getLogisticsAvailabilityBreakdown(eventId, query),
+      );
     },
   );
 

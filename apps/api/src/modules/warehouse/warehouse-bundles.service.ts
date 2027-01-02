@@ -25,7 +25,10 @@ import {
 } from '../../db/schema/index.js';
 import { HttpError } from '../../lib/http-error.js';
 import { getPostgresErrorCode } from '../../lib/postgres.js';
-import { loadModelAvailability } from '../logistics/logistics-model-availability.service.js';
+import {
+  loadModelAvailability,
+  type WindowModelAvailability,
+} from '../logistics/logistics-model-availability.service.js';
 import { assertActiveWarehouse } from '../warehouses/warehouses.service.js';
 import {
   getCategoryOrThrow,
@@ -316,10 +319,7 @@ export async function listWarehouseBundles(query: {
 
   const itemsByBundle = await loadBundleItems(rows.map((row) => row.bundle.id));
 
-  let availabilityByKey: Map<
-    string,
-    { availableForEvent: number; availableToAdd: number }
-  > | null = null;
+  let availabilityByKey: Map<string, WindowModelAvailability> | null = null;
   if (query.eventId) {
     const uniqueRefs = new Map<
       string,
@@ -351,6 +351,7 @@ export async function listWarehouseBundles(query: {
     );
 
     let availableKitsInWindow: number | undefined;
+    let hasUnavailability = false;
     let limitingItems: WarehouseBundleLimitingItem[] = [];
 
     if (availabilityByKey) {
@@ -360,9 +361,8 @@ export async function listWarehouseBundles(query: {
           : 'CASE_MODEL';
         const modelId = (item.itemModelId ?? item.caseModelId)!;
         const modelName = item.itemModelName ?? item.caseModelName ?? 'Item';
-        const availableToAdd =
-          availabilityByKey?.get(`${targetType}:${modelId}`)?.availableToAdd ??
-          0;
+        const info = availabilityByKey?.get(`${targetType}:${modelId}`);
+        const availableToAdd = info?.availableToAdd ?? 0;
         const maxKitsFromItem = Math.floor(
           Math.max(0, availableToAdd) / item.quantity,
         );
@@ -373,6 +373,7 @@ export async function listWarehouseBundles(query: {
           requiredPerKit: item.quantity,
           availableToAdd,
           maxKitsFromItem,
+          hasUnavailability: info?.hasUnavailability ?? false,
         };
       });
 
@@ -380,6 +381,7 @@ export async function listWarehouseBundles(query: {
         evaluated.length === 0
           ? 0
           : Math.min(...evaluated.map((entry) => entry.maxKitsFromItem));
+      hasUnavailability = evaluated.some((entry) => entry.hasUnavailability);
 
       limitingItems = evaluated
         .filter(
@@ -410,6 +412,7 @@ export async function listWarehouseBundles(query: {
             availableKitsInWindow,
           }
         : {}),
+      hasUnavailability,
       limitingItems,
       items,
       createdAt: row.bundle.createdAt.toISOString(),
@@ -461,6 +464,7 @@ export async function getWarehouseBundle(id: string): Promise<WarehouseBundle> {
     description: row.bundle.description,
     isActive: row.bundle.isActive,
     maxPhysicalKits: computeMaxKits(items, (item) => item.operationalStock),
+    hasUnavailability: false,
     limitingItems: [],
     items,
     createdAt: row.bundle.createdAt.toISOString(),

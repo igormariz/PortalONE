@@ -59,6 +59,7 @@ import {
   financeEventInvoiceResponseSchema,
   generalSettingsSchema,
   logisticsActionResponseSchema,
+  logisticsAvailabilityBreakdownResponseSchema,
   logisticsAvailableUnitsResponseSchema,
   logisticsCatalogModelsResponseSchema,
   logisticsEventDetailResponseSchema,
@@ -247,6 +248,8 @@ import {
   type GeneralSettings,
   type GeneralSettingsUpdateRequest,
   type LogisticsAllocationCreateRequest,
+  type LogisticsAvailabilityBreakdownQuery,
+  type LogisticsAvailabilityBreakdownResponse,
   type LogisticsAvailableUnitsQuery,
   type LogisticsAvailableUnitsResponse,
   type LogisticsCatalogModel,
@@ -2750,6 +2753,19 @@ export async function listLogisticsCatalogModels(
     { schema: logisticsCatalogModelsResponseSchema },
   );
   return response.items;
+}
+
+export async function getLogisticsAvailabilityBreakdown(
+  eventId: string,
+  query: LogisticsAvailabilityBreakdownQuery,
+): Promise<LogisticsAvailabilityBreakdownResponse> {
+  const params = new URLSearchParams();
+  params.set('targetType', query.targetType);
+  params.set('targetId', query.targetId);
+  return apiRequest(
+    `/api/private/logistics/events/${eventId}/availability-breakdown?${params.toString()}`,
+    { schema: logisticsAvailabilityBreakdownResponseSchema },
+  );
 }
 
 export async function getLogisticsModelAvailability(

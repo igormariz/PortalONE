@@ -63,6 +63,10 @@ import {
   LogisticsKitApplyDialog,
   LogisticsWindowDialog,
 } from '@/components/logistics/logistics-dialogs';
+import {
+  LogisticsAvailabilityDialog,
+  type LogisticsAvailabilityTarget,
+} from '@/components/logistics/logistics-availability-dialog';
 import { ActionConfirmDialog } from '@/components/ui/action-confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -191,7 +195,8 @@ function clampQuantity(value: number, min: number, max: number): number {
 function catalogModelAvailableQuantity(model: LogisticsCatalogModel): number {
   return Math.max(
     0,
-    model.availableToAdd ??
+    model.availableQuantity ??
+      model.availableToAdd ??
       Math.max(0, model.availableForEvent - model.requestedQuantity),
   );
 }
@@ -628,6 +633,8 @@ function LogisticsCatalogBuilder({
   const [draftQuantities, setDraftQuantities] = useState<
     Record<string, number>
   >({});
+  const [availabilityTarget, setAvailabilityTarget] =
+    useState<LogisticsAvailabilityTarget | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -940,6 +947,9 @@ function LogisticsCatalogBuilder({
                   data-catalog-kit-row={kit.id}
                   data-catalog-kit-unit={kit.unitId ?? ''}
                   data-catalog-available={available}
+                  data-catalog-has-unavailability={
+                    kit.hasUnavailability ? 'true' : 'false'
+                  }
                   className={cn(
                     'min-w-0 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3.5 transition-colors hover:border-amber-300',
                     unavailable && 'border-rose-200/90 bg-rose-50/30',
@@ -1082,6 +1092,26 @@ function LogisticsCatalogBuilder({
                       </button>
                     </div>
 
+                    {kit.hasUnavailability ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 min-w-0 rounded-xl md:min-h-8"
+                        data-availability-breakdown-trigger={`KIT:${kit.id}`}
+                        onClick={() =>
+                          setAvailabilityTarget({
+                            targetType: 'KIT',
+                            targetId: kit.id,
+                            name: kit.name,
+                          })
+                        }
+                      >
+                        <Eye className="size-3.5" />
+                        Ver onde está
+                      </Button>
+                    ) : null}
+
                     <Button
                       type="button"
                       size="sm"
@@ -1127,6 +1157,9 @@ function LogisticsCatalogBuilder({
                 data-catalog-model-type={model.targetType}
                 data-catalog-model-unit={model.unitId ?? ''}
                 data-catalog-available={available}
+                data-catalog-has-unavailability={
+                  model.hasUnavailability ? 'true' : 'false'
+                }
                 className={cn(
                   'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-zinc-200/90 bg-[#faf9f6] p-3 transition-colors hover:border-amber-300 sm:flex-row sm:items-center sm:justify-between',
                   unavailable && 'border-rose-200/90 bg-rose-50/30',
@@ -1265,6 +1298,26 @@ function LogisticsCatalogBuilder({
                     </button>
                   </div>
 
+                  {model.hasUnavailability ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 min-w-0 rounded-xl md:min-h-8"
+                      data-availability-breakdown-trigger={`${model.targetType}:${model.id}`}
+                      onClick={() =>
+                        setAvailabilityTarget({
+                          targetType: model.targetType,
+                          targetId: model.id,
+                          name: model.name,
+                        })
+                      }
+                    >
+                      <Eye className="size-3.5" />
+                      Ver onde está
+                    </Button>
+                  ) : null}
+
                   <Button
                     type="button"
                     size="sm"
@@ -1295,6 +1348,16 @@ function LogisticsCatalogBuilder({
           })}
         </div>
       )}
+
+      <LogisticsAvailabilityDialog
+        open={Boolean(availabilityTarget)}
+        onOpenChange={(open) => {
+          if (!open) setAvailabilityTarget(null);
+        }}
+        eventId={eventId}
+        target={availabilityTarget}
+        refreshKey={refreshKey}
+      />
     </section>
   );
 }
@@ -1425,6 +1488,8 @@ export function LogisticsEventPage() {
       'events',
       'contracts',
       'warehouse',
+      'warehouse_inventory',
+      'maintenance',
       'settings',
     ],
     onEvent: () => {

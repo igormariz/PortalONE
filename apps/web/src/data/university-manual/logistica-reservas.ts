@@ -11,7 +11,7 @@ export const moduleLogisticaReservas: ManualModule = {
   icon: 'truck',
   accent: 'sky',
   estimatedMinutes: 22,
-  lastUpdated: '2027-01-01',
+  lastUpdated: '2027-01-02',
   whereToFind: [
     'Menu lateral → Logística',
     'Menu lateral → Logística → aba Lista de equipamentos',
@@ -157,6 +157,7 @@ export const moduleLogisticaReservas: ManualModule = {
       paragraphs: [
         'O painel “Envio e histórico ao Armazém” mostra cada Lista enviada, o histórico de status, o resumo das alterações (Equipamentos retirados e adicionados) e as ações Enviar Lista 01 ao armazém, Reenviar a lista ao armazém, Editar lista e Imprimir lista.',
         'A aba 1. Planejamento & Lista tem o catálogo disponível no período (à esquerda) e as Demandas Planejadas (à direita). O catálogo alterna entre as subabas Kits de equipamentos e Equipamentos e Cases, calcula o que está disponível na janela do evento e bloqueia itens indisponíveis. Cada kit e cada modelo mostra uma etiqueta com a unidade do Armazém à qual pertencem, e um filtro opcional permite mostrar todas as unidades ou apenas uma unidade escolhida. A disponibilidade física de cada modelo considera somente os itens da unidade do próprio modelo.',
+        'Quando um item do catálogo está total ou parcialmente indisponível no período, os cartões de Equipamentos e Cases e de Kits mostram o botão Ver onde está. Ele abre a janela Onde estão os equipamentos com o item, o período logístico do evento, a faixa de resumo (disponível agora, total físico, avulsos fora de Cases, outros eventos, neste evento, manutenção e Cases) e as seções Em outros eventos, Neste evento, Em manutenção / O.S. e Cases vinculados. Os atalhos Abrir evento →, Abrir O.S. → e Abrir Case → levam direto ao registro correspondente. O botão fica oculto quando todas as unidades do item estão disponíveis no período e continua visível quando o cartão mostra 0 / 0 disp. ou quando adicionar ou aplicar está desabilitado. A janela é atualizada sozinha quando há mudanças na Logística, no Armazém, em manutenção ou nos eventos, sem recarregar a página.',
         'A aba 2. Acompanhamento Armazém é somente para consulta: mostra o andamento das alocações, saídas, retornos e avarias conforme o Armazém trabalha. A aba 3. Romaneio gera o Romaneio de Expedição e Conferência para imprimir.',
       ],
       images: [
@@ -165,7 +166,7 @@ export const moduleLogisticaReservas: ManualModule = {
           file: 'logistica-evento.png',
           alt: 'Detalhe logístico do evento com o catálogo disponível no período, filtro de unidade e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
           caption:
-            'Detalhe logístico do evento: catálogo disponível no período com busca, filtro de unidade, filtro de categoria e etiquetas de unidade nos kits e modelos; abaixo e ao lado ficam as Demandas Planejadas e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
+            'Detalhe logístico do evento: catálogo disponível no período com busca, filtro de unidade, filtro de categoria, etiquetas de unidade e botão Ver onde está nos itens com alguma indisponibilidade; abaixo e ao lado ficam as Demandas Planejadas e as abas 1. Planejamento & Lista, 2. Acompanhamento Armazém e 3. Romaneio.',
           viewport: 'computador',
         },
         {
@@ -267,6 +268,14 @@ export const moduleLogisticaReservas: ManualModule = {
           behavior: 'Adiciona a quantidade escolhida do modelo ou Case às Demandas Planejadas.',
         },
         {
+          label: 'Ver onde está',
+          location: 'Cartões de Equipamentos e Cases e de Kits no catálogo disponível no período',
+          behavior:
+            'Abre a janela Onde estão os equipamentos com o período logístico do evento, a faixa de resumo e as seções Em outros eventos, Neste evento, Em manutenção / O.S. e Cases vinculados. Em cada seção, os atalhos Abrir evento →, Abrir O.S. → e Abrir Case → abrem o respectivo registro. A janela mostra a quantidade reservada em cada evento, a previsão de retorno das ordens de serviço, os códigos físicos separados e as unidades vinculadas a Cases.',
+          conditions:
+            'Aparece somente quando o item está total ou parcialmente indisponível no período, inclusive com 0 / 0 disp. ou com o botão de adicionar ou aplicar desabilitado. Fica oculto quando todas as unidades estão disponíveis. A janela se atualiza sozinha quando há mudanças na Logística, no Armazém, em manutenção ou nos eventos.',
+        },
+        {
           label: 'Por Kits e Avulsos / Lista Completa',
           location: 'Cabeçalho das Demandas Planejadas',
           behavior:
@@ -325,7 +334,19 @@ export const moduleLogisticaReservas: ManualModule = {
         {
           question: '“Indisponível no período” / “Indisponível na janela”',
           answer:
-            'Não há quantidade suficiente do modelo, Case ou kit na janela logística por causa de reservas de outros eventos, manutenção, avaria ou falta de cadastro. Veja no texto do item qual componente está limitando o kit.',
+            'Não há quantidade suficiente do modelo, Case ou kit na janela logística por causa de reservas de outros eventos, manutenção, avaria ou falta de cadastro. Clique em Ver onde está no cartão do item para abrir a janela Onde estão os equipamentos e conferir em quais eventos, ordens de serviço ou Cases as unidades estão. No caso de um kit, a janela lista cada componente que está limitando a quantidade.',
+        },
+      ],
+      steps: [
+        {
+          title: 'Consultar onde estão as unidades',
+          description:
+            'No catálogo disponível no período, localize o cartão do modelo, Case ou Kit com alguma indisponibilidade. O cartão mostra o saldo com o selo, por exemplo, 3 / 5 disp. ou 0 / 0 disp., e o botão Ver onde está. Clique em Ver onde está para abrir a janela Onde estão os equipamentos; confira o período logístico, a faixa de resumo e as seções Em outros eventos, Neste evento, Em manutenção / O.S. e Cases vinculados.',
+        },
+        {
+          title: 'Abrir o evento, a ordem de serviço ou o Case',
+          description:
+            'Na janela Onde estão os equipamentos, use Abrir evento → para ir ao evento que reserva as unidades, Abrir O.S. → para ir à ordem de serviço em manutenção ou Abrir Case → para abrir o Case que contém as unidades vinculadas. Para fechar a janela, use Fechar, o X, a tecla Esc ou clique fora dela.',
         },
       ],
       tips: [

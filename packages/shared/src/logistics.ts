@@ -471,7 +471,17 @@ export const logisticsCatalogModelSchema =
     categoryColor: z.string().nullable().default(null),
     thumbPath: z.string().nullable(),
     trackByAsset: z.boolean(),
+    bulkCode: z.string().nullable().default(null),
     requestedQuantity: z.number().int().nonnegative(),
+    availableQuantity: z.number().int().nonnegative().default(0),
+    totalStandaloneQuantity: z.number().int().nonnegative().default(0),
+    totalReservableQuantity: z.number().int().nonnegative().default(0),
+    totalPhysicalQuantity: z.number().int().nonnegative().default(0),
+    reservedOtherEventsQuantity: z.number().int().nonnegative().default(0),
+    reservedCurrentEventQuantity: z.number().int().nonnegative().default(0),
+    inMaintenanceQuantity: z.number().int().nonnegative().default(0),
+    inCasesQuantity: z.number().int().nonnegative().default(0),
+    hasUnavailability: z.boolean().default(false),
   });
 
 export const logisticsCatalogModelsResponseSchema = z.object({
@@ -596,6 +606,133 @@ export const logisticsAvailableUnitSchema = z.object({
 export const logisticsAvailableUnitsResponseSchema = z.object({
   items: z.array(logisticsAvailableUnitSchema),
 });
+
+export const logisticsAvailabilityBreakdownTargetTypeSchema = z.enum([
+  'ITEM_MODEL',
+  'CASE_MODEL',
+  'KIT',
+]);
+
+export const logisticsAvailabilityBreakdownQuerySchema = z.object({
+  targetType: logisticsAvailabilityBreakdownTargetTypeSchema,
+  targetId: z.uuid(),
+});
+
+export const logisticsAvailabilityBreakdownSummarySchema = z.object({
+  totalPhysicalQuantity: z.number().int().nonnegative(),
+  totalStandaloneQuantity: z.number().int().nonnegative().default(0),
+  totalReservableQuantity: z.number().int().nonnegative().default(0),
+  availableQuantity: z.number().int().nonnegative(),
+  reservedOtherEventsQuantity: z.number().int().nonnegative(),
+  reservedCurrentEventQuantity: z.number().int().nonnegative(),
+  inMaintenanceQuantity: z.number().int().nonnegative(),
+  inCasesQuantity: z.number().int().nonnegative(),
+});
+
+export const logisticsAvailabilityBreakdownEventSchema = z.object({
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  venueName: z.string().nullable().default(null),
+  eventDate: z.iso.datetime(),
+  windowStart: z.iso.datetime(),
+  windowEnd: z.iso.datetime(),
+  lifecycleLabel: z.string().min(1),
+  quantity: z.number().int().positive(),
+  breakdownNote: z.string().min(1),
+  allocatedItemCodes: z.array(z.string()).default([]),
+});
+
+export const logisticsAvailabilityBreakdownCurrentEventSchema = z.object({
+  eventId: z.uuid(),
+  eventCode: z.string().min(1),
+  eventName: z.string().min(1),
+  quantity: z.number().int().positive(),
+  breakdownNote: z.string().min(1),
+});
+
+export const logisticsAvailabilityBreakdownMaintenanceOrderSchema = z.object({
+  orderId: z.uuid(),
+  orderCode: z.string().min(1),
+  status: z.enum(['OPEN', 'IN_PROGRESS']),
+  maintenanceType: z.enum(['INTERNAL', 'EXTERNAL']),
+  externalProviderName: z.string().nullable().default(null),
+  expectedReturnDate: z.string().nullable().default(null),
+  quantity: z.number().int().positive(),
+  itemCodes: z.array(z.string()).default([]),
+});
+
+export const logisticsAvailabilityBreakdownCaseLinkSchema = z.object({
+  caseId: z.uuid(),
+  caseModelId: z.uuid().nullable().default(null),
+  caseCode: z.string().min(1),
+  caseName: z.string().min(1),
+  caseStatus: warehouseStatusSchema,
+  quantity: z.number().int().positive(),
+  assetCodes: z.array(z.string()).default([]),
+});
+
+export const logisticsAvailabilityBreakdownItemSchema = z.object({
+  targetType: z.enum(['ITEM_MODEL', 'CASE_MODEL']),
+  targetId: z.uuid(),
+  name: z.string().min(1),
+  photoUrl: z.string().nullable().default(null),
+  categoryName: z.string().nullable().default(null),
+  unitId: z.uuid().nullable().default(null),
+  unitName: z.string().nullable().default(null),
+  trackByAsset: z.boolean(),
+  bulkCode: z.string().nullable().default(null),
+});
+
+export const logisticsAvailabilityBreakdownSingleSchema = z.object({
+  targetType: z.enum(['ITEM_MODEL', 'CASE_MODEL']),
+  targetId: z.uuid(),
+  item: logisticsAvailabilityBreakdownItemSchema,
+  eventWindow: z.object({
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+  }),
+  summary: logisticsAvailabilityBreakdownSummarySchema,
+  otherEvents: z.array(logisticsAvailabilityBreakdownEventSchema),
+  currentEvent: logisticsAvailabilityBreakdownCurrentEventSchema.nullable(),
+  maintenanceOrders: z.array(
+    logisticsAvailabilityBreakdownMaintenanceOrderSchema,
+  ),
+  caseLinks: z.array(logisticsAvailabilityBreakdownCaseLinkSchema).default([]),
+});
+
+export const logisticsKitAvailabilityBreakdownComponentSchema =
+  logisticsAvailabilityBreakdownItemSchema.extend({
+    requiredPerKit: z.number().int().positive(),
+    maxKitsFromComponent: z.number().int().nonnegative(),
+    summary: logisticsAvailabilityBreakdownSummarySchema,
+    otherEvents: z.array(logisticsAvailabilityBreakdownEventSchema),
+    currentEvent: logisticsAvailabilityBreakdownCurrentEventSchema.nullable(),
+    maintenanceOrders: z.array(
+      logisticsAvailabilityBreakdownMaintenanceOrderSchema,
+    ),
+    caseLinks: z.array(logisticsAvailabilityBreakdownCaseLinkSchema).default([]),
+  });
+
+export const logisticsKitAvailabilityBreakdownSchema = z.object({
+  targetType: z.literal('KIT'),
+  targetId: z.uuid(),
+  kitId: z.uuid(),
+  kitName: z.string().min(1),
+  unitId: z.uuid().nullable().default(null),
+  unitName: z.string().nullable().default(null),
+  maxAvailableKits: z.number().int().nonnegative(),
+  eventWindow: z.object({
+    start: z.iso.datetime(),
+    end: z.iso.datetime(),
+  }),
+  components: z.array(logisticsKitAvailabilityBreakdownComponentSchema),
+});
+
+export const logisticsAvailabilityBreakdownResponseSchema = z.union([
+  logisticsAvailabilityBreakdownSingleSchema,
+  logisticsKitAvailabilityBreakdownSchema,
+]);
 
 export const logisticsActionResponseSchema = z.object({
   success: z.literal(true),
@@ -723,5 +860,41 @@ export type WarehouseDispatchEventDetailResponse = z.infer<
 export type LogisticsAvailableUnit = z.infer<typeof logisticsAvailableUnitSchema>;
 export type LogisticsAvailableUnitsResponse = z.infer<
   typeof logisticsAvailableUnitsResponseSchema
+>;
+export type LogisticsAvailabilityBreakdownTargetType = z.infer<
+  typeof logisticsAvailabilityBreakdownTargetTypeSchema
+>;
+export type LogisticsAvailabilityBreakdownQuery = z.infer<
+  typeof logisticsAvailabilityBreakdownQuerySchema
+>;
+export type LogisticsAvailabilityBreakdownSummary = z.infer<
+  typeof logisticsAvailabilityBreakdownSummarySchema
+>;
+export type LogisticsAvailabilityBreakdownEvent = z.infer<
+  typeof logisticsAvailabilityBreakdownEventSchema
+>;
+export type LogisticsAvailabilityBreakdownCurrentEvent = z.infer<
+  typeof logisticsAvailabilityBreakdownCurrentEventSchema
+>;
+export type LogisticsAvailabilityBreakdownMaintenanceOrder = z.infer<
+  typeof logisticsAvailabilityBreakdownMaintenanceOrderSchema
+>;
+export type LogisticsAvailabilityBreakdownCaseLink = z.infer<
+  typeof logisticsAvailabilityBreakdownCaseLinkSchema
+>;
+export type LogisticsAvailabilityBreakdownItem = z.infer<
+  typeof logisticsAvailabilityBreakdownItemSchema
+>;
+export type LogisticsAvailabilityBreakdownSingle = z.infer<
+  typeof logisticsAvailabilityBreakdownSingleSchema
+>;
+export type LogisticsKitAvailabilityBreakdownComponent = z.infer<
+  typeof logisticsKitAvailabilityBreakdownComponentSchema
+>;
+export type LogisticsKitAvailabilityBreakdown = z.infer<
+  typeof logisticsKitAvailabilityBreakdownSchema
+>;
+export type LogisticsAvailabilityBreakdownResponse = z.infer<
+  typeof logisticsAvailabilityBreakdownResponseSchema
 >;
 export type LogisticsActionResponse = z.infer<typeof logisticsActionResponseSchema>;

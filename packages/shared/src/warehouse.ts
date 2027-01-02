@@ -1269,6 +1269,7 @@ export const warehouseBundleSchema = z.object({
   maxPhysicalKits: z.number().int().nonnegative().default(0),
   availableForEvent: z.number().int().nonnegative().nullable().optional(),
   availableKitsInWindow: z.number().int().nonnegative().nullable().optional(),
+  hasUnavailability: z.boolean().default(false),
   limitingItems: z.array(warehouseBundleLimitingItemSchema).default([]),
   items: z.array(warehouseBundleItemSchema),
   createdAt: z.iso.datetime(),

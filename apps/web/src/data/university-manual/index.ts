@@ -17,7 +17,7 @@ import { moduleCoordenador } from './coordenador';
 import { moduleAdmFinanceiro } from './adm-financeiro';
 import { moduleCadastrosAdministracao } from './cadastros-administracao';
 
-export const UNIVERSITY_MANUAL_LAST_UPDATED = '2027-01-01';
+export const UNIVERSITY_MANUAL_LAST_UPDATED = '2027-01-02';
 
 export const UNIVERSITY_MANUAL: ManualModule[] = [
   modulePrimeirosPassos,
